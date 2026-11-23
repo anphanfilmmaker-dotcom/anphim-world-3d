@@ -188,7 +188,10 @@ export class CutawayAnimator {
       const clearance = section.floors[floor].top - level;
       if (plan.layout || plan.rect) {
         const fit = plan.layout ? {hx:0,hz:0,turn:0,layout:plan.layout,nextLayout:section.floors[floor+1]?.layout} : fitRoom(plan.rect, section.gate);
-        const things = buildInterior(view, {...fit, floor, clearance});
+        // Measured storeys (the seven facility buildings among them) get the storey's position among those on offer, its rooms and its height
+        const measured = plan.layout ? {floor} : {floor: room.floors.indexOf(floor), floors: room.floors.length, storey: plan,
+          height: clearance, gate: section.gate, top: planOf(section, room.floors.at(-1)).areas};
+        const things = buildInterior(view, {...fit, ...measured, clearance});
         things.position.set(plan.rect?.cx ?? 0, level + 0.04 - FLOOR_Y, plan.rect?.cz ?? 0);
         things.rotation.y = fit.turn;
         house.add(things);
