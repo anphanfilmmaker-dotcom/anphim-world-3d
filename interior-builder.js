@@ -1,6 +1,6 @@
 import * as T from 'three';
-import { buildAuthoredStorey } from './authored-interiors.js';
-import { buildScheduleBoard } from './schedule-board.js';
+import { buildAuthoredStorey } from './authored-interiors.js?rev=2';
+import { buildScheduleBoard } from './schedule-board.js?rev=2';
 
 /**
  * interior-builder.js: the room shown when a campus building is inspected, in the style of The Sims.
