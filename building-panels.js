@@ -214,16 +214,19 @@ export class BuildingPanels {
       this.state.q = this.state.only = null;
       this.render();
     }
-    let el = findItem()
+    const find = () => findItem()
       || root.querySelector(`.bp-side [data-focus="${f.section}"]`)
       || (FOCUS_LIST[f.section] && root.querySelector(`.bp-side [data-focus="${FOCUS_LIST[f.section]}"]`));
+    let el = find();
+    let el = find();
     if (!el) return;
+    // picking re-renders the panel, so scroll to and flash the row drawn after it
     if (el.matches('tr[data-set]') || (el.matches('.bp-pick') && el.getAttribute('aria-pressed') !== 'true')) {
       el.click();
-      el = findItem() || root.querySelector(`.bp-side [data-focus="${f.section}"]`);
+      el = find();
       if (!el) return;
     }
-    el.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+    el.scrollIntoView({block: 'nearest'});
     el.classList.remove('bp-flash');
     void el.offsetWidth;
     el.classList.add('bp-flash');
