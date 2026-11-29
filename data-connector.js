@@ -486,7 +486,7 @@ export class DataConnector {
 
   /** Buildings linked to a system building in system-graph.json: [{id, label}], the system itself left out. */
   getSystemLinks(buildingId) {
-    const infra = new Set(this.getSystems().map(x => x.buildingId));
+    const infra = new Set(Object.values(SYSTEM_TYPES).map(id => `bld:facility:${id}`));
     const links = new Map();
     for (const e of this.systemGraph?.edges || []) {
       // Between two systems the edge runs from the one that hosts to the one that is hosted; any other building on an edge uses the system
