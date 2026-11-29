@@ -144,6 +144,8 @@ export class BuildingPanels {
       el.addEventListener('click', e => this.onClick(e));
       el.addEventListener('change', e => this.onChange(e));
       el.addEventListener('input', e => this.onInput(e));
+      el.addEventListener('compositionstart', () => clearTimeout(this.typing));
+      el.addEventListener('compositionend', e => this.onInput(e));
     }
     this.setOpen(false);
   }
@@ -613,9 +615,11 @@ export class BuildingPanels {
   }
 
   // Search applies while typing, so leaving the field for another control does not redraw that control under the pointer.
+  // A word still being composed (Vietnamese/IME input) is applied when the composition ends, since a redraw would drop it.
   onInput(e) {
     if (!e.target.matches('input[data-filter]')) return;
     clearTimeout(this.typing);
+    if (e.isComposing) return;
     const key = e.target.dataset.filter, value = e.target.value || null;
     this.typing = setTimeout(() => {
       if ((this.state[key] || null) === value) return;
