@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { approvedFloorsFor } from './approved-floor-plans.js';
+import { floorFromRings, planFromGeometry } from './floor-geometry.js';
 
 /**
  * building-section.js: a campus building opened up to look inside, without changing it.
@@ -85,16 +87,59 @@ export function sectionOf(host) {
     from = level + Math.max(1.6, levels.length > 1 ? (levels[1] - levels[0]) * 0.55 : 0);
     i = j;
   }
-  const floors = [];
-  for (let i = 0; i + 1 < levels.length && floors.length < MAX_FLOORS; i++) floors.push({y: levels[i], top: levels[i + 1]});
-  if (!floors.length) floors.push({y: base, top: Math.max(base + 2.2, Math.min(box.y1, base + 3.4))});
-
   const socket = host.getObjectByName('entry-socket');
   const gate = socket ? toPlan(...socket.getWorldPosition(v).toArray().filter((_, i) => i !== 1)) : [0, box.z1];
+  const approved = approvedFloorsFor(host.userData.binding?.id);
+  const floors = approved?.map(layout => ({y: pos.y + layout.y, top: pos.y + layout.y + layout.height, layout})) || [];
+  if (!floors.length && host.userData.storeyBlocks) floors.push(...blockStoreys(host, toPlan));
+  if (!floors.length) {
+    for (let i = 0; i + 1 < levels.length && floors.length < MAX_FLOORS; i++) floors.push({y: levels[i], top: levels[i + 1]});
+    if (!floors.length) floors.push({y: base, top: Math.max(base + 2.2, Math.min(box.y1, base + 3.4))});
+  }
 
+  host.userData.section?.plans.forEach(plan => plan?.geometry.dispose());
   const section = {key, pos, rot, box, floors, gate, tris, plans: []};
   host.userData.section = section;
   return section;
+}
+
+function blockStoreys(host, toPlan) {
+  const byHeight = new Map(), point = new T.Vector3();
+  for (const {x, z, w, d, y, count, height} of host.userData.storeyBlocks) {
+    const ring = [[x-w/2,z-d/2], [x+w/2,z-d/2], [x+w/2,z+d/2], [x-w/2,z+d/2]].map(([px, pz]) => {
+      point.set(px, y, pz).applyMatrix4(host.matrixWorld);
+      return toPlan(point.x, point.z);
+    });
+    const elevation = n => point.set(x, y + n * height, z).applyMatrix4(host.matrixWorld).y;
+    for (let i = 0; i < count; i++) {
+      const floorY = elevation(i);
+      if (!byHeight.has(floorY)) byHeight.set(floorY, {y: floorY, top: elevation(i + 1), blocks: []});
+      byHeight.get(floorY).blocks.push(ring);
+    }
+  }
+  return [...byHeight.values()].sort((a, b) => a.y - b.y);
+}
+
+function blockFloor(blocks) {
+  const bounds = blocks.map(ring => {
+    const xs = ring.map(p => p[0]), zs = ring.map(p => p[1]);
+    return [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  });
+  const edges = i => [...new Set(bounds.flatMap(b => [b[i], b[i+1]]))].sort((a,b) => a-b);
+  const xs = edges(0), zs = edges(2), position = [], uv = [];
+  for (let i = 1; i < xs.length; i++) for (let j = 1; j < zs.length; j++) {
+    const x0 = xs[i-1], x1 = xs[i], z0 = zs[j-1], z1 = zs[j];
+    if (x1-x0 < 1e-4 || z1-z0 < 1e-4 || !bounds.some(([a,b,c,d]) => x0 >= a && x1 <= b && z0 >= c && z1 <= d)) continue;
+    for (const [x,z] of [[x0,z0], [x0,z1], [x1,z1], [x0,z0], [x1,z1], [x1,z0]]) {
+      position.push(x, 0, z);
+      uv.push(x / 1.25, z / 1.25);
+    }
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position', new T.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 /**
@@ -104,7 +149,11 @@ export function sectionOf(host) {
  */
 export function planOf(section, floor) {
   if (section.plans[floor] !== undefined) return section.plans[floor];
-  const {tris, box} = section, {y, top} = section.floors[floor];
+  const {tris, box} = section, {y, top, layout, blocks} = section.floors[floor];
+  if (layout || blocks) {
+    const geometry = layout ? floorFromRings(layout.outline) : blockFloor(blocks);
+    return (section.plans[floor] = {...planFromGeometry(geometry), layout});
+  }
   const y1 = y + 0.3, y2 = Math.min(y + 1.2, top - 0.15);
   const x0 = box.x0 - CELL * 2, z0 = box.z0 - CELL * 2;
   const W = Math.ceil((box.x1 - box.x0) / CELL) + 4, H = Math.ceil((box.z1 - box.z0) / CELL) + 4;
@@ -239,10 +288,10 @@ export function planOf(section, floor) {
  * heights everything is cut at on the camera's side and at the two far walls (`planes.farX`, `planes.farZ`);
  * the caller moves them. Geometry is shared with the building, so only the materials are disposed.
  */
-export function buildShell(host, layer) {
+export function buildShell(host, layer, open = true) {
   const down = () => new T.Plane(new T.Vector3(0, -1, 0), 0);
   const planes = {stub: down(), cut: down(), farX: new T.Plane(), farZ: new T.Plane()};
-  const sets = [[planes.stub], [planes.cut, planes.farX], [planes.cut, planes.farZ]];
+  const sets = open ? [[planes.stub], [planes.cut, planes.farX], [planes.cut, planes.farZ]] : [[]];
   const group = new T.Group();
   group.name = 'interior-shell';
   group.layers.set(layer);
@@ -262,7 +311,7 @@ export function buildShell(host, layer) {
   };
   host.updateMatrixWorld(true);
   host.traverseVisible(m => {
-    if (!m.isMesh || !m.geometry?.attributes?.position) return;
+    if (!m.isMesh || m.userData.exteriorOnly || !m.geometry?.attributes?.position) return;
     const source = m.userData.svOriginalMaterial || m.material;
     sets.forEach((clip, i) => {
       const material = Array.isArray(source) ? source.map(s => cut(s, i)) : cut(source, i);

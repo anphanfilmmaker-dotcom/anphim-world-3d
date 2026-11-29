@@ -7,8 +7,8 @@
 
 import * as T from 'three';
 import { FullScreenQuad } from './vendor/postprocessing/Pass.js';
-import { buildFloor, buildInterior, buildLot, fitRoom, footprintOf, roomPlan, FLOOR_Y } from './interior-builder.js?rev=interior_v5';
-import { buildShell, planOf, sectionOf, STUB_H } from './building-section.js?rev=section_v1';
+import { buildFloor, buildInterior, buildLot, fitRoom, FLOOR_Y } from './interior-builder.js?rev=interior_v6';
+import { buildShell, planOf, sectionOf, STUB_H } from './building-section.js?rev=section_v2';
 import { disposeObject } from './dispose-helper.js';
 
 const ROOM_LAYER = 1;
@@ -56,7 +56,7 @@ export class CutawayAnimator {
     this.currentInspectedId = null;
     this.isInspecting = false;
     this.originalCameraState = null;
-    this.room = null;            // the room that should be on screen: {host, hostId, view, section, floor, pos, plan}
+    this.room = null;            // the building that should be on screen
     this.closing = null;         // the room still on screen while its building closes again
     this.staged = false;         // true once the building has started to open
     this.shell = null;           // the building cut open (building-section buildShell); null for a room of its own
@@ -85,7 +85,7 @@ export class CutawayAnimator {
   }
 
   /** Storeys of the open building that can be looked at. */
-  inspect(buildingId, targetPos, bInfo = {}) {
+  inspect(buildingId, bInfo = {}) {
     const host = this.buildingObjects.get(bInfo.hostId || buildingId);
     if (!host) return;
 
@@ -104,13 +104,9 @@ export class CutawayAnimator {
     this.unstage();
     const section = sectionOf(host);
     const view = bInfo.view || {type: null, id: buildingId, title: bInfo.name, connected: false, agents: []};
-    const floors = section.floors.flatMap((_, i) => planOf(section, i) ? [i] : []);
-    const room = {host, hostId: bInfo.hostId || buildingId, view, section, floors, floor: floors[0] ?? 0, pos: [targetPos[0] || 0, (targetPos[1] || 0) + 0.02, targetPos[2] || 0], plan: null};
-    if (!floors.length) {
-      // Nothing to stand in (a signboard): a room of its own, in the outline of the building
-      host.userData.roomOutline ??= footprintOf(host);
-      room.plan = roomPlan(host.userData.roomOutline, bInfo.width, bInfo.depth);
-    }
+    const floors = view.type === 'schedule' ? [] : section.floors.flatMap((_, i) => planOf(section, i) ? [i] : []);
+    const room = {host, hostId: bInfo.hostId || buildingId, view, section, floors, floor: floors[0] ?? 0,
+      calendarSelection: view.selectedDay};
 
     // While inside: no panning, every mouse button orbits the room
     this.controls.enablePan = false;
@@ -119,7 +115,10 @@ export class CutawayAnimator {
     this.controls.mouseButtons.RIGHT = T.MOUSE.ROTATE;
 
     this.room = room;
-    this.frame(new T.Vector3(16, 16, 16), FLY_IN_MS);
+    const offset = view.type === 'schedule'
+      ? new T.Vector3(1.2, 2.7, 10).applyAxisAngle(new T.Vector3(0,1,0), section.rot)
+      : new T.Vector3(16, 16, 16);
+    this.frame(offset, FLY_IN_MS);
     this.openAt = performance.now() + OPEN_AT_MS;
     this.onFloors?.(floors, room.floor);
     window.requestRender?.();
@@ -134,9 +133,11 @@ export class CutawayAnimator {
   /** Flies the camera to look at the storey on screen from `offset`. */
   frame(offset, duration) {
     const {room} = this;
-    if (room.plan) {
-      const at = new T.Vector3(room.pos[0], room.pos[1] + 1.2, room.pos[2]);
-      this.tweenCameraZoom(at.clone().add(offset), at, room.plan.span, duration);
+    if (!room.floors.length) {
+      const {box, pos} = room.section, calendar = room.view.type === 'schedule';
+      const at = this.place((box.x0+box.x1)/2, calendar ? pos.y+1.23 : (box.y0+box.y1)/2, (box.z0+box.z1)/2+(calendar ? 0.52 : 0));
+      const span = Math.max(calendar ? 6.5 : 9, (box.x1-box.x0+box.z1-box.z0)*0.95);
+      this.tweenCameraZoom(at.clone().add(offset), at, span, duration);
       return;
     }
     // Every storey is seen at the size of the ground floor: going up moves the camera, it does not zoom
@@ -158,29 +159,41 @@ export class CutawayAnimator {
   }
 
   /** Rebuilds what stands on the storey from a new view (data refresh) without touching the camera or the building. */
-  buildInterior(view) {
+  buildInterior(view, calendarSelection = this.room?.calendarSelection) {
     const {room} = this;
     if (!room) return;
     room.view = view;
+    room.calendarSelection = calendarSelection;
     if (!this.staged) return;
     if (this.currentInterior) disposeObject(this.currentInterior);
-    if (room.plan) {
-      this.currentInterior = buildInterior(view, room.plan);
-      this.currentInterior.position.set(...room.pos);
+    this.currentInterior = null;
+    if (!room.floors.length) {
+      if (view.type !== 'schedule') return;
+      this.currentInterior = buildInterior(view, {hx:0, hz:0, calendar:view.calendar, selected:calendarSelection});
+      this.currentInterior.position.copy(room.section.pos);
+      this.currentInterior.rotation.y = room.section.rot;
+      if (room.pendingDay != null) {
+        this.currentInterior.userData.selectCalendarDay(room.pendingDay);
+        room.pendingDay = null;
+      }
     } else {
       const {section, floor} = room, plan = planOf(section, floor);
-      const fit = fitRoom(plan.rect, section.gate);
       const level = section.floors[floor].y;
       const house = this.currentInterior = new T.Group();
       house.position.set(section.pos.x, 0, section.pos.z);
       house.rotation.y = section.rot;
-      const ground = buildFloor(plan.geometry, view.type);
+      const ground = buildFloor(plan.geometry.clone(), view.type);
       ground.position.y = level + 0.03;
-      const things = buildInterior(view, {...fit, floor, clearance: section.floors[floor].top - level});
-      things.position.set(plan.rect.cx, level + 0.04 - FLOOR_Y, plan.rect.cz);
-      things.rotation.y = fit.turn;
-      house.add(ground, things);
-      house.userData.update = things.userData.update;
+      house.add(ground);
+      const clearance = section.floors[floor].top - level;
+      if (plan.layout || plan.rect) {
+        const fit = plan.layout ? {hx:0,hz:0,turn:0,layout:plan.layout,nextLayout:section.floors[floor+1]?.layout} : fitRoom(plan.rect, section.gate);
+        const things = buildInterior(view, {...fit, floor, clearance});
+        things.position.set(plan.rect?.cx ?? 0, level + 0.04 - FLOOR_Y, plan.rect?.cz ?? 0);
+        things.rotation.y = fit.turn;
+        house.add(things);
+        house.userData.update = things.userData.update;
+      }
     }
     // The house is drawn in its own pass, on top of the backdrop
     this.currentInterior.traverse(o => o.layers.set(ROOM_LAYER));
@@ -188,14 +201,22 @@ export class CutawayAnimator {
     this.pose(performance.now());
   }
 
+  selectCalendarDay(key) {
+    if (this.room?.view.type !== 'schedule') return;
+    this.room.calendarSelection = key;
+    if (this.currentInterior) this.currentInterior.userData.selectCalendarDay(key);
+    else this.room.pendingDay = key;
+    window.requestRender?.();
+  }
+
   /** What the pointer ray hits in the house: undefined (nothing), null (the house, nothing clickable) or {section, id}. */
   pick(raycaster) {
-    if (!this.currentInterior) return undefined;
+    if (!this.staged) return undefined;
     raycaster.layers.enable(ROOM_LAYER);
-    const hits = raycaster.intersectObjects(this.shell ? [this.currentInterior, this.shell.group] : [this.currentInterior], true);
+    const hits = raycaster.intersectObjects([this.currentInterior, this.shell?.group].filter(Boolean), true);
     raycaster.layers.disable(ROOM_LAYER);
     // The part of the building that is cut away is not there to be clicked
-    const hit = hits.find(h => !h.object.userData.clip || h.object.userData.clip.every(p => p.distanceToPoint(h.point) >= 0));
+    const hit = hits.find(h => h.object.visible && (!h.object.userData.clip || h.object.userData.clip.every(p => p.distanceToPoint(h.point) >= 0)));
     if (!hit) return undefined;
     let o = hit.object;
     while (o && !o.userData.focus) o = o.parent;
@@ -210,18 +231,17 @@ export class CutawayAnimator {
     this.staged = true;
     this.grown = 0;
     const {section} = room, {box} = section;
-    if (!room.plan) {
-      this.shell = buildShell(room.host, ROOM_LAYER);
-      this.scene.add(this.shell.group);
+    this.shell = buildShell(room.host, ROOM_LAYER, room.floors.length > 0);
+    this.scene.add(this.shell.group);
+    if (room.floors.length) {
       this.roof = box.y1 + 0.1;
       this.level = section.floors[room.floor].y;
       this.ceiling = cutAt(section, room.floor);
     }
-    const radius = room.plan ? room.plan.span * 0.62 : Math.hypot(box.x1 - box.x0, box.z1 - box.z0) / 2 + 5;
-    this.lot = buildLot(radius, room.plan ? [0, radius / 2] : section.gate, room.hostId);
-    if (room.plan) this.lot.position.set(...room.pos);
-    else this.lot.position.set(section.pos.x, section.pos.y + 0.02, section.pos.z);
-    this.lot.rotation.y = room.plan ? 0 : section.rot;
+    const radius = Math.hypot(box.x1 - box.x0, box.z1 - box.z0) / 2 + 5;
+    this.lot = buildLot(radius, section.gate, room.hostId);
+    this.lot.position.set(section.pos.x, section.pos.y + 0.02, section.pos.z);
+    this.lot.rotation.y = section.rot;
     this.lot.traverse(o => o.layers.set(ROOM_LAYER));
     this.scene.add(this.lot);
     this.buildInterior(room.view);
@@ -343,7 +363,7 @@ export class CutawayAnimator {
   /** Puts the cut, the lot and the people where they are at this moment. */
   pose(now, dt = 0) {
     const room = this.room || this.closing, open = easeOut(this.grown);
-    if (this.shell) {
+    if (this.shell && room.floors.length) {
       const {section, floor} = room, {planes} = this.shell;
       // The cut follows the storey on show, and comes down from the roof while the building opens
       const k = 1 - Math.exp(-dt / 110);
@@ -364,8 +384,6 @@ export class CutawayAnimator {
         plane.normal.set(ax * s, 0, az * s);
         plane.constant = -s * origin - (s > 0 ? hi - 0.15 : -(lo + 0.15));
       });
-    } else if (this.currentInterior) {
-      this.currentInterior.scale.y = Math.max(0.001, open);
     }
     this.lot?.userData.update(this.camera, smooth(this.fade));
     this.currentInterior?.userData.update(now / 1000, this.camera);

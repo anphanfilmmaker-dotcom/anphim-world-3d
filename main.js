@@ -23,11 +23,11 @@ import {createRoads} from './roads.js?rev=8';
 import {createLandscape} from './landscape.js?rev=up4';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js?rev=median2';
 import {dataConnector} from './data-connector.js';
-import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v6';
+import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v7';
 import {CockpitHUD} from './cockpit-hud.js';
 import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
-import {BuildingPanels} from './building-panels.js?rev=panels_v3';
+import {BuildingPanels} from './building-panels.js?rev=panels_v4';
 import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js';
 import {createWorldBackdrop} from './world-landscape.js';
@@ -416,17 +416,18 @@ async function main() {
 
   let buildingPanels = null;
   let insideBuilding = null;
+  function insideView(b) {
+    const view = dataConnector.getBuildingView(b);
+    if (!view || view.type !== 'schedule') return view;
+    const calendar = buildingPanels.calendar();
+    return {...view, calendar, selectedDay: buildingPanels.selectedCalendarDay(calendar).key};
+  }
   async function inspector(b) {
     if (cutawayAnimator) {
-      const g = (L && L.grades && L.grades[b.grade]) || [12, 5, 10];
-      const pos = [...(b.position || [0, 0, 0])];
       insideBuilding = b;
-      cutawayAnimator.inspect(b.id, pos, {
-        width: g[0], depth: g[2], height: g[1], name: b.name, hostId: b.hostId,
-        view: dataConnector.getBuildingView(b)
-      });
       // Approved interiors get their own left/right panels; other buildings keep the old detail wing.
       const own = buildingPanels && buildingPanels.show(b);
+      cutawayAnimator.inspect(b.id, {name: b.name, hostId: b.hostId, view: insideView(b)});
       const root = document.getElementById('cockpit-hud-root');
       if (root) root.style.display = own ? 'none' : 'flex';
       if (cockpitHUD && !own) cockpitHUD.render(b.id);
@@ -1044,7 +1045,7 @@ async function main() {
   sg.name = 'schedule-kiosk';
   A.box(sg, 4.1, 1.7, 0.3, 0, 0.6, 0, A.M.moss);
   A.box(sg, 4.4, 0.15, 0.7, 0, 2.3, 0, A.M.orange);
-  A.sign(sg, 'LỊCH LÀM VIỆC', 3.8, 0.7, 0, 1.5, 0.18);
+  A.sign(sg, 'LỊCH LÀM VIỆC', 3.8, 0.7, 0, 1.5, 0.18).userData.exteriorOnly = true;
   for (const x of [-1.5, 1.5]) A.box(sg, 0.15, 0.7, 0.15, x, 0, 0, A.M.metal);
   sg.position.set(sx, sy, sz);
   sg.userData.binding = {...L.schedule, department: 'campus'};
@@ -1189,8 +1190,8 @@ async function main() {
   // A data refresh or the money switch rebuilds the room in place and re-renders its panels.
   function refreshInside() {
     if (!insideBuilding || !cutawayAnimator.isInspecting) return;
-    cutawayAnimator.buildInterior(
-      dataConnector.getBuildingView(insideBuilding) || {type: null, id: insideBuilding.id, title: insideBuilding.name, connected: false, agents: []});
+    const view = insideView(insideBuilding) || {type: null, id: insideBuilding.id, title: insideBuilding.name, connected: false, agents: []};
+    cutawayAnimator.buildInterior(view, view.selectedDay);
     if (buildingPanels) buildingPanels.render();
   }
   dataConnector.subscribe(refreshInside);
@@ -1227,6 +1228,12 @@ async function main() {
   if (cutawayAnimator) cutawayAnimator.dayNight = dayNight;
   buildingPanels = new BuildingPanels({dataConnector, frame: cockpitFrame});
   buildingPanels.onStorey = n => cutawayAnimator.setFloor(n);
+  buildingPanels.onCalendarDay = key => cutawayAnimator.selectCalendarDay(key);
+  buildingPanels.onCalendarWindow = () => {
+    const view = insideView(insideBuilding);
+    cutawayAnimator.buildInterior(view, view.selectedDay);
+    window.requestRender?.();
+  };
   cutawayAnimator.onFloors = (indices, current) => buildingPanels.setStoreys(indices, current);
   window.__buildingPanels = buildingPanels;
 

@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { buildAuthoredStorey } from './authored-interiors.js';
+import { buildScheduleBoard } from './schedule-board.js';
 
 /**
  * interior-builder.js: the room shown when a campus building is inspected, in the style of The Sims.
@@ -655,11 +657,19 @@ export function buildInterior(view, plan = roomPlan()) {
     }
   }
 
-  if (plan.floor > 0 || hx < WORK_HX || hz < WORK_HZ || (plan.clearance ?? Infinity) < 2.6) compact();
+  if (plan.calendar) buildScheduleBoard(plan.calendar, plan.selected, {g, box, mat, M, person, anim});
+  else if (plan.layout) {
+    const structure = new T.Group();
+    structure.name = 'storey-partitions-and-core';
+    structure.position.y = FLOOR_Y;
+    g.add(structure);
+    buildAuthoredStorey(plan.layout, plan.nextLayout, view, {g:structure, mat, M, box, group, walker});
+  }
+  else if (plan.floor > 0 || hx < WORK_HX || hz < WORK_HZ || (plan.clearance ?? Infinity) < 2.6) compact();
   else if (rooms[view.type]) rooms[view.type]();
   else empty();
   // A deep building leaves room in front of the work area: a waiting corner by the door
-  if (rooms[view.type] && !plan.floor && F > 6.2) {
+  if (!plan.layout && !plan.calendar && rooms[view.type] && !plan.floor && F > 6.2) {
     const lounge = group(R - 2.2, F - 1.6, 0);
     box(lounge, 3.2, 0.02, 2.2, mat(0x8fb3c9, {roughness: 1}), 0, 0.01, 0);
     box(lounge, 2.2, 0.4, 0.8, M.chair, 0, 0.2, -0.6);
