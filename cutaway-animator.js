@@ -386,7 +386,7 @@ export class CutawayAnimator {
       });
     }
     this.lot?.userData.update(this.camera, smooth(this.fade));
-    this.currentInterior?.userData.update(now / 1000, this.camera);
+    this.currentInterior?.userData.update?.(now / 1000, this.camera);
   }
 
   /**
