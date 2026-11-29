@@ -30,6 +30,7 @@ const STYLE = `
 .bp-left{left:var(--cf-pad);transform:translateX(-24px)}
 .bp-right{right:var(--cf-pad);transform:translateX(24px)}
 &.bp-open .bp-side{opacity:1;pointer-events:auto;transform:none}
+&.bp-open{--cf-side:clamp(182px, 19vw, 308px)}
 &.bp-open>.cf-left,&.bp-open>.cf-right,&.cf-building .bp-side{opacity:0;pointer-events:none}
 &.bp-open>.cf-left *{pointer-events:none}
 &:not(.bp-open) .bp-side *{pointer-events:none}
@@ -161,6 +162,13 @@ export class BuildingPanels {
   hide() {
     this.building = null;
     this.setOpen(false);
+  }
+
+  cameraAspect() {
+    const {root} = this.frame;
+    const margin = parseFloat(getComputedStyle(root).getPropertyValue('--cf-pad')) || 14;
+    const wing = root.classList.contains('bp-open') ? this.left.closest('.bp-side').offsetWidth + margin : 0;
+    return Math.max(0.55, (root.clientWidth-2*wing-24)/root.clientHeight);
   }
 
   /** Closed panels stay in the page for the slide animation, so they must not take clicks or focus. */

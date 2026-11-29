@@ -26,7 +26,7 @@ const toVec = v => (Array.isArray(v) ? new T.Vector3(...v) : v.clone());
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export function createCameraDirector({
-  camera, controls, domElement, getSpan, setSpan,
+  camera, controls, domElement, getSpan, setSpan, minSpan = () => SPAN_MIN,
   keyboardEnabled = () => true,
   leftDragRotates = () => true,
   onUserMove = () => {}
@@ -73,7 +73,7 @@ export function createCameraDirector({
     keyVel.set(0, 0, 0);
     camera.up.set(0, 1, 0);
     const toTarget = toVec(dest.target), toPos = toVec(dest.position);
-    const toSpan = clamp(dest.span ?? getSpan(), SPAN_MIN, SPAN_MAX);
+    const toSpan = clamp(dest.span ?? getSpan(), minSpan(), SPAN_MAX);
     if (camera.zoom !== 1) { setSpan(getSpan() / camera.zoom); camera.zoom = 1; camera.updateProjectionMatrix(); }
     remember();
 
@@ -174,7 +174,7 @@ export function createCameraDirector({
     if (moved) { stop('external'); spanGoal = getSpan(); }
     // Touch pinch still goes through OrbitControls and camera.zoom; fold it into span.
     if (camera.zoom !== 1) {
-      spanGoal = clamp(getSpan() / camera.zoom, SPAN_MIN, SPAN_MAX);
+      spanGoal = clamp(getSpan() / camera.zoom, minSpan(), SPAN_MAX);
       camera.zoom = 1;
       setSpan(spanGoal);
     }
@@ -209,7 +209,7 @@ export function createCameraDirector({
     if (e.ctrlKey) delta *= 10;
     const rect = domElement.getBoundingClientRect();
     anchor.set((e.clientX - rect.left) / rect.width * 2 - 1, -(e.clientY - rect.top) / rect.height * 2 + 1);
-    spanGoal = clamp(spanGoal * Math.pow(WHEEL_STEP, -delta * 0.01), SPAN_MIN, SPAN_MAX);
+    spanGoal = clamp(spanGoal * Math.pow(WHEEL_STEP, -delta * 0.01), minSpan(), SPAN_MAX);
     onUserMove('free-orbit');
   }, { capture: true, passive: false });
 

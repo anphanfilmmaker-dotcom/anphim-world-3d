@@ -7,8 +7,9 @@
 
 import * as T from 'three';
 import { FullScreenQuad } from './vendor/postprocessing/Pass.js';
-import { buildFloor, buildInterior, buildLot, fitRoom, FLOOR_Y } from './interior-builder.js?rev=interior_v6';
-import { buildShell, planOf, sectionOf, STUB_H } from './building-section.js?rev=section_v2';
+import { buildFloor, buildInterior, buildLot, fitRoom, FLOOR_Y } from './interior-builder.js?rev=interior_v8';
+import { buildShell, planOf, sectionOf, STUB_H } from './building-section.js?rev=section_v3';
+import { addWindowDaylight } from './interior-lighting.js';
 import { disposeObject } from './dispose-helper.js';
 
 const ROOM_LAYER = 1;
@@ -18,6 +19,9 @@ const OPEN_AT_MS = 380;   // the building starts to open this long after the cli
 const OPEN_MS = 750, CLOSE_MS = 260;   // roof coming off, and going back on
 const FLOOR_MS = 500;     // camera following a change of storey
 const ROOM_SUN = 1.5, ROOM_SKY = 1.7;
+const WORLD_UP = new T.Vector3(0, 1, 0);
+const DAY_TOP = new T.Vector3(0.87,0.91,0.94), DAY_BOTTOM = new T.Vector3(0.91,0.94,0.90);
+const NIGHT_TOP = new T.Vector3(0.08,0.12,0.20), NIGHT_BOTTOM = new T.Vector3(0.16,0.21,0.29);
 const smooth = k => k * k * (3 - 2 * k), easeOut = k => 1 - Math.pow(1 - k, 3);
 const toward = (v, goal, step) => v < goal ? Math.min(goal, v + step) : Math.max(goal, v - step);
 /** Height a building is cut at to show a storey: just under the floor above. */
@@ -27,7 +31,7 @@ const cutAt = (section, floor) => Math.min(section.floors[floor].top - 0.06, sec
 const BACKDROP_SHADER = {
   uniforms: {
     tCampus: {value: null}, uAway: {value: 0},
-    uTop: {value: new T.Vector3(0.87, 0.91, 0.94)}, uBottom: {value: new T.Vector3(0.91, 0.94, 0.90)}
+    uTop: {value: DAY_TOP}, uBottom: {value: DAY_BOTTOM}
   },
   vertexShader: `
     varying vec2 vUv;
@@ -115,10 +119,7 @@ export class CutawayAnimator {
     this.controls.mouseButtons.RIGHT = T.MOUSE.ROTATE;
 
     this.room = room;
-    const offset = view.type === 'schedule'
-      ? new T.Vector3(1.2, 2.7, 10).applyAxisAngle(new T.Vector3(0,1,0), section.rot)
-      : new T.Vector3(16, 16, 16);
-    this.frame(offset, FLY_IN_MS);
+    this.frame(this.entryOffset(), FLY_IN_MS);
     this.openAt = performance.now() + OPEN_AT_MS;
     this.onFloors?.(floors, room.floor);
     window.requestRender?.();
@@ -130,20 +131,45 @@ export class CutawayAnimator {
     return out.set(pos.x + x * Math.cos(rot) + z * Math.sin(rot), y, pos.z - x * Math.sin(rot) + z * Math.cos(rot));
   }
 
+  entryOffset() {
+    const {view, section, floors, floor} = this.room;
+    const {x0,x1,z0,z1} = floors.length ? planOf(section, floor).inner : section.box;
+    const w = x1-x0, d = z1-z0, [gx,gz] = section.gate;
+    const cameraSide = new T.Vector3((w > 1.3*d ? 0.42 : 0.85) * (Math.sign(gx) || 1), 1.19,
+      (d > 1.3*w ? 0.48 : 1) * (Math.sign(gz) || 1)).multiplyScalar(16);
+    return (view.type === 'schedule' ? new T.Vector3(0.60, 2.45, 10) : cameraSide).applyAxisAngle(WORLD_UP, section.rot);
+  }
+
   /** Flies the camera to look at the storey on screen from `offset`. */
   frame(offset, duration) {
     const {room} = this;
+    const aspect = this.getFrameAspect?.() ?? innerWidth / innerHeight;
     if (!room.floors.length) {
       const {box, pos} = room.section, calendar = room.view.type === 'schedule';
       const at = this.place((box.x0+box.x1)/2, calendar ? pos.y+1.23 : (box.y0+box.y1)/2, (box.z0+box.z1)/2+(calendar ? 0.52 : 0));
-      const span = Math.max(calendar ? 6.5 : 9, (box.x1-box.x0+box.z1-box.z0)*0.95);
+      const span = calendar ? Math.max(4.9, (box.x1-box.x0+0.30)/aspect)
+        : Math.max(9, (box.x1-box.x0+box.z1-box.z0)*0.95);
       this.tweenCameraZoom(at.clone().add(offset), at, span, duration);
       return;
     }
-    // Every storey is seen at the size of the ground floor: going up moves the camera, it does not zoom
-    const {inner} = planOf(room.section, room.floor), ground = planOf(room.section, room.floors[0]).inner;
-    const at = this.place((inner.x0 + inner.x1) / 2, room.section.floors[room.floor].y + 1.2, (inner.z0 + inner.z1) / 2);
-    const span = Math.max(9, (ground.x1 - ground.x0 + ground.z1 - ground.z0) / Math.SQRT2 * 1.3);
+    const {section, floor} = room, {y, top} = section.floors[floor];
+    const {inner, geometry, layout} = planOf(section, floor);
+    const eye = offset.clone().applyAxisAngle(WORLD_UP, -section.rot).normalize();
+    const right = new T.Vector3(eye.z, 0, -eye.x).normalize(), up = eye.cross(right);
+    const cx = (inner.x0+inner.x1)/2, cz = (inner.z0+inner.z1)/2, vertices = geometry.attributes.position;
+    let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+    for (let i = 0; i < vertices.count; i++) {
+      const x = vertices.getX(i)-cx, z = vertices.getZ(i)-cz;
+      const sx = x*right.x+z*right.z, sy = x*up.x+z*up.z;
+      xmin = Math.min(xmin,sx); xmax = Math.max(xmax,sx);
+      ymin = Math.min(ymin,sy); ymax = Math.max(ymax,sy);
+    }
+    ymax += Math.min(top-y, 2.5)*up.y;
+    const side = (xmin+xmax)/2;
+    const lift = up.y > 0.1 ? T.MathUtils.clamp((ymin+ymax)/(2*up.y),0.45,1.4) : 0.8;
+    const at = this.place(cx+side*right.x, y+lift, cz+side*right.z);
+    const span = Math.max(3.9, (layout ? 0.84 : 1) *
+      Math.max((xmax-xmin+0.36)/aspect, (ymax-ymin+0.28)/0.80));
     this.tweenCameraZoom(at.clone().add(offset), at, span, duration);
   }
 
@@ -182,9 +208,10 @@ export class CutawayAnimator {
       const house = this.currentInterior = new T.Group();
       house.position.set(section.pos.x, 0, section.pos.z);
       house.rotation.y = section.rot;
-      const ground = buildFloor(plan.geometry.clone(), view.type);
+      const ground = buildFloor(plan.geometry.clone(), view.type, !!plan.layout);
       ground.position.y = level + 0.03;
       house.add(ground);
+      house.userData.daylight = addWindowDaylight(ground, this.shell.windows, section, floor, this.sunLight);
       const clearance = section.floors[floor].top - level;
       if (plan.layout || plan.rect) {
         const fit = plan.layout ? {hx:0,hz:0,turn:0,layout:plan.layout,nextLayout:section.floors[floor+1]?.layout} : fitRoom(plan.rect, section.gate);
@@ -194,9 +221,23 @@ export class CutawayAnimator {
         house.add(things);
         house.userData.update = things.userData.update;
       }
+      const points = plan.layout?.fixtures.filter(([kind]) => kind !== 'plant' && kind !== 'ownerReturn') || [];
+      const main = points[0], far = main && points.find(([, , a,b,c,d]) =>
+        Math.hypot((a+c-main[2]-main[4])/2,(b+d-main[3]-main[5])/2) > 5.5);
+      for (const [, , a,b,c,d] of [main,far].filter(Boolean)) {
+        const lamp = new T.PointLight(0xffd9aa,0,8);
+        lamp.position.set((a+c)/2,level+Math.min(clearance-0.15,2.38),(b+d)/2);
+        lamp.userData.nightIntensity = main[0] === 'ownerDesk' ? 15 : 42;
+        house.add(lamp);
+      }
     }
     // The house is drawn in its own pass, on top of the backdrop
-    this.currentInterior.traverse(o => o.layers.set(ROOM_LAYER));
+    const roomLights = [];
+    this.currentInterior.traverse(o => {
+      o.layers.set(ROOM_LAYER);
+      if (o.isLight && o.userData.nightIntensity) roomLights.push([o,o.intensity]);
+    });
+    this.currentInterior.userData.roomLights = roomLights;
     this.scene.add(this.currentInterior);
     this.pose(performance.now());
   }
@@ -369,7 +410,8 @@ export class CutawayAnimator {
       const k = 1 - Math.exp(-dt / 110);
       this.level += (section.floors[floor].y - this.level) * (dt ? k : 1);
       this.ceiling += (cutAt(section, floor) - this.ceiling) * (dt ? k : 1);
-      planes.stub.constant = this.roof + (this.level + STUB_H - this.roof) * open;
+      const stub = section.floors[floor].layout ? 0.62 : STUB_H;
+      planes.stub.constant = this.roof + (this.level + stub - this.roof) * open;
       planes.cut.constant = this.roof + (this.ceiling - this.roof) * open;
 
       // Walls stay up to the cut only on the two far sides of the storey, also while the camera is rotated
@@ -408,8 +450,11 @@ export class CutawayAnimator {
       renderer.copyFramebufferToTexture(this.campusTexture);
     }
     const u = this.backdrop.material.uniforms;
+    const night = smooth(this.dayNight?.amount ?? 0);
     u.tCampus.value = this.campusTexture;
     u.uAway.value = smooth(this.fade);
+    u.uTop.value.lerpVectors(DAY_TOP,NIGHT_TOP,night);
+    u.uBottom.value.lerpVectors(DAY_BOTTOM,NIGHT_BOTTOM,night);
     this.backdrop.render(renderer);
 
     if (this.staged) {
@@ -418,14 +463,15 @@ export class CutawayAnimator {
       renderer.autoClear = false;
       scene.background = scene.fog = null;
       camera.layers.set(ROOM_LAYER);
-      this.dayNight?.roomLight(true);
-      if (this.sunLight) this.sunLight.intensity = ROOM_SUN;
-      if (this.hemiLight) this.hemiLight.intensity = ROOM_SKY;
+      if (this.sunLight) this.sunLight.intensity = T.MathUtils.lerp(ROOM_SUN,0.20,night);
+      if (this.hemiLight) this.hemiLight.intensity = T.MathUtils.lerp(ROOM_SKY,0.64,night);
+      const {daylight, roomLights} = this.currentInterior?.userData ?? {};
+      if (daylight) daylight.emissiveIntensity = (1-night)*0.88;
+      for (const [lamp,day] of roomLights || []) lamp.intensity = T.MathUtils.lerp(day,lamp.userData.nightIntensity,night);
       renderer.clearDepth();
       renderer.render(scene, camera);
       if (this.sunLight) this.sunLight.intensity = sun;
       if (this.hemiLight) this.hemiLight.intensity = sky;
-      this.dayNight?.roomLight(false);
       camera.layers.mask = mask;
       scene.background = background;
       scene.fog = fog;

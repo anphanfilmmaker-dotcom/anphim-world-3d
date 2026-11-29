@@ -104,7 +104,7 @@ export function createArchitecture(P) {
   }
 
   function windows(g, w, h, d, x, y, z, rows = 2, cols = 4) {
-    box(g, w, h, d, x, y, z, M.glass);
+    box(g, w, h, d, x, y, z, M.glass).userData.windowPane = {alongX: w >= d, rows, cols};
     for (let i = 0; i <= cols; i++) box(g, 0.07, h + 0.1, d + 0.04, x - w / 2 + i * w / cols, y - 0.04, z, M.cream);
     for (let i = 1; i < rows; i++) box(g, w + 0.06, 0.065, d + 0.05, x, y + i * h / rows, z, M.cream);
   }
@@ -202,7 +202,7 @@ export function createArchitecture(P) {
     if (!isSide) {
       // Mặt trước / sau (Front / Back): w theo trục X, h theo trục Y
       // 1. Tấm kính teal thanh mảnh phẳng chuẩn ở cao độ từ bottomY tới topY
-      box(g, w, h, 0.06, x, bottomY, z, glassMat);
+      box(g, w, h, 0.06, x, bottomY, z, glassMat).userData.windowPane = {alongX:true, rows, cols};
 
       // 2. Nan chia ô cửa sổ (mullions) viền nổi chia khung thanh thoát
       for (let c = 1; c < cols; c++) {
@@ -218,7 +218,7 @@ export function createArchitecture(P) {
     } else {
       // Mặt bên hông (Side facade): thickness theo trục X, h theo trục Y, w theo trục Z
       // 1. Tấm kính teal thanh mảnh phẳng chuẩn
-      box(g, 0.06, h, w, x, bottomY, z, glassMat);
+      box(g, 0.06, h, w, x, bottomY, z, glassMat).userData.windowPane = {alongX:false, rows, cols};
 
       // 2. Nan chia ô cửa sổ
       for (let c = 1; c < cols; c++) {
@@ -1049,6 +1049,7 @@ export function createArchitecture(P) {
     geo.translate(0, 0, -7.8);
     const tower = new T.Mesh(geo, M.glass);
     tower.castShadow = tower.receiveShadow = true;
+    tower.userData.glazedShell = true;
     g.add(tower);
 
     // Structural perimeter trusses & columns
