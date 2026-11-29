@@ -7,7 +7,7 @@
 
 import * as T from 'three';
 import { FullScreenQuad } from './vendor/postprocessing/Pass.js';
-import { buildFloor, buildInterior, buildLot, fitRoom, footprintOf, roomPlan, FLOOR_Y } from './interior-builder.js?rev=interior_v4';
+import { buildFloor, buildInterior, buildLot, fitRoom, footprintOf, roomPlan, FLOOR_Y } from './interior-builder.js?rev=interior_v5';
 import { buildShell, planOf, sectionOf, STUB_H } from './building-section.js?rev=section_v1';
 import { disposeObject } from './dispose-helper.js';
 
@@ -68,7 +68,7 @@ export class CutawayAnimator {
     this.openAt = null;          // when the building opens into the room that `this.room` asks for
     this.hiddenHost = [];
     this.lastNow = null;
-    this.onFloors = null;        // called with (count, current) when the storeys on offer change
+    this.onFloors = null;        // called with (indices, current) when the storeys on offer change
 
     this.sunLight = null;
     this.hemiLight = null;
@@ -85,10 +85,6 @@ export class CutawayAnimator {
   }
 
   /** Storeys of the open building that can be looked at. */
-  get floors() {
-    return this.room?.plan ? 1 : this.room?.section.floors.length || 1;
-  }
-
   inspect(buildingId, targetPos, bInfo = {}) {
     const host = this.buildingObjects.get(bInfo.hostId || buildingId);
     if (!host) return;
@@ -108,8 +104,9 @@ export class CutawayAnimator {
     this.unstage();
     const section = sectionOf(host);
     const view = bInfo.view || {type: null, id: buildingId, title: bInfo.name, connected: false, agents: []};
-    const room = {host, hostId: bInfo.hostId || buildingId, view, section, floor: 0, pos: [targetPos[0] || 0, (targetPos[1] || 0) + 0.02, targetPos[2] || 0], plan: null};
-    if (!planOf(section, 0)) {
+    const floors = section.floors.flatMap((_, i) => planOf(section, i) ? [i] : []);
+    const room = {host, hostId: bInfo.hostId || buildingId, view, section, floors, floor: floors[0] ?? 0, pos: [targetPos[0] || 0, (targetPos[1] || 0) + 0.02, targetPos[2] || 0], plan: null};
+    if (!floors.length) {
       // Nothing to stand in (a signboard): a room of its own, in the outline of the building
       host.userData.roomOutline ??= footprintOf(host);
       room.plan = roomPlan(host.userData.roomOutline, bInfo.width, bInfo.depth);
@@ -124,7 +121,7 @@ export class CutawayAnimator {
     this.room = room;
     this.frame(new T.Vector3(16, 16, 16), FLY_IN_MS);
     this.openAt = performance.now() + OPEN_AT_MS;
-    this.onFloors?.(this.floors, 0);
+    this.onFloors?.(floors, room.floor);
     window.requestRender?.();
   }
 
@@ -143,7 +140,7 @@ export class CutawayAnimator {
       return;
     }
     // Every storey is seen at the size of the ground floor: going up moves the camera, it does not zoom
-    const {inner} = planOf(room.section, room.floor), ground = planOf(room.section, 0).inner;
+    const {inner} = planOf(room.section, room.floor), ground = planOf(room.section, room.floors[0]).inner;
     const at = this.place((inner.x0 + inner.x1) / 2, room.section.floors[room.floor].y + 1.2, (inner.z0 + inner.z1) / 2);
     const span = Math.max(9, (ground.x1 - ground.x0 + ground.z1 - ground.z0) / Math.SQRT2 * 1.3);
     this.tweenCameraZoom(at.clone().add(offset), at, span, duration);
@@ -152,11 +149,11 @@ export class CutawayAnimator {
   /** Shows another storey of the open building. */
   setFloor(floor) {
     const {room} = this;
-    if (!room || room.plan || floor === room.floor || !planOf(room.section, floor)) return;
+    if (!room?.floors.includes(floor) || floor === room.floor) return;
     room.floor = floor;
     this.buildInterior(room.view);
     this.frame(this.camera.position.clone().sub(this.controls.target), FLOOR_MS);
-    this.onFloors?.(this.floors, floor);
+    this.onFloors?.(room.floors, floor);
     window.requestRender?.();
   }
 
@@ -172,17 +169,16 @@ export class CutawayAnimator {
       this.currentInterior.position.set(...room.pos);
     } else {
       const {section, floor} = room, plan = planOf(section, floor);
-      const fit = fitRoom(plan.rect, section.gate, floor && fitRoom(planOf(section, 0).rect, section.gate).scale);
+      const fit = fitRoom(plan.rect, section.gate);
       const level = section.floors[floor].y;
       const house = this.currentInterior = new T.Group();
       house.position.set(section.pos.x, 0, section.pos.z);
       house.rotation.y = section.rot;
       const ground = buildFloor(plan.geometry, view.type);
       ground.position.y = level + 0.03;
-      const things = buildInterior(view, {hx: fit.hx, hz: fit.hz, doorX: fit.doorX, floor});
-      things.position.set(plan.rect.cx, level + 0.04 - FLOOR_Y * fit.scale, plan.rect.cz);
+      const things = buildInterior(view, {...fit, floor, clearance: section.floors[floor].top - level});
+      things.position.set(plan.rect.cx, level + 0.04 - FLOOR_Y, plan.rect.cz);
       things.rotation.y = fit.turn;
-      things.scale.setScalar(fit.scale);
       house.add(ground, things);
       house.userData.update = things.userData.update;
     }
@@ -218,8 +214,8 @@ export class CutawayAnimator {
       this.shell = buildShell(room.host, ROOM_LAYER);
       this.scene.add(this.shell.group);
       this.roof = box.y1 + 0.1;
-      this.level = section.floors[0].y;
-      this.ceiling = cutAt(section, 0);
+      this.level = section.floors[room.floor].y;
+      this.ceiling = cutAt(section, room.floor);
     }
     const radius = room.plan ? room.plan.span * 0.62 : Math.hypot(box.x1 - box.x0, box.z1 - box.z0) / 2 + 5;
     this.lot = buildLot(radius, room.plan ? [0, radius / 2] : section.gate, room.hostId);
@@ -267,7 +263,7 @@ export class CutawayAnimator {
     if (this.staged) this.closing = this.room;
     this.room = null;
     this.openAt = null;
-    this.onFloors?.(1, 0);
+    this.onFloors?.([], 0);
     window.requestRender?.();
 
     // Restore free campus navigation controls

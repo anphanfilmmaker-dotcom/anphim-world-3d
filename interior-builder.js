@@ -86,18 +86,14 @@ export function roomPlan(footprint, width = MIN_W, depth = MIN_D) {
 
 /**
  * Fits the furniture layouts onto a free floor rectangle {cx, cz, hx, hz} of a real building: the layout's
- * front (+z) is turned to the side the gate is on, and where the floor is smaller than the layouts need,
- * furniture and people are drawn smaller so they keep their proportion to the building.
- * `size` sets that scale instead (the storeys above use the scale of the ground floor).
- * Returns {hx, hz, doorX: in layout metres, scale, turn: rotation of the layout on the floor}.
+ * front (+z) is turned to the side the gate is on. All dimensions remain in metres.
  */
-export function fitRoom(rect, gate, size = 0) {
+export function fitRoom(rect, gate) {
   const dx = gate[0] - rect.cx, dz = gate[1] - rect.cz;
   const side = Math.abs(dz) / rect.hz >= Math.abs(dx) / rect.hx ? (dz >= 0 ? 0 : 2) : (dx >= 0 ? 1 : 3);
   const turn = side * Math.PI / 2;
   const [hx, hz] = side % 2 ? [rect.hz, rect.hx] : [rect.hx, rect.hz];
-  const scale = size || Math.max(0.22, Math.min(1, hx / WORK_HX, hz / WORK_HZ));
-  return {hx: hx / scale, hz: hz / scale, scale, turn, doorX: (dx * Math.cos(turn) - dz * Math.sin(turn)) / scale};
+  return {hx, hz, turn, doorX: dx * Math.cos(turn) - dz * Math.sin(turn)};
 }
 
 /** The floor of a storey (geometry from building-section planOf), tiled in the colour of the building type. */
@@ -648,14 +644,20 @@ export function buildInterior(view, plan = roomPlan()) {
     }
   };
 
-  /** A storey above the ground floor: desks standing ready. What the building does is shown downstairs. */
-  function upstairs() {
-    const cols = Math.max(1, Math.min(4, Math.floor((2 * hx - 1.2) / 2.6))), rows = Math.max(1, Math.min(2, Math.floor((2 * hz - 2.2) / 2.8)));
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) desk((c - (cols - 1) / 2) * 2.6, B + 1.3 + r * 2.8, 0);
-    plant(L + 0.7, F - 0.7); plant(R - 0.7, F - 0.7);
+  function compact() {
+    if (!view.type) return;
+    if ((plan.clearance ?? Infinity) >= 1.8 && hx >= 1.1 && hz >= 1.25 && view.type !== 'documents') {
+      const agent = !plan.floor && view.connected && view.agents?.[0];
+      if (agent) agentAt(agent, 0, B + 0.65, 0);
+      else desk(0, B + 0.65, 0);
+    } else if (hx >= 0.48 && hz >= 0.35) {
+      box(group(0, B + 0.35), 0.8, 0.85, 0.4, M.cabinet, 0, 0.425, 0);
+    }
   }
 
-  if (plan.floor > 0) upstairs(); else if (rooms[view.type]) rooms[view.type](); else empty();
+  if (plan.floor > 0 || hx < WORK_HX || hz < WORK_HZ || (plan.clearance ?? Infinity) < 2.6) compact();
+  else if (rooms[view.type]) rooms[view.type]();
+  else empty();
   // A deep building leaves room in front of the work area: a waiting corner by the door
   if (rooms[view.type] && !plan.floor && F > 6.2) {
     const lounge = group(R - 2.2, F - 1.6, 0);
