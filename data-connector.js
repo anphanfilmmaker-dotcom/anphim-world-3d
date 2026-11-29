@@ -489,8 +489,10 @@ export class DataConnector {
     const infra = new Set(Object.values(SYSTEM_TYPES).map(id => `bld:facility:${id}`));
     const links = new Map();
     for (const e of this.systemGraph?.edges || []) {
-      // Between two systems the edge runs from the one that hosts to the one that is hosted; any other building on an edge uses the system
-      const other = e.source === buildingId ? e.target : e.target === buildingId && !infra.has(e.source) ? e.source : null;
+      // A "Host ..." edge between two systems runs from the one that hosts to the one that is hosted; any other
+      // two-way edge (a sync, a webhook) links both, and any other building on an edge uses the system
+      const hosting = infra.has(e.source) && /^host\b/i.test(e.label || '') || !e.bidirectional;
+      const other = e.source === buildingId ? e.target : e.target === buildingId && (!infra.has(e.source) || !hosting) ? e.source : null;
       if (other && !links.has(other)) links.set(other, {id: other, label: e.label || ''});
     }
     return [...links.values()];
