@@ -4,9 +4,9 @@
  * and the storey being drawn; every object here comes from the view of dataConnector.getBuildingView().
  * Nothing carries text: a clicked object only names the panel row it stands for (userData.focus).
  *
- * Everything is life size, in metres, on the real floor of the real building. The layout frame has the
- * storey's largest free rectangle at its centre (plan.hx, plan.hz); the other rooms of the storey (a wing,
- * a tower base) come from plan.storey.areas and are furnished as zones of their own.
+ * Everything is life size, in metres, on the real floor of the real building. The rooms, what each is for and
+ * the stair are the floor plan An approved (floor-plans.js, plan.approved); each room is furnished in its free
+ * rectangles, so nothing stands on the stair. Without an approved plan the measured rooms are used.
  */
 export function facilityRooms(k) {
   const {T, view, plan, g, M, mat, glow, box, cyl, group, anim, desk, agentAt, sheet, plant, FLOOR_Y} = k;
@@ -15,19 +15,28 @@ export function facilityRooms(k) {
     rack: mat(0x2b3440, {roughness: 0.45, metalness: 0.3}), face: mat(0x11161d, {roughness: 0.35}), frame: mat(0x6b7785, {roughness: 0.5, metalness: 0.4}),
     board: mat(0xb9a17c, {roughness: 0.8}), full: mat(0x7a5230, {roughness: 0.75}), bare: mat(0xe9e1d2, {roughness: 0.9, transparent: true, opacity: 0.45}),
     glass: mat(0xbfe6f2, {roughness: 0.1, transparent: true, opacity: 0.3}), vault: mat(0x59626e, {roughness: 0.4, metalness: 0.6}), dim: mat(0x3a424d, {roughness: 0.8}),
-    robot: mat(0xf2f4f7, {roughness: 0.4, metalness: 0.2}), joint: mat(0xf7941d, {roughness: 0.5})
+    robot: mat(0xf2f4f7, {roughness: 0.4, metalness: 0.2}), joint: mat(0xf7941d, {roughness: 0.5}), step: mat(0xcfc6b6, {roughness: 0.85})
   };
 
 
   // ---- zones: the rooms of this storey, in layout coordinates ----
   const zone = (x, z, hx, hz) => ({x, z, hx, hz});
-  const main = zone(0, 0, plan.hx, plan.hz);
+  let main = zone(0, 0, plan.hx, plan.hz);
   const rect = plan.storey?.rect, turn = plan.turn || 0, cos = Math.cos(turn), sin = Math.sin(turn);
   const odd = Math.round(turn / (Math.PI / 2)) % 2 !== 0;
   const point = (px, pz) => [(px - rect.cx) * cos - (pz - rect.cz) * sin, (px - rect.cx) * sin + (pz - rect.cz) * cos];
   const toZone = a => zone(...point(a.cx, a.cz), odd ? a.hz : a.hx, odd ? a.hx : a.hz);
   const holds = (a, b) => Math.abs(b.x - a.x) < a.hx + 0.3 && Math.abs(b.z - a.z) < a.hz + 0.3;
-  const others = rect ? (plan.storey.areas || []).map(toZone).filter(z => !holds(z, main)) : [];
+  const fromBox = ([x0, x1, z0, z1]) => toZone({cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2});
+  const approved = rect && plan.approved;
+  const measured = rect ? (plan.storey.areas || []).map(toZone).filter(z => !holds(z, main)) : [];
+  /** The rooms of this storey: {use, zones, outline}; use is room, storage (no workplace) or equipment (machines only). */
+  const rooms = approved ? approved.rooms.map(r => ({use: r.use, zones: r.zones.map(fromBox), outline: fromBox(r.box)}))
+    : [{use: 'room', zones: [main, ...measured]}];
+  if (approved) main = rooms[0].zones[0];
+  const others = rooms.flatMap(r => r.zones).filter(z => z !== main);
+  /** Zone j of room i. */
+  const Z = (i, j = 0) => rooms[i]?.zones[j];
   const above = rect && plan.top ? plan.top.map(toZone) : [];
   /** True for the part of the building that goes all the way up; a wing stops below the top storey. */
   const stacked = z => !above.length || above.some(u => holds(z, u) || holds(u, z));
@@ -95,7 +104,7 @@ export function facilityRooms(k) {
   }
 
   /** One cabinet per building that relies on this system; clicking it opens that building's row in the panel. */
-  const serving = (f, list, o) => rows(f, list, (s, x, z, rot) => rack(x, z, rot, view.system.key, {section: 'serve', id: s.id}), o);
+  const serving = (f, list, o = {}) => rows(f, list, (s, x, z, rot) => rack(x, z, rot, view.system.key, {section: 'serve', id: s.id}, o.w, o.h, o.d), o);
   /** Cabinets that stand for the system itself. */
   const machines = (f, n, o) => rows(f, Array.from({length: n}), (_, x, z, rot) => rack(x, z, rot, view.system.key, {section: 'kpi'}), o);
 
@@ -149,6 +158,22 @@ export function facilityRooms(k) {
     box(o, 1.0, 0.8, 0.5, M.woodDark, 0, 0.4, 0);
     missions.slice(0, 6).forEach((m, i) => sheet(o, -0.3 + (i % 3) * 0.3, 0.82 + Math.floor(i / 3) * 0.03, i < 3 ? -0.03 : 0.05, M.paper, {section: 'mission', id: m.id}));
   }
+  /**
+   * The approved stair: a flight from its foot to its head up to the next storey, or, on the top storey,
+   * a rail round the opening it comes up through.
+   */
+  function stair(st) {
+    const [fx, fz] = point(...st.from), [tx, tz] = point(...st.to), len = Math.hypot(tx - fx, tz - fz);
+    const o = group(fx, fz, Math.atan2(tx - fx, tz - fz)), w = st.width - 0.1, n = st.steps;
+    if (floor < floors - 1) {
+      for (let i = 0; i < n; i++) { const h = (i + 1) * H / n; box(o, w, h, len / n, S.step, 0, h / 2, (i + 0.5) * len / n); }
+      return;
+    }
+    for (const sx of [-w / 2, w / 2]) box(o, 0.04, 0.04, len, S.frame, sx, 1.0, len / 2);
+    box(o, w, 0.04, 0.04, S.frame, 0, 1.0, len);
+    for (const [sx, sz] of [[-w / 2, 0], [w / 2, 0], [-w / 2, len], [w / 2, len]]) box(o, 0.05, 1.0, 0.05, S.frame, sx, 0.5, sz);
+  }
+
   /** Which side of the gate has more wall left: -1 or 1. */
   const roomy = f => f.door > 0 ? -1 : 1;
 
@@ -208,7 +233,7 @@ export function facilityRooms(k) {
   }
 
 
-  return {
+  const build = {
     // Main block: one shelf per client with the projects still running, the garage door is where folders come in.
     // Upper block: the finished projects. Low wing: the lookup desk.
     drive() {
@@ -219,7 +244,7 @@ export function facilityRooms(k) {
       shelves(f, groups, 1.7);
       const bench = group(...f.at(f.door + roomy(f) * 1.5, 0.6), f.in);
       box(bench, 1.4, 0.7, 0.6, M.woodDark, 0, 0.35, 0);
-      const w = others[0] ? frame(others[0]) : null;
+      const w = rooms[1] ? frame(Z(1)) : others[0] ? frame(others[0]) : null;
       const [x, z] = w ? w.back(0, 1.0) : f.at(-roomy(f) * (f.hu - 1.1), 1.0), rot = w ? w.out : f.side(-roomy(f));
       if (view.agents.length) agentAt(view.agents[0], x, z, rot, [], 0);
       else desk(x, z, rot, {on: false, focus: {section: 'projects'}});
@@ -265,44 +290,46 @@ export function facilityRooms(k) {
     },
 
     // Lobby with the agent in charge and the backup machines; the cabinets upstairs are the buildings that read from the database.
+    // The upper storeys are low machine floors (low cabinets, nobody goes in): one cabinet per building that reads
+    // from the database. Ground: the operations lobby with the agent in charge, and the backup machine store.
     database() {
-      const f = frame(main), s = roomy(f);
+      const f = frame(main), low = {w: 0.7, h: 1.1, d: 0.75, pitch: 0.95, gap: 1.6};
       if (floor) {
         const n = Math.max(1, floors - 1), per = Math.ceil(view.serves.length / n);
-        return serving(f, view.serves.slice((floor - 1) * per, floor * per), {pitch: 1.3});
+        return serving(f, view.serves.slice((floor - 1) * per, floor * per), low);
       }
-      const counter = group(...f.at(f.door + s * 1.9, 1.5), f.in);
-      box(counter, 2.0, 1.0, 0.6, M.white, 0, 0.5, 0);
-      box(counter, 2.14, 0.05, 0.7, S.frame, 0, 1.03, 0);
       const key = view.backupOk == null ? null : view.backupOk ? 'online' : 'slow';
-      for (const i of [0, 1]) rack(...f.back(-s * (f.hu - 0.6 - i * 0.9), 0.6), f.out, key, {section: 'backup'}, 0.8, 1.6, 0.8);
-      view.agents.slice(0, Math.max(1, Math.floor((2 * f.hu - 2.6) / 2.3))).forEach((a, i) => agentAt(a, ...f.back(s * (f.hu - 1.2 - i * 2.3), 0.75), f.out, [], i));
-      if (floors === 1) serving(f, view.serves, {from: 2.4, clear: 1.6});
-      stand(f, view.missions, f.door - s * 1.3);
+      const store = rooms[1] ? frame(Z(1)) : f;
+      rows(store, [0, 1, 2, 3], (_, x, z, rot) => rack(x, z, rot, key, {section: 'backup'}, low.w, low.h, low.d), low);
+      const hall = Z(0, 1) ? frame(Z(0, 1)) : f;
+      view.agents.slice(0, 1).forEach((a, i) => agentAt(a, ...hall.back(0, 0.75), hall.out, [], i));
+      stand(f, view.missions, f.door);
     },
 
     // Columned hall with a cabinet per building Oracle carries; upstairs the two services it hosts, side by side.
     oracle() {
-      const f = frame(main), [a, b] = view.services;
-      if (floor || floors === 1) {
-        const wall = box(g, 0.05, Math.min(1.6, H - 0.3), f.hv * (floors === 1 ? 0.8 : 1.2), S.glass, ...(([x, z]) => [x, FLOOR_Y + Math.min(1.6, H - 0.3) / 2, z])(f.back(0, f.hv * (floors === 1 ? 0.4 : 0.6) + 0.1)));
-        wall.rotation.y = f.out;
-        service(a, half(f, -1));
-        service(b, half(f, 1));
+      const [a, b] = view.services;
+      if (floor) {
+        service(a, frame(Z(0)));
+        service(b, frame(rooms[1] ? Z(1) : main));
+        return;
       }
-      if (!floor) {
-        const h = Math.min(3.2, H - 0.1);
+      // The hall either side of the stair: a row of columns by the front, the connection cabinets at the back
+      const sides = [Z(0, 0), Z(0, 1)].filter(Boolean).map(z => frame(z)), h = Math.min(3.2, H - 0.1);
+      const per = Math.ceil(view.serves.length / sides.length);
+      sides.forEach((f, i) => {
         for (let u = -f.hu + 1; u <= f.hu - 0.9; u += 2.2) cyl(g, 0.2, h, M.white, f.at(u, 1.6)[0], FLOOR_Y + h / 2, f.at(u, 1.6)[1], 14);
-        serving(f, view.serves, {pitch: 1.4, from: floors === 1 ? 2.4 : 0, clear: 2.4});
-      }
+        serving(f, view.serves.slice(i * per, (i + 1) * per), {pitch: 1.4, clear: 2.4});
+      });
     },
 
     // The wing: Drive machines on its first storey, Gmail on its second. The main block: Google's own machines,
     // with a cabinet by the gate for each building it serves.
     google() {
       const [drive, gmail] = view.services, all = [main, ...others];
-      const wing = all.find(z => !stacked(z)), block = all.find(z => z !== wing) || main, f = frame(block);
+      const wing = approved ? Z(1) : all.find(z => !stacked(z)), block = approved ? Z(0) : all.find(z => z !== wing) || main, f = frame(block);
       if (wing) service(floor ? gmail : drive, frame(wing), floor ? 'mail' : 'store');
+      if (Z(0, 1)) machines(frame(Z(0, 1)), 2, {clear: 0.6});
       else if (floors === 1) { service(drive, half(f, -1), 'store'); service(gmail, half(f, 1), 'mail'); return serving(f, view.serves, {from: 2.2, clear: 1.2}); }
       const here = floor ? [] : view.serves;
       rows(f, [...here, ...Array.from({length: 6})], (s, x, z, rot) => rack(x, z, rot, view.system.key, s ? {section: 'serve', id: s.id} : {section: 'kpi'}), {clear: 1.0});
@@ -331,8 +358,8 @@ export function facilityRooms(k) {
 
     // No data source: the vault is shut, the shelves are bare, nothing glows and nobody is here.
     reserve() {
-      const f = frame(main), r = Math.min(1.2, (H - 0.5) / 2), y = r + 0.25;
-      const door = group(...f.at(f.door, 0.12), f.in, {section: 'vault'});
+      const f = frame(main), r = Math.min(1.2, (H - 0.5) / 2), y = r + 0.25, wall = rooms[0].outline ? frame(rooms[0].outline) : f;
+      const door = group(...wall.at(wall.door, 0.12), wall.in, {section: 'vault'});
       const disc = (rad, d, m, z) => { const c = cyl(door, rad, d, m, 0, y, z, 32); c.rotation.x = Math.PI / 2; return c; };
       disc(r + 0.2, 0.14, S.dim, -0.02);
       disc(r, 0.26, S.vault, 0.1);
@@ -349,4 +376,9 @@ export function facilityRooms(k) {
       bare(...f.back(0, 0.35), f.out, wide);
     }
   };
+  // Every storey also gets its approved stair
+  return Object.fromEntries(Object.entries(build).map(([type, make]) => [type, () => {
+    make();
+    if (approved?.stair) stair(approved.stair);
+  }]));
 }

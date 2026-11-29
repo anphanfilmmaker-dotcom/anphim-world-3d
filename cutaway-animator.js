@@ -9,6 +9,7 @@ import * as T from 'three';
 import { FullScreenQuad } from './vendor/postprocessing/Pass.js';
 import { buildFloor, buildInterior, buildLot, fitRoom, FLOOR_Y } from './interior-builder.js?rev=interior_v6';
 import { buildShell, planOf, sectionOf, STUB_H } from './building-section.js?rev=section_v2';
+import { approveSection } from './floor-plans.js';
 import { disposeObject } from './dispose-helper.js';
 
 const ROOM_LAYER = 1;
@@ -102,7 +103,7 @@ export class CutawayAnimator {
 
     // Coming from another room, that room goes at once; the building is measured as it stands on the campus
     this.unstage();
-    const section = sectionOf(host);
+    const section = approveSection(sectionOf(host), buildingId);
     const view = bInfo.view || {type: null, id: buildingId, title: bInfo.name, connected: false, agents: []};
     const floors = view.type === 'schedule' ? [] : section.floors.flatMap((_, i) => planOf(section, i) ? [i] : []);
     const room = {host, hostId: bInfo.hostId || buildingId, view, section, floors, floor: floors[0] ?? 0,
@@ -188,9 +189,10 @@ export class CutawayAnimator {
       const clearance = section.floors[floor].top - level;
       if (plan.layout || plan.rect) {
         const fit = plan.layout ? {hx:0,hz:0,turn:0,layout:plan.layout,nextLayout:section.floors[floor+1]?.layout} : fitRoom(plan.rect, section.gate);
-        // Measured storeys (the seven facility buildings among them) get the storey's position among those on offer, its rooms and its height
+        // Measured storeys (the seven facility buildings among them) get the storey's position among those on offer,
+        // its rooms, its height and its approved plan
         const measured = plan.layout ? {floor} : {floor: room.floors.indexOf(floor), floors: room.floors.length, storey: plan,
-          height: clearance, gate: section.gate, top: planOf(section, room.floors.at(-1)).areas};
+          height: clearance, gate: section.gate, top: planOf(section, room.floors.at(-1)).areas, approved: section.approved?.[floor]};
         const things = buildInterior(view, {...fit, ...measured, clearance});
         things.position.set(plan.rect?.cx ?? 0, level + 0.04 - FLOOR_Y, plan.rect?.cz ?? 0);
         things.rotation.y = fit.turn;
