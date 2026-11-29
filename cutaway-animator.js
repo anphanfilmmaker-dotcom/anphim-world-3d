@@ -21,7 +21,6 @@ const OPEN_MS = 750, CLOSE_MS = 260;   // roof coming off, and going back on
 const FLOOR_MS = 500;     // camera following a change of storey
 const ROOM_SUN = 1.5, ROOM_SKY = 1.7;
 const WORLD_UP = new T.Vector3(0, 1, 0);
-const SLAB_CUT = 0.5;
 const DAY_TOP = new T.Vector3(0.87,0.91,0.94), DAY_BOTTOM = new T.Vector3(0.91,0.94,0.90);
 const NIGHT_TOP = new T.Vector3(0.08,0.12,0.20), NIGHT_BOTTOM = new T.Vector3(0.16,0.21,0.29);
 const smooth = k => k * k * (3 - 2 * k), easeOut = k => 1 - Math.pow(1 - k, 3);
@@ -213,11 +212,11 @@ export class CutawayAnimator {
       house.rotation.y = section.rot;
       const prev = room.floors[room.floors.indexOf(floor) - 1];
       const holes = floorHoles(section.approved?.[floor], prev != null);
-      // The building's own slab is cut open there too, from under it up to this floor
+      // The building's own slab, and anything over the flight below, is cut open there too
       const frame = new T.Matrix4().compose(new T.Vector3(section.pos.x, 0, section.pos.z),
         new T.Quaternion().setFromAxisAngle(WORLD_UP, section.rot), new T.Vector3(1, 1, 1));
-      const y0 = prev != null ? Math.max(section.floors[prev].y + 2.2, Math.min(section.floors[prev].top, level) - SLAB_CUT) : level;
-      this.shell.setHoles(holes.map(([x0, x1, z0, z1]) => ({matrix: frame, x0, x1, z0, z1, y0, y1: level + 0.065})));
+      const y0 = prev != null ? section.floors[prev].y + 0.05 : level;
+      this.shell.setHoles(holes.map(([x0, x1, z0, z1]) => ({matrix: frame, x0: x0 + 0.02, x1: x1 - 0.02, z0: z0 + 0.02, z1: z1 - 0.02, y0, y1: level + 0.065})));
       const ground = buildFloor(holedFloor(plan.geometry, holes), view.type, !!plan.layout);
       ground.position.y = level + 0.07;   // above the shell's own slab, which can stand a few cm over the storey level
       house.add(ground);
