@@ -71,7 +71,7 @@ export function approveSection(section, id) {
   });
   section.floors = floors;
   section.plans = [];
-  section.approved = plans;
+  section.approved = plans.map((p, i) => ({...p, doors: DOORS[id]?.[i] || [], void: VOIDS[id]?.[i] || []}));
   return section;
 }
 
