@@ -1,6 +1,6 @@
 import {createModularRoadSystem} from './modular-roads.js?rev=14';
 import {createHQGardens} from './hq-gardens.js?rev=63';
-import {createGamePostProcessing} from './game-postprocessing.js?rev=1';
+import {createGamePostProcessing} from './game-postprocessing.js?rev=2';
 import {createCampusEditor} from './campus-editor.js?rev=129';
 import {createLandscapePolish} from './landscape-polish.js?rev=119';
 import {createCampusGreenery} from './campus-greenery.js?rev=13';
