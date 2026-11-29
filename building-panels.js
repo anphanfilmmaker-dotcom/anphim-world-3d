@@ -143,6 +143,7 @@ export class BuildingPanels {
     for (const el of [this.left, this.right]) {
       el.addEventListener('click', e => this.onClick(e));
       el.addEventListener('change', e => this.onChange(e));
+      el.addEventListener('input', e => this.onInput(e));
     }
     this.setOpen(false);
   }
@@ -189,6 +190,7 @@ export class BuildingPanels {
         ${room.missing || !v.connected || (room.key === 'marketing' && !v.posts) ? `<small>${esc(room.missing || 'Chưa kết nối')}</small>` : ''}
         ${room.key === 'marketing' && marketing ? `<button class="cf-btn" data-enter="${esc(marketing.id)}">Xem bài Marketing →</button>` : ''}</div>`
     ).join('') : '';
+    const typing = document.activeElement?.matches?.('.bp-side [data-filter]') && document.activeElement;
     const head = `<h2 class="bp-title">${esc(v.title)}</h2><div class="bp-subtitle">${esc(v.subtitle)}</div>`;
     if (!v.connected && v.type !== 'schedule' && !v.facility) {
       this.left.innerHTML = head + `<div class="cf-empty">Chưa kết nối.</div>` + floorRooms;
@@ -200,6 +202,11 @@ export class BuildingPanels {
     this.right.innerHTML = `<div class="cf-h"><span>Chi tiết</span><small>bấm một dòng để mở đúng chỗ</small></div>` + r;
     this.left.scrollTop = keep[0];
     this.right.scrollTop = keep[1];
+    if (typing) {
+      const box = this.frame.root.querySelector(`.bp-side [data-filter="${typing.dataset.filter}"]`);
+      box?.focus({preventScroll: true});
+      if (box?.matches('input')) box.setSelectionRange(typing.selectionStart, typing.selectionEnd);
+    }
     return true;
   }
 
@@ -217,7 +224,6 @@ export class BuildingPanels {
     const find = () => findItem()
       || root.querySelector(`.bp-side [data-focus="${f.section}"]`)
       || (FOCUS_LIST[f.section] && root.querySelector(`.bp-side [data-focus="${FOCUS_LIST[f.section]}"]`));
-    let el = find();
     let el = find();
     if (!el) return;
     // picking re-renders the panel, so scroll to and flash the row drawn after it
@@ -601,8 +607,20 @@ export class BuildingPanels {
 
   onChange(e) {
     const key = e.target.dataset?.filter;
-    if (!key) return;
+    if (!key || e.target.matches('input') || (this.state[key] || null) === (e.target.value || null)) return;
     this.state[key] = e.target.value || null;
     this.render();
+  }
+
+  // Search applies while typing, so leaving the field for another control does not redraw that control under the pointer.
+  onInput(e) {
+    if (!e.target.matches('input[data-filter]')) return;
+    clearTimeout(this.typing);
+    const key = e.target.dataset.filter, value = e.target.value || null;
+    this.typing = setTimeout(() => {
+      if ((this.state[key] || null) === value) return;
+      this.state[key] = value;
+      this.render();
+    }, 250);
   }
 }
