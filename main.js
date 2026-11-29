@@ -23,7 +23,7 @@ import {createRoads} from './roads.js?rev=8';
 import {createLandscape} from './landscape.js?rev=up4';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js?rev=median2';
 import {dataConnector} from './data-connector.js';
-import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v12';
+import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v13';
 import {CockpitHUD} from './cockpit-hud.js';
 import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
@@ -1094,6 +1094,7 @@ async function main() {
   // Khu nhà mẫu (District Showcase) đã được gỡ bỏ theo yêu cầu sếp
 
   const [opGraph, sysGraph] = await Promise.all([fetchJSON("./operational-graph.json"), fetchJSON("./system-graph.json")]);
+  dataConnector.setSystemGraph(sysGraph);
   const groundDebug = createGroundDebug(scene,terrain,roads,buildingObjects,report);
   const router = createPedestrianRouter(roads.paths, L.buildings, terrain.surfaceHeight);
   console.log('[STEP 7] router created');

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { buildAuthoredStorey } from './authored-interiors.js?rev=2';
 import { buildScheduleBoard } from './schedule-board.js?rev=2';
+import {facilityRooms} from './facility-interiors.js';
 
 /**
  * interior-builder.js: the room shown when a campus building is inspected, in the style of The Sims.
@@ -20,8 +21,12 @@ const WORK_HX = 5.2, WORK_HZ = 4.2;   // half sizes the furniture layouts are dr
 const PRIORITY = {high: 0xef5350, medium: 0xffb020, low: 0x4fa3ff};
 const STYLE = {
   hq: [0xf3ead9, 0xd9b98f], bank: [0xe7edf2, 0xcfd8df], documents: [0xe9f0e4, 0xd6bb94], project: [0xeceff1, 0xd3d8dc],
-  schedule: [0xf5eeda, 0xdcc19a], ai: [0xe8e9f6, 0xcdd3e0], marketing: [0xf7e6e4, 0xe0c3a0]
+  schedule: [0xf5eeda, 0xdcc19a], ai: [0xe8e9f6, 0xcdd3e0], marketing: [0xf7e6e4, 0xe0c3a0],
+  drive: [0xf1e8d8, 0xc89f72], hermes: [0xf3ebdd, 0xc49a6c], database: [0xefe7da, 0xbf9670], oracle: [0xf0e6d6, 0xc3976b],
+  google: [0xf1e9dc, 0xc9a37a], telegram: [0xf0e8da, 0xc59c70], reserve: [0x8d949c, 0x6f767e]
 };
+/** Building types whose floors are oak planks rather than tiles. */
+const WOOD = new Set(['drive', 'hermes', 'database', 'oracle', 'google', 'telegram']);
 
 const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
 
@@ -104,8 +109,8 @@ export function buildFloor(geometry, type, authored = false) {
   tile.width = tile.height = 64;
   const tc = tile.getContext('2d');
   tc.fillStyle = '#fff'; tc.fillRect(0, 0, 64, 64);
-  const timber = type !== 'bank';
-  if (!authored) {
+  const timber = WOOD.has(type) || (authored && type !== 'bank');
+  if (!authored && !timber) {
     tc.strokeStyle = 'rgba(0,0,0,.13)'; tc.lineWidth = 2; tc.strokeRect(0, 0, 64, 64);
   } else if (timber) {
     for (let i = 0; i < 4; i++) {
@@ -120,7 +125,7 @@ export function buildFloor(geometry, type, authored = false) {
   }
   const tiles = new T.CanvasTexture(tile);
   tiles.wrapS = tiles.wrapT = T.RepeatWrapping; tiles.colorSpace = T.SRGBColorSpace;
-  const color = authored ? (timber ? 0xd9b997 : 0xd7d4c9) : (STYLE[type] || [0, 0xd0cbc0])[1];
+  const color = authored || WOOD.has(type) ? (timber ? 0xd9b997 : 0xd7d4c9) : (STYLE[type] || [0, 0xd0cbc0])[1];
   const floor = new T.Mesh(geometry, new T.MeshStandardMaterial({color, map:tiles, roughness:authored ? 0.83 : 0.65}));
   floor.receiveShadow = true;
   floor.userData.interior = true;
@@ -671,6 +676,8 @@ export function buildInterior(view, plan = roomPlan()) {
     }
   }
 
+  // The seven facility buildings draw every storey themselves (facility-interiors.js)
+  const facility = !plan.calendar && !plan.layout && facilityRooms({T, view, plan, g, M, mat, glow, box, cyl, group, anim, desk, agentAt, sheet, plant, FLOOR_Y})[view.type];
   if (plan.calendar) buildScheduleBoard(plan.calendar, plan.selected, {g, box, mat, M, person, anim});
   else if (plan.layout) {
     const structure = new T.Group();
@@ -679,6 +686,7 @@ export function buildInterior(view, plan = roomPlan()) {
     g.add(structure);
     buildAuthoredStorey(plan.layout, plan.nextLayout, view, {g:structure, mat, M, box, cyl, group, walker});
   }
+  else if (facility) facility();
   else if (plan.floor > 0 || hx < WORK_HX || hz < WORK_HZ || (plan.clearance ?? Infinity) < 2.6) compact();
   else if (rooms[view.type]) rooms[view.type]();
   else empty();

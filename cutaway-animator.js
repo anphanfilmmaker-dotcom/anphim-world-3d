@@ -7,9 +7,10 @@
 
 import * as T from 'three';
 import { FullScreenQuad } from './vendor/postprocessing/Pass.js';
-import { buildFloor, buildInterior, buildLot, fitRoom, FLOOR_Y } from './interior-builder.js?rev=interior_v10';
+import { buildFloor, buildInterior, buildLot, fitRoom, FLOOR_Y } from './interior-builder.js?rev=interior_v11';
 import { buildShell, planOf, sectionOf, STUB_H } from './building-section.js?rev=section_v3';
 import { addWindowDaylight } from './interior-lighting.js';
+import { approveSection, floorHoles, holedFloor } from './floor-plans.js';
 import { disposeObject } from './dispose-helper.js';
 
 const ROOM_LAYER = 1;
@@ -25,13 +26,14 @@ const NIGHT_TOP = new T.Vector3(0.08,0.12,0.20), NIGHT_BOTTOM = new T.Vector3(0.
 const smooth = k => k * k * (3 - 2 * k), easeOut = k => 1 - Math.pow(1 - k, 3);
 const toward = (v, goal, step) => v < goal ? Math.min(goal, v + step) : Math.max(goal, v - step);
 /** Height a building is cut at to show a storey: just under the floor above. */
-const cutAt = (section, floor) => Math.min(section.floors[floor].top - 0.06, section.floors[floor].y + 3.6);
+// A storey whose approved plan sets `cut` (a roof cap inside the storey, as on Hermes' tower) is cut lower
+const cutAt = (section, floor) => Math.min(section.floors[floor].top - 0.06, section.floors[floor].y + (section.approved?.[floor]?.cut ?? 3.6));
 
 /** Shows the campus frame (`uAway` 0) dissolving into the plain backdrop of the lot (`uAway` 1). */
 const BACKDROP_SHADER = {
   uniforms: {
     tCampus: {value: null}, uAway: {value: 0},
-    uTop: {value: DAY_TOP}, uBottom: {value: DAY_BOTTOM}
+    uTop: {value: DAY_TOP.clone()}, uBottom: {value: DAY_BOTTOM.clone()}
   },
   vertexShader: `
     varying vec2 vUv;
@@ -106,7 +108,7 @@ export class CutawayAnimator {
 
     // Coming from another room, that room goes at once; the building is measured as it stands on the campus
     this.unstage();
-    const section = sectionOf(host);
+    const section = approveSection(sectionOf(host), buildingId);
     const view = bInfo.view || {type: null, id: buildingId, title: bInfo.name, connected: false, agents: []};
     const floors = view.type === 'schedule' ? [] : section.floors.flatMap((_, i) => planOf(section, i) ? [i] : []);
     const room = {host, hostId: bInfo.hostId || buildingId, view, section, floors, floor: floors[0] ?? 0,
@@ -208,15 +210,20 @@ export class CutawayAnimator {
       const house = this.currentInterior = new T.Group();
       house.position.set(section.pos.x, 0, section.pos.z);
       house.rotation.y = section.rot;
-      const ground = buildFloor(plan.geometry.clone(), view.type, !!plan.layout);
-      ground.position.y = level + 0.03;
+      const holes = floorHoles(section.approved?.[floor], floor > room.floors[0]);
+      const ground = buildFloor(holedFloor(plan.geometry, holes), view.type, !!plan.layout);
+      ground.position.y = level + 0.07;   // above the shell's own slab, which can stand a few cm over the storey level
       house.add(ground);
       house.userData.daylight = addWindowDaylight(ground, this.shell.windows, section, floor, this.sunLight);
       const clearance = section.floors[floor].top - level;
       if (plan.layout || plan.rect) {
         const fit = plan.layout ? {hx:0,hz:0,turn:0,layout:plan.layout,nextLayout:section.floors[floor+1]?.layout} : fitRoom(plan.rect, section.gate);
-        const things = buildInterior(view, {...fit, floor, clearance});
-        things.position.set(plan.rect?.cx ?? 0, level + 0.04 - FLOOR_Y, plan.rect?.cz ?? 0);
+        // Measured storeys (the seven facility buildings among them) get the storey's position among those on offer,
+        // its rooms, its height and its approved plan
+        const measured = plan.layout ? {floor} : {floor: room.floors.indexOf(floor), floors: room.floors.length, storey: plan,
+          height: clearance, gate: section.gate, top: planOf(section, room.floors.at(-1)).areas, approved: section.approved?.[floor]};
+        const things = buildInterior(view, {...fit, ...measured, clearance});
+        things.position.set(plan.rect?.cx ?? 0, level + 0.08 - FLOOR_Y, plan.rect?.cz ?? 0);
         things.rotation.y = fit.turn;
         house.add(things);
         house.userData.update = things.userData.update;
@@ -411,7 +418,7 @@ export class CutawayAnimator {
       this.level += (section.floors[floor].y - this.level) * (dt ? k : 1);
       this.ceiling += (cutAt(section, floor) - this.ceiling) * (dt ? k : 1);
       const stub = section.floors[floor].layout ? 0.62 : STUB_H;
-      planes.stub.constant = this.roof + (this.level + stub - this.roof) * open;
+      planes.stub.constant = this.roof + (Math.min(this.level + stub, this.ceiling) - this.roof) * open;
       planes.cut.constant = this.roof + (this.ceiling - this.roof) * open;
 
       // Walls stay up to the cut only on the two far sides of the storey, also while the camera is rotated
@@ -435,6 +442,14 @@ export class CutawayAnimator {
    * Draws the frame while a building is open or opening: the campus dissolving into the backdrop, then the
    * lot and the house on top. Returns false when the campus is to be drawn the normal way.
    */
+  /** Ceiling lamps inside: off by day, up as night falls (night 0..1). */
+  lightRoom(night) {
+    const house = this.currentInterior;
+    if (!house) return;
+    if (!house.userData.lamps) { house.userData.lamps = []; house.traverse(o => { if (o.userData.night) house.userData.lamps.push(o); }); }
+    for (const l of house.userData.lamps) { l.intensity = l.userData.night.power * night; l.userData.night.shade.emissiveIntensity = 0.05 + 1.8 * night; }
+  }
+
   render(renderer, drawCampus) {
     if (this.fade <= 0 && !this.staged) return false;
     const {camera} = this, size = renderer.getDrawingBufferSize(this.size);
@@ -455,6 +470,7 @@ export class CutawayAnimator {
     u.uAway.value = smooth(this.fade);
     u.uTop.value.lerpVectors(DAY_TOP,NIGHT_TOP,night);
     u.uBottom.value.lerpVectors(DAY_BOTTOM,NIGHT_BOTTOM,night);
+    this.lightRoom(night);
     this.backdrop.render(renderer);
 
     if (this.staged) {
