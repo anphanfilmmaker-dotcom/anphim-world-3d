@@ -44,17 +44,6 @@ export const FLOOR_PLANS = {
  * an approved level the measurement merged into another storey (Database) is added. section.approved[i] is then
  * the approved plan of section.floors[i]. Buildings without an approved plan are left as measured.
  */
-/** Doors of each storey's rooms, as [x0, x1, z0, z1] (one of the pairs equal: the wall the door is in). */
-export const DOORS = {
-  'bld:facility:drive': [[[-0.45, 0.43, -4.7, -4.7], [5.36, 6.24, -4.68, -4.68]], []],
-  'bld:facility:hermes': [[], []],
-  'bld:facility:supabase': [[[0.64, 0.64, -0.99, -0.11], [-3.79, -3.79, -1.57, -0.69]], [[-3.79, -3.79, -0.99, -0.12]], [[-3.79, -3.79, -0.99, -0.12]], []],
-  'bld:facility:oracle': [[], [[-5.73, -5.73, -1.27, -0.39], [1.3, 1.3, -1.27, -0.39]]],
-  'bld:facility:google': [[[-1.68, -1.68, -2.03, -1.15], [4.18, 5.06, 1.86, 1.86]], [[-1.68, -1.68, -2.03, -1.15], [4.18, 5.06, 1.86, 1.86]], []],
-  'bld:facility:telegram': [[[0.29, 0.29, 0.73, 1.61]], []],
-  'bld:facility:reserve': [[]]
-};
-
 /** Floor left open over a double-height room below, as [x0, x1, z0, z1]: the Database lobby goes up through storeys 2 and 3. */
 export const VOIDS = {
   'bld:facility:supabase': [[], [[0.52, 3.85, 0.24, 2.26]], [[0.52, 3.85, 0.24, 2.26]], []]
@@ -71,7 +60,7 @@ export function approveSection(section, id) {
   });
   section.floors = floors;
   section.plans = [];
-  section.approved = plans.map((p, i) => ({...p, doors: DOORS[id]?.[i] || [], void: VOIDS[id]?.[i] || []}));
+  section.approved = plans.map((p, i) => ({...p, void: VOIDS[id]?.[i] || []}));
   return section;
 }
 

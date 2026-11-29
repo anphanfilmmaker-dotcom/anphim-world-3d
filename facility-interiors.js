@@ -12,11 +12,48 @@ export function facilityRooms(k) {
   const {T, view, plan, g, M, mat, glow, box, cyl, group, anim, desk, agentAt, sheet, plant, FLOOR_Y} = k;
   const floor = plan.floor || 0, floors = plan.floors || 1, top = floor === floors - 1, H = plan.height || 3.2;
   const S = {
-    rack: mat(0x2b3440, {roughness: 0.45, metalness: 0.3}), face: mat(0x11161d, {roughness: 0.35}), frame: mat(0x6b7785, {roughness: 0.5, metalness: 0.4}),
+    rack: mat(0x5d6570, {roughness: 0.5, metalness: 0.3}), face: mat(0x2a3038, {roughness: 0.35}), frame: mat(0x6b7785, {roughness: 0.5, metalness: 0.4}),
     board: mat(0xb9a17c, {roughness: 0.8}), full: mat(0x7a5230, {roughness: 0.75}), bare: mat(0xe9e1d2, {roughness: 0.9, transparent: true, opacity: 0.45}),
     glass: mat(0xbfe6f2, {roughness: 0.1, transparent: true, opacity: 0.3}), vault: mat(0x59626e, {roughness: 0.4, metalness: 0.6}), dim: mat(0x3a424d, {roughness: 0.8}),
-    robot: mat(0xf2f4f7, {roughness: 0.4, metalness: 0.2}), joint: mat(0xf7941d, {roughness: 0.5}), step: mat(0xcfc6b6, {roughness: 0.85})
+    robot: mat(0xf2f4f7, {roughness: 0.4, metalness: 0.2}), joint: mat(0xf7941d, {roughness: 0.5}), step: mat(0xcfc6b6, {roughness: 0.85}),
+    oak: mat(0xc9a27a, {roughness: 0.6}), cream: mat(0xece4d4, {roughness: 0.75}), coal: mat(0x3a3d42, {roughness: 0.5, metalness: 0.3}),
+    stone: mat(0xe6dfd3, {roughness: 0.35}), seat: mat(0xd8cdbb, {roughness: 0.9}),
+    accent: mat({drive: 0xa8613f, hermes: 0x77804c, database: 0x5d7488, oracle: 0xa65a3a, google: 0x5b7083, telegram: 0x6f7a4a}[view.type] || 0x59626e, {roughness: 0.8})
   };
+
+  // ---- furniture: drawn at real size, legs and frames instead of solid blocks ----
+  /** A table top (oak) on four slim legs; h is the height of the top. */
+  function table(o, w, d, h = 0.75, top = S.oak, x = 0, z = 0) {
+    box(o, w, 0.04, d, top, x, h - 0.02, z);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(o, 0.04, h - 0.04, 0.04, S.coal, x + sx * (w / 2 - 0.07), (h - 0.04) / 2, z + sz * (d / 2 - 0.07));
+  }
+  /** A chair: upholstered seat at 0.43 m and a back, on four legs; (x, z, rot) in the parent's frame, facing -z. */
+  function chair(o, x, z, rot = 0) {
+    const c = new T.Group();
+    c.position.set(x, 0, z); c.rotation.y = rot;
+    o.add(c);
+    box(c, 0.44, 0.06, 0.44, S.seat, 0, 0.43, 0);
+    box(c, 0.44, 0.4, 0.05, S.accent, 0, 0.68, 0.2);
+    for (const sx of [-0.19, 0.19]) for (const sz of [-0.19, 0.19]) box(c, 0.03, 0.4, 0.03, S.coal, sx, 0.2, sz);
+  }
+  /** A counter: a stone-like top over a base set back from its edge. */
+  function counter(o, w, d, h = 0.95) {
+    box(o, w - 0.12, h - 0.15, d - 0.12, S.oak, 0, (h - 0.15) / 2 + 0.1, 0);
+    box(o, w - 0.2, 0.1, d - 0.2, S.coal, 0, 0.05, 0);
+    box(o, w, 0.05, d, S.stone, 0, h - 0.025, 0);
+  }
+  /** A rug in the building's accent colour that marks a work area, with a pale border. */
+  function rug(x, z, rot, w, d) {
+    const o = group(x, z, rot);
+    box(o, w, 0.01, d, S.cream, 0, 0.005, 0);
+    box(o, w - 0.16, 0.012, d - 0.16, S.accent, 0, 0.008, 0);
+  }
+  /** A screen on a stand, standing on a top at height y. */
+  function monitor(o, x, y, z, on, w = 0.6) {
+    box(o, 0.18, 0.02, 0.14, S.coal, x, y + 0.01, z);
+    box(o, 0.04, 0.2, 0.04, S.coal, x, y + 0.11, z);
+    box(o, w, w * 0.58, 0.03, on ? M.screenOn : M.screenOff, x, y + 0.22 + w * 0.29, z);
+  }
 
 
   // ---- zones: the rooms of this storey, in layout coordinates ----
@@ -80,11 +117,16 @@ export function facilityRooms(k) {
   function rack(x, z, rot, key, focus, w = 0.7, h = 2.0, d = 0.9) {
     h = Math.min(h, H - 0.25);
     const o = group(x, z, rot, focus);
-    box(o, w, h, d, S.rack, 0, h / 2, 0);
-    box(o, w * 0.86, h * 0.9, 0.04, S.face, 0, h / 2, d / 2 + 0.01);
+    box(o, w - 0.08, h - 0.1, d - 0.06, S.rack, 0, h / 2 + 0.02, 0);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(o, 0.05, h, 0.05, S.coal, sx * (w / 2 - 0.025), h / 2, sz * (d / 2 - 0.025));
+    box(o, w, 0.05, d, S.coal, 0, h - 0.025, 0);
+    box(o, w, 0.08, d, S.coal, 0, 0.04, 0);
     const n = Math.max(2, Math.round(h / 0.42));
-    for (let i = 0; i < n; i++) box(o, w * 0.6, 0.07, 0.05, lamp(key), 0, 0.3 + i * (h - 0.5) / (n - 1), d / 2 + 0.04);
-    box(o, w * 0.5, 0.05, d * 0.5, lamp(key), 0, h + 0.03, 0);
+    for (let i = 0; i < n; i++) {
+      const y = 0.3 + i * (h - 0.5) / (n - 1);
+      box(o, w * 0.8, 0.02, 0.02, S.frame, 0, y + 0.1, d / 2 - 0.02);
+      box(o, w * 0.18, 0.05, 0.03, lamp(key), w * 0.22, y, d / 2 - 0.01);
+    }
     return o;
   }
 
@@ -92,9 +134,9 @@ export function facilityRooms(k) {
    * Things in rows across a zone, facing the gate, first row against the far wall: make(item, x, z, rot, i).
    * w, d: footprint of one; pitch along the row, gap between rows; clear: floor kept free on the gate side.
    */
-  function rows(f, items, make, {w = 0.7, d = 0.9, pitch = w + 0.25, gap = d + 1.0, clear = 0, from = 0} = {}) {
+  function rows(f, items, make, {w = 0.7, d = 0.9, pitch = w + 0.25, gap = d + 1.1, clear = 0, from = 0, most = 2} = {}) {
     const per = Math.max(1, Math.floor((2 * f.hu - 0.3 - w) / pitch) + 1);
-    const room = Math.max(1, Math.floor((2 * f.hv - 0.3 - d - clear - from) / gap) + 1);
+    const room = Math.min(most, Math.max(1, Math.floor((2 * f.hv - 0.3 - d - clear - from) / gap) + 1));
     const list = items.slice(0, per * room);
     list.forEach((item, i) => {
       const r = Math.floor(i / per), inRow = Math.min(per, list.length - r * per);
@@ -116,7 +158,6 @@ export function facilityRooms(k) {
       const o = group(x, z, rot, focus);
       box(o, 1.3, 1.3, 0.7, S.rack, 0, 0.65, 0);
       for (let i = 0; i < 3; i++) { box(o, 1.14, 0.3, 0.04, S.face, 0, 0.28 + i * 0.4, 0.36); box(o, 0.24, 0.06, 0.05, lamp(key), 0.38, 0.28 + i * 0.4, 0.39); }
-      box(o, 0.8, 0.05, 0.35, lamp(key), 0, 1.33, 0);
     }, {w: 1.3, d: 0.7, pitch: 1.6});
     else if (kind === 'mail') rows(f, [0, 1, 2, 3], (_, x, z, rot) => {
       // sorting cabinets: a grid of open slots over a machine base
@@ -125,7 +166,6 @@ export function facilityRooms(k) {
       box(o, 1.1, 1.1, 0.45, S.frame, 0, 1.15, -0.07);
       for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) box(o, 0.2, 0.27, 0.04, S.face, -0.375 + c * 0.25, 0.8 + r * 0.35, 0.16);
       box(o, 0.75, 0.06, 0.05, lamp(key), 0, 0.42, 0.31);
-      box(o, 0.7, 0.05, 0.25, lamp(key), 0, 1.73, -0.07);
     }, {w: 1.1, d: 0.6, pitch: 1.4});
     else rows(f, [0, 1, 2], (_, x, z, rot) => rack(x, z, rot, key, focus));
   }
@@ -135,12 +175,13 @@ export function facilityRooms(k) {
   function shelf(projects, x, z, rot) {
     const o = group(x, z, rot), h = TIERS * 0.5 + 0.15;
     for (const sx of [-SHELF_W / 2, SHELF_W / 2]) box(o, 0.06, h, 0.5, S.frame, sx, h / 2, 0);
-    for (let t = 0; t <= TIERS; t++) box(o, SHELF_W, 0.04, 0.5, S.board, 0, 0.1 + t * 0.5, 0);
+    for (let t = 0; t <= TIERS; t++) box(o, SHELF_W, 0.04, 0.5, S.oak, 0, 0.1 + t * 0.5, 0);
+    box(o, SHELF_W, h, 0.02, S.cream, 0, h / 2, -0.24);
     projects.forEach((p, i) => box(o, 0.36, 0.34, 0.4, p.hasDrive ? S.full : S.bare, -SHELF_W / 2 + 0.3 + (i % PER) * 0.44, 0.29 + Math.floor(i / PER) * 0.5, 0, {section: 'project', id: p.id}));
   }
   /** One shelf per client while there is floor for it; the smallest clients share a shelf when there is not. */
   function shelves(f, groups, clear) {
-    const cap = PER * TIERS, o = {w: SHELF_W, d: 0.5, pitch: SHELF_W + 0.2, gap: 1.3, clear};
+    const cap = PER * TIERS, o = {w: SHELF_W, d: 0.5, pitch: SHELF_W + 0.2, gap: 1.6, clear};
     const lists = groups.flatMap(list => Array.from({length: Math.ceil(list.length / cap)}, (_, i) => list.slice(i * cap, (i + 1) * cap)));
     const fit = Math.max(1, Math.floor((2 * f.hu - 0.3 - o.w) / o.pitch) + 1) * Math.max(1, Math.floor((2 * f.hv - 0.3 - o.d - clear) / o.gap) + 1);
     lists.sort((a, b) => b.length - a.length);
@@ -154,8 +195,8 @@ export function facilityRooms(k) {
   /** Stand by the gate: one glowing sheet per open mission waiting for An in this building. */
   function stand(f, missions, u) {
     if (!missions.length) return;
-    const o = group(...f.at(u, 0.5), f.in, {section: 'missions'});
-    box(o, 1.0, 0.8, 0.5, M.woodDark, 0, 0.4, 0);
+    const o = group(...f.at(u, 0.6), f.in, {section: 'missions'});
+    table(o, 1.0, 0.5, 0.8);
     missions.slice(0, 6).forEach((m, i) => sheet(o, -0.3 + (i % 3) * 0.3, 0.82 + Math.floor(i / 3) * 0.03, i < 3 ? -0.03 : 0.05, M.paper, {section: 'mission', id: m.id}));
   }
   /**
@@ -174,52 +215,18 @@ export function facilityRooms(k) {
     for (const [sx, sz] of [[-w / 2, 0], [w / 2, 0], [-w / 2, len], [w / 2, len]]) box(o, 0.05, 1.0, 0.05, S.frame, sx, 0.5, sz);
   }
 
-  /** A wall piece from a to b (plan coordinates), glass with a frame on top, or a rail round an opening. */
-  function wallPiece([ax, az], [bx, bz], high) {
+  /** A rail from a to b (plan coordinates) round an opening in the floor. */
+  function rail([ax, az], [bx, bz]) {
     const [x0, z0] = point(ax, az), [x1, z1] = point(bx, bz), len = Math.hypot(x1 - x0, z1 - z0);
     if (len < 0.1) return;
-    const o = group((x0 + x1) / 2, (z0 + z1) / 2, Math.atan2(x1 - x0, z1 - z0)), h = high ? Math.min(H - 0.15, 2.6) : 1.0;
-    if (high) box(o, 0.05, h, len, S.glass, 0, h / 2, 0);
-    box(o, 0.06, 0.05, len, S.frame, 0, h, 0);
-    if (!high) for (const v of [-len / 2, len / 2]) box(o, 0.05, h, 0.05, S.frame, 0, h / 2, v);
-  }
-
-  /**
-   * The walls between the approved rooms of a storey, with their doors; a wall on the outside of the building
-   * is the building's own. The plan marks a door on a room's outer wall only by its place along that side,
-   * so such a door goes in the room's inner wall opposite.
-   */
-  function partitions(storey) {
-    const inner = plan.storey?.inner, near = 0.45, done = new Set();
-    if (!inner) return;
-    const outer = {x0: v => v - inner.x0 < near, x1: v => inner.x1 - v < near, z0: v => v - inner.z0 < near, z1: v => inner.z1 - v < near};
-    for (const r of storey.rooms) {
-      const [x0, x1, z0, z1] = r.box;
-      const edges = [['x0', x0, [x0, z0], [x0, z1]], ['x1', x1, [x1, z0], [x1, z1]], ['z0', z0, [x0, z0], [x1, z0]], ['z1', z1, [x0, z1], [x1, z1]]];
-      const opposite = {x0: x1, x1: x0, z0: z1, z1: z0};
-      const doors = storey.doors.flatMap(([dx0, dx1, dz0, dz1]) => {
-        const along = dx0 === dx1 ? 'x' : 'z', at = along === 'x' ? dx0 : dz0, span = along === 'x' ? [dz0, dz1] : [dx0, dx1];
-        const edge = edges.find(([k, v]) => k[0] === along && Math.abs(v - at) < 0.05);
-        if (!edge) return [];
-        return [{along, at: outer[edge[0]](edge[1]) ? opposite[edge[0]] : edge[1], span}];
-      });
-      for (const [k, v, a, b] of edges) {
-        const key = `${k[0]}${v.toFixed(1)}:${(k[0] === 'x' ? a[1] + b[1] : a[0] + b[0]).toFixed(1)}`;
-        if (outer[k](v) || done.has(key)) continue;
-        done.add(key);
-        const axis = k[0] === 'x' ? 1 : 0;
-        let from = a[axis];
-        const gaps = doors.filter(d => d.along === k[0] && Math.abs(d.at - v) < 0.05).map(d => d.span).sort((p, q) => p[0] - q[0]);
-        const at = u => axis ? [v, u] : [u, v];
-        for (const [g0, g1] of gaps) { wallPiece(at(from), at(g0), true); from = g1; }
-        wallPiece(at(from), at(b[axis]), true);
-      }
-    }
+    const o = group((x0 + x1) / 2, (z0 + z1) / 2, Math.atan2(x1 - x0, z1 - z0));
+    box(o, 0.05, 0.05, len, S.coal, 0, 1.0, 0);
+    for (const v of [-len / 2, len / 2]) box(o, 0.04, 1.0, 0.04, S.coal, 0, 0.5, v);
   }
 
   /** A rail round an opening in the floor. */
   function railAround([x0, x1, z0, z1]) {
-    wallPiece([x0, z0], [x1, z0]); wallPiece([x1, z0], [x1, z1]); wallPiece([x1, z1], [x0, z1]); wallPiece([x0, z1], [x0, z0]);
+    rail([x0, z0], [x1, z0]); rail([x1, z0], [x1, z1]); rail([x1, z1], [x0, z1]); rail([x0, z1], [x0, z0]);
   }
 
   /** Which side of the gate has more wall left: -1 or 1. */
@@ -290,8 +297,10 @@ export function facilityRooms(k) {
       const groups = d.groups.map(c => mine.filter(p => (p.client || 'Khác') === c.client)).filter(list => list.length);
       if (floor) return shelves(f, groups, 0.9);
       shelves(f, groups, 1.7);
-      const bench = group(...f.at(f.door + roomy(f) * 1.5, 0.6), f.in);
-      box(bench, 1.4, 0.7, 0.6, M.woodDark, 0, 0.35, 0);
+      const bench = group(...f.at(f.door + roomy(f) * 1.5, 0.7), f.in);
+      counter(bench, 1.4, 0.6);
+      rug(...f.at(f.door + roomy(f) * 1.5, 1.5), f.in, 2.0, 1.2);
+      plant(...f.at(-roomy(f) * (f.hu - 0.4), 0.4));
       const w = rooms[1] ? frame(Z(1)) : others[0] ? frame(others[0]) : null;
       const [x, z] = w ? w.back(0, 1.0) : f.at(-roomy(f) * (f.hu - 1.1), 1.0), rot = w ? w.out : f.side(-roomy(f));
       if (view.agents.length) agentAt(view.agents[0], x, z, rot, [], 0);
@@ -305,8 +314,9 @@ export function facilityRooms(k) {
       const h = view.hermes, f = frame(main), wait = h.pendingPosts || [], s = roomy(f);
       const writing = (x, z, rot) => {
         const wd = group(x, z, rot, {section: 'posts'});
-        box(wd, 1.8, 0.75, 0.8, M.wood, 0, 0.375, 0);
-        box(wd, 0.7, 0.42, 0.05, h.running ? M.screenOn : M.screenOff, 0, 1.05, -0.28);
+        table(wd, 1.6, 0.8);
+        monitor(wd, 0, 0.75, -0.28, h.running, 0.62);
+        chair(wd, 0, 0.62, Math.PI);
         wait.slice(0, 6).forEach((p, i) => sheet(wd, -0.6 + (i % 3) * 0.42, 0.77 + Math.floor(i / 3) * 0.03, i < 3 ? 0.12 : 0.2, M.paper, {section: 'post', id: p.id}));
       };
       const beacon = (x, z) => {
@@ -317,20 +327,25 @@ export function facilityRooms(k) {
         o.add(dome);
       };
       if (floor) {
+        rug(...f.back(0, 1.2), f.out, 2.4, 1.8);
+        plant(...f.back(s * (f.hu - 0.4), 0.4));
         writing(...f.back(0, 0.9), f.out);
         return beacon(...f.at(-s * (f.hu - 0.6), 0.6));
       }
-      const table = group(...f.back(-s * 0.5, 0.75), f.out, {section: 'scan'});
-      box(table, 2.2, 0.8, 0.9, M.wood, 0, 0.4, 0);
-      [0x4fa3ff, 0x4cc27a, 0xf7941d].forEach((c, i) => box(table, 0.5, 0.25, 0.6, mat(c), -0.7 + i * 0.7, 0.925, 0));
+      rug(...f.back(-s * 0.5, 1.5), f.out, 2.8, 1.8);
+      const bench = group(...f.back(-s * 0.5, 0.75), f.out, {section: 'scan'});
+      table(bench, 2.0, 0.8, 0.85);
+      [S.coal, S.cream, S.accent].forEach((m, i) => { box(bench, 0.46, 0.04, 0.34, S.coal, -0.62 + i * 0.62, 0.87, 0); box(bench, 0.4, 0.12, 0.3, m, -0.62 + i * 0.62, 0.95, 0); });
       const dock = group(...f.back(s * (f.hu - 0.5), 0.5), f.out);
-      box(dock, 0.8, 1.2, 0.4, S.rack, 0, 0.6, 0);
-      box(dock, 0.4, 0.07, 0.05, lamp(h.state.key), 0, 0.9, 0.22);
-      const trayAt = f.at(f.door + s * 1.4, 0.5), tray = group(...trayAt, f.in, {section: 'expenses'});
-      box(tray, 1.2, 0.8, 0.5, M.woodDark, 0, 0.4, 0);
+      box(dock, 0.8, 0.08, 0.6, S.coal, 0, 0.04, 0);
+      box(dock, 0.7, 1.1, 0.12, S.cream, 0, 0.65, -0.24);
+      box(dock, 0.3, 0.05, 0.03, lamp(h.state.key), 0, 0.95, -0.17);
+      const trayAt = f.at(f.door + s * 1.4, 1.1), tray = group(...trayAt, f.in, {section: 'expenses'});
+      table(tray, 1.2, 0.55, 0.8);
+      box(tray, 1.06, 0.03, 0.42, S.oak, 0, 0.18, 0);
       h.inputs.slice(0, 6).forEach((x, i) => sheet(tray, -0.38 + (i % 3) * 0.38, 0.82 + Math.floor(i / 3) * 0.03, i < 3 ? -0.03 : 0.05, M.paper, {section: 'expense', id: x.id}));
       const a = f.back(-s * 0.5, 1.75), b = f.back(-s * 1.1, 1.75), c = f.back(-s * -0.1, 1.75), look = u => f.back(u, 0.75);
-      const drop = f.at(f.door + s * 1.4, 1.25);
+      const drop = f.at(f.door + s * 1.4, 1.85);
       robot(h.inputs.length ? [{at: a, look: look(-s * 0.5), wait: 4, carry: false}, {at: drop, look: trayAt, wait: 1.5, carry: true}, {at: drop, look: trayAt, wait: 0.6, carry: false}]
         : [{at: b, look: look(-s * 1.1), wait: 3}, {at: c, look: look(-s * -0.1), wait: 3}], h.running);
       if (floors === 1) { writing(...f.at(-s * (f.hu - 0.55), f.hv), f.side(-s)); beacon(...f.at(-s * (f.hu - 0.6), 0.6)); }
@@ -351,6 +366,7 @@ export function facilityRooms(k) {
       rows(store, [0, 1, 2, 3], (_, x, z, rot) => rack(x, z, rot, key, {section: 'backup'}, low.w, low.h, low.d), low);
       const hall = Z(0, 1) ? frame(Z(0, 1)) : f;
       view.agents.slice(0, 1).forEach((a, i) => agentAt(a, ...hall.back(0, 0.75), hall.out, [], i));
+      plant(...hall.at(hall.hu - 0.4, 0.4));
       stand(f, view.missions, f.door);
     },
 
@@ -368,6 +384,7 @@ export function facilityRooms(k) {
       sides.forEach((f, i) => {
         for (let u = -f.hu + 1; u <= f.hu - 0.9; u += 2.2) cyl(g, 0.2, h, M.white, f.at(u, 1.6)[0], FLOOR_Y + h / 2, f.at(u, 1.6)[1], 14);
         serving(f, view.serves.slice(i * per, (i + 1) * per), {pitch: 1.4, clear: 2.4});
+        plant(...f.at((i ? 1 : -1) * (f.hu - 0.4), 0.4));
       });
     },
 
@@ -392,10 +409,11 @@ export function facilityRooms(k) {
         if (up) waves(o, Math.min(1.4, H - 0.3));
       };
       if (floor) return relay(main);
+      rug(...f.at(f.door + s * 0.9, 1.6), f.in, 2.6, 2.0);
+      plant(...f.at(-s * (f.hu - 0.4), 0.4));
       const d = group(...f.at(f.door + s * 0.9, 1.5), f.in, {section: 'bot'});
-      box(d, 2.2, 0.75, 0.8, M.wood, 0, 0.375, 0);
-      for (const x of [-0.55, 0.55]) box(d, 0.8, 0.48, 0.05, up ? M.screenOn : M.screenOff, x, 1.07, -0.25);
-      for (const x of [-0.55, 0.55]) box(d, 0.45, 0.08, 0.45, M.chair, x, 0.44, 0.85);
+      table(d, 2.0, 0.8);
+      for (const x of [-0.5, 0.5]) { monitor(d, x, 0.75, -0.25, up, 0.66); chair(d, x, 0.65, Math.PI); }
       cyl(d, 0.04, 1.3, S.frame, 1.25, 0.65, 0, 8);
       box(d, 0.12, 0.12, 0.12, lamp(key), 1.25, 1.36, 0);
       if (!others.length && up) waves(d, 1.5);
@@ -424,12 +442,11 @@ export function facilityRooms(k) {
       bare(...f.back(0, 0.35), f.out, wide);
     }
   };
-  // Every storey also gets its approved stair
+  // Every storey also gets its approved stair and the rails round its open floor; the rooms of a storey are one open space
   return Object.fromEntries(Object.entries(build).map(([type, make]) => [type, () => {
     make();
     if (!approved) return;
     if (approved.stair) stair(approved.stair);
-    partitions(approved);
     approved.void.forEach(railAround);
   }]));
 }
