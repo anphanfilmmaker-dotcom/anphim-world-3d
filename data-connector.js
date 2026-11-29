@@ -406,7 +406,7 @@ export class DataConnector {
   getScheduleEvents() {
     const d = this._exportDay();
     const date = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
-    const raw = this.cache?.schedule || this.getScheduleToday().map(e => ({...e, date}));
+    const raw = Array.isArray(this.cache?.schedule) ? this.cache.schedule : this.getScheduleToday().map(e => ({...e, date}));
     return raw.map(e => ({...e, project: this.getProject(e.projectId)}));
   }
 
@@ -431,9 +431,35 @@ export class DataConnector {
     }
     return {
       today, year: y, month: m, days,
-      hasMonth: !!this.cache?.schedule,
+      hasMonth: Array.isArray(this.cache?.schedule),
       todayEvents: events.filter(e => covers(e, todayKey)).sort(order),
       upcoming: events.filter(e => dateKey(e.date) > todayKey && dateKey(e.date) <= todayKey + 7 * 864e5).sort(order)
+    };
+  }
+
+  /** Thirty dates in week columns. Without the month feed the board can only show today's daily list, if current. */
+  getScheduleWindow(startKey) {
+    const today = this.getToday(), todayKey = today.getTime();
+    const hasMonth = Array.isArray(this.cache?.schedule);
+    const hasToday = Array.isArray(this.cache?.scheduleToday) && this._exportDay().getTime() === todayKey;
+    const start = Number.isFinite(startKey) ? new Date(startKey)
+      : new Date(today.getFullYear(), today.getMonth(), today.getDate() === 31 ? 2 : 1);
+    const at = i => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+    const months = new Map();
+    const days = Array.from({length: 30}, (_, i) => {
+      const d = at(i), year = d.getFullYear(), month = d.getMonth();
+      const id = year * 12 + month, key = d.getTime(), isToday = key === todayKey;
+      if (!months.has(id)) months.set(id, this.getSchedule(year, month));
+      const entry = months.get(id).days[d.getDate()-1];
+      const connected = hasMonth || (hasToday && isToday);
+      return {
+        ...entry, isToday, connected, events: connected ? entry.events : []
+      };
+    });
+    return {
+      days, lead: (start.getDay()+6)%7, startKey: at(0).getTime(), endKey: at(29).getTime(),
+      prevKey: at(-30).getTime(), nextKey: at(30).getTime(), todayKey,
+      hasMonth
     };
   }
 
@@ -471,6 +497,10 @@ export class DataConnector {
       const kpiCount = Number(this.cache?.kpi?.activeProjectsCount);
       view.runningKpi = Number.isFinite(kpiCount) && kpiCount !== view.projects.length ? kpiCount : null;
       view.schedulePage = this.getWorkspacePage('schedule');
+      view.todayEvents = this.getSchedule().todayEvents;
+      view.finance = this.getFinance();
+      view.board = this.getDocumentBoard();
+      view.aiAgents = this.getAgents().map(agent);
     } else if (type === 'bank') {
       view.subtitle = 'Thu chi và dòng tiền · theo tab Tài chính';
       view.finance = this.getFinance();
@@ -486,11 +516,13 @@ export class DataConnector {
     } else if (type === 'ai') {
       view.subtitle = 'Agent và việc đang làm · theo AI Workforce Trace';
       view.agents = this.getAgents().map(agent);
+      view.posts = this.getMarketingPosts();
       view.chatPage = this.getWorkspacePage('marketing');
     } else if (type === 'marketing') {
       view.subtitle = 'Bài fanpage · theo tab Marketing';
       view.counts = this.getMarketing();
       view.posts = this.getMarketingPosts();
+      view.aiAgents = this.getAgents().map(agent);
       view.connected = view.connected && !!view.counts;
     } else if (type === 'project') {
       const p = this.getProject(building.projectId || building.id);

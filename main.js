@@ -13,9 +13,9 @@ import {composeCapture} from './capture.js?rev=hq9';
 import {createEcosystemDesign} from './ecosystem-design.js?rev=sep_master_plan_v9';
 import {createNetwork} from './network.js?rev=21';
 import {OrbitControls} from './vendor/OrbitControls.js';
-import {createCameraDirector} from './camera-director.js?rev=3';
+import {createCameraDirector} from './camera-director.js?rev=4';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
-import {createArchitecture} from './architecture.js?rev=v43';
+import {createArchitecture} from './architecture.js?rev=v44';
 import {createAdapter, nightWindowGlow} from './materials.js?rev=10';
 import {createAssetRegistry} from './asset-registry.js?rev=8';
 import {createTerrain} from './terrain.js?rev=hq28';
@@ -23,11 +23,11 @@ import {createRoads} from './roads.js?rev=8';
 import {createLandscape} from './landscape.js?rev=up4';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js?rev=median2';
 import {dataConnector} from './data-connector.js';
-import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v4';
+import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v12';
 import {CockpitHUD} from './cockpit-hud.js';
 import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
-import {BuildingPanels} from './building-panels.js';
+import {BuildingPanels} from './building-panels.js?rev=panels_v6';
 import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js';
 import {createWorldBackdrop} from './world-landscape.js';
@@ -239,9 +239,11 @@ async function main() {
     hqRearAngle: {pos: [-25, 42, -35], target: [0, 10, -5], span: 28}
   };
 
+  let cutawayAnimator = null;
   const director = createCameraDirector({
     camera, controls, domElement: renderer.domElement,
     getSpan: () => span, setSpan,
+    minSpan: () => cutawayAnimator?.isInspecting ? 3.6 : 6,
     keyboardEnabled: () => !(cutawayAnimator && cutawayAnimator.isInspecting),
     leftDragRotates: () => !editor.isEditMode() || !!(cutawayAnimator && cutawayAnimator.isInspecting),
     onUserMove: mode => { report.camera = mode; }
@@ -372,11 +374,19 @@ async function main() {
       const geo = o.geometry.clone().applyMatrix4(o.matrix);
       const n = geo.index ? geo.toNonIndexed() : geo;
       if (n !== geo) geo.dispose();
-      if (!buckets.has(o.material)) buckets.set(o.material, []);
-      buckets.get(o.material).push(n);
+      if (!buckets.has(o.material)) buckets.set(o.material, {geos:[], panes:[], count:0});
+      const bucket = buckets.get(o.material), count = n.attributes.position.count;
+      if (o.userData.windowPane) {
+        const {alongX, rows, cols} = o.userData.windowPane;
+        const axis = new T.Vector3(alongX ? 1 : 0,0,alongX ? 0 : 1).transformDirection(o.matrix);
+        bucket.panes.push({start:bucket.count,count,axis:axis.toArray(),rows,cols});
+      }
+      if (o.userData.glazedShell) bucket.panes.push({start:bucket.count,count,shell:true});
+      bucket.geos.push(n);
+      bucket.count += count;
       group.remove(o);
     }
-    for (const [mat, geos] of buckets) {
+    for (const [mat, {geos,panes}] of buckets) {
       const g = mergeGeometries(geos, false);
       // P4: Dispose all intermediate non-indexed geometries after merge
       for (const geom of geos) {
@@ -386,6 +396,7 @@ async function main() {
       const shaded = gradientMaterial(mat);
       if (shaded) paintFaceGradient(g, bounds.min.y, boundsH);
       const m = new T.Mesh(g, shaded || mat);
+      if (panes.length) m.userData.windowPanes = panes;
       m.castShadow = m.receiveShadow = true;
       group.add(m);
     }
@@ -410,23 +421,23 @@ async function main() {
     return m;
   }
 
-  let cutawayAnimator = null;
   let cockpitHUD = null;
   let cockpitFrame = null;
 
   let buildingPanels = null;
   let insideBuilding = null;
+  function insideView(b) {
+    const view = dataConnector.getBuildingView(b);
+    if (!view || view.type !== 'schedule') return view;
+    const calendar = buildingPanels.calendar();
+    return {...view, calendar, selectedDay: buildingPanels.selectedCalendarDay(calendar).key};
+  }
   async function inspector(b) {
     if (cutawayAnimator) {
-      const g = (L && L.grades && L.grades[b.grade]) || [12, 5, 10];
-      const pos = [...(b.position || [0, 0, 0])];
       insideBuilding = b;
-      cutawayAnimator.inspect(b.id, pos, {
-        width: g[0], depth: g[2], height: g[1], name: b.name, hostId: b.hostId,
-        view: dataConnector.getBuildingView(b)
-      });
       // Approved interiors get their own left/right panels; other buildings keep the old detail wing.
       const own = buildingPanels && buildingPanels.show(b);
+      cutawayAnimator.inspect(b.id, {name: b.name, hostId: b.hostId, view: insideView(b)});
       const root = document.getElementById('cockpit-hud-root');
       if (root) root.style.display = own ? 'none' : 'flex';
       if (cockpitHUD && !own) cockpitHUD.render(b.id);
@@ -1044,7 +1055,7 @@ async function main() {
   sg.name = 'schedule-kiosk';
   A.box(sg, 4.1, 1.7, 0.3, 0, 0.6, 0, A.M.moss);
   A.box(sg, 4.4, 0.15, 0.7, 0, 2.3, 0, A.M.orange);
-  A.sign(sg, 'LỊCH LÀM VIỆC', 3.8, 0.7, 0, 1.5, 0.18);
+  A.sign(sg, 'LỊCH LÀM VIỆC', 3.8, 0.7, 0, 1.5, 0.18).userData.exteriorOnly = true;
   for (const x of [-1.5, 1.5]) A.box(sg, 0.15, 0.7, 0.15, x, 0, 0, A.M.metal);
   sg.position.set(sx, sy, sz);
   sg.userData.binding = {...L.schedule, department: 'campus'};
@@ -1189,8 +1200,8 @@ async function main() {
   // A data refresh or the money switch rebuilds the room in place and re-renders its panels.
   function refreshInside() {
     if (!insideBuilding || !cutawayAnimator.isInspecting) return;
-    cutawayAnimator.buildInterior(
-      dataConnector.getBuildingView(insideBuilding) || {type: null, id: insideBuilding.id, title: insideBuilding.name, connected: false, agents: []});
+    const view = insideView(insideBuilding) || {type: null, id: insideBuilding.id, title: insideBuilding.name, connected: false, agents: []};
+    cutawayAnimator.buildInterior(view, view.selectedDay);
     if (buildingPanels) buildingPanels.render();
   }
   dataConnector.subscribe(refreshInside);
@@ -1226,6 +1237,15 @@ async function main() {
   window.__cockpitFrame = cockpitFrame;
   if (cutawayAnimator) cutawayAnimator.dayNight = dayNight;
   buildingPanels = new BuildingPanels({dataConnector, frame: cockpitFrame});
+  cutawayAnimator.getFrameAspect = () => buildingPanels.cameraAspect();
+  buildingPanels.onStorey = n => cutawayAnimator.setFloor(n);
+  buildingPanels.onCalendarDay = key => cutawayAnimator.selectCalendarDay(key);
+  buildingPanels.onCalendarWindow = () => {
+    const view = insideView(insideBuilding);
+    cutawayAnimator.buildInterior(view, view.selectedDay);
+    window.requestRender?.();
+  };
+  cutawayAnimator.onFloors = (indices, current) => buildingPanels.setStoreys(indices, current);
   window.__buildingPanels = buildingPanels;
 
   // Project state drawn on the building exteriors (scaffolding, crane, built height, DELAY sign)

@@ -7,6 +7,8 @@
  * the same view model. Mounted inside the cockpit frame so both share one look.
  */
 
+import { approvedFloorsFor } from './approved-floor-plans.js';
+
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
 const PRIORITY = {
@@ -28,6 +30,7 @@ const STYLE = `
 .bp-left{left:var(--cf-pad);transform:translateX(-24px)}
 .bp-right{right:var(--cf-pad);transform:translateX(24px)}
 &.bp-open .bp-side{opacity:1;pointer-events:auto;transform:none}
+&.bp-open{--cf-side:clamp(182px, 19vw, 308px)}
 &.bp-open>.cf-left,&.bp-open>.cf-right,&.cf-building .bp-side{opacity:0;pointer-events:none}
 &.bp-open>.cf-left *{pointer-events:none}
 &:not(.bp-open) .bp-side *{pointer-events:none}
@@ -55,6 +58,9 @@ button.bp-rowbtn:hover,.bp-rowbtn[aria-pressed=true]{border-color:rgba(247,148,2
 .bp-chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:7px}
 .bp-chip,.bp-chips select{height:25px;padding:0 9px;border-radius:99px;background:var(--cf-bg2);border:1px solid var(--cf-line);font:inherit;font-size:11px;color:var(--cf-text);max-width:100%}
 .bp-chips select option{color:#111}
+.bp-storeys{position:absolute;z-index:5;top:74px;left:50%;transform:translateX(-50%);justify-content:center;max-width:calc(100% - 32px)}
+.bp-storeys button{pointer-events:auto;background:#132e39}
+#cockpit-frame-root.cf-building .bp-storeys{display:none}
 .bp-chip[aria-pressed=true]{background:var(--cf-accent);color:#1b2428;border-color:transparent}
 .bp-table{width:100%;border-collapse:collapse;font-size:11px}
 .bp-table th{font-size:9px;color:var(--cf-mute);font-weight:800;padding:2px 0;text-align:center}
@@ -86,6 +92,7 @@ button.bp-rowbtn:hover,.bp-rowbtn[aria-pressed=true]{border-color:rgba(247,148,2
 .bp-flash{animation:bp-flash 1.4s ease-out}
 @keyframes bp-flash{0%,40%{box-shadow:0 0 0 2px var(--cf-accent);background:rgba(247,148,29,.22)}100%{box-shadow:0 0 0 2px transparent}}
 }
+body.cf-tools #cockpit-frame-root .bp-storeys{top:var(--cf-tools-top,166px)}
 body.bp-open #cockpit-hud-root{display:none!important}
 `;
 
@@ -103,6 +110,16 @@ export class BuildingPanels {
     this.frame = frame;
     this.building = null;
     this.state = {};
+    this.onStorey = null;
+    this.currentFloor = 0;
+    this.onCalendarDay = null;
+    this.onCalendarWindow = null;
+    this.storeys = document.createElement('div');
+    this.storeys.className = 'bp-chips bp-storeys';
+    this.storeys.setAttribute('role', 'group');
+    this.storeys.setAttribute('aria-label', 'Tầng đang xem');
+    this.storeys.addEventListener('click', e => this.onClick(e));
+    frame.root.appendChild(this.storeys);
     const style = document.createElement('style');
     style.id = 'building-panels-style';
     style.textContent = STYLE;
@@ -132,9 +149,26 @@ export class BuildingPanels {
     return this.render();
   }
 
+  /** The storeys the open building offers, and the one on screen; more than one shows the storey buttons. */
+  setStoreys(indices, current) {
+    this.currentFloor = current;
+    const focused = this.storeys.contains(document.activeElement);
+    this.storeys.innerHTML = indices.length > 1 ? indices.map(i =>
+      `<button class="bp-chip" data-storey="${i}" aria-pressed="${i === current}">Tầng ${i + 1}</button>`).join('') : '';
+    if (focused) this.storeys.querySelector('[aria-pressed="true"]')?.focus({preventScroll: true});
+    if (this.building) this.render();
+  }
+
   hide() {
     this.building = null;
     this.setOpen(false);
+  }
+
+  cameraAspect() {
+    const {root} = this.frame;
+    const margin = parseFloat(getComputedStyle(root).getPropertyValue('--cf-pad')) || 14;
+    const wing = root.classList.contains('bp-open') ? this.left.closest('.bp-side').offsetWidth + margin : 0;
+    return Math.max(0.55, (root.clientWidth-2*wing-24)/root.clientHeight);
   }
 
   /** Closed panels stay in the page for the slide animation, so they must not take clicks or focus. */
@@ -150,14 +184,21 @@ export class BuildingPanels {
     if (!v) return false;
     this.view = v;
     const keep = [this.left.scrollTop, this.right.scrollTop];
+    const rooms = approvedFloorsFor(v.id)?.[this.currentFloor]?.rooms;
+    const marketing = v.type === 'ai' && this.frame.buildings.find(b => b.id === 'bld:facility:marketing');
+    const floorRooms = rooms?.length ? this.sec(`Mặt bằng · Tầng ${this.currentFloor+1}`) + rooms.map(room =>
+      `<div class="bp-rowbtn" data-focus="room:${esc(room.key)}"><b>${esc(room.title)}</b>
+        ${room.missing || !v.connected || (room.key === 'marketing' && !v.posts) ? `<small>${esc(room.missing || 'Chưa kết nối')}</small>` : ''}
+        ${room.key === 'marketing' && marketing ? `<button class="cf-btn" data-enter="${esc(marketing.id)}">Xem bài Marketing →</button>` : ''}</div>`
+    ).join('') : '';
     const head = `<h2 class="bp-title">${esc(v.title)}</h2><div class="bp-subtitle">${esc(v.subtitle)}</div>`;
-    if (!v.connected) {
-      this.left.innerHTML = head + `<div class="cf-empty">Tòa này chưa có dữ liệu từ dashboard.</div>`;
+    if (!v.connected && v.type !== 'schedule') {
+      this.left.innerHTML = head + `<div class="cf-empty">Chưa kết nối.</div>` + floorRooms;
       this.right.innerHTML = this.sec('Chi tiết') + `<div class="cf-empty">Chưa kết nối.</div>` + this.actions(this.open(v.page, 'Mở dashboard'));
       return true;
     }
     const [l, r] = this[v.type](v);
-    this.left.innerHTML = head + l;
+    this.left.innerHTML = head + l + floorRooms;
     this.right.innerHTML = `<div class="cf-h"><span>Chi tiết</span><small>bấm một dòng để mở đúng chỗ</small></div>` + r;
     this.left.scrollTop = keep[0];
     this.right.scrollTop = keep[1];
@@ -167,19 +208,43 @@ export class BuildingPanels {
   /** Scrolls to and flashes the panel section an object clicked in the 3D room stands for. */
   focus(f) {
     if (!f) return;
+    if (f.section === 'calendar-day') return this.selectCalendarDay(f.id);
     const root = this.frame.root;
-    const el = (f.id != null && root.querySelector(`.bp-side [data-focus="${f.section}:${CSS.escape(String(f.id))}"]`))
+    const findItem = () => f.id != null && root.querySelector(`.bp-side [data-focus="${f.section}:${CSS.escape(String(f.id))}"]`);
+    let el = findItem()
       || root.querySelector(`.bp-side [data-focus="${f.section}"]`)
       || (FOCUS_LIST[f.section] && root.querySelector(`.bp-side [data-focus="${FOCUS_LIST[f.section]}"]`));
     if (!el) return;
+    if (el.matches('tr[data-set]')) {
+      el.click();
+      el = findItem();
+      if (!el) return;
+    }
     el.scrollIntoView({block: 'nearest', behavior: 'smooth'});
     el.classList.remove('bp-flash');
     void el.offsetWidth;
     el.classList.add('bp-flash');
-    if (el.matches('tr[data-set]')) el.click();
   }
 
   // ---- pieces --------------------------------------------------------------------
+
+  calendar() {
+    return this.data.getScheduleWindow(this.state.calendarStart);
+  }
+
+  selectedCalendarDay(calendar) {
+    return calendar.days.find(d => d.key === this.state.day)
+      || calendar.days.find(d => d.isToday) || calendar.days[0];
+  }
+
+  selectCalendarDay(key) {
+    if (this.view?.type !== 'schedule' || !this.calendar().days.some(d => d.key === key)) return;
+    const focused = document.activeElement?.dataset?.calendarDay != null;
+    this.state.day = key;
+    this.render();
+    this.onCalendarDay?.(key);
+    if (focused) this.right.querySelector(`[data-calendar-day="${key}"]`)?.focus({preventScroll:true});
+  }
 
   sec(title, note, focus) {
     return `<div class="bp-sec"${focus ? ` data-focus="${focus}"` : ''}><span>${esc(title)}</span>${note != null ? `<small>${esc(note)}</small>` : ''}</div>`;
@@ -271,7 +336,7 @@ export class BuildingPanels {
       <div class="bp-subtitle">${tab === 'expenses' ? 'Tổng chi lọc' : 'Tổng thu lọc'}: <b>${esc(this.frame.money(total))}</b></div>
       ${rows.map(e => `<div class="bp-rowbtn" data-focus="entry:${esc(e.id)}"><span class="cf-row"><b class="cf-fill">${esc(e.description)}</b><span class="bp-amt" data-tone="${tab === 'expenses' ? 'out' : 'in'}">${esc(this.frame.money(e.amountFormatted))}</span></span>
         <small>${esc([e.date, e.category, e.method, this.data.getProject(e.projectId)?.name].filter(Boolean).join(' · '))}</small></div>`).join('') || '<div class="cf-empty">Không có khoản nào khớp bộ lọc.</div>'}
-      ${this.sec('Theo dõi dòng tiền', 'Ngày · Tháng · Năm')}<div class="bp-subtitle">Biểu đồ thu chi theo ngày hiện trên màn hình tường; xem theo tháng hoặc năm bên dashboard.</div>
+      ${this.sec('Theo dõi dòng tiền', 'Ngày · Tháng · Năm')}<div class="bp-subtitle">Xem biểu đồ thu chi bên dashboard.</div>
       ${this.actions(this.open(v.page, 'Mở Tài chính bên dashboard', true))}`;
     return [left, right];
   }
@@ -288,7 +353,7 @@ export class BuildingPanels {
     const own = sel && this.frame.buildings.find(x => x.kind === 'project' && this.data.getProject(x.projectId) === sel.project);
     const right = this.sec('Bảng theo dõi hồ sơ', `${b.missingCount} thiếu · ${b.completeCount} đầy đủ`, 'board') +
       `<table class="bp-table" data-focus="missing"><tr><th>DỰ ÁN</th>${b.papers.map(p => `<th title="${esc(p.label)}">${esc(p.short)}</th>`).join('')}</tr>
-        ${b.rows.map(r => `<tr data-set="project" data-val="${esc(r.project.id)}" aria-selected="${r === sel}" title="${esc(r.project.name)}"><td>${esc(r.project.name)}</td>${r.slots.map(s => `<td>${mark(s)}</td>`).join('')}</tr>`).join('')}</table>
+        ${b.rows.map(r => `<tr data-set="project" data-val="${esc(r.project.id)}" data-focus="project:${esc(r.project.id)}" aria-selected="${r === sel}" title="${esc(r.project.name)}"><td>${esc(r.project.name)}</td>${r.slots.map(s => `<td>${mark(s)}</td>`).join('')}</tr>`).join('')}</table>
       <div class="bp-subtitle">BG = Báo giá · HĐ = Hợp đồng · R1–R3 = VAT R1–R3 · ✗ = còn thiếu</div>` +
       (sel ? this.sec('Đang chọn: ' + sel.project.name, `${sel.project.client} · ${sel.known ? sel.have + '/' + b.papers.length + ' giấy tờ' : 'chưa kết nối'}`) +
         `<div class="bp-box" data-tone="${sel.missing.length ? 'warn' : ''}">${sel.missing.length ? 'Thiếu: ' + esc(sel.missing.join(', ')) : sel.complete ? 'Đầy đủ giấy tờ' : sel.known ? `Có ${sel.have}/${b.papers.length} giấy tờ, phần còn lại chưa có dữ liệu` : 'Chưa có dữ liệu giấy tờ của dự án này'}</div>
@@ -322,31 +387,35 @@ export class BuildingPanels {
   }
 
   schedule(v) {
-    const st = this.state, t = v.schedule;
-    const s = st.ym ? this.data.getSchedule(st.ym[0], st.ym[1]) : t;
+    const calendar = this.calendar(), day = this.selectedCalendarDay(calendar);
+    const fmt = key => new Date(key).toLocaleDateString('vi-VN');
     const event = e => {
-      const pr = PRIORITY[e.priority] || PRIORITY.low;
+      const pr = PRIORITY[e.priority];
       const b = e.project && this.frame.buildings.find(x => x.kind === 'project' && this.data.getProject(x.projectId) === e.project);
-      if (e.done) return `<div class="cf-done" data-focus="event:${esc(e.id)}">${esc(e.title)}${e.project ? ' (' + esc(e.project.name) + ')' : ''}</div>`;
-      return `<button class="cf-mission" data-tone="${pr.tone}" ${b ? `data-enter="${esc(b.id)}"` : 'disabled'} data-focus="event:${esc(e.id)}">
-        <span class="cf-row"><span class="cf-tag" data-tone="${pr.tone}">${pr.label}</span><span class="cf-proj cf-fill">${esc(e.project?.name || '')}</span><span class="cf-time">${esc(e.time || (e.dateEnd ? e.date.slice(0, 5) + '–' + e.dateEnd.slice(0, 5) : ''))}</span></span>
-        <span class="cf-title">${esc(e.title)}</span>${b ? '<span class="cf-go">→ Đến tòa dự án</span>' : ''}</button>`;
+      const when = [e.dateEnd ? [e.date, e.dateEnd].filter(Boolean).join(' – ') : null, e.time].filter(Boolean).join(' · ');
+      return `<div class="bp-rowbtn" data-focus="event:${esc(e.id)}">
+        <span class="cf-row">${pr ? `<span class="cf-tag" data-tone="${pr.tone}">${pr.label}</span>` : ''}
+          <span class="cf-proj cf-fill">${esc(e.project?.name || '')}</span>
+          ${typeof e.done === 'boolean' ? `<span class="cf-tag" data-tone="${e.done ? 'done' : 'info'}">${e.done ? 'Đã xong' : 'Chưa xong'}</span>` : ''}</span>
+        <b>${esc(e.title)}</b>${when ? `<small>${esc(when)}</small>` : ''}
+        ${b ? `<button class="cf-btn" data-enter="${esc(b.id)}">Đến tòa dự án →</button>` : ''}</div>`;
     };
-    const done = t.todayEvents.filter(e => e.done).length;
-    const left = this.sec('Tình trạng & việc cần anh') + this.tiles([{label: 'Việc hôm nay', value: t.todayEvents.length}, {label: 'Đã xong', value: done}]) +
-      this.sec('Hôm nay · ' + t.today.toLocaleDateString('vi-VN'), `${t.todayEvents.length} việc · đã xong ${done}`, 'today') +
-      (t.todayEvents.map(event).join('') || '<div class="cf-empty">Hôm nay không có lịch.</div>') +
-      this.agents(v.agents, 'Chưa có agent nào được gán cho tòa Lịch.');
-    const lead = (new Date(s.year, s.month, 1).getDay() + 6) % 7;
-    const picked = st.day && s.days.find(d => d.day === st.day);
+    const done = day.events.filter(e => e.done === true).length;
+    const knownDone = day.connected && day.events.every(e => typeof e.done === 'boolean');
+    const dayTitle = `Ngày ${fmt(day.key)}`;
+    const empty = day.connected ? 'Không có lịch' : 'Chưa kết nối';
+    const left = this.sec(dayTitle + (day.isToday ? ' · Hôm nay' : ''), null, 'selected-day') +
+      this.tiles([{label: 'Số việc', value: day.connected ? day.events.length : null}, {label: 'Đã xong', value: knownDone ? done : null}]) +
+      (!day.events.length ? `<div class="cf-empty">${empty}</div>` : '');
     const right = `<div class="bp-chips" data-focus="month">
-        <button class="bp-chip" data-month="-1" aria-label="Tháng trước">‹</button><span class="bp-chip" style="display:grid;place-items:center">Tháng ${s.month + 1}, ${s.year}</span>
-        <button class="bp-chip" data-month="1" aria-label="Tháng sau">›</button><button class="bp-chip" data-month="0">Hôm nay</button></div>
-      ${s.hasMonth ? '' : '<div class="bp-subtitle">Chưa kết nối lịch cả tháng: chỉ có việc của hôm nay.</div>'}
-      <div class="bp-cal">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map(n => `<span>${n}</span>`).join('')}${'<i></i>'.repeat(lead)}${s.days.map(d =>
-        `<button data-set="day" data-val="${d.day}" data-today="${d.isToday}" aria-pressed="${st.day === d.day}">${d.day}<em>${d.events.slice(0, 4).map(e => `<i data-tone="${e.done ? 'idle' : (PRIORITY[e.priority] || PRIORITY.low).tone}"></i>`).join('')}</em></button>`).join('')}</div>` +
-      (picked ? this.sec(`Ngày ${picked.day}/${s.month + 1}`, picked.events.length + ' việc') + (picked.events.map(event).join('') || '<div class="cf-empty">Không có lịch.</div>')
-        : this.sec('Sắp tới', '7 ngày tới') + (t.upcoming.map(e => `<div class="bp-rowbtn" data-focus="event:${esc(e.id)}"><span class="cf-row"><span class="cf-fill">${esc(e.title)}${e.project ? ' (' + esc(e.project.name) + ')' : ''}</span><span class="cf-time">${esc(String(e.date).slice(0, 5))}</span></span></div>`).join('') || '<div class="cf-empty">Không có lịch trong 7 ngày tới.</div>')) +
+        <button class="bp-chip" data-calendar-window="${calendar.prevKey}" aria-label="30 ngày trước">‹</button>
+        <span class="bp-chip" style="display:grid;place-items:center">${fmt(calendar.startKey)} – ${fmt(calendar.endKey)}</span>
+        <button class="bp-chip" data-calendar-window="${calendar.nextKey}" aria-label="30 ngày sau">›</button><button class="bp-chip" data-calendar-window="today">Hôm nay</button></div>
+      ${calendar.hasMonth ? '' : '<div class="bp-subtitle">Chưa kết nối lịch cả tháng.</div>'}
+      <div class="bp-cal">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map(n => `<span>${n}</span>`).join('')}${'<i></i>'.repeat(calendar.lead)}${calendar.days.map(d =>
+        `<button data-calendar-day="${d.key}" aria-label="Ngày ${fmt(d.key)}" data-today="${d.isToday}" aria-pressed="${day.key === d.key}">${d.day}<em>${d.events.slice(0, 4).map(e => `<i data-tone="${e.done ? 'idle' : (PRIORITY[e.priority]?.tone || 'info')}"></i>`).join('')}</em></button>`).join('')}</div>` +
+      this.sec(dayTitle, day.connected ? day.events.length + ' việc' : null, 'selected-day') +
+      (day.events.map(event).join('') || `<div class="cf-empty">${empty}</div>`) +
       this.actions(this.open(v.page, 'Mở Lịch làm việc bên dashboard', true), this.open(v.page, 'Tạo lịch mới'));
     return [left, right];
   }
@@ -388,20 +457,25 @@ export class BuildingPanels {
   // ---- events --------------------------------------------------------------------
 
   onClick(e) {
-    const month = e.target.closest('[data-month]');
-    if (month) {
-      const step = +month.dataset.month, t = this.data.getToday();
-      const [y, m] = this.state.ym || [t.getFullYear(), t.getMonth()];
-      const d = new Date(y, m + step, 1);
-      this.state.ym = step ? [d.getFullYear(), d.getMonth()] : null;
+    const storey = e.target.closest('[data-storey]');
+    if (storey) return this.onStorey?.(+storey.dataset.storey);
+    const day = e.target.closest('[data-calendar-day]');
+    if (day) return this.selectCalendarDay(+day.dataset.calendarDay);
+    const windowButton = e.target.closest('[data-calendar-window]');
+    if (windowButton) {
+      const value = windowButton.dataset.calendarWindow;
+      this.state.calendarStart = value === 'today' ? undefined : +value;
       this.state.day = null;
-      return this.render();
+      const direction = windowButton.getAttribute('aria-label');
+      this.render();
+      this.right.querySelector(direction ? `[data-calendar-window][aria-label="${direction}"]` : '[data-calendar-window="today"]')?.focus({preventScroll:true});
+      this.onCalendarWindow?.();
+      return;
     }
     const set = e.target.closest('[data-set]');
     if (!set) return;
     const {set: key, val} = set.dataset;
-    const value = key === 'day' ? +val : val;
-    this.state[key] = key === 'day' && this.state.day === value ? null : value;
+    this.state[key] = val;
     if (key === 'tab') for (const k of ['month', 'project', 'category', 'method']) delete this.state[k];
     this.render();
   }

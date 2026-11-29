@@ -240,8 +240,6 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
       if (rescan) { lastScan = now; scan(); }
       if (moving || rescan) apply();
       return moving;
-    },
-    /** Rooms are lit from inside: the animator draws them under the day light colours, then puts the night back. */
-    roomLight(on) { lightColors(on ? 0 : smooth(k)); }
+    }
   };
 }

@@ -1,60 +1,49 @@
 /**
  * cutaway-animator.js
- * Going inside a building: the camera zooms in, the campus around fades to a faint
- * sketch, and the building opens into its room.
+ * Going inside a building, the way The Sims goes to a lot: the camera zooms in, the campus gives way to a
+ * plain lot with a few trees, and the building itself opens from the roof down to the storey being looked at.
+ * What is seen inside is the same building at the same size: its walls, its gate, its storeys.
  */
 
 import * as T from 'three';
 import { FullScreenQuad } from './vendor/postprocessing/Pass.js';
-import { buildInterior, footprintOf, pickFocus, roomPlan } from './interior-builder.js?rev=interior_v3';
+import { buildFloor, buildInterior, buildLot, fitRoom, FLOOR_Y } from './interior-builder.js?rev=interior_v10';
+import { buildShell, planOf, sectionOf, STUB_H } from './building-section.js?rev=section_v3';
+import { addWindowDaylight } from './interior-lighting.js';
 import { disposeObject } from './dispose-helper.js';
 
 const ROOM_LAYER = 1;
 const FLY_IN_MS = 1200;   // camera zoom into the building
-const SKETCH_MS = 900;    // campus fading to (or back from) the sketch
-const OPEN_AT_MS = 380;   // the building opens into its room this long after the click
-const RISE_MS = 480, SINK_MS = 200;
+const FADE_MS = 900;      // campus giving way to the lot (or coming back)
+const OPEN_AT_MS = 380;   // the building starts to open this long after the click
+const OPEN_MS = 750, CLOSE_MS = 260;   // roof coming off, and going back on
+const FLOOR_MS = 500;     // camera following a change of storey
 const ROOM_SUN = 1.5, ROOM_SKY = 1.7;
+const WORLD_UP = new T.Vector3(0, 1, 0);
+const DAY_TOP = new T.Vector3(0.87,0.91,0.94), DAY_BOTTOM = new T.Vector3(0.91,0.94,0.90);
+const NIGHT_TOP = new T.Vector3(0.08,0.12,0.20), NIGHT_BOTTOM = new T.Vector3(0.16,0.21,0.29);
 const smooth = k => k * k * (3 - 2 * k), easeOut = k => 1 - Math.pow(1 - k, 3);
 const toward = (v, goal, step) => v < goal ? Math.min(goal, v + step) : Math.max(goal, v - step);
+/** Height a building is cut at to show a storey: just under the floor above. */
+const cutAt = (section, floor) => Math.min(section.floors[floor].top - 0.06, section.floors[floor].y + 3.6);
 
-/**
- * Draws the campus picture as a faint sketch: a pale paper tone, a light grey wash where the
- * campus is dark, and thin lines along its edges, fading out away from the room.
- * `uSketch` 0 shows the campus exactly as it is normally drawn, 1 the sketch.
- */
-const SKETCH_SHADER = {
+/** Shows the campus frame (`uAway` 0) dissolving into the plain backdrop of the lot (`uAway` 1). */
+const BACKDROP_SHADER = {
   uniforms: {
-    tCampus: {value: null}, uTexel: {value: new T.Vector2()}, uSketch: {value: 0},
-    uCenter: {value: new T.Vector2(0.5, 0.5)}, uAspect: {value: 1},
-    uPaper: {value: new T.Vector3(0.84, 0.865, 0.875)}, uInk: {value: new T.Vector3(0.43, 0.49, 0.53)}
+    tCampus: {value: null}, uAway: {value: 0},
+    uTop: {value: DAY_TOP}, uBottom: {value: DAY_BOTTOM}
   },
   vertexShader: `
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tCampus;
-    uniform vec2 uTexel, uCenter;
-    uniform float uSketch, uAspect;
-    uniform vec3 uPaper, uInk;
+    uniform float uAway;
+    uniform vec3 uTop, uBottom;
     varying vec2 vUv;
-    float tone(vec2 uv) { return dot(texture2D(tCampus, uv).rgb, vec3(0.2126, 0.7152, 0.0722)); }
     void main() {
       // tCampus is the frame as it was shown on screen, so its colours are final already
-      vec3 shown = texture2D(tCampus, vUv).rgb;
-
-      vec2 d = uTexel * 1.5;
-      float a = tone(vUv + d * vec2(-1.0, -1.0)), b = tone(vUv + d * vec2(0.0, -1.0)), c = tone(vUv + d * vec2(1.0, -1.0));
-      float e = tone(vUv + d * vec2(-1.0, 0.0)), f = tone(vUv + d * vec2(1.0, 0.0));
-      float g = tone(vUv + d * vec2(-1.0, 1.0)), h = tone(vUv + d * vec2(0.0, 1.0)), i = tone(vUv + d * vec2(1.0, 1.0));
-      float edge = length(vec2(c + 2.0 * f + i - a - 2.0 * e - g, g + 2.0 * h + i - a - 2.0 * b - c));
-      float line = smoothstep(0.10, 0.45, edge);
-      float wash = 1.0 - dot(shown, vec3(0.2126, 0.7152, 0.0722));
-
-      vec2 away = (vUv - uCenter) * vec2(uAspect, 1.0);
-      float near = 1.0 - smoothstep(0.25, 0.95, length(away));
-      vec3 sketch = mix(uPaper, uInk, clamp(wash * 0.30 + line * 0.55, 0.0, 1.0) * mix(0.45, 1.0, near));
-      gl_FragColor = vec4(mix(shown, sketch, uSketch), 1.0);
+      gl_FragColor = vec4(mix(texture2D(tCampus, vUv).rgb, mix(uBottom, uTop, vUv.y), uAway), 1.0);
     }`
 };
 
@@ -71,16 +60,20 @@ export class CutawayAnimator {
     this.currentInspectedId = null;
     this.isInspecting = false;
     this.originalCameraState = null;
-    this.currentInterior = null;
-    this.room = null;      // the room that should be on screen: {plan, pos, view, host, hostId}
-    this.staged = false;   // true once the building has opened into its room
-    this.sketch = 0;       // 0 = campus as it is, 1 = campus as a faint sketch
-    this.grown = 0;        // 0 = room flat on the ground, 1 = room standing
-    this.openAt = null;    // when the building opens into the room that `this.room` asks for
+    this.room = null;            // the building that should be on screen
+    this.closing = null;         // the room still on screen while its building closes again
+    this.staged = false;         // true once the building has started to open
+    this.shell = null;           // the building cut open (building-section buildShell); null for a room of its own
+    this.lot = null;             // ground and trees around the open building
+    this.currentInterior = null; // floor, furniture and people of the storey on screen
+    this.fade = 0;               // 0 = campus, 1 = lot
+    this.grown = 0;              // 0 = building closed, 1 = open down to the storey
+    this.level = this.ceiling = this.roof = 0;   // heights of the cut: storey floor, storey top, building top
+    this.openAt = null;          // when the building opens into the room that `this.room` asks for
     this.hiddenHost = [];
     this.lastNow = null;
+    this.onFloors = null;        // called with (indices, current) when the storeys on offer change
 
-    // Cache ambient lights in scene for dusk/focus effect
     this.sunLight = null;
     this.hemiLight = null;
     this.scene.traverse(child => {
@@ -88,21 +81,21 @@ export class CutawayAnimator {
       if (child.isHemisphereLight && !this.hemiLight) this.hemiLight = child;
     });
 
-    this.campusTexture = null; // the campus as last drawn on screen, kept to sketch over
-    this.campusShot = null;    // camera and size it was drawn for
+    this.campusTexture = null; // the campus as last drawn on screen, kept to dissolve from
     this.size = new T.Vector2();
-    this.center = new T.Vector3();
-    this.sketchQuad = new FullScreenQuad(new T.ShaderMaterial({...SKETCH_SHADER, uniforms: T.UniformsUtils.clone(SKETCH_SHADER.uniforms), depthTest: false, depthWrite: false, toneMapped: false}));
+    this.forward = new T.Vector3();
+    this.far = [0, 0];         // which wall along each of the building's axes is the far one: -1 or 1
+    this.backdrop = new FullScreenQuad(new T.ShaderMaterial({...BACKDROP_SHADER, uniforms: T.UniformsUtils.clone(BACKDROP_SHADER.uniforms), depthTest: false, depthWrite: false, toneMapped: false}));
   }
 
-  inspect(buildingId, targetPos, bInfo = {}) {
-    const buildingGroup = this.buildingObjects.get(bInfo.hostId || buildingId);
-    if (!buildingGroup) return;
+  /** Storeys of the open building that can be looked at. */
+  inspect(buildingId, bInfo = {}) {
+    const host = this.buildingObjects.get(bInfo.hostId || buildingId);
+    if (!host) return;
 
     this.isInspecting = true;
     this.currentInspectedId = buildingId;
 
-    // Save original camera state if not already saved
     if (!this.originalCameraState) {
       this.originalCameraState = {
         position: this.camera.position.clone(),
@@ -111,15 +104,13 @@ export class CutawayAnimator {
       };
     }
 
-    const posX = targetPos[0] || 0;
-    const posY = targetPos[1] || 0;
-    const posZ = targetPos[2] || 0;
-
-    // The room has the outline of the building itself, measured once per building
-    buildingGroup.userData.roomOutline ??= footprintOf(buildingGroup);
-    const plan = roomPlan(buildingGroup.userData.roomOutline, bInfo.width, bInfo.depth);
+    // Coming from another room, that room goes at once; the building is measured as it stands on the campus
+    this.unstage();
+    const section = sectionOf(host);
     const view = bInfo.view || {type: null, id: buildingId, title: bInfo.name, connected: false, agents: []};
-    const room = {plan, pos: [posX, posY + 0.02, posZ], view, host: buildingGroup, hostId: bInfo.hostId || buildingId};
+    const floors = view.type === 'schedule' ? [] : section.floors.flatMap((_, i) => planOf(section, i) ? [i] : []);
+    const room = {host, hostId: bInfo.hostId || buildingId, view, section, floors, floor: floors[0] ?? 0,
+      calendarSelection: view.selectedDay};
 
     // While inside: no panning, every mouse button orbits the room
     this.controls.enablePan = false;
@@ -127,55 +118,184 @@ export class CutawayAnimator {
     this.controls.mouseButtons.MIDDLE = T.MOUSE.ROTATE;
     this.controls.mouseButtons.RIGHT = T.MOUSE.ROTATE;
 
-    this.tweenCameraZoom(new T.Vector3(posX + 16, posY + 16, posZ + 16), new T.Vector3(posX, posY + 1.2, posZ), plan.span, FLY_IN_MS);
-
-    // Coming from another room, that room goes at once and the camera travels over the sketched campus
-    this.unstage();
     this.room = room;
+    this.frame(this.entryOffset(), FLY_IN_MS);
     this.openAt = performance.now() + OPEN_AT_MS;
+    this.onFloors?.(floors, room.floor);
     window.requestRender?.();
   }
 
-  /** Rebuilds the room from a new view (data refresh) without touching the camera. */
-  buildInterior(view) {
-    if (!this.room) return;
-    this.room.view = view;
+  /** World position of a point given in the open building's plan coordinates. */
+  place(x, y, z, out = new T.Vector3()) {
+    const {pos, rot} = this.room.section;
+    return out.set(pos.x + x * Math.cos(rot) + z * Math.sin(rot), y, pos.z - x * Math.sin(rot) + z * Math.cos(rot));
+  }
+
+  entryOffset() {
+    const {view, section, floors, floor} = this.room;
+    const {x0,x1,z0,z1} = floors.length ? planOf(section, floor).inner : section.box;
+    const w = x1-x0, d = z1-z0, [gx,gz] = section.gate;
+    const cameraSide = new T.Vector3((w > 1.3*d ? 0.42 : 0.85) * (Math.sign(gx) || 1), 1.19,
+      (d > 1.3*w ? 0.48 : 1) * (Math.sign(gz) || 1)).multiplyScalar(16);
+    return (view.type === 'schedule' ? new T.Vector3(0.60, 2.45, 10) : cameraSide).applyAxisAngle(WORLD_UP, section.rot);
+  }
+
+  /** Flies the camera to look at the storey on screen from `offset`. */
+  frame(offset, duration) {
+    const {room} = this;
+    const aspect = this.getFrameAspect?.() ?? innerWidth / innerHeight;
+    if (!room.floors.length) {
+      const {box, pos} = room.section, calendar = room.view.type === 'schedule';
+      const at = this.place((box.x0+box.x1)/2, calendar ? pos.y+1.23 : (box.y0+box.y1)/2, (box.z0+box.z1)/2+(calendar ? 0.52 : 0));
+      const span = calendar ? Math.max(4.9, (box.x1-box.x0+0.30)/aspect)
+        : Math.max(9, (box.x1-box.x0+box.z1-box.z0)*0.95);
+      this.tweenCameraZoom(at.clone().add(offset), at, span, duration);
+      return;
+    }
+    const {section, floor} = room, {y, top} = section.floors[floor];
+    const {inner, geometry, layout} = planOf(section, floor);
+    const eye = offset.clone().applyAxisAngle(WORLD_UP, -section.rot).normalize();
+    const right = new T.Vector3(eye.z, 0, -eye.x).normalize(), up = eye.cross(right);
+    const cx = (inner.x0+inner.x1)/2, cz = (inner.z0+inner.z1)/2, vertices = geometry.attributes.position;
+    let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+    for (let i = 0; i < vertices.count; i++) {
+      const x = vertices.getX(i)-cx, z = vertices.getZ(i)-cz;
+      const sx = x*right.x+z*right.z, sy = x*up.x+z*up.z;
+      xmin = Math.min(xmin,sx); xmax = Math.max(xmax,sx);
+      ymin = Math.min(ymin,sy); ymax = Math.max(ymax,sy);
+    }
+    ymax += Math.min(top-y, 2.5)*up.y;
+    const side = (xmin+xmax)/2;
+    const lift = up.y > 0.1 ? T.MathUtils.clamp((ymin+ymax)/(2*up.y),0.45,1.4) : 0.8;
+    const at = this.place(cx+side*right.x, y+lift, cz+side*right.z);
+    const span = Math.max(3.9, (layout ? 0.84 : 1) *
+      Math.max((xmax-xmin+0.36)/aspect, (ymax-ymin+0.28)/0.80));
+    this.tweenCameraZoom(at.clone().add(offset), at, span, duration);
+  }
+
+  /** Shows another storey of the open building. */
+  setFloor(floor) {
+    const {room} = this;
+    if (!room?.floors.includes(floor) || floor === room.floor) return;
+    room.floor = floor;
+    this.buildInterior(room.view);
+    this.frame(this.camera.position.clone().sub(this.controls.target), FLOOR_MS);
+    this.onFloors?.(room.floors, floor);
+    window.requestRender?.();
+  }
+
+  /** Rebuilds what stands on the storey from a new view (data refresh) without touching the camera or the building. */
+  buildInterior(view, calendarSelection = this.room?.calendarSelection) {
+    const {room} = this;
+    if (!room) return;
+    room.view = view;
+    room.calendarSelection = calendarSelection;
     if (!this.staged) return;
     if (this.currentInterior) disposeObject(this.currentInterior);
-    this.currentInterior = buildInterior(view, this.room.plan);
-    this.currentInterior.position.set(...this.room.pos);
-    // The room is drawn in its own pass, on top of the sketched campus
-    this.currentInterior.traverse(o => o.layers.set(ROOM_LAYER));
-    this.currentInterior.scale.y = Math.max(0.001, easeOut(this.grown));
+    this.currentInterior = null;
+    if (!room.floors.length) {
+      if (view.type !== 'schedule') return;
+      this.currentInterior = buildInterior(view, {hx:0, hz:0, calendar:view.calendar, selected:calendarSelection});
+      this.currentInterior.position.copy(room.section.pos);
+      this.currentInterior.rotation.y = room.section.rot;
+      if (room.pendingDay != null) {
+        this.currentInterior.userData.selectCalendarDay(room.pendingDay);
+        room.pendingDay = null;
+      }
+    } else {
+      const {section, floor} = room, plan = planOf(section, floor);
+      const level = section.floors[floor].y;
+      const house = this.currentInterior = new T.Group();
+      house.position.set(section.pos.x, 0, section.pos.z);
+      house.rotation.y = section.rot;
+      const ground = buildFloor(plan.geometry.clone(), view.type, !!plan.layout);
+      ground.position.y = level + 0.03;
+      house.add(ground);
+      house.userData.daylight = addWindowDaylight(ground, this.shell.windows, section, floor, this.sunLight);
+      const clearance = section.floors[floor].top - level;
+      if (plan.layout || plan.rect) {
+        const fit = plan.layout ? {hx:0,hz:0,turn:0,layout:plan.layout,nextLayout:section.floors[floor+1]?.layout} : fitRoom(plan.rect, section.gate);
+        const things = buildInterior(view, {...fit, floor, clearance});
+        things.position.set(plan.rect?.cx ?? 0, level + 0.04 - FLOOR_Y, plan.rect?.cz ?? 0);
+        things.rotation.y = fit.turn;
+        house.add(things);
+        house.userData.update = things.userData.update;
+      }
+      const points = plan.layout?.fixtures.filter(([kind]) => kind !== 'plant' && kind !== 'ownerReturn') || [];
+      const main = points[0], far = main && points.find(([, , a,b,c,d]) =>
+        Math.hypot((a+c-main[2]-main[4])/2,(b+d-main[3]-main[5])/2) > 5.5);
+      for (const [, , a,b,c,d] of [main,far].filter(Boolean)) {
+        const lamp = new T.PointLight(0xffd9aa,0,8);
+        lamp.position.set((a+c)/2,level+Math.min(clearance-0.15,2.38),(b+d)/2);
+        lamp.userData.nightIntensity = main[0] === 'ownerDesk' ? 15 : 42;
+        house.add(lamp);
+      }
+    }
+    // The house is drawn in its own pass, on top of the backdrop
+    const roomLights = [];
+    this.currentInterior.traverse(o => {
+      o.layers.set(ROOM_LAYER);
+      if (o.isLight && o.userData.nightIntensity) roomLights.push([o,o.intensity]);
+    });
+    this.currentInterior.userData.roomLights = roomLights;
     this.scene.add(this.currentInterior);
+    this.pose(performance.now());
+  }
+
+  selectCalendarDay(key) {
+    if (this.room?.view.type !== 'schedule') return;
+    this.room.calendarSelection = key;
+    if (this.currentInterior) this.currentInterior.userData.selectCalendarDay(key);
+    else this.room.pendingDay = key;
+    window.requestRender?.();
+  }
+
+  /** What the pointer ray hits in the house: undefined (nothing), null (the house, nothing clickable) or {section, id}. */
+  pick(raycaster) {
+    if (!this.staged) return undefined;
+    raycaster.layers.enable(ROOM_LAYER);
+    const hits = raycaster.intersectObjects([this.currentInterior, this.shell?.group].filter(Boolean), true);
+    raycaster.layers.disable(ROOM_LAYER);
+    // The part of the building that is cut away is not there to be clicked
+    const hit = hits.find(h => h.object.visible && (!h.object.userData.clip || h.object.userData.clip.every(p => p.distanceToPoint(h.point) >= 0)));
+    if (!hit) return undefined;
+    let o = hit.object;
+    while (o && !o.userData.focus) o = o.parent;
+    return o?.userData.focus || null;
+  }
+
+  /** The building opens: it is taken off the campus and stands on its lot, cut open. */
+  stage() {
+    this.unstage();
+    const {room} = this;
+    if (!room) return;
+    this.staged = true;
+    this.grown = 0;
+    const {section} = room, {box} = section;
+    this.shell = buildShell(room.host, ROOM_LAYER, room.floors.length > 0);
+    this.scene.add(this.shell.group);
+    if (room.floors.length) {
+      this.roof = box.y1 + 0.1;
+      this.level = section.floors[room.floor].y;
+      this.ceiling = cutAt(section, room.floor);
+    }
+    const radius = Math.hypot(box.x1 - box.x0, box.z1 - box.z0) / 2 + 5;
+    this.lot = buildLot(radius, section.gate, room.hostId);
+    this.lot.position.set(section.pos.x, section.pos.y + 0.02, section.pos.z);
+    this.lot.rotation.y = section.rot;
+    this.lot.traverse(o => o.layers.set(ROOM_LAYER));
+    this.scene.add(this.lot);
+    this.buildInterior(room.view);
     this.hideHost();
   }
 
-  /** What the pointer ray hits inside the room: undefined (nothing), null (room, nothing clickable) or {section, id}. */
-  pick(raycaster) {
-    if (!this.currentInterior) return undefined;
-    raycaster.layers.enable(ROOM_LAYER);
-    const focus = pickFocus(this.currentInterior, raycaster);
-    raycaster.layers.disable(ROOM_LAYER);
-    return focus;
-  }
-
-  /** The building opens: its shell goes and the room rises in its place. */
-  stage() {
-    this.unstage();
-    if (!this.room) return;
-    this.staged = true;
-    this.grown = 0;
-    this.buildInterior(this.room.view);
-  }
-
-  /** The room stands where the building is, so the building and what is built around it step aside. */
+  /** The house stands where the building is, so the building and what is built around it step aside. */
   hideHost() {
     for (const o of this.hiddenHost) o.visible = true;
     this.hiddenHost = [];
     const {host, hostId} = this.room;
     this.scene.traverse(o => {
-      // Lights reach the room's pass too, so both passes are lit by the same set
+      // Lights reach the house's pass too, so both passes are lit by the same set
       if (o.isLight) o.layers.enable(ROOM_LAYER);
       if ((o === host || o.userData.buildingId === hostId) && o.visible) {
         o.visible = false;
@@ -187,19 +307,24 @@ export class CutawayAnimator {
   unstage() {
     this.staged = false;
     this.openAt = null;
-    if (this.currentInterior) {
-      disposeObject(this.currentInterior);
-      this.currentInterior = null;
+    this.shell?.dispose();
+    this.shell = null;
+    for (const key of ['lot', 'currentInterior']) {
+      if (this[key]) disposeObject(this[key]);
+      this[key] = null;
     }
     for (const o of this.hiddenHost) o.visible = true;
     this.hiddenHost = [];
+    this.closing = null;
   }
 
   exit() {
     if (!this.isInspecting) return;
     this.isInspecting = false;
+    if (this.staged) this.closing = this.room;
     this.room = null;
     this.openAt = null;
+    this.onFloors?.([], 0);
     window.requestRender?.();
 
     // Restore free campus navigation controls
@@ -262,72 +387,91 @@ export class CutawayAnimator {
     requestAnimationFrame(anim);
   }
 
-  /** Advances the transition and moves the people in the room; true while there is something to draw every frame. */
+  /** Advances the transition and moves the people in the house; true while there is something to draw every frame. */
   update(now = performance.now()) {
     const dt = now - (this.lastNow ?? now);
     this.lastNow = now;
-    this.sketch = toward(this.sketch, this.isInspecting ? 1 : 0, dt / SKETCH_MS);
+    this.fade = toward(this.fade, this.isInspecting ? 1 : 0, dt / FADE_MS);
     if (this.openAt !== null && now >= this.openAt) this.stage();
-    if (this.currentInterior) {
-      this.grown = toward(this.grown, this.room ? 1 : 0, dt / (this.room ? RISE_MS : SINK_MS));
+    if (this.staged) {
+      this.grown = toward(this.grown, this.room ? 1 : 0, dt / (this.room ? OPEN_MS : CLOSE_MS));
       if (!this.room && this.grown === 0) this.unstage();
-      else {
-        this.currentInterior.scale.y = Math.max(0.001, easeOut(this.grown));
-        this.currentInterior.userData.update(now / 1000, this.camera);
-      }
+      else this.pose(now, dt);
     }
-    return this.sketch > 0 || !!this.currentInterior || this.openAt !== null;
+    return this.fade > 0 || this.staged || this.openAt !== null;
+  }
+
+  /** Puts the cut, the lot and the people where they are at this moment. */
+  pose(now, dt = 0) {
+    const room = this.room || this.closing, open = easeOut(this.grown);
+    if (this.shell && room.floors.length) {
+      const {section, floor} = room, {planes} = this.shell;
+      // The cut follows the storey on show, and comes down from the roof while the building opens
+      const k = 1 - Math.exp(-dt / 110);
+      this.level += (section.floors[floor].y - this.level) * (dt ? k : 1);
+      this.ceiling += (cutAt(section, floor) - this.ceiling) * (dt ? k : 1);
+      const stub = section.floors[floor].layout ? 0.62 : STUB_H;
+      planes.stub.constant = this.roof + (this.level + stub - this.roof) * open;
+      planes.cut.constant = this.roof + (this.ceiling - this.roof) * open;
+
+      // Walls stay up to the cut only on the two far sides of the storey, also while the camera is rotated
+      const {inner} = planOf(section, floor), {pos, rot} = section;
+      const axes = [[Math.cos(rot), -Math.sin(rot), inner.x0, inner.x1, planes.farX], [Math.sin(rot), Math.cos(rot), inner.z0, inner.z1, planes.farZ]];
+      this.forward.copy(this.controls.target).sub(this.camera.position);
+      const reach = Math.hypot(this.forward.x, this.forward.z) || 1;
+      axes.forEach(([ax, az, lo, hi, plane], i) => {
+        const facing = (this.forward.x * ax + this.forward.z * az) / reach;
+        if (!this.far[i] || Math.abs(facing) > 0.08) this.far[i] = facing >= 0 ? 1 : -1;
+        const s = this.far[i], origin = pos.x * ax + pos.z * az;
+        plane.normal.set(ax * s, 0, az * s);
+        plane.constant = -s * origin - (s > 0 ? hi - 0.15 : -(lo + 0.15));
+      });
+    }
+    this.lot?.userData.update(this.camera, smooth(this.fade));
+    this.currentInterior?.userData.update?.(now / 1000, this.camera);
   }
 
   /**
-   * Draws the frame while a building is open or opening: the campus as a sketch, then the room on top.
-   * Returns false when the campus is to be drawn the normal way.
+   * Draws the frame while a building is open or opening: the campus dissolving into the backdrop, then the
+   * lot and the house on top. Returns false when the campus is to be drawn the normal way.
    */
   render(renderer, drawCampus) {
-    if (this.sketch <= 0 && !this.currentInterior) return false;
+    if (this.fade <= 0 && !this.staged) return false;
     const {camera} = this, size = renderer.getDrawingBufferSize(this.size);
-    if (this.campusTexture?.image.width !== size.x || this.campusTexture.image.height !== size.y) {
-      this.campusTexture?.dispose();
-      this.campusTexture = new T.FramebufferTexture(size.x, size.y);
-      this.campusTexture.minFilter = this.campusTexture.magFilter = T.LinearFilter;
-      this.campusShot = null;
-    }
-
-    // The campus is drawn the normal way and that frame is kept; once the sketch has settled
-    // and the camera rests, the kept frame still holds and the campus is not drawn again
-    const shot = `${camera.matrixWorld.elements}|${camera.projectionMatrix.elements}|${this.hiddenHost.length}|${this.room?.hostId}`;
-    if (this.sketch < 1 || shot !== this.campusShot) {
+    if (this.fade < 1) {
+      // The campus is drawn the normal way and that frame is kept to dissolve from
+      if (this.campusTexture?.image.width !== size.x || this.campusTexture.image.height !== size.y) {
+        this.campusTexture?.dispose();
+        this.campusTexture = new T.FramebufferTexture(size.x, size.y);
+        this.campusTexture.minFilter = this.campusTexture.magFilter = T.LinearFilter;
+      }
       drawCampus();
       renderer.setRenderTarget(null);
       renderer.copyFramebufferToTexture(this.campusTexture);
-      this.campusShot = this.sketch < 1 ? null : shot;
     }
-
-    const u = this.sketchQuad.material.uniforms;
+    const u = this.backdrop.material.uniforms;
+    const night = smooth(this.dayNight?.amount ?? 0);
     u.tCampus.value = this.campusTexture;
-    u.uTexel.value.set(1 / size.x, 1 / size.y);
-    u.uSketch.value = smooth(this.sketch);
-    u.uAspect.value = size.x / size.y;
-    if (this.room) {
-      const c = this.center.set(...this.room.pos).project(camera);
-      u.uCenter.value.set(c.x * 0.5 + 0.5, c.y * 0.5 + 0.5);
-    }
-    this.sketchQuad.render(renderer);
+    u.uAway.value = smooth(this.fade);
+    u.uTop.value.lerpVectors(DAY_TOP,NIGHT_TOP,night);
+    u.uBottom.value.lerpVectors(DAY_BOTTOM,NIGHT_BOTTOM,night);
+    this.backdrop.render(renderer);
 
-    if (this.currentInterior) {
+    if (this.staged) {
       const {scene} = this, {autoClear} = renderer, {background, fog} = scene, mask = camera.layers.mask;
       const sun = this.sunLight?.intensity, sky = this.hemiLight?.intensity;
       renderer.autoClear = false;
       scene.background = scene.fog = null;
       camera.layers.set(ROOM_LAYER);
-      this.dayNight?.roomLight(true);
-      if (this.sunLight) this.sunLight.intensity = ROOM_SUN;
-      if (this.hemiLight) this.hemiLight.intensity = ROOM_SKY;
+      if (this.sunLight) this.sunLight.intensity = T.MathUtils.lerp(ROOM_SUN,0.20,night);
+      if (this.hemiLight) this.hemiLight.intensity = T.MathUtils.lerp(ROOM_SKY,0.64,night);
+      const {daylight, roomLights} = this.currentInterior?.userData ?? {};
+      if (daylight) daylight.emissiveIntensity = (1-night)*0.88;
+      for (const [lamp,day] of roomLights || []) lamp.intensity = T.MathUtils.lerp(day,lamp.userData.nightIntensity,night);
       renderer.clearDepth();
       renderer.render(scene, camera);
       if (this.sunLight) this.sunLight.intensity = sun;
       if (this.hemiLight) this.hemiLight.intensity = sky;
-      this.dayNight?.roomLight(false);
       camera.layers.mask = mask;
       scene.background = background;
       scene.fog = fog;

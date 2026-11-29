@@ -571,6 +571,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   // ---- project buildings ----
   function buildProjectBuilding(project, land, seed) {
     const g = new T.Group(), b = batch(), rand = seeded(seed);
+    g.userData.storeyBlocks = [];
     const floors = T.MathUtils.clamp(Math.round((Number(project.budget) || 0) / 35e6), 2, 6), fh = 1.45;
     const wall = mat(land.walls[Math.floor(rand() * land.walls.length)]), accent = mat(land.accent);
     const style = Math.floor(rand() * 4);
@@ -584,6 +585,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       }
     };
     const block = (w, d, x, y0, z, n, material = wall) => {
+      g.userData.storeyBlocks.push({x, z, w, d, y: y0, count: n, height: fh});
       b.box(material, w, n * fh, d, x, y0, z);
       bands(w, d, x, y0, z, n);
       b.box(M.roof, w + 0.3, 0.22, d + 0.3, x, y0 + n * fh, z);

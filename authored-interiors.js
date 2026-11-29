@@ -1,0 +1,304 @@
+import * as T from 'three';
+import { insideFloor } from './floor-geometry.js';
+
+const accents = {hq: 0x829070, bank: 0x728d9b, documents: 0x8a9581, ai: 0x728d9d, project: 0x847f9a};
+const rect = ([x0, z0, x1, z1]) => ({x: (x0+x1)/2, z: (z0+z1)/2, w: x1-x0, d: z1-z0});
+
+function rounded(parent, w, h, d, r, material, x, y, z) {
+  const b = Math.min(h/4, r/3), s = new T.Shape(), a = w/2-b, c = d/2-b;
+  r = Math.min(r-b, a, c);
+  s.moveTo(-a+r,-c); s.lineTo(a-r,-c); s.quadraticCurveTo(a,-c,a,-c+r);
+  s.lineTo(a,c-r); s.quadraticCurveTo(a,c,a-r,c);
+  s.lineTo(-a+r,c); s.quadraticCurveTo(-a,c,-a,c-r);
+  s.lineTo(-a,-c+r); s.quadraticCurveTo(-a,-c,-a+r,-c);
+  const shape = new T.ExtrudeGeometry(s, {
+    depth:h-2*b, curveSegments:4, bevelEnabled:true, bevelSize:b, bevelThickness:b, bevelSegments:1
+  });
+  const mesh = new T.Mesh(shape.rotateX(-Math.PI/2).translate(0,b-h/2,0), material);
+  mesh.position.set(x,y,z);
+  mesh.castShadow = mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function drawCore(layout, next, {g, box, M}) {
+  if (layout.lift) {
+    const {x,z,w,d} = rect(layout.lift);
+    if (insideFloor([x,z], layout.outline)) {
+      box(g, w, 0.18, d, M.dark, x, 0.09, z);
+      box(g, w, 1.8, 0.13, M.steel, x, 0.9, z-d/2);
+      for (const side of [-1,1]) box(g, 0.11, 1.8, d, M.safe, x+side*w/2, 0.9, z);
+    }
+  }
+  if (!layout.stair) return;
+  const {x,z,w,d} = rect(layout.stair);
+  if (!insideFloor([x,z], layout.outline)) return;
+  if (w < 1) {
+    const height = next ? layout.height - 0.12 : 0.9;
+    for (const side of [-1,1]) box(g, 0.05, height, 0.06, M.steel, x+side*0.29, height/2, z-d/3);
+    for (let y = 0.18; y < height; y += 0.23) box(g, 0.58, 0.045, 0.08, M.steel, x, y, z-d/3);
+    return;
+  }
+  if (!next) {
+    box(g, w, 0.96, 0.08, M.steel, x, 0.48, z-d/2);
+    for (const side of [-1,1]) box(g, 0.075, 0.96, d, M.steel, x+side*w/2, 0.48, z);
+    return;
+  }
+  const count = Math.ceil(layout.height / 0.36), rise = layout.height / (count * 2);
+  const landing = Math.min(0.85, d/3), tread = (d-landing)/count, half = (w-0.08)/2;
+  box(g, w, 0.18, landing, M.wood, x, count*rise-0.09, z+(d-landing)/2);
+  for (let i = 0; i < count; i++) {
+    const stepZ = z-d/2+(i+0.5)*tread;
+    box(g, half, rise+0.03, tread+0.025, M.wood, x-w/4, (i+0.5)*rise, stepZ);
+    box(g, half, rise+0.03, tread+0.025, M.woodDark, x+w/4, (2*count-i-0.5)*rise, stepZ);
+  }
+}
+
+function roomActivity(key, view) {
+  const papers = (indices, missing = false) => (view.board?.rows || []).flatMap(row =>
+    indices.flatMap(i => row.slots[i] === !missing ? [{focus: {section: 'project', id: row.project.id}}] : []));
+  const files = (view.papers?.slots || []).flatMap(have => have === true ? [{focus: {section:'papers'}}] : []);
+  const missions = items => (items || []).map(item => ({focus: {section:'mission',id:item.id}}));
+  const milestones = (view.milestones || []).map((m,i) => ({tone: m.state, focus: {section:'milestone',id:i}}));
+  const finance = view.finance;
+  switch (key) {
+    case 'reception': return missions(view.missions);
+    case 'missions': return missions(view.allMissions?.open);
+    case 'calendar': return (view.todayEvents || []).map(e => ({tone: e.done ? 'done' : 'current'}));
+    case 'handover':
+    case 'decision': return missions(view.allMissions?.open.filter(m => m.tag === 'Cần Input'));
+    case 'finance':
+    case 'transactions':
+    case 'cashflow': return [...(finance?.incomes || []).map(() => ({tone:'done'})), ...(finance?.expenses || []).map(() => ({tone:'current'}))];
+    case 'income':
+    case 'payments': return (finance?.incomes || []).map(() => ({tone:'done'}));
+    case 'expense':
+    case 'reconcile': return (finance?.expenses || []).map(() => ({tone:'current'}));
+    case 'approval': return missions(view.inputs);
+    case 'intake':
+    case 'contracts': return papers([0,1]);
+    case 'vat': return papers([2,3,4]);
+    case 'handoverFiles': return papers([5]);
+    case 'papers': return papers([0,1,2,3,4,5]);
+    case 'missingFiles': return papers([0,1,2,3,4,5], true);
+    case 'website':
+    case 'trailer': return [...milestones, ...files];
+    case 'milestones':
+    case 'technical': return milestones;
+    case 'projectArchive':
+    case 'technicalArchive': return files;
+    case 'marketing': return (view.posts || []).map(p => ({
+      tone:p.status === 'published' ? 'done' : 'current',
+      focus:view.type === 'ai' ? {section:'room',id:'marketing'} : {section:'post',id:p.id}
+    }));
+    default: return [];
+  }
+}
+
+export function buildAuthoredStorey(layout, next, view, kit) {
+  const {mat, M, box, cyl, group, walker} = kit;
+  drawCore(layout, next, kit);
+  const palette = view.type === 'marketing' ? 'ai' : view.type;
+  const oak = mat(0xc7a07e), walnut = mat(0x926b52), cream = mat(0xffeed7);
+  const metal = mat(0x3e4645), stone = mat(0xc8c2b6), lining = mat(0xcfb08c);
+  const fabric = mat(accents[palette] || accents.project), linen = mat(0xe3c9a7);
+  const rugFinish = mat(0xc6b89d), studioRug = mat(view.type === 'marketing' ? 0xb77d66 : 0xcdb19f);
+  const desks = {ai: 0, dispatch: 0, execution: 1};
+  const shelfOffsets = new Map();
+  const tone = state => state === 'done' ? M.ok : state === 'todo' ? M.filed : M.paper;
+  const fixtures = layout.fixtures.map(([, , ...bounds]) => bounds);
+  const occupied = [...fixtures, layout.stair, layout.lift].filter(Boolean);
+  const fits = (x,z,w,d) => [-0.5,0,0.5].every(i => [-0.5,0,0.5].every(j =>
+    insideFloor([x+w*i,z+d*j],layout.outline)));
+  const clear = (x,z,w,d) => fits(x,z,w,d) && occupied.every(([x0,z0,x1,z1]) =>
+    x+w/2 <= x0 || x-w/2 >= x1 || z+d/2 <= z0 || z-d/2 >= z1);
+  const rug = (o,dz,w,d,finish) => {
+    if (fits(o.position.x,o.position.z+dz,w,d)) {
+      rounded(o,w,0.014,d,0.10,finish,0,0.006,dz).castShadow = false;
+    }
+  };
+  const legs = (o,w,d,h,finish) => {
+    for (const x of [-1,1]) for (const z of [-1,1]) cyl(o,0.027,h,finish,x*(w/2-0.1),h/2,z*(d/2-0.08),8);
+  };
+  const seat = (x,z,turn = 0) => {
+    const o = group(x,z,turn);
+    legs(o,0.46,0.45,0.42,metal);
+    rounded(o,0.46,0.10,0.45,0.08,fabric,0,0.45,0);
+    for (const side of [-1,1]) cyl(o,0.018,0.32,metal,side*0.17,0.61,0.18,8);
+    rounded(o,0.44,0.23,0.10,0.04,fabric,0,0.73,0.195);
+    occupied.push([x-0.245,z-0.245,x+0.245,z+0.245]);
+  };
+  const plant = o => {
+    cyl(o,0.18,0.29,mat(0xb97658),0,0.145,0,12);
+    cyl(o,0.155,0.03,walnut,0,0.295,0,12);
+    for (let i=0; i<6; i++) {
+      const a = i*Math.PI/3, leaf = rounded(o,0.11,0.07,0.29,0.038,
+        mat(i%2 ? 0x55784c : 0x768d56),0,0.42+(i%3)*0.10,0);
+      leaf.position.x = Math.sin(a)*0.09; leaf.position.z = Math.cos(a)*0.09;
+      leaf.rotation.set(-0.55-(i%3)*0.21,a,0,'YXZ');
+    }
+  };
+  const ownerDesk = (o,w,d,kind,items) => {
+    const main = kind === 'ownerDesk';
+    const ink = mat(0x384351), top = mat(0xf0e4d5);
+    const blue = mat(0x3888cf, {emissive:0x1468cc,emissiveIntensity:0.65});
+    const led = mat(0x89d8fa, {emissive:0x32a6ff,emissiveIntensity:1.5});
+    rounded(o,w,0.065,d,0.032,top,0,0.746,0);
+    if (main) box(o,0.065,0.70,d-0.11,ink,-w/2+0.12,0.35,0);
+    box(o,main ? w-0.21 : 0.08,0.58,main ? 0.07 : d-0.18,ink,main ? 0 : w/2-0.11,0.35,main ? -d/2+0.09 : 0);
+    if (!main) box(o,w-0.12,0.08,0.08,ink,0,0.67,d/2-0.11);
+    const screen = new T.Group();
+    screen.position.set(main ? -0.20 : 0.17,0,main ? -0.14 : -0.25);
+    screen.rotation.y = main ? 0 : -Math.PI/2;
+    o.add(screen);
+    const sw = main ? 0.89 : 0.66;
+    rounded(screen,0.27,0.032,0.19,0.025,ink,0,0.795,0.01);
+    box(screen,0.055,0.22,0.055,ink,0,0.91,-0.021);
+    rounded(screen,sw,main ? 0.45 : 0.36,0.058,0.025,ink,0,1.15,-0.027);
+    box(screen,sw-0.06,main ? 0.39 : 0.30,0.005,blue,0,1.15,0.004);
+    rounded(screen,0.4,0.022,0.135,0.015,ink,0,0.787,0.206);
+    if (main) {
+      box(o,w-0.12,0.024,0.038,led,0,0.71,-d/2+0.05);
+      box(o,w-0.18,0.056,0.27,ink,0,1.66,-d/2+0.145);
+      box(o,w-0.24,0.014,0.035,led,0,1.626,-d/2+0.17);
+      [0.23,0.18,0.28,0.20,0.25].forEach((h,i) =>
+        box(o,0.055,h,0.15,i%3 ? oak : blue,0.38+i*0.068,1.69+h/2,-d/2+0.13));
+      box(o,0.19,0.22,0.16,ink,-w*0.39,0.887,-0.17);
+      cyl(o,0.053,0.016,blue,-w*0.39,0.93,-0.083,14).rotation.x = Math.PI/2;
+      items.slice(0,3).forEach((item,i) =>
+        box(o,0.255,0.023,0.135,tone(item.tone),w*0.32,0.79+i*0.025,d*0.23,item.focus));
+      const chair = group(o.position.x-0.18,o.position.z+1.00,0,o.userData.focus);
+      rounded(chair,0.57,0.11,0.53,0.10,ink,0,0.45,0);
+      rounded(chair,0.49,0.58,0.14,0.09,ink,0,0.76,0.218).rotation.x = 0.13;
+      rounded(chair,0.32,0.33,0.055,0.07,blue,0,0.77,0.156);
+      cyl(chair,0.052,0.40,metal,0,0.21,0,12);
+      for (let i=0;i<5;i++) {
+        const a = i*2*Math.PI/5;
+        box(chair,0.045,0.045,0.31,metal,Math.sin(a)*0.145,0.066,Math.cos(a)*0.145).rotation.y = a;
+      }
+      for (const side of [-1,1]) {
+        box(chair,0.045,0.15,0.08,metal,side*0.28,0.49,0.02);
+        rounded(chair,0.085,0.045,0.27,0.022,ink,side*0.28,0.58,0.03);
+      }
+      rug(chair,0.18,1.62,1.68,mat(0x667992));
+      const accent = new T.PointLight(0x4096ff, 1.5, 4.1);
+      accent.position.set(0.36,1.26,-0.13);
+      accent.userData.nightIntensity = 17;
+      o.add(accent);
+    } else {
+      box(o,0.028,0.024,d-0.12,led,w/2-0.05,0.71,0);
+      rounded(o,0.25,0.43,0.40,0.035,ink,w/2-0.19,0.245,d/2-0.30);
+      box(o,0.014,0.25,0.022,led,w/2-0.321,0.25,d/2-0.33);
+    }
+  };
+  for (const [kind, owner, ...bounds] of layout.fixtures) {
+    const {x,z,w,d} = rect(bounds), {key} = layout.rooms[owner];
+    const focus = kind === 'vault' ? {section:'kpi'}
+      : key === 'missions' ? {section:'missions'} : {section:'room',id:key};
+    const deskBack = kind === 'deskBack';
+    const o = group(x,z,kind === 'lounge' ? -Math.PI/2 : deskBack ? Math.PI : 0,kind === 'plant' ? null : focus);
+    const items = roomActivity(key, view);
+    if (kind === 'plant') { plant(o); continue; }
+    if (kind === 'ownerDesk' || kind === 'ownerReturn') { ownerDesk(o,w,d,kind,items); continue; }
+    if (kind === 'vault') {
+      rounded(o,w,1.2,d,0.065,metal,0,0.60,0);
+      for (const side of [-1,1]) {
+        rounded(o,w/2-0.06,0.98,0.07,0.025,M.safe,side*w/4,0.64,d/2-0.04);
+        box(o,0.038,0.16,0.03,cream,side*0.08,0.69,d/2);
+      }
+      items.slice(0,3).forEach((item,i) => box(o,0.25,0.025,0.15,tone(item.tone),(i-1)*0.32,1.215,0.03,item.focus));
+      continue;
+    }
+    if (kind === 'shelf') {
+      const height = Math.min(1.32, layout.height - 0.2), pitch = (height-0.18)/3;
+      box(o,w-0.10,0.11,d-0.07,metal,0,0.055,0);
+      for (const side of [-1,1]) box(o,0.045,height-0.10,d,oak,side*(w/2-0.023),(height+0.10)/2,0);
+      box(o,w,height-0.10,0.036,lining,0,(height+0.10)/2,-d/2+0.021);
+      for (let i=0;i<=3;i++) box(o,w,0.042,d,i === 3 ? oak : walnut,0,0.13+i*pitch,0);
+      const columns = Math.floor((w-0.10)/0.14), depth = Math.min(0.22,d-0.07);
+      const start = shelfOffsets.get(key) || 0, end = start + Math.max(0,Math.min(10,columns*2));
+      shelfOffsets.set(key,end);
+      items.slice(start,end).forEach((item,i) => {
+        const bx = (i%columns-(columns-1)/2)*0.14, by = 0.255+Math.floor(i/columns)*pitch;
+        box(o,0.087,0.21,depth,tone(item.tone),bx,by,0.018,item.focus);
+        box(o,0.056,0.027,0.007,cream,bx,by+0.054,depth/2+0.021,item.focus);
+      });
+      continue;
+    }
+    if (kind === 'sofa' || kind === 'lounge') {
+      const small = kind === 'lounge', cover = small ? linen : fabric;
+      if (!small) rug(o,0.42,w+0.69,d+1.52,rugFinish);
+      legs(o,w,d,0.16,oak);
+      rounded(o,w,0.20,d,0.08,cover,0,0.26,0);
+      rounded(o,w-0.11,0.49,0.22,0.09,cover,0,0.57,-d/2+0.13);
+      for (const i of [-1,1]) {
+        rounded(o,0.16,0.31,d-0.07,0.07,cover,i*(w/2-0.085),0.43,0);
+        if (!small) rounded(o,(w-0.35)/2,0.135,d-0.26,0.065,cover,i*(w-0.31)/4,0.405,0.07);
+      }
+      if (small) { rounded(o,w-0.33,0.135,d-0.26,0.065,cover,0,0.405,0.07); continue; }
+      rounded(o,0.27,0.27,0.13,0.06,linen,-w*0.24,0.63,-d*0.23).rotation.z = -0.18;
+      const front = z+d/2+0.63;
+      if (clear(x,front,0.90,0.45)) {
+        const table = group(x,front,0,focus);
+        legs(table,0.90,0.45,0.34,oak);
+        rounded(table,0.90,0.06,0.45,0.11,walnut,0,0.37,0);
+        occupied.push([x-0.45,front-0.225,x+0.45,front+0.225]);
+      }
+      continue;
+    }
+    const counter = kind === 'counter', studio = kind === 'studio', work = kind === 'desk' || deskBack || studio;
+    const height = counter ? 0.97 : 0.75;
+    if (counter) {
+      rounded(o,w-0.15,0.072,d-0.16,0.04,metal,0,0.045,0);
+      rounded(o,w-0.09,height-0.14,d-0.12,0.07,oak,0,(height-0.14)/2+0.08,0);
+      box(o,w-0.27,height-0.27,0.027,fabric,0,(height-0.27)/2+0.14,d/2-0.052);
+      for (let i=-2;i<=2;i++) box(o,0.024,height-0.27,0.017,walnut,i*(w-0.3)/5,(height-0.27)/2+0.14,d/2-0.031);
+    } else {
+      legs(o,w,d,height-0.04,metal);
+      if (work) box(o,w-0.20,0.18,0.045,metal,0,height-0.14,-d/2+0.09);
+    }
+    if (studio && key === 'marketing') rug(o,0.37,w+0.40,d+0.77,studioRug);
+    rounded(o,w,0.085,d,0.075,counter ? cream : studio ? stone : oak,0,height,0);
+
+    if (kind === 'model') {
+      const projects = view.projects?.slice(0, 8) || [];
+      rounded(o,w-0.12,0.04,d-0.10,0.04,fabric,0,0.81,0);
+      projects.forEach((p,i) => {
+        const h = 0.095 + (p.progress == null ? 0 : Math.min(100, Math.max(0,p.progress))/320);
+        box(o, 0.19, h, 0.19, p.progress == null ? M.filed : M.block,
+          (i%4-1.5)*0.32, 0.83+h/2, (Math.floor(i/4)-0.5)*0.29, {section:'project',id:p.id});
+      });
+    } else if (work) {
+      const at = [x,z+(deskBack ? -1 : 1)*(d/2+0.32)];
+      const agent = (view.aiAgents || view.agents)?.[desks[key]];
+      const active = !!agent?.active;
+      rounded(o,0.24,0.023,0.20,0.035,metal,0,0.81,-0.16);
+      box(o,0.055,0.18,0.07,metal,0,0.90,-0.17);
+      rounded(o,0.65,0.36,0.065,0.02,metal,0,1.10,-0.16);
+      box(o,0.61,0.32,0.012,active ? M.screenOn : M.screenOff,0,1.10,-0.123);
+      rounded(o,0.37,0.018,0.125,0.015,metal,0,0.805,0.068);
+      if (clear(...at,0.49,0.49)) {
+        seat(...at,deskBack ? Math.PI : 0);
+        if (agent && layout.height >= 1.8) {
+          const focus = {section: 'agent', id:agent.id};
+          walker(active ? M.active : M.idle, [{at, look:[x,z], sit:true, work:active, wait:10}], {focus});
+        }
+      }
+      if (studio) {
+        rounded(o,0.24,0.18,0.18,0.035,metal,-w/3,0.90,-0.13);
+        cyl(o,0.062,0.11,M.safe,-w/3,0.91,0.01,12).rotation.x = Math.PI/2;
+      }
+    } else if (kind === 'table' && w >= 1.5) {
+      for (const side of [-1,1]) {
+        const at = z+side*(d/2+0.32);
+        if (clear(x,at,0.49,0.49)) seat(x,at,side === 1 ? 0 : Math.PI);
+      }
+    }
+    items.slice(0, work ? 4 : 6).forEach((item,i) => {
+      const tx = work ? (i%2 ? 1 : -1)*(w/2-0.17) : (i%3-1)*0.34;
+      const ty = height+0.057+(!work ? Math.floor(i/3)*0.024 : 0);
+      const tz = work ? 0.11+Math.floor(i/2)*0.15 : d/4;
+      box(o,0.255,0.023,0.135,tone(item.tone),tx,ty,tz,item.focus);
+    });
+  }
+}
