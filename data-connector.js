@@ -82,6 +82,7 @@ const INTERIOR_TYPES = {
 // The four infrastructure buildings share one panel; the key is the system's id in the data.
 const SYSTEM_TYPES = {database: 'supabase', oracle: 'oracle', google: 'google', telegram: 'telegram'};
 const NOT_OK = /chua|khong|loi|that bai|fail|error/;
+const STOPPED = /\b(da|dang|tam|bi) (dung|ngung|tat)|ngung hoat dong|mat ket noi|stopped|offline|\bdown\b/;
 
 // The six papers the Giấy tờ page tracks per project, in table order.
 const PAPERS = [
@@ -513,8 +514,9 @@ export class DataConnector {
   getHermes() {
     const h = this.cache?.dailyBriefing?.hermes || null;
     const host = this.getSystemState('oracle');
-    const own = h && SYSTEM_STATUS[h.status];
-    const state = own ? {key: h.status, label: own.label, tone: own.tone} : {key: h ? host.key : null, label: h ? host.label : 'Chưa kết nối', tone: h ? host.tone : 'idle'};
+    const stopped = h && !SYSTEM_STATUS[h.status] && STOPPED.test(plain(h.systemStatus));
+    const own = h && SYSTEM_STATUS[stopped ? 'down' : h.status];
+    const state = stopped ? {key: 'down', label: own.label, tone: own.tone} : own ? {key: h.status, label: own.label, tone: own.tone} : {key: h ? host.key : null, label: h ? host.label : 'Chưa kết nối', tone: h ? host.tone : 'idle'};
     const expenses = this.getAllExpenses();
     const inputs = this.getMissions().open.filter(m => m.source === 'hermes-mail-scan').map(m => {
       const expense = expenses.find(e => e.id === m.expenseId) || null;
