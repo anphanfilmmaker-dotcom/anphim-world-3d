@@ -18,7 +18,9 @@ const FADE_MS = 900;      // campus giving way to the lot (or coming back)
 const OPEN_AT_MS = 380;   // the building starts to open this long after the click
 const OPEN_MS = 750, CLOSE_MS = 260;   // roof coming off, and going back on
 const FLOOR_MS = 500;     // camera following a change of storey
-const ROOM_SUN = 1.5, ROOM_SKY = 1.7;
+const ROOM_SUN = 1.5, ROOM_SKY = 1.7, NIGHT_SUN = 0.3, NIGHT_SKY = 0.5;
+const DAY_TOP = new T.Vector3(0.87, 0.91, 0.94), DAY_BOTTOM = new T.Vector3(0.91, 0.94, 0.90);
+const NIGHT_TOP = new T.Vector3(0.10, 0.13, 0.22), NIGHT_BOTTOM = new T.Vector3(0.16, 0.19, 0.22);
 const smooth = k => k * k * (3 - 2 * k), easeOut = k => 1 - Math.pow(1 - k, 3);
 const toward = (v, goal, step) => v < goal ? Math.min(goal, v + step) : Math.max(goal, v - step);
 /** Height a building is cut at to show a storey: just under the floor above. */
@@ -28,7 +30,7 @@ const cutAt = (section, floor) => Math.min(section.floors[floor].top - 0.06, sec
 const BACKDROP_SHADER = {
   uniforms: {
     tCampus: {value: null}, uAway: {value: 0},
-    uTop: {value: new T.Vector3(0.87, 0.91, 0.94)}, uBottom: {value: new T.Vector3(0.91, 0.94, 0.90)}
+    uTop: {value: DAY_TOP.clone()}, uBottom: {value: DAY_BOTTOM.clone()}
   },
   vertexShader: `
     varying vec2 vUv;
@@ -399,6 +401,14 @@ export class CutawayAnimator {
    * Draws the frame while a building is open or opening: the campus dissolving into the backdrop, then the
    * lot and the house on top. Returns false when the campus is to be drawn the normal way.
    */
+  /** Ceiling lamps inside: off by day, up as night falls (night 0..1). */
+  lightRoom(night) {
+    const house = this.currentInterior;
+    if (!house) return;
+    if (!house.userData.lamps) { house.userData.lamps = []; house.traverse(o => { if (o.userData.night) house.userData.lamps.push(o); }); }
+    for (const l of house.userData.lamps) { l.intensity = l.userData.night.power * night; l.userData.night.shade.emissiveIntensity = 0.05 + 1.8 * night; }
+  }
+
   render(renderer, drawCampus) {
     if (this.fade <= 0 && !this.staged) return false;
     const {camera} = this, size = renderer.getDrawingBufferSize(this.size);
@@ -416,6 +426,10 @@ export class CutawayAnimator {
     const u = this.backdrop.material.uniforms;
     u.tCampus.value = this.campusTexture;
     u.uAway.value = smooth(this.fade);
+    const night = smooth(this.dayNight?.amount || 0);
+    u.uTop.value.lerpVectors(DAY_TOP, NIGHT_TOP, night);
+    u.uBottom.value.lerpVectors(DAY_BOTTOM, NIGHT_BOTTOM, night);
+    this.lightRoom(night);
     this.backdrop.render(renderer);
 
     if (this.staged) {
@@ -425,8 +439,8 @@ export class CutawayAnimator {
       scene.background = scene.fog = null;
       camera.layers.set(ROOM_LAYER);
       this.dayNight?.roomLight(true);
-      if (this.sunLight) this.sunLight.intensity = ROOM_SUN;
-      if (this.hemiLight) this.hemiLight.intensity = ROOM_SKY;
+      if (this.sunLight) this.sunLight.intensity = T.MathUtils.lerp(ROOM_SUN, NIGHT_SUN, night);
+      if (this.hemiLight) this.hemiLight.intensity = T.MathUtils.lerp(ROOM_SKY, NIGHT_SKY, night);
       renderer.clearDepth();
       renderer.render(scene, camera);
       if (this.sunLight) this.sunLight.intensity = sun;

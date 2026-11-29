@@ -443,8 +443,21 @@ export function facilityRooms(k) {
     }
   };
   // Every storey also gets its approved stair and the rails round its open floor; the rooms of a storey are one open space
+  /** A ceiling lamp, off by day; the animator turns its light up as night falls (userData.night). */
+  function pendant(x, z) {
+    const o = group(x, z, 0), y = Math.min(H - 0.55, 2.7);
+    cyl(o, 0.012, H - y, S.coal, 0, y + (H - y) / 2, 0, 6);
+    const shade = glow(0xffd9a0, 0.05);
+    cyl(o, 0.24, 0.16, shade, 0, y, 0, 20);
+    const light = new T.PointLight(0xffc98a, 0, 7, 1.6);
+    light.position.y = y - 0.15;
+    light.userData.night = {power: 6, shade};
+    o.add(light);
+  }
   return Object.fromEntries(Object.entries(build).map(([type, make]) => [type, () => {
     make();
+    g.traverse(m => { if (m.isMesh && m.material?.transparent && m.material.opacity < 0.6) m.castShadow = false; });
+    if (type !== 'reserve') [main, ...others].filter(z => z.hx * z.hz >= 1).slice(0, 3).forEach(z => pendant(z.x, z.z));
     if (!approved) return;
     if (approved.stair) stair(approved.stair);
     approved.void.forEach(railAround);

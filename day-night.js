@@ -241,7 +241,7 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
       if (moving || rescan) apply();
       return moving;
     },
-    /** Rooms are lit from inside: the animator draws them under the day light colours, then puts the night back. */
-    roomLight(on) { lightColors(on ? 0 : smooth(k)); }
+    /** Rooms are drawn under a softer night than the campus, so their own lamps carry the light; then the night is put back. */
+    roomLight(on) { lightColors(on ? smooth(k) * 0.8 : smooth(k)); }
   };
 }

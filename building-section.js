@@ -351,7 +351,9 @@ export function buildShell(host, layer, open = true) {
       if (m.isInstancedMesh) { copy.instanceMatrix = m.instanceMatrix; copy.instanceColor = m.instanceColor; }
       copy.matrixAutoUpdate = false;
       copy.matrix.copy(m.matrixWorld);
-      copy.castShadow = m.castShadow; copy.receiveShadow = true;
+      // Glass lets the sun through onto the floor inside
+      const clear = [source].flat().every(s => s.transparent && s.opacity < 0.8);
+      copy.castShadow = m.castShadow && !clear; copy.receiveShadow = true;
       copy.layers.set(layer);
       copy.userData.clip = clip;
       copy.userData.interior = true;
