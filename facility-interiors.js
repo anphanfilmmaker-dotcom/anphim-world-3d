@@ -174,6 +174,54 @@ export function facilityRooms(k) {
     for (const [sx, sz] of [[-w / 2, 0], [w / 2, 0], [-w / 2, len], [w / 2, len]]) box(o, 0.05, 1.0, 0.05, S.frame, sx, 0.5, sz);
   }
 
+  /** A wall piece from a to b (plan coordinates), glass with a frame on top, or a rail round an opening. */
+  function wallPiece([ax, az], [bx, bz], high) {
+    const [x0, z0] = point(ax, az), [x1, z1] = point(bx, bz), len = Math.hypot(x1 - x0, z1 - z0);
+    if (len < 0.1) return;
+    const o = group((x0 + x1) / 2, (z0 + z1) / 2, Math.atan2(x1 - x0, z1 - z0)), h = high ? Math.min(H - 0.15, 2.6) : 1.0;
+    if (high) box(o, 0.05, h, len, S.glass, 0, h / 2, 0);
+    box(o, 0.06, 0.05, len, S.frame, 0, h, 0);
+    if (!high) for (const v of [-len / 2, len / 2]) box(o, 0.05, h, 0.05, S.frame, 0, h / 2, v);
+  }
+
+  /**
+   * The walls between the approved rooms of a storey, with their doors; a wall on the outside of the building
+   * is the building's own. The plan marks a door on a room's outer wall only by its place along that side,
+   * so such a door goes in the room's inner wall opposite.
+   */
+  function partitions(storey) {
+    const inner = plan.storey?.inner, near = 0.45, done = new Set();
+    if (!inner) return;
+    const outer = {x0: v => v - inner.x0 < near, x1: v => inner.x1 - v < near, z0: v => v - inner.z0 < near, z1: v => inner.z1 - v < near};
+    for (const r of storey.rooms) {
+      const [x0, x1, z0, z1] = r.box;
+      const edges = [['x0', x0, [x0, z0], [x0, z1]], ['x1', x1, [x1, z0], [x1, z1]], ['z0', z0, [x0, z0], [x1, z0]], ['z1', z1, [x0, z1], [x1, z1]]];
+      const opposite = {x0: x1, x1: x0, z0: z1, z1: z0};
+      const doors = storey.doors.flatMap(([dx0, dx1, dz0, dz1]) => {
+        const along = dx0 === dx1 ? 'x' : 'z', at = along === 'x' ? dx0 : dz0, span = along === 'x' ? [dz0, dz1] : [dx0, dx1];
+        const edge = edges.find(([k, v]) => k[0] === along && Math.abs(v - at) < 0.05);
+        if (!edge) return [];
+        return [{along, at: outer[edge[0]](edge[1]) ? opposite[edge[0]] : edge[1], span}];
+      });
+      for (const [k, v, a, b] of edges) {
+        const key = `${k[0]}${v.toFixed(1)}:${(k[0] === 'x' ? a[1] + b[1] : a[0] + b[0]).toFixed(1)}`;
+        if (outer[k](v) || done.has(key)) continue;
+        done.add(key);
+        const axis = k[0] === 'x' ? 1 : 0;
+        let from = a[axis];
+        const gaps = doors.filter(d => d.along === k[0] && Math.abs(d.at - v) < 0.05).map(d => d.span).sort((p, q) => p[0] - q[0]);
+        const at = u => axis ? [v, u] : [u, v];
+        for (const [g0, g1] of gaps) { wallPiece(at(from), at(g0), true); from = g1; }
+        wallPiece(at(from), at(b[axis]), true);
+      }
+    }
+  }
+
+  /** A rail round an opening in the floor. */
+  function railAround([x0, x1, z0, z1]) {
+    wallPiece([x0, z0], [x1, z0]); wallPiece([x1, z0], [x1, z1]); wallPiece([x1, z1], [x0, z1]); wallPiece([x0, z1], [x0, z0]);
+  }
+
   /** Which side of the gate has more wall left: -1 or 1. */
   const roomy = f => f.door > 0 ? -1 : 1;
 
@@ -379,6 +427,9 @@ export function facilityRooms(k) {
   // Every storey also gets its approved stair
   return Object.fromEntries(Object.entries(build).map(([type, make]) => [type, () => {
     make();
-    if (approved?.stair) stair(approved.stair);
+    if (!approved) return;
+    if (approved.stair) stair(approved.stair);
+    partitions(approved);
+    approved.void.forEach(railAround);
   }]));
 }

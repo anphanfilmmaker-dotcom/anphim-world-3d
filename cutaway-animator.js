@@ -9,7 +9,7 @@ import * as T from 'three';
 import { FullScreenQuad } from './vendor/postprocessing/Pass.js';
 import { buildFloor, buildInterior, buildLot, fitRoom, FLOOR_Y } from './interior-builder.js?rev=interior_v6';
 import { buildShell, planOf, sectionOf, STUB_H } from './building-section.js?rev=section_v2';
-import { approveSection } from './floor-plans.js';
+import { approveSection, floorHoles, holedFloor } from './floor-plans.js';
 import { disposeObject } from './dispose-helper.js';
 
 const ROOM_LAYER = 1;
@@ -183,7 +183,8 @@ export class CutawayAnimator {
       const house = this.currentInterior = new T.Group();
       house.position.set(section.pos.x, 0, section.pos.z);
       house.rotation.y = section.rot;
-      const ground = buildFloor(plan.geometry.clone(), view.type);
+      const holes = floorHoles(section.approved?.[floor], floor > room.floors[0] && floor === room.floors.at(-1));
+      const ground = buildFloor(holedFloor(plan.geometry, holes), view.type);
       ground.position.y = level + 0.03;
       house.add(ground);
       const clearance = section.floors[floor].top - level;

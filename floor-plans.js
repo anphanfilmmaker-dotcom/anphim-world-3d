@@ -4,6 +4,8 @@
  * the bottom of the building. Each room: what it is for (use: room, storage = no workplace, equipment = machines only, no room),
  * its outline box and the free rectangles left once the stair is kept clear. stair: its footprint, and the foot and head of the flight.
  */
+import * as T from 'three';
+
 export const FLOOR_PLANS = {
   'bld:facility:drive': [
     {level: 0.9, rooms: [{name: "Tiếp nhận – kho dự án đang chạy", use: 'room', box: [-2.9, 2.88, -4.7, 0.98], zones: [[-0.7, 2.55, -4.65, 0.9], [-2.85, -0.8, -1.15, 0.85]]}, {name: "Tra cứu thư mục", use: 'room', box: [3.31, 8.28, -4.68, -0.54], zones: [[3.46, 8.21, -4.63, -0.58]]}], stair: {box: [-2.62, -0.75, -4.65, -1.22], from: [-1.69, -2.22], to: [-1.69, -4.65], width: 1.87, steps: 10}},
@@ -42,6 +44,22 @@ export const FLOOR_PLANS = {
  * an approved level the measurement merged into another storey (Database) is added. section.approved[i] is then
  * the approved plan of section.floors[i]. Buildings without an approved plan are left as measured.
  */
+/** Doors of each storey's rooms, as [x0, x1, z0, z1] (one of the pairs equal: the wall the door is in). */
+export const DOORS = {
+  'bld:facility:drive': [[[-0.45, 0.43, -4.7, -4.7], [5.36, 6.24, -4.68, -4.68]], []],
+  'bld:facility:hermes': [[], []],
+  'bld:facility:supabase': [[[0.64, 0.64, -0.99, -0.11], [-3.79, -3.79, -1.57, -0.69]], [[-3.79, -3.79, -0.99, -0.12]], [[-3.79, -3.79, -0.99, -0.12]], []],
+  'bld:facility:oracle': [[], [[-5.73, -5.73, -1.27, -0.39], [1.3, 1.3, -1.27, -0.39]]],
+  'bld:facility:google': [[[-1.68, -1.68, -2.03, -1.15], [4.18, 5.06, 1.86, 1.86]], [[-1.68, -1.68, -2.03, -1.15], [4.18, 5.06, 1.86, 1.86]], []],
+  'bld:facility:telegram': [[[0.29, 0.29, 0.73, 1.61]], []],
+  'bld:facility:reserve': [[]]
+};
+
+/** Floor left open over a double-height room below, as [x0, x1, z0, z1]: the Database lobby goes up through storeys 2 and 3. */
+export const VOIDS = {
+  'bld:facility:supabase': [[], [[0.52, 3.85, 0.24, 2.26]], [[0.52, 3.85, 0.24, 2.26]], []]
+};
+
 export function approveSection(section, id) {
   const plans = FLOOR_PLANS[id];
   if (!plans || section.approved) return section;
@@ -55,4 +73,38 @@ export function approveSection(section, id) {
   section.plans = [];
   section.approved = plans;
   return section;
+}
+
+/**
+ * The floor of a storey with holes cut in it (a stair opening, the void over a double-height room).
+ * `geometry` is a planOf floor: axis-aligned quads, six vertices each.
+ */
+export function holedFloor(geometry, holes) {
+  if (!holes.length) return geometry.clone();
+  const src = geometry.attributes.position.array, position = [], uv = [];
+  for (let i = 0; i < src.length; i += 18) {
+    let parts = [[src[i], src[i + 6], src[i + 2], src[i + 8]]];
+    for (const [hx0, hx1, hz0, hz1] of holes) {
+      parts = parts.flatMap(([x0, x1, z0, z1]) => {
+        if (hx0 >= x1 || hx1 <= x0 || hz0 >= z1 || hz1 <= z0) return [[x0, x1, z0, z1]];
+        return [[x0, hx0, z0, z1], [hx1, x1, z0, z1], [Math.max(x0, hx0), Math.min(x1, hx1), z0, hz0], [Math.max(x0, hx0), Math.min(x1, hx1), hz1, z1]]
+          .filter(([a, b, c, d]) => b - a > 0.01 && d - c > 0.01);
+      });
+    }
+    for (const [ax, bx, az, bz] of parts) {
+      position.push(ax, 0, az, ax, 0, bz, bx, 0, bz, ax, 0, az, bx, 0, bz, bx, 0, az);
+      for (const [x, z] of [[ax, az], [ax, bz], [bx, bz], [ax, az], [bx, bz], [bx, az]]) uv.push(x / 1.25, z / 1.25);
+    }
+  }
+  const out = new T.BufferGeometry();
+  out.setAttribute('position', new T.Float32BufferAttribute(position, 3));
+  out.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+  out.computeVertexNormals();
+  return out;
+}
+
+/** What is cut out of a storey's floor: the void over a double-height room, and on the top storey the stair coming up. */
+export function floorHoles(storey, top) {
+  if (!storey) return [];
+  return [...storey.void, ...(top && storey.stair ? [storey.stair.box] : [])];
 }
