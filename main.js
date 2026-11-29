@@ -13,9 +13,9 @@ import {composeCapture} from './capture.js?rev=hq9';
 import {createEcosystemDesign} from './ecosystem-design.js?rev=sep_master_plan_v9';
 import {createNetwork} from './network.js?rev=21';
 import {OrbitControls} from './vendor/OrbitControls.js';
-import {createCameraDirector} from './camera-director.js?rev=3';
+import {createCameraDirector} from './camera-director.js?rev=4';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
-import {createArchitecture} from './architecture.js?rev=v43';
+import {createArchitecture} from './architecture.js?rev=v44';
 import {createAdapter, nightWindowGlow} from './materials.js?rev=10';
 import {createAssetRegistry} from './asset-registry.js?rev=8';
 import {createTerrain} from './terrain.js?rev=hq28';
@@ -23,11 +23,11 @@ import {createRoads} from './roads.js?rev=8';
 import {createLandscape} from './landscape.js?rev=up4';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js?rev=median2';
 import {dataConnector} from './data-connector.js';
-import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v8';
+import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v13';
 import {CockpitHUD} from './cockpit-hud.js';
 import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
-import {BuildingPanels} from './building-panels.js?rev=panels_v4';
+import {BuildingPanels} from './building-panels.js?rev=panels_v6';
 import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js';
 import {createWorldBackdrop} from './world-landscape.js';
@@ -239,9 +239,11 @@ async function main() {
     hqRearAngle: {pos: [-25, 42, -35], target: [0, 10, -5], span: 28}
   };
 
+  let cutawayAnimator = null;
   const director = createCameraDirector({
     camera, controls, domElement: renderer.domElement,
     getSpan: () => span, setSpan,
+    minSpan: () => cutawayAnimator?.isInspecting ? 3.6 : 6,
     keyboardEnabled: () => !(cutawayAnimator && cutawayAnimator.isInspecting),
     leftDragRotates: () => !editor.isEditMode() || !!(cutawayAnimator && cutawayAnimator.isInspecting),
     onUserMove: mode => { report.camera = mode; }
@@ -372,11 +374,19 @@ async function main() {
       const geo = o.geometry.clone().applyMatrix4(o.matrix);
       const n = geo.index ? geo.toNonIndexed() : geo;
       if (n !== geo) geo.dispose();
-      if (!buckets.has(o.material)) buckets.set(o.material, []);
-      buckets.get(o.material).push(n);
+      if (!buckets.has(o.material)) buckets.set(o.material, {geos:[], panes:[], count:0});
+      const bucket = buckets.get(o.material), count = n.attributes.position.count;
+      if (o.userData.windowPane) {
+        const {alongX, rows, cols} = o.userData.windowPane;
+        const axis = new T.Vector3(alongX ? 1 : 0,0,alongX ? 0 : 1).transformDirection(o.matrix);
+        bucket.panes.push({start:bucket.count,count,axis:axis.toArray(),rows,cols});
+      }
+      if (o.userData.glazedShell) bucket.panes.push({start:bucket.count,count,shell:true});
+      bucket.geos.push(n);
+      bucket.count += count;
       group.remove(o);
     }
-    for (const [mat, geos] of buckets) {
+    for (const [mat, {geos,panes}] of buckets) {
       const g = mergeGeometries(geos, false);
       // P4: Dispose all intermediate non-indexed geometries after merge
       for (const geom of geos) {
@@ -386,6 +396,7 @@ async function main() {
       const shaded = gradientMaterial(mat);
       if (shaded) paintFaceGradient(g, bounds.min.y, boundsH);
       const m = new T.Mesh(g, shaded || mat);
+      if (panes.length) m.userData.windowPanes = panes;
       m.castShadow = m.receiveShadow = true;
       group.add(m);
     }
@@ -410,7 +421,6 @@ async function main() {
     return m;
   }
 
-  let cutawayAnimator = null;
   let cockpitHUD = null;
   let cockpitFrame = null;
 
@@ -1228,6 +1238,7 @@ async function main() {
   window.__cockpitFrame = cockpitFrame;
   if (cutawayAnimator) cutawayAnimator.dayNight = dayNight;
   buildingPanels = new BuildingPanels({dataConnector, frame: cockpitFrame});
+  cutawayAnimator.getFrameAspect = () => buildingPanels.cameraAspect();
   buildingPanels.onStorey = n => cutawayAnimator.setFloor(n);
   buildingPanels.onCalendarDay = key => cutawayAnimator.selectCalendarDay(key);
   buildingPanels.onCalendarWindow = () => {

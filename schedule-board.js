@@ -15,6 +15,10 @@ function dayColor(day) {
 
 export function buildScheduleBoard(calendar, selected, {g, box, mat, M, person, anim}) {
   g.name = 'schedule-calendar';
+  const boardLight = new T.PointLight(0xfff4e8, 0, 4.8);
+  boardLight.position.set(0, 2.2, 1.5);
+  boardLight.userData.nightIntensity = 20;
+  g.add(boardLight);
   const tiles = new Map(), highlight = mat(0xff9d4d, {emissive:0x915009, emissiveIntensity:0.35});
   const rim = box(g, 0.488, 0.201, 0.028, highlight, 0,0,0);
   calendar.days.forEach((day,i) => {

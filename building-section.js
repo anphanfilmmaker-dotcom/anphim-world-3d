@@ -328,6 +328,7 @@ export function buildShell(host, layer, open = true) {
   group.name = 'interior-shell';
   group.layers.set(layer);
   const made = sets.map(() => new Map());
+  const windows = [];
   const cut = (source, i) => {
     if (!made[i].has(source)) {
       const m = source.clone();
@@ -344,6 +345,8 @@ export function buildShell(host, layer, open = true) {
   host.updateMatrixWorld(true);
   host.traverseVisible(m => {
     if (!m.isMesh || m.userData.exteriorOnly || !m.geometry?.attributes?.position) return;
+    if (open && m.userData.windowPane) windows.push({mesh:m, ...m.userData.windowPane});
+    if (open && m.userData.windowPanes) for (const pane of m.userData.windowPanes) windows.push({mesh:m, ...pane});
     const source = m.userData.svOriginalMaterial || m.material;
     sets.forEach((clip, i) => {
       const material = Array.isArray(source) ? source.map(s => cut(s, i)) : cut(source, i);
@@ -360,5 +363,5 @@ export function buildShell(host, layer, open = true) {
       group.add(copy);
     });
   });
-  return {group, planes, dispose() { group.removeFromParent(); for (const map of made) for (const m of map.values()) m.dispose(); }};
+  return {group, planes, windows, dispose() { group.removeFromParent(); for (const map of made) for (const m of map.values()) m.dispose(); }};
 }

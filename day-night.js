@@ -240,8 +240,6 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
       if (rescan) { lastScan = now; scan(); }
       if (moving || rescan) apply();
       return moving;
-    },
-    /** Rooms are drawn under a softer night than the campus, so their own lamps carry the light; then the night is put back. */
-    roomLight(on) { lightColors(on ? smooth(k) * 0.8 : smooth(k)); }
+    }
   };
 }

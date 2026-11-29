@@ -1,6 +1,6 @@
 import * as T from 'three';
-import { buildAuthoredStorey } from './authored-interiors.js';
-import { buildScheduleBoard } from './schedule-board.js';
+import { buildAuthoredStorey } from './authored-interiors.js?rev=2';
+import { buildScheduleBoard } from './schedule-board.js?rev=2';
 import {facilityRooms} from './facility-interiors.js';
 
 /**
@@ -104,20 +104,29 @@ export function fitRoom(rect, gate) {
 }
 
 /** The floor of a storey (geometry from building-section planOf), tiled in the colour of the building type. */
-export function buildFloor(geometry, type) {
+export function buildFloor(geometry, type, authored = false) {
   const tile = document.createElement('canvas');
   tile.width = tile.height = 64;
   const tc = tile.getContext('2d');
   tc.fillStyle = '#fff'; tc.fillRect(0, 0, 64, 64);
-  if (WOOD.has(type)) {
-    for (let r = 0; r < 4; r++) {
-      tc.fillStyle = `rgba(90,55,20,${[0, 0.07, 0.03, 0.1][r]})`; tc.fillRect(0, r * 16, 64, 16);
-      tc.fillStyle = 'rgba(60,35,10,.2)'; tc.fillRect(0, r * 16, 64, 1.5); tc.fillRect(r % 2 ? 20 : 46, r * 16, 1.5, 16);
+  const timber = WOOD.has(type) || (authored && type !== 'bank');
+  if (!authored && !timber) {
+    tc.strokeStyle = 'rgba(0,0,0,.13)'; tc.lineWidth = 2; tc.strokeRect(0, 0, 64, 64);
+  } else if (timber) {
+    for (let i = 0; i < 4; i++) {
+      tc.fillStyle = ['#f6e9da','#e5d0ba','#f1e1cd','#eaddc8'][i];
+      tc.fillRect(0, i*16, 64, 16);
+      tc.fillStyle = 'rgba(102,75,49,.24)';
+      tc.fillRect(0, i*16, 64, 0.9);
+      tc.fillRect([8,42,26,58][i], i*16, 1, 16);
     }
-  } else { tc.strokeStyle = 'rgba(0,0,0,.13)'; tc.lineWidth = 2; tc.strokeRect(0, 0, 64, 64); }
+  } else {
+    tc.strokeStyle = 'rgba(81,85,84,.10)'; tc.lineWidth = 1.3; tc.strokeRect(0, 0, 64, 64);
+  }
   const tiles = new T.CanvasTexture(tile);
   tiles.wrapS = tiles.wrapT = T.RepeatWrapping; tiles.colorSpace = T.SRGBColorSpace;
-  const floor = new T.Mesh(geometry, new T.MeshStandardMaterial({color: (STYLE[type] || [0, 0xd0cbc0])[1], map: tiles, roughness: 0.65}));
+  const color = authored || WOOD.has(type) ? (timber ? 0xd9b997 : 0xd7d4c9) : (STYLE[type] || [0, 0xd0cbc0])[1];
+  const floor = new T.Mesh(geometry, new T.MeshStandardMaterial({color, map:tiles, roughness:authored ? 0.83 : 0.65}));
   floor.receiveShadow = true;
   floor.userData.interior = true;
   return floor;
@@ -672,10 +681,10 @@ export function buildInterior(view, plan = roomPlan()) {
   if (plan.calendar) buildScheduleBoard(plan.calendar, plan.selected, {g, box, mat, M, person, anim});
   else if (plan.layout) {
     const structure = new T.Group();
-    structure.name = 'storey-partitions-and-core';
+    structure.name = 'storey-core';
     structure.position.y = FLOOR_Y;
     g.add(structure);
-    buildAuthoredStorey(plan.layout, plan.nextLayout, view, {g:structure, mat, M, box, group, walker});
+    buildAuthoredStorey(plan.layout, plan.nextLayout, view, {g:structure, mat, M, box, cyl, group, walker});
   }
   else if (facility) facility();
   else if (plan.floor > 0 || hx < WORK_HX || hz < WORK_HZ || (plan.clearance ?? Infinity) < 2.6) compact();
