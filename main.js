@@ -1228,7 +1228,9 @@ async function main() {
     onEnterDistrict: d => {
       if (cutawayAnimator.isInspecting) exitInspect();
       const [x, y, z] = d.center;
-      director.flyTo({target: [x, y + 1, z], position: [x + 70, y + 86, z + 94], span: Math.max(d.depth, 60) * 1.05});
+      // A higher view keeps the snow valley's summit lodge from hiding its road and lots.
+      const [dx, dy, dz] = d.id === 'district:W3' ? [25, 170, 80] : [70, 86, 94];
+      director.flyTo({target: [x, y + 1, z], position: [x + dx, y + dy, z + dz], span: Math.max(d.depth, 60) * 1.05});
     },
     onOverview: () => {
       if (cutawayAnimator.isInspecting) exitInspect();
