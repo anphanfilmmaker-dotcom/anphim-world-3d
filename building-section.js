@@ -315,8 +315,10 @@ export function planOf(section, floor) {
   return (section.plans[floor] = {geometry, inner, rect, rooms, areas});
 }
 
+const MAX_HOLES = 4;
+
 /**
- * The building drawn again, cut open. Returns {group, planes, dispose}: `planes.stub` and `planes.cut` are the
+ * The building drawn again, cut open. Returns {group, planes, windows, setHoles, dispose}: `planes.stub` and `planes.cut` are the
  * heights everything is cut at on the camera's side and at the two far walls (`planes.farX`, `planes.farZ`);
  * the caller moves them. Geometry is shared with the building, so only the materials are disposed.
  */
@@ -329,12 +331,30 @@ export function buildShell(host, layer, open = true) {
   group.layers.set(layer);
   const made = sets.map(() => new Map());
   const windows = [];
+  // Openings cut through the shell's slabs (the stair coming up, a double-height void): world -> unit box of each
+  const holes = {uHoles: {value: Array.from({length: MAX_HOLES}, () => new T.Matrix4())}, uHoleN: {value: 0}};
+  const holed = source => shader => {
+    source.onBeforeCompile?.(shader);
+    Object.assign(shader.uniforms, holes);
+    shader.vertexShader = 'varying vec3 vHoleW;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec4 holeW = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        holeW = instanceMatrix * holeW;
+      #endif
+      vHoleW = (modelMatrix * holeW).xyz;`);
+    shader.fragmentShader = `uniform mat4 uHoles[${MAX_HOLES}];\nuniform int uHoleN;\nvarying vec3 vHoleW;\n` +
+      shader.fragmentShader.replace('void main() {', `void main() {
+      for (int i = 0; i < ${MAX_HOLES}; i++) {
+        if (i >= uHoleN) break;
+        if (all(lessThan(abs((uHoles[i] * vec4(vHoleW, 1.0)).xyz), vec3(1.0)))) discard;
+      }`);
+  };
   const cut = (source, i) => {
     if (!made[i].has(source)) {
       const m = source.clone();
       // clone() drops shader hooks: keep the hand-painted wash of the original
-      m.onBeforeCompile = source.onBeforeCompile;
-      m.customProgramCacheKey = source.customProgramCacheKey;
+      m.onBeforeCompile = holed(source);
+      m.customProgramCacheKey = () => source.customProgramCacheKey() + '|holes';
       m.side = T.DoubleSide;
       m.clippingPlanes = sets[i];
       m.clipShadows = true;
@@ -363,5 +383,13 @@ export function buildShell(host, layer, open = true) {
       group.add(copy);
     });
   });
-  return {group, planes, windows, dispose() { group.removeFromParent(); for (const map of made) for (const m of map.values()) m.dispose(); }};
+  /** Cuts these openings through the slabs: [{matrix, x0, x1, y0, y1, z0, z1}], box in the frame of `matrix`. */
+  const setHoles = (list = []) => {
+    const at = new T.Matrix4(), list4 = list.slice(0, MAX_HOLES);
+    list4.forEach(({matrix, x0, x1, y0, y1, z0, z1}, i) => holes.uHoles.value[i].copy(matrix)
+      .multiply(at.makeTranslation((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2))
+      .multiply(new T.Matrix4().makeScale((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2)).invert());
+    holes.uHoleN.value = list4.length;
+  };
+  return {group, planes, windows, setHoles, dispose() { group.removeFromParent(); for (const map of made) for (const m of map.values()) m.dispose(); }};
 }
