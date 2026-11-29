@@ -170,8 +170,9 @@ export class CutawayAnimator {
     const side = (xmin+xmax)/2;
     const lift = up.y > 0.1 ? T.MathUtils.clamp((ymin+ymax)/(2*up.y),0.45,1.4) : 0.8;
     const at = this.place(cx+side*right.x, y+lift, cz+side*right.z);
-    const span = Math.max(3.9, (layout ? 0.84 : 1) *
-      Math.max((xmax-xmin+0.36)/aspect, (ymax-ymin+0.28)/0.80));
+    const fitBetweenPanels = (xmax-xmin+0.36)/aspect;
+    const fitHeight = (ymax-ymin+0.28)/(layout ? 0.95 : 0.80);
+    const span = Math.max(3.9, fitBetweenPanels, fitHeight);
     this.tweenCameraZoom(at.clone().add(offset), at, span, duration);
   }
 
