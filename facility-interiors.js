@@ -330,8 +330,8 @@ export function facilityRooms(k) {
       };
       if (floor) {
         rug(...f.back(0, 1.2), f.out, 2.4, 1.8);
-        plant(...f.back(s * (f.hu - 0.4), 0.4));
         writing(...f.back(0, 0.9), f.out);
+        plant(...f.back(s * (f.hu - 0.5), 2.3));   // clear of the desk: the upper storey is barely wider than it
         return beacon(...f.at(-s * (f.hu - 0.6), 0.6));
       }
       rug(...f.back(-s * 0.5, 1.5), f.out, 2.8, 1.8);
