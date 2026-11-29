@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "serve": "npx serve .",
-    "check:layout": "node check-world-layout.mjs"
+    "check:layout": "node check-world-layout.mjs",
+    "check:data": "node check-data-contract.mjs"
   },
   "keywords": [
     "threejs",
@@ -23,5 +24,8 @@
   "license": "MIT",
   "devDependencies": {
     "vite": "^5.0.0"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.119.2"
   }
 }

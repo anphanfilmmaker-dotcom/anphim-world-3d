@@ -118,7 +118,9 @@ export function buildAuthoredStorey(layout, next, view, kit) {
   const flat = (o,x,y,z,material,focus) => box(o, 0.28, 0.033, 0.19, material, x,y,z,focus);
   for (const [kind, owner, ...bounds] of layout.fixtures) {
     const {x,z,w,d} = rect(bounds), {key} = layout.rooms[owner];
-    const o = group(x,z,0,{section:'room',id:key});
+    const focus = kind === 'vault' ? {section:'kpi'}
+      : key === 'missions' ? {section:'missions'} : {section:'room',id:key};
+    const o = group(x,z,0,focus);
     const items = roomActivity(key, view);
     const shelf = kind === 'shelf' || kind === 'vault';
     const height = kind === 'vault' ? 1.33 : shelf ? Math.min(1.35, layout.height - 0.2) : 0.75;

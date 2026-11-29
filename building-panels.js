@@ -320,7 +320,7 @@ export class BuildingPanels {
       <div class="bp-subtitle">${tab === 'expenses' ? 'Tổng chi lọc' : 'Tổng thu lọc'}: <b>${esc(this.frame.money(total))}</b></div>
       ${rows.map(e => `<div class="bp-rowbtn" data-focus="entry:${esc(e.id)}"><span class="cf-row"><b class="cf-fill">${esc(e.description)}</b><span class="bp-amt" data-tone="${tab === 'expenses' ? 'out' : 'in'}">${esc(this.frame.money(e.amountFormatted))}</span></span>
         <small>${esc([e.date, e.category, e.method, this.data.getProject(e.projectId)?.name].filter(Boolean).join(' · '))}</small></div>`).join('') || '<div class="cf-empty">Không có khoản nào khớp bộ lọc.</div>'}
-      ${this.sec('Theo dõi dòng tiền', 'Ngày · Tháng · Năm')}<div class="bp-subtitle">Biểu đồ thu chi theo ngày hiện trên màn hình tường; xem theo tháng hoặc năm bên dashboard.</div>
+      ${this.sec('Theo dõi dòng tiền', 'Ngày · Tháng · Năm')}<div class="bp-subtitle">Xem biểu đồ thu chi bên dashboard.</div>
       ${this.actions(this.open(v.page, 'Mở Tài chính bên dashboard', true))}`;
     return [left, right];
   }
