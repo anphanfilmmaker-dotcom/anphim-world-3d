@@ -359,7 +359,8 @@ export function facilityRooms(k) {
       const f = frame(main), low = {w: 0.7, h: 1.1, d: 0.75, pitch: 0.95, gap: 1.6};
       if (floor) {
         const n = Math.max(1, floors - 1), per = Math.ceil(view.serves.length / n);
-        return serving(f, view.serves.slice((floor - 1) * per, floor * per), low);
+        serving(f, view.serves.slice((floor - 1) * per, floor * per), low);
+        return sideboard(f, -1);
       }
       const key = view.backupOk == null ? null : view.backupOk ? 'online' : 'slow';
       const store = rooms[1] ? frame(Z(1)) : f;
@@ -374,8 +375,11 @@ export function facilityRooms(k) {
     oracle() {
       const [a, b] = view.services;
       if (floor) {
-        service(a, frame(Z(0)));
-        service(b, frame(rooms[1] ? Z(1) : main));
+        const fa = frame(Z(0)), fb = frame(rooms[1] ? Z(1) : main);
+        service(a, fa);
+        service(b, fb);
+        care(fa, -1, a.state.key);
+        care(fb, 1, b.state.key);
         return;
       }
       // The hall either side of the stair: a row of columns by the front, the connection cabinets at the back
@@ -397,6 +401,7 @@ export function facilityRooms(k) {
       if (Z(0, 1)) machines(frame(Z(0, 1)), 2, {clear: 0.6});
       else if (floors === 1) { service(drive, half(f, -1), 'store'); service(gmail, half(f, 1), 'mail'); return serving(f, view.serves, {from: 2.2, clear: 1.2}); }
       const here = floor ? [] : view.serves;
+      if (floor) sideboard(f, -1);
       rows(f, [...here, ...Array.from({length: 6})], (s, x, z, rot) => rack(x, z, rot, view.system.key, s ? {section: 'serve', id: s.id} : {section: 'kpi'}), {clear: 1.0});
     },
 
@@ -454,8 +459,31 @@ export function facilityRooms(k) {
     light.userData.night = {power: 6, shade};
     o.add(light);
   }
+  /** A plant by the gate corner and a low oak sideboard against the side wall at u = s * hu. */
+  function sideboard(f, s) {
+    plant(...f.at(s * (f.hu - 0.4), 0.4));
+    counter(group(...f.at(s * (f.hu - 0.3), 1.6), f.side(s)), 1.2, 0.45, 0.8);
+  }
+  /** A service desk against the side wall at u = s * hu: screen lit while the system runs, chair, plant by the gate. */
+  function care(f, s, key) {
+    plant(...f.at(-s * (f.hu - 0.4), 0.4));
+    const o = group(...f.at(s * (f.hu - 0.4), 1.4), f.side(s));
+    table(o, 1.2, 0.6);
+    monitor(o, 0, 0.75, -0.12, key === 'online' || key === 'slow', 0.5);
+    chair(o, 0, 0.55, Math.PI);
+  }
+  /** Two framed pictures (no image, no text) on the far wall of the main space. */
+  function decor() {
+    const f = frame(main);
+    for (const s of [-1, 1]) {
+      const o = group(...f.back(s * Math.min(1.3, f.hu * 0.45), 0.03), f.out);
+      box(o, 0.9, 0.64, 0.03, S.coal, 0, 1.65, 0);
+      box(o, 0.8, 0.54, 0.035, s < 0 ? S.accent : S.cream, 0, 1.65, 0.005);
+    }
+  }
   return Object.fromEntries(Object.entries(build).map(([type, make]) => [type, () => {
     make();
+    if (type !== 'reserve') decor();
     g.traverse(m => { if (m.isMesh && m.material?.transparent && m.material.opacity < 0.6) m.castShadow = false; });
     if (type !== 'reserve') [main, ...others].filter(z => z.hx * z.hz >= 1).slice(0, 3).forEach(z => pendant(z.x, z.z));
     if (!approved) return;

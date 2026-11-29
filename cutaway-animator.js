@@ -24,7 +24,8 @@ const NIGHT_TOP = new T.Vector3(0.10, 0.13, 0.22), NIGHT_BOTTOM = new T.Vector3(
 const smooth = k => k * k * (3 - 2 * k), easeOut = k => 1 - Math.pow(1 - k, 3);
 const toward = (v, goal, step) => v < goal ? Math.min(goal, v + step) : Math.max(goal, v - step);
 /** Height a building is cut at to show a storey: just under the floor above. */
-const cutAt = (section, floor) => Math.min(section.floors[floor].top - 0.06, section.floors[floor].y + 3.6);
+// A storey whose approved plan sets `cut` (a roof cap inside the storey, as on Hermes' tower) is cut lower
+const cutAt = (section, floor) => Math.min(section.floors[floor].top - 0.06, section.floors[floor].y + (section.approved?.[floor]?.cut ?? 3.6));
 
 /** Shows the campus frame (`uAway` 0) dissolving into the plain backdrop of the lot (`uAway` 1). */
 const BACKDROP_SHADER = {
@@ -143,10 +144,10 @@ export class CutawayAnimator {
       this.tweenCameraZoom(at.clone().add(offset), at, span, duration);
       return;
     }
-    // Every storey is seen at the size of the ground floor: going up moves the camera, it does not zoom
-    const {inner} = planOf(room.section, room.floor), ground = planOf(room.section, room.floors[0]).inner;
-    const at = this.place((inner.x0 + inner.x1) / 2, room.section.floors[room.floor].y + 1.2, (inner.z0 + inner.z1) / 2);
-    const span = Math.max(9, (ground.x1 - ground.x0 + ground.z1 - ground.z0) / Math.SQRT2 * 1.3);
+    // Close three-quarter view of the storey on screen, framed to that storey's own floor
+    const {inner} = planOf(room.section, room.floor);
+    const at = this.place((inner.x0 + inner.x1) / 2, room.section.floors[room.floor].y + 1.0, (inner.z0 + inner.z1) / 2);
+    const span = Math.max(6.5, (inner.x1 - inner.x0 + inner.z1 - inner.z0) / Math.SQRT2 * 0.85);
     this.tweenCameraZoom(at.clone().add(offset), at, span, duration);
   }
 
@@ -187,7 +188,7 @@ export class CutawayAnimator {
       house.rotation.y = section.rot;
       const holes = floorHoles(section.approved?.[floor], floor > room.floors[0]);
       const ground = buildFloor(holedFloor(plan.geometry, holes), view.type);
-      ground.position.y = level + 0.03;
+      ground.position.y = level + 0.07;   // above the shell's own slab, which can stand a few cm over the storey level
       house.add(ground);
       const clearance = section.floors[floor].top - level;
       if (plan.layout || plan.rect) {
@@ -197,7 +198,7 @@ export class CutawayAnimator {
         const measured = plan.layout ? {floor} : {floor: room.floors.indexOf(floor), floors: room.floors.length, storey: plan,
           height: clearance, gate: section.gate, top: planOf(section, room.floors.at(-1)).areas, approved: section.approved?.[floor]};
         const things = buildInterior(view, {...fit, ...measured, clearance});
-        things.position.set(plan.rect?.cx ?? 0, level + 0.04 - FLOOR_Y, plan.rect?.cz ?? 0);
+        things.position.set(plan.rect?.cx ?? 0, level + 0.08 - FLOOR_Y, plan.rect?.cz ?? 0);
         things.rotation.y = fit.turn;
         house.add(things);
         house.userData.update = things.userData.update;
@@ -377,7 +378,7 @@ export class CutawayAnimator {
       const k = 1 - Math.exp(-dt / 110);
       this.level += (section.floors[floor].y - this.level) * (dt ? k : 1);
       this.ceiling += (cutAt(section, floor) - this.ceiling) * (dt ? k : 1);
-      planes.stub.constant = this.roof + (this.level + STUB_H - this.roof) * open;
+      planes.stub.constant = this.roof + (Math.min(this.level + STUB_H, this.ceiling) - this.roof) * open;
       planes.cut.constant = this.roof + (this.ceiling - this.roof) * open;
 
       // Walls stay up to the cut only on the two far sides of the storey, also while the camera is rotated

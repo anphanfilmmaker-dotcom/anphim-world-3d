@@ -13,7 +13,7 @@ export const FLOOR_PLANS = {
   ],
   'bld:facility:hermes': [
     {level: 0.4, rooms: [{name: "Xưởng quét mail và tiếp nhận chi phí", use: 'room', box: [-3.62, 3.62, -3.71, 3.23], zones: [[0.23, 2.53, -2.61, 2.44]]}], stair: {box: [-1.8, 0.18, -2.12, 1.3], from: [-0.81, 0.3], to: [-0.81, -2.12], width: 1.98, steps: 10}},
-    {level: 4.0, rooms: [{name: "Soạn bài và duyệt bài chờ", use: 'room', box: [-2.91, 2.91, -3.0, 2.82], zones: [[0.24, 2.04, -2.05, 1.85]]}], stair: {box: [-1.8, 0.18, -2.12, 1.3], from: [-0.81, 0.3], to: [-0.81, -2.12], width: 1.98, steps: 10}}
+    {level: 4.0, cut: 0.55, rooms: [{name: "Soạn bài và duyệt bài chờ", use: 'room', box: [-2.91, 2.91, -3.0, 2.82], zones: [[0.24, 2.04, -2.05, 1.85]]}], stair: {box: [-1.8, 0.18, -2.12, 1.3], from: [-0.81, 0.3], to: [-0.81, -2.12], width: 1.98, steps: 10}}
   ],
   'bld:facility:supabase': [
     {level: 0.32, rooms: [{name: "Sảnh vận hành, thông tầng", use: 'room', box: [0.64, 3.85, -3.36, 2.26], zones: [[0.69, 1.94, -3.31, 2.19], [2.04, 3.79, 0.29, 2.19]]}, {name: "Kho máy sao lưu", use: 'storage', box: [-3.79, -0.12, -3.36, 1.1], zones: [[-3.74, -0.19, -3.31, 1.04]]}], stair: {box: [2.0, 3.85, -3.24, 0.24], from: [2.92, -0.76], to: [2.92, -3.24], width: 1.85, steps: 10}},
@@ -68,23 +68,39 @@ export function approveSection(section, id) {
  * The floor of a storey with holes cut in it (a stair opening, the void over a double-height room).
  * `geometry` is a planOf floor: axis-aligned quads, six vertices each.
  */
+/** The part of convex polygon `poly` ([[x, z], ...]) on one side of the line axis = v (axis 0 is x, 1 is z). */
+function clip(poly, axis, v, below) {
+  const out = [], inside = p => below ? p[axis] <= v : p[axis] >= v;
+  poly.forEach((p, i) => {
+    const q = poly[(i + 1) % poly.length];
+    if (inside(p)) out.push(p);
+    if (inside(p) !== inside(q)) {
+      const t = (v - p[axis]) / (q[axis] - p[axis]);
+      out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+    }
+  });
+  return out;
+}
+const area = poly => Math.abs(poly.reduce((s, p, i) => { const q = poly[(i + 1) % poly.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+
+/** A copy of a flat floor geometry (any triangles) with the given rectangles [x0, x1, z0, z1] cut out. */
 export function holedFloor(geometry, holes) {
   if (!holes.length) return geometry.clone();
-  const src = geometry.attributes.position.array, position = [], uv = [];
-  for (let i = 0; i < src.length; i += 18) {
-    let parts = [[src[i], src[i + 6], src[i + 2], src[i + 8]]];
+  const flat = geometry.index ? geometry.toNonIndexed() : geometry, src = flat.attributes.position.array, position = [], uv = [];
+  for (let i = 0; i < src.length; i += 9) {
+    let parts = [[[src[i], src[i + 2]], [src[i + 3], src[i + 5]], [src[i + 6], src[i + 8]]]];
     for (const [hx0, hx1, hz0, hz1] of holes) {
-      parts = parts.flatMap(([x0, x1, z0, z1]) => {
-        if (hx0 >= x1 || hx1 <= x0 || hz0 >= z1 || hz1 <= z0) return [[x0, x1, z0, z1]];
-        return [[x0, hx0, z0, z1], [hx1, x1, z0, z1], [Math.max(x0, hx0), Math.min(x1, hx1), z0, hz0], [Math.max(x0, hx0), Math.min(x1, hx1), hz1, z1]]
-          .filter(([a, b, c, d]) => b - a > 0.01 && d - c > 0.01);
+      parts = parts.flatMap(p => {
+        const xs = p.map(v => v[0]), zs = p.map(v => v[1]);
+        if (hx0 >= Math.max(...xs) || hx1 <= Math.min(...xs) || hz0 >= Math.max(...zs) || hz1 <= Math.min(...zs)) return [p];
+        const mid = clip(clip(p, 0, hx0, false), 0, hx1, true);
+        return [clip(p, 0, hx0, true), clip(p, 0, hx1, false), clip(mid, 1, hz0, true), clip(mid, 1, hz1, false)]
+          .filter(q => q.length >= 3 && area(q) > 1e-4);
       });
     }
-    for (const [ax, bx, az, bz] of parts) {
-      position.push(ax, 0, az, ax, 0, bz, bx, 0, bz, ax, 0, az, bx, 0, bz, bx, 0, az);
-      for (const [x, z] of [[ax, az], [ax, bz], [bx, bz], [ax, az], [bx, bz], [bx, az]]) uv.push(x / 1.25, z / 1.25);
-    }
+    for (const p of parts) for (let j = 1; j < p.length - 1; j++) for (const [x, z] of [p[0], p[j], p[j + 1]]) { position.push(x, 0, z); uv.push(x / 1.25, z / 1.25); }
   }
+  if (flat !== geometry) flat.dispose();
   const out = new T.BufferGeometry();
   out.setAttribute('position', new T.Float32BufferAttribute(position, 3));
   out.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));

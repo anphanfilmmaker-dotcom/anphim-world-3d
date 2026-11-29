@@ -22,9 +22,11 @@ const PRIORITY = {high: 0xef5350, medium: 0xffb020, low: 0x4fa3ff};
 const STYLE = {
   hq: [0xf3ead9, 0xd9b98f], bank: [0xe7edf2, 0xcfd8df], documents: [0xe9f0e4, 0xd6bb94], project: [0xeceff1, 0xd3d8dc],
   schedule: [0xf5eeda, 0xdcc19a], ai: [0xe8e9f6, 0xcdd3e0], marketing: [0xf7e6e4, 0xe0c3a0],
-  drive: [0xe9f0e4, 0xcdb894], hermes: [0xf1ece2, 0xc9d3d6], database: [0xe3e9ee, 0xb9c4cc], oracle: [0xe6e3df, 0xc2bdb6],
-  google: [0xe6eef2, 0xbfcbd2], telegram: [0xe4ecef, 0xc4ccc6], reserve: [0x8d949c, 0x6f767e]
+  drive: [0xf1e8d8, 0xc89f72], hermes: [0xf3ebdd, 0xc49a6c], database: [0xefe7da, 0xbf9670], oracle: [0xf0e6d6, 0xc3976b],
+  google: [0xf1e9dc, 0xc9a37a], telegram: [0xf0e8da, 0xc59c70], reserve: [0x8d949c, 0x6f767e]
 };
+/** Building types whose floors are oak planks rather than tiles. */
+const WOOD = new Set(['drive', 'hermes', 'database', 'oracle', 'google', 'telegram']);
 
 const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
 
@@ -107,7 +109,12 @@ export function buildFloor(geometry, type) {
   tile.width = tile.height = 64;
   const tc = tile.getContext('2d');
   tc.fillStyle = '#fff'; tc.fillRect(0, 0, 64, 64);
-  tc.strokeStyle = 'rgba(0,0,0,.13)'; tc.lineWidth = 2; tc.strokeRect(0, 0, 64, 64);
+  if (WOOD.has(type)) {
+    for (let r = 0; r < 4; r++) {
+      tc.fillStyle = `rgba(90,55,20,${[0, 0.07, 0.03, 0.1][r]})`; tc.fillRect(0, r * 16, 64, 16);
+      tc.fillStyle = 'rgba(60,35,10,.2)'; tc.fillRect(0, r * 16, 64, 1.5); tc.fillRect(r % 2 ? 20 : 46, r * 16, 1.5, 16);
+    }
+  } else { tc.strokeStyle = 'rgba(0,0,0,.13)'; tc.lineWidth = 2; tc.strokeRect(0, 0, 64, 64); }
   const tiles = new T.CanvasTexture(tile);
   tiles.wrapS = tiles.wrapT = T.RepeatWrapping; tiles.colorSpace = T.SRGBColorSpace;
   const floor = new T.Mesh(geometry, new T.MeshStandardMaterial({color: (STYLE[type] || [0, 0xd0cbc0])[1], map: tiles, roughness: 0.65}));
