@@ -185,7 +185,7 @@ export class CutawayAnimator {
       const house = this.currentInterior = new T.Group();
       house.position.set(section.pos.x, 0, section.pos.z);
       house.rotation.y = section.rot;
-      const holes = floorHoles(section.approved?.[floor], floor > room.floors[0] && floor === room.floors.at(-1));
+      const holes = floorHoles(section.approved?.[floor], floor > room.floors[0]);
       const ground = buildFloor(holedFloor(plan.geometry, holes), view.type);
       ground.position.y = level + 0.03;
       house.add(ground);

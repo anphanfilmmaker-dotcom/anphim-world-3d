@@ -92,8 +92,8 @@ export function holedFloor(geometry, holes) {
   return out;
 }
 
-/** What is cut out of a storey's floor: the void over a double-height room, and on the top storey the stair coming up. */
-export function floorHoles(storey, top) {
+/** What is cut out of a storey's floor: the void over a double-height room, and the stair coming up from the storey below. */
+export function floorHoles(storey, above) {
   if (!storey) return [];
-  return [...storey.void, ...(top && storey.stair ? [storey.stair.box] : [])];
+  return [...storey.void, ...(above && storey.stair ? [storey.stair.box] : [])];
 }
