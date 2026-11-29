@@ -104,6 +104,7 @@ export function buildAuthoredStorey(layout, next, view, kit) {
   const fabric = mat(accents[palette] || accents.project), linen = mat(0xe3c9a7);
   const rugFinish = mat(0xc6b89d), studioRug = mat(view.type === 'marketing' ? 0xb77d66 : 0xcdb19f);
   const desks = {ai: 0, dispatch: 0, execution: 1};
+  const shelfOffsets = new Map();
   const tone = state => state === 'done' ? M.ok : state === 'todo' ? M.filed : M.paper;
   const fixtures = layout.fixtures.map(([, , ...bounds]) => bounds);
   const occupied = [...fixtures, layout.stair, layout.lift].filter(Boolean);
@@ -215,7 +216,9 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       box(o,w,height-0.10,0.036,lining,0,(height+0.10)/2,-d/2+0.021);
       for (let i=0;i<=3;i++) box(o,w,0.042,d,i === 3 ? oak : walnut,0,0.13+i*pitch,0);
       const columns = Math.floor((w-0.10)/0.14), depth = Math.min(0.22,d-0.07);
-      items.slice(0,Math.min(10,columns*2)).forEach((item,i) => {
+      const start = shelfOffsets.get(key) || 0, end = start + Math.max(0,Math.min(10,columns*2));
+      shelfOffsets.set(key,end);
+      items.slice(start,end).forEach((item,i) => {
         const bx = (i%columns-(columns-1)/2)*0.14, by = 0.255+Math.floor(i/columns)*pitch;
         box(o,0.087,0.21,depth,tone(item.tone),bx,by,0.018,item.focus);
         box(o,0.056,0.027,0.007,cream,bx,by+0.054,depth/2+0.021,item.focus);
