@@ -91,6 +91,7 @@ button.bp-rowbtn:hover,.bp-rowbtn[aria-pressed=true]{border-color:rgba(247,148,2
 .bp-flash{animation:bp-flash 1.4s ease-out}
 @keyframes bp-flash{0%,40%{box-shadow:0 0 0 2px var(--cf-accent);background:rgba(247,148,29,.22)}100%{box-shadow:0 0 0 2px transparent}}
 }
+body.cf-tools #cockpit-frame-root .bp-storeys{top:var(--cf-tools-top,166px)}
 body.bp-open #cockpit-hud-root{display:none!important}
 `;
 
@@ -176,9 +177,11 @@ export class BuildingPanels {
     this.view = v;
     const keep = [this.left.scrollTop, this.right.scrollTop];
     const rooms = approvedFloorsFor(v.id)?.[this.currentFloor]?.rooms;
+    const marketing = v.type === 'ai' && this.frame.buildings.find(b => b.id === 'bld:facility:marketing');
     const floorRooms = rooms?.length ? this.sec(`Mặt bằng · Tầng ${this.currentFloor+1}`) + rooms.map(room =>
       `<div class="bp-rowbtn" data-focus="room:${esc(room.key)}"><b>${esc(room.title)}</b>
-        ${room.missing || !v.connected || (room.key === 'marketing' && !v.posts) ? `<small>${esc(room.missing || 'Chưa kết nối')}</small>` : ''}</div>`
+        ${room.missing || !v.connected || (room.key === 'marketing' && !v.posts) ? `<small>${esc(room.missing || 'Chưa kết nối')}</small>` : ''}
+        ${room.key === 'marketing' && marketing ? `<button class="cf-btn" data-enter="${esc(marketing.id)}">Xem bài Marketing →</button>` : ''}</div>`
     ).join('') : '';
     const head = `<h2 class="bp-title">${esc(v.title)}</h2><div class="bp-subtitle">${esc(v.subtitle)}</div>`;
     if (!v.connected && v.type !== 'schedule') {
@@ -199,15 +202,20 @@ export class BuildingPanels {
     if (!f) return;
     if (f.section === 'calendar-day') return this.selectCalendarDay(f.id);
     const root = this.frame.root;
-    const el = (f.id != null && root.querySelector(`.bp-side [data-focus="${f.section}:${CSS.escape(String(f.id))}"]`))
+    const findItem = () => f.id != null && root.querySelector(`.bp-side [data-focus="${f.section}:${CSS.escape(String(f.id))}"]`);
+    let el = findItem()
       || root.querySelector(`.bp-side [data-focus="${f.section}"]`)
       || (FOCUS_LIST[f.section] && root.querySelector(`.bp-side [data-focus="${FOCUS_LIST[f.section]}"]`));
     if (!el) return;
+    if (el.matches('tr[data-set]')) {
+      el.click();
+      el = findItem();
+      if (!el) return;
+    }
     el.scrollIntoView({block: 'nearest', behavior: 'smooth'});
     el.classList.remove('bp-flash');
     void el.offsetWidth;
     el.classList.add('bp-flash');
-    if (el.matches('tr[data-set]')) el.click();
   }
 
   // ---- pieces --------------------------------------------------------------------
@@ -337,7 +345,7 @@ export class BuildingPanels {
     const own = sel && this.frame.buildings.find(x => x.kind === 'project' && this.data.getProject(x.projectId) === sel.project);
     const right = this.sec('Bảng theo dõi hồ sơ', `${b.missingCount} thiếu · ${b.completeCount} đầy đủ`, 'board') +
       `<table class="bp-table" data-focus="missing"><tr><th>DỰ ÁN</th>${b.papers.map(p => `<th title="${esc(p.label)}">${esc(p.short)}</th>`).join('')}</tr>
-        ${b.rows.map(r => `<tr data-set="project" data-val="${esc(r.project.id)}" aria-selected="${r === sel}" title="${esc(r.project.name)}"><td>${esc(r.project.name)}</td>${r.slots.map(s => `<td>${mark(s)}</td>`).join('')}</tr>`).join('')}</table>
+        ${b.rows.map(r => `<tr data-set="project" data-val="${esc(r.project.id)}" data-focus="project:${esc(r.project.id)}" aria-selected="${r === sel}" title="${esc(r.project.name)}"><td>${esc(r.project.name)}</td>${r.slots.map(s => `<td>${mark(s)}</td>`).join('')}</tr>`).join('')}</table>
       <div class="bp-subtitle">BG = Báo giá · HĐ = Hợp đồng · R1–R3 = VAT R1–R3 · ✗ = còn thiếu</div>` +
       (sel ? this.sec('Đang chọn: ' + sel.project.name, `${sel.project.client} · ${sel.known ? sel.have + '/' + b.papers.length + ' giấy tờ' : 'chưa kết nối'}`) +
         `<div class="bp-box" data-tone="${sel.missing.length ? 'warn' : ''}">${sel.missing.length ? 'Thiếu: ' + esc(sel.missing.join(', ')) : sel.complete ? 'Đầy đủ giấy tờ' : sel.known ? `Có ${sel.have}/${b.papers.length} giấy tờ, phần còn lại chưa có dữ liệu` : 'Chưa có dữ liệu giấy tờ của dự án này'}</div>

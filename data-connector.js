@@ -437,7 +437,7 @@ export class DataConnector {
     };
   }
 
-  /** Thirty actual dates in week columns; a missing monthly feed is known only on snapshot day. */
+  /** Thirty dates in week columns. Without the month feed the board can only show today's daily list, if current. */
   getScheduleWindow(startKey) {
     const today = this.getToday(), todayKey = today.getTime();
     const hasMonth = Array.isArray(this.cache?.schedule);

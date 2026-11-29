@@ -132,7 +132,7 @@ export function buildLot(radius, gate, seed = '') {
   disc(radius - 0.35, M.grass, 0.01);
   const reach = Math.hypot(gate[0], gate[1]) || 1, dir = [gate[0] / reach, gate[1] / reach];
   const path = new T.Mesh(new T.PlaneGeometry(2.4, Math.max(0.5, radius - 0.35 - reach)), M.path);
-  path.rotation.set(-Math.PI / 2, 0, -Math.atan2(dir[0], dir[1]));
+  path.rotation.set(-Math.PI / 2, 0, Math.atan2(dir[0], dir[1]));
   path.position.set(dir[0] * (reach + radius - 0.35) / 2, 0.02, dir[1] * (reach + radius - 0.35) / 2);
   path.receiveShadow = true;
   g.add(path);

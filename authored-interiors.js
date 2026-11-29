@@ -73,7 +73,7 @@ function drawCore(layout, next, {g, box, M}) {
 function roomActivity(key, view) {
   const papers = (indices, missing = false) => (view.board?.rows || []).flatMap(row =>
     indices.flatMap(i => row.slots[i] === !missing ? [{focus: {section: 'project', id: row.project.id}}] : []));
-  const files = (view.papers?.slots || []).flatMap((have, i) => have === true ? [{focus: {section:'project',id:view.project.id}}] : []);
+  const files = (view.papers?.slots || []).flatMap(have => have === true ? [{focus: {section:'papers'}}] : []);
   const missions = items => (items || []).map(item => ({focus: {section:'mission',id:item.id}}));
   const milestones = (view.milestones || []).map((m,i) => ({tone: m.state, focus: {section:'milestone',id:i}}));
   const finance = view.finance;
@@ -103,7 +103,10 @@ function roomActivity(key, view) {
     case 'technical': return milestones;
     case 'projectArchive':
     case 'technicalArchive': return files;
-    case 'marketing': return (view.posts || []).map(p => ({tone:p.status === 'published' ? 'done' : 'current', focus:{section:'post',id:p.id}}));
+    case 'marketing': return (view.posts || []).map(p => ({
+      tone:p.status === 'published' ? 'done' : 'current',
+      focus:view.type === 'ai' ? {section:'room',id:'marketing'} : {section:'post',id:p.id}
+    }));
     default: return [];
   }
 }
