@@ -23,7 +23,7 @@ import {createRoads} from './roads.js?rev=8';
 import {createLandscape} from './landscape.js?rev=up4';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js?rev=median2';
 import {dataConnector} from './data-connector.js';
-import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v13';
+import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v14';
 import {CockpitHUD} from './cockpit-hud.js';
 import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
@@ -252,6 +252,7 @@ async function main() {
   function view(k, {immediate = false} = {}) {
     const v = views[k];
     if (!v) return;
+    if (cutawayAnimator?.isInspecting) exitInspect({restoreCamera: false});
     currentView = k;
     director.flyTo({position: v.pos, target: v.target, span: v.span}, {immediate});
     report.camera = k;
@@ -1173,8 +1174,8 @@ async function main() {
   cutawayAnimator = new CutawayAnimator(scene, camera, controls, buildingObjects, setSpan, () => span, director);
   window.__cutawayAnimator = cutawayAnimator;
   window.__inspector = inspector;
-  function exitInspect() {
-    if (cutawayAnimator) cutawayAnimator.exit();
+  function exitInspect(options) {
+    if (cutawayAnimator) cutawayAnimator.exit(options);
     const root = document.getElementById('cockpit-hud-root');
     if (root) root.style.display = 'none';
     if (cockpitFrame) cockpitFrame.setInside(null);
