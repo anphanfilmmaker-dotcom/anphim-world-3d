@@ -7,7 +7,7 @@
 
 import * as T from 'three';
 import { FullScreenQuad } from './vendor/postprocessing/Pass.js';
-import { buildFloor, buildInterior, buildLot, fitRoom, FLOOR_Y } from './interior-builder.js?rev=interior_v8';
+import { buildFloor, buildInterior, buildLot, fitRoom, FLOOR_Y } from './interior-builder.js?rev=interior_v9';
 import { buildShell, planOf, sectionOf, STUB_H } from './building-section.js?rev=section_v3';
 import { addWindowDaylight } from './interior-lighting.js';
 import { disposeObject } from './dispose-helper.js';

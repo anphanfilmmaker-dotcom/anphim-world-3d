@@ -104,14 +104,14 @@ export function buildFloor(geometry, type, authored = false) {
   tile.width = tile.height = 64;
   const tc = tile.getContext('2d');
   tc.fillStyle = '#fff'; tc.fillRect(0, 0, 64, 64);
-  const timber = type === 'hq' || type === 'documents' || type === 'project';
+  const timber = type !== 'bank';
   if (!authored) {
     tc.strokeStyle = 'rgba(0,0,0,.13)'; tc.lineWidth = 2; tc.strokeRect(0, 0, 64, 64);
   } else if (timber) {
     for (let i = 0; i < 4; i++) {
-      tc.fillStyle = ['#fdfbf8','#f6f0e7','#fbf8f4','#f8f3eb'][i];
+      tc.fillStyle = ['#f6e9da','#e5d0ba','#f1e1cd','#eaddc8'][i];
       tc.fillRect(0, i*16, 64, 16);
-      tc.fillStyle = 'rgba(102,75,49,.13)';
+      tc.fillStyle = 'rgba(102,75,49,.24)';
       tc.fillRect(0, i*16, 64, 0.9);
       tc.fillRect([8,42,26,58][i], i*16, 1, 16);
     }
@@ -120,7 +120,7 @@ export function buildFloor(geometry, type, authored = false) {
   }
   const tiles = new T.CanvasTexture(tile);
   tiles.wrapS = tiles.wrapT = T.RepeatWrapping; tiles.colorSpace = T.SRGBColorSpace;
-  const color = authored ? (timber ? 0xdac4a4 : 0xd7d4c9) : (STYLE[type] || [0, 0xd0cbc0])[1];
+  const color = authored ? (timber ? 0xd9b997 : 0xd7d4c9) : (STYLE[type] || [0, 0xd0cbc0])[1];
   const floor = new T.Mesh(geometry, new T.MeshStandardMaterial({color, map:tiles, roughness:authored ? 0.83 : 0.65}));
   floor.receiveShadow = true;
   floor.userData.interior = true;

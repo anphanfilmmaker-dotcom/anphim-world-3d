@@ -194,7 +194,8 @@ export function buildAuthoredStorey(layout, next, view, kit) {
     const {x,z,w,d} = rect(bounds), {key} = layout.rooms[owner];
     const focus = kind === 'vault' ? {section:'kpi'}
       : key === 'missions' ? {section:'missions'} : {section:'room',id:key};
-    const o = group(x,z,kind === 'lounge' ? -Math.PI/2 : 0,kind === 'plant' ? null : focus);
+    const deskBack = kind === 'deskBack';
+    const o = group(x,z,kind === 'lounge' ? -Math.PI/2 : deskBack ? Math.PI : 0,kind === 'plant' ? null : focus);
     const items = roomActivity(key, view);
     if (kind === 'plant') { plant(o); continue; }
     if (kind === 'ownerDesk' || kind === 'ownerReturn') { ownerDesk(o,w,d,kind,items); continue; }
@@ -242,7 +243,7 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       }
       continue;
     }
-    const counter = kind === 'counter', studio = kind === 'studio', work = kind === 'desk' || studio;
+    const counter = kind === 'counter', studio = kind === 'studio', work = kind === 'desk' || deskBack || studio;
     const height = counter ? 0.97 : 0.75;
     if (counter) {
       rounded(o,w-0.15,0.072,d-0.16,0.04,metal,0,0.045,0);
@@ -265,7 +266,7 @@ export function buildAuthoredStorey(layout, next, view, kit) {
           (i%4-1.5)*0.32, 0.83+h/2, (Math.floor(i/4)-0.5)*0.29, {section:'project',id:p.id});
       });
     } else if (work) {
-      const at = [x,z+d/2+0.32];
+      const at = [x,z+(deskBack ? -1 : 1)*(d/2+0.32)];
       const agent = (view.aiAgents || view.agents)?.[desks[key]];
       const active = !!agent?.active;
       rounded(o,0.24,0.023,0.20,0.035,metal,0,0.81,-0.16);
@@ -274,7 +275,7 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       box(o,0.61,0.32,0.012,active ? M.screenOn : M.screenOff,0,1.10,-0.123);
       rounded(o,0.37,0.018,0.125,0.015,metal,0,0.805,0.068);
       if (clear(...at,0.49,0.49)) {
-        seat(...at);
+        seat(...at,deskBack ? Math.PI : 0);
         if (agent && layout.height >= 1.8) {
           const focus = {section: 'agent', id:agent.id};
           walker(active ? M.active : M.idle, [{at, look:[x,z], sit:true, work:active, wait:10}], {focus});
