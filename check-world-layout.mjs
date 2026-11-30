@@ -28,9 +28,11 @@ const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await impo
 const {approachGeometry} = await import('./district-approach.js');
 const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
 const {APPROVED_FLOORS, approvedFloorsFor} = await import('./approved-floor-plans.js');
-const {FLOOR_PLANS} = await import('./floor-plans.js');
+const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
 const {floorFromRings, insideFloor} = await import('./floor-geometry.js');
 const {buildInterior} = await import('./interior-builder.js');
+const {createArchitecture} = await import('./architecture.js');
+const {sectionOf, planOf} = await import('./building-section.js');
 
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
 const base = process.argv[2] || 'origin/main';
@@ -393,6 +395,32 @@ for (const [id, floors] of Object.entries(FLOOR_PLANS)) {
   }
 }
 notes.push('all building interiors: ground floors flush with plinth (<= 0.5 m), stacked flush lifts across all multi-storey buildings, continuous slabs');
+const telegram = L.buildings.find(b => b.id === 'bld:facility:telegram');
+const architecture = createArchitecture(json('./campus-palette.json'));
+const telegramHost = architecture.fit(architecture.telegramTower(), telegram.grade, L.grades).group;
+const telegramSection = approveSection(sectionOf(telegramHost), telegram.id);
+const telegramUpper = planOf(telegramSection, 1);
+const upperLevel = telegramSection.floors[1].y;
+const pedestal = telegramHost.children.find(mesh => {
+  if (mesh.geometry?.type !== 'CylinderGeometry') return false;
+  const {min, max} = new T.Box3().setFromObject(mesh);
+  return min.y < upperLevel && max.y > upperLevel;
+});
+check(pedestal && telegramUpper, 'Telegram Tầng 2: relay pedestal and upper floor must exist');
+if (pedestal && telegramUpper) {
+  const approved = telegramSection.approved[1];
+  const floor = new T.Mesh(holedFloor(telegramUpper.geometry, floorHoles(approved, true), approved.bridges));
+  const cap = pedestal.geometry.attributes.position, point = new T.Vector3(), ray = new T.Raycaster();
+  let covered = true;
+  for (let i = 0; i < cap.count && covered; i++) {
+    point.fromBufferAttribute(cap, i).applyMatrix4(pedestal.matrixWorld);
+    ray.set(new T.Vector3(point.x, 1, point.z), new T.Vector3(0, -1, 0));
+    covered = ray.intersectObject(floor).length > 0;
+  }
+  check(covered, 'Telegram Tầng 2: parquet must cover the full relay pedestal through the front edge');
+  floor.geometry.dispose();
+  floor.material.dispose();
+}
 const arrivalSurfaces = hq.getObjectByName('hq-smooth-road-and-curbs').children;
 const stairLawns = hq.getObjectByName('hq-stair-lawns').children;
 const circulationSamples = paths.flatMap(p => p.curve.getSpacedPoints(Math.ceil(p.curve.getLength() / .2))

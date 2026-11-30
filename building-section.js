@@ -196,7 +196,7 @@ function gridPerimeter(xs, zs, occupied, tolerance = 0) {
  */
 export function planOf(section, floor) {
   if (section.plans[floor] !== undefined) return section.plans[floor];
-  const {tris, box} = section, {y, top, layout, blocks} = section.floors[floor];
+  const {tris, box} = section, {y, top, layout, blocks, slabOutline} = section.floors[floor];
   if (layout || blocks) {
     const {geometry, outline} = layout ? {geometry: floorFromRings(layout.outline), outline: layout.outline} : blockFloor(blocks);
     return (section.plans[floor] = {...planFromGeometry(geometry), outline, layout});
@@ -335,7 +335,7 @@ export function planOf(section, floor) {
   areas.sort((a, b) => b.size - a.size);
 
   // Measured props and massing seams are not floor openings. Approved stair and void cuts are applied separately.
-  const outline = gridPerimeter(Array.from({length: W + 1}, (_, x) => x0 + x * CELL),
+  const outline = slabOutline ?? gridPerimeter(Array.from({length: W + 1}, (_, x) => x0 + x * CELL),
     Array.from({length: H + 1}, (_, z) => z0 + z * CELL), (x, z) => {
       const c = z * W + x;
       return inside[c] || (blocked[c] && ((x > 0 && inside[c - 1]) || (x + 1 < W && inside[c + 1]) || inside[c - W] || inside[c + W]));
