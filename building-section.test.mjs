@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {register} from 'node:module';
 import test from 'node:test';
 
@@ -7,6 +8,8 @@ register('data:text/javascript,' + encodeURIComponent(`export function resolve(s
 const T = await import('three');
 const {buildShell, planOf, sectionOf, STUB_H} = await import('./building-section.js');
 const {approvedFloorsFor} = await import('./approved-floor-plans.js');
+const {approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
+const {createArchitecture} = await import('./architecture.js');
 const {insideFloor} = await import('./floor-geometry.js');
 
 const perimeter = shell => shell.group.getObjectByName('cutaway-perimeter');
@@ -68,6 +71,35 @@ test('measured circular floor keeps one far arc without a window-sized opening',
   }
   assert.ok(Math.min(...segments.flatMap(p => [p[0], p[3]])) < -3.7);
   assert.ok(Math.max(...segments.flatMap(p => [p[0], p[3]])) > 3.7);
+  shell.dispose();
+});
+
+test('Hermes Tầng 2 parquet spans the footprint of the exterior robot arm', () => {
+  const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
+  const {buildings, grades} = read('./physical-topology.json');
+  const binding = buildings.find(b => b.id === 'bld:facility:hermes');
+  const architecture = createArchitecture(read('./campus-palette.json'));
+  const {group: host} = architecture.fit(architecture.hermesLab(), binding.grade, grades);
+  host.position.fromArray(binding.position);
+  host.userData.binding = binding;
+
+  const section = approveSection(sectionOf(host), binding.id);
+  const plan = planOf(section, 1);
+  const floor = new T.Mesh(holedFloor(plan.geometry, floorHoles(section.approved[1], true)));
+  const down = new T.Vector3(0, -1, 0);
+  for (const [x, z] of [[-1.8, 2.2], [-1.5, 1.9]]) {
+    const ray = new T.Raycaster(new T.Vector3(x, 1, z), down);
+    assert.equal(ray.intersectObject(floor).length, 1, `missing or overlapping parquet at ${x}, ${z}`);
+  }
+  floor.geometry.dispose();
+  floor.material.dispose();
+
+  const shell = buildShell(host, 1);
+  shell.group.updateMatrixWorld(true);
+  const edge = new T.Raycaster(new T.Vector3(section.pos.x - 2.3, section.floors[1].top, section.pos.z + 1.85), down);
+  edge.layers.set(1);
+  const [slab, underside] = edge.intersectObject(shell.group).filter(h => h.point.y <= section.floors[1].y);
+  assert.ok(slab.point.y - underside.point.y > 0.001, 'exposed slab edge and shell underside must not be coplanar');
   shell.dispose();
 });
 

@@ -20,7 +20,7 @@ const MAX_FLOORS = 6;
 const meshesOf = host => {
   const list = [];
   host.traverseVisible(m => {
-    if (m.isMesh && !m.isInstancedMesh && m.geometry?.attributes?.position && m.material?.visible !== false) list.push(m);
+    if (m.isMesh && !m.isInstancedMesh && !m.userData.exteriorOnly && m.geometry?.attributes?.position && m.material?.visible !== false) list.push(m);
   });
   return list;
 };
@@ -488,6 +488,7 @@ export function buildShell(host, layer, open = true) {
       m.onBeforeCompile = holed(source);
       m.customProgramCacheKey = () => source.customProgramCacheKey() + '|holes';
       m.side = T.DoubleSide;
+      if (open) m.shadowSide = source.userData.cutawayShadowSide ?? m.shadowSide;
       m.clippingPlanes = clip;
       m.clipShadows = true;
       made.set(source, m);

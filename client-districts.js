@@ -80,7 +80,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     curb: mat(0xb9bec4),
     line: mat(0xf8fafc, {roughness: 0.7}),
     glass: mat(0x2c4a66, {roughness: 0.25, metalness: 0.35}),
-    roof: mat(0x5d646c),
+    roof: Object.assign(mat(0x5d646c), {userData: {cutawayShadowSide: T.FrontSide}}),
+    terraceRoof: Object.assign(mat(0x5d646c).clone(), {userData: {cutawayShadowSide: T.BackSide}}),
     trunk: mat(0x7a5a3c),
     rock: mat(0x8d949b, {flatShading: true}),
     pole: mat(0x39424e, {roughness: 0.5, metalness: 0.5}),
@@ -763,20 +764,22 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         b.box(M.glass, 0.08, 0.72, d * 0.78, x - w / 2, y, z);
       }
     };
-    const block = (w, d, x, y0, z, n, material = wall) => {
+    const block = (w, d, x, y0, z, n, {terrace = false, onTerrace = false} = {}) => {
+      const roofBase = y0 + n * fh, roofInset = 0.01;
+      const baseOverlap = onTerrace ? 2 * roofInset : 0;
       g.userData.storeyBlocks.push({x, z, w, d, y: y0, count: n, height: fh});
-      b.box(material, w, n * fh, d, x, y0, z);
+      b.box(wall, w, n * fh + roofInset + baseOverlap, d, x, y0 - baseOverlap, z);
       bands(w, d, x, y0, z, n);
-      b.box(M.roof, w + 0.3, 0.22, d + 0.3, x, y0 + n * fh, z);
-      return y0 + n * fh + 0.22;
+      b.box(terrace ? M.terraceRoof : M.roof, w + 0.3, terrace ? 0.22 : 0.22 + roofInset, d + 0.3, x, roofBase - roofInset, z);
+      return roofBase + 0.22;
     };
     let top;
     if (style === 0) {
       top = block(6.4, 6.0, 0, 0, -0.8, floors);
       b.box(accent, 1.8, 0.9, 1.4, 1.4, top, -1.4);
     } else if (style === 1) {
-      top = block(6.8, 6.2, 0, 0, -0.8, 2);
-      top = block(4.4, 4.2, -0.9, top, -1.4, Math.max(1, floors - 2));
+      top = block(6.8, 6.2, 0, 0, -0.8, 2, {terrace: true});
+      top = block(4.4, 4.2, -0.9, top, -1.4, Math.max(1, floors - 2), {onTerrace: true});
       b.box(accent, 4.7, 0.3, 4.5, -0.9, top, -1.4);
     } else if (style === 2) {
       top = block(3.6, 6.0, -1.5, 0, -0.8, floors);

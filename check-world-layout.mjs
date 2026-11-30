@@ -32,7 +32,8 @@ const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./fl
 const {floorFromRings, insideFloor} = await import('./floor-geometry.js');
 const {buildInterior} = await import('./interior-builder.js');
 const {createArchitecture} = await import('./architecture.js');
-const {sectionOf, planOf} = await import('./building-section.js');
+const {createClientDistricts} = await import('./client-districts.js');
+const {buildShell, sectionOf, planOf} = await import('./building-section.js');
 
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
 const base = process.argv[2] || 'origin/main';
@@ -373,6 +374,23 @@ for (const [i, layout] of hqFloors.entries()) {
   floor.material.dispose();
 }
 notes.push('HQ interiors: stacked perimeter core, clear landings, separate executive desk, and repaired parquet');
+
+// The measured Google floor steps in at the bridge; the exterior recess starts behind that join.
+const googleMeasuredFloor = floorFromRings([[
+  [0,-5], [1.9,-5], [1.9,-2.85], [1.5,-2.45], [1.5,1.55], [1.9,1.55],
+  [1.9,-2.65], [2.3,-3.05], [4,-3.05], [4,2], [0,2]
+]]);
+for (const [i, {bridges}] of FLOOR_PLANS['bld:facility:google'].slice(0, 2).entries()) {
+  const floor = new T.Mesh(holedFloor(googleMeasuredFloor, [], bridges));
+  const covered = ([x,z]) => new T.Raycaster(new T.Vector3(x,1,z),new T.Vector3(0,-1,0)).intersectObject(floor).length > 0;
+  check([[1.9,-2.8], [2,-2.84], [2.1,-2.88], [2.21,-2.98]].every(covered) && !covered([2,-3.02]),
+    `Google Cloud floor ${i + 1}: bridge must close the rear parquet wedge without filling the exterior recess`);
+  floor.geometry.dispose();
+  floor.material.dispose();
+}
+googleMeasuredFloor.dispose();
+notes.push('Google Cloud interiors: rear bridge seam covered on both lower floors');
+
 // All campus multi-storey interiors: ground floors sit flush with plinth (<= 0.5 m), stacked flush lifts replace stairs, no interior seam holes on Documents
 for (const [id, floors] of Object.entries(APPROVED_FLOORS)) {
   check(floors[0].y <= 0.5, `${id}: ground floor y=${floors[0].y} m sits too high above plinth`);
@@ -395,6 +413,7 @@ for (const [id, floors] of Object.entries(FLOOR_PLANS)) {
   }
 }
 notes.push('all building interiors: ground floors flush with plinth (<= 0.5 m), stacked flush lifts across all multi-storey buildings, continuous slabs');
+
 const telegram = L.buildings.find(b => b.id === 'bld:facility:telegram');
 const architecture = createArchitecture(json('./campus-palette.json'));
 const telegramHost = architecture.fit(architecture.telegramTower(), telegram.grade, L.grades).group;
@@ -421,6 +440,59 @@ if (pedestal && telegramUpper) {
   floor.geometry.dispose();
   floor.material.dispose();
 }
+
+const projectHosts = new Map();
+const signContext = {
+  fillRect() {}, strokeRect() {}, fillText() {}, clearRect() {}, translate() {}, scale() {},
+  measureText: () => ({width: 1, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 1, actualBoundingBoxAscent: 1, actualBoundingBoxDescent: 0})
+};
+globalThis.document = {createElement: () => ({getContext: () => signContext})};
+try {
+  createClientDistricts({scene: new T.Scene(), terrain, L, dataConnector: data, buildingObjects: projectHosts, clickable: []});
+} finally {
+  delete globalThis.document;
+}
+for (const [number, index] of [[2, 1], [3, 1], [6, 1], [8, 1], [10, 1], [15, 2], [17, 3], [27, 2]]) {
+  const id = `bld:project:proj_${String(number).padStart(2, '0')}`;
+  const host = projectHosts.get(id);
+  const level = host && sectionOf(host).floors[index]?.y;
+  const block = host?.userData.storeyBlocks.find(b => Math.abs(host.position.y + b.y + b.count * b.height - level) < 1e-5);
+  check(block, `${id} floor ${index + 1}: expected a roof at the cut`);
+  if (!block) continue;
+  const shell = buildShell(host, 1);
+  shell.group.updateMatrixWorld(true);
+  shell.planes.stub.constant = level;
+  const point = host.localToWorld(new T.Vector3(block.x + 0.11, 0, block.z + 0.17));
+  point.y = level + 0.1;
+  const ray = new T.Raycaster(point, new T.Vector3(0,-1,0));
+  ray.layers.set(1);
+  const faces = ray.intersectObject(shell.group).filter(hit =>
+    shell.planes.stub.distanceToPoint(hit.point) >= 0 && hit.point.y > level - 0.05);
+  check(faces.length === 1 && faces[0].face.normal.y < 0 && faces[0].object.material.shadowSide === T.FrontSide,
+    `${id} floor ${index + 1}: cut must expose one roof surface that doesn't shadow itself from its back face`);
+  shell.dispose();
+}
+notes.push('project cutaways: one solid roof surface below the cut on eight reported buildings');
+
+for (const [id, floor] of [['proj_11', 2], ['proj_14', 2], ['proj_18', 3]]) {
+  const host = projectHosts.get(`bld:project:${id}`);
+  const section = sectionOf(host);
+  const terrace = section.floors[2].y, level = section.floors[floor].y;
+  const shell = buildShell(host, 1);
+  shell.group.updateMatrixWorld(true);
+  shell.planes.stub.constant = level;
+  const point = host.localToWorld(new T.Vector3(2.6, 0, -1.1));
+  point.y = level + 0.1;
+  const ray = new T.Raycaster(point, new T.Vector3(0,-1,0));
+  ray.layers.set(1);
+  const [roof] = ray.intersectObject(shell.group);
+  check(roof?.face.normal.y > 0 && roof.point.y < terrace - 1e-4 && roof.point.y > terrace - 0.05 &&
+    roof.object.material.shadowSide === T.BackSide,
+    `${id} floor ${floor + 1}: terrace top must be below the upper tier and cast shadows from its back faces`);
+  shell.dispose();
+}
+notes.push('project terraces: stable exposed roof tops below the upper tier');
+
 const arrivalSurfaces = hq.getObjectByName('hq-smooth-road-and-curbs').children;
 const stairLawns = hq.getObjectByName('hq-stair-lawns').children;
 const circulationSamples = paths.flatMap(p => p.curve.getSpacedPoints(Math.ceil(p.curve.getLength() / .2))
