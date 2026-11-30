@@ -446,20 +446,23 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         c.lerp(colour[s.land].wild, hill);
         cover = Math.max(cover, hill);
       }
-      // The shore: sand at the water's edge, sea bed below it. The river keeps its own banks.
+      // A narrow damp edge gives way to sand, with the pale bed showing through the shallows.
       const still = waters.reduce((m, w) => Math.max(m, 1 - smooth((basin(x, z, w) - 1.3) / 0.35)), 0);
-      if (y < 1.5 && (weights[seaAnchor] > 0.02 || still > 0)) {
-        const shore = (1 - smooth((y - 0.5) / 1.0)) * Math.max(smooth(weights[seaAnchor] / 0.2), still);
+      const depth = SEA_LEVEL - y;
+      if (depth > -1.32 && (weights[seaAnchor] > 0 || still > 0)) {
+        const fringe = 0.14 * (noise(x * 0.16, z * 0.16) - 0.5);
+        const shore = (1 - smooth((-depth - 0.19 - fringe) / 1.06)) * Math.max(smooth(weights[seaAnchor] / 0.2), still);
         if (!cover) c.copy(b);
-        // Under water the bed is pale in the shallows and dark in the deep, and the water takes its blue from it.
-        c.lerp(s1.copy(sand).lerp(seabed, smooth((-0.2 - y) / 1.2)).lerp(abyss, smooth((-1.1 - y) / 3.2)), shore);
+        const damp = (1 - smooth((Math.abs(depth) - 0.06) / 0.44)) * 0.64;
+        c.lerp(s1.copy(sand).lerp(seabed, Math.max(damp, smooth((depth - 0.38) / 1.15))).lerp(abyss, smooth((depth - 1.6) / 3.5)), shore);
         cover = Math.max(cover, shore);
       }
-      // The river bed is pale too, so the river runs light blue between its banks.
-      if (y < 0.7 && Math.abs(z - riverZ(x)) < 14) {
-        const bed = (1 - smooth((y - 0.15) / 0.5)) * smooth((y + 0.9) / 0.5);
+      // The same bed colours follow the river out into the sea.
+      const river = Math.abs(z - riverZ(x));
+      if (depth > -0.65 && river < 14) {
+        const bed = (1 - smooth((river - 6) / 8)) * (1 - smooth((-depth - 0.03) / 0.62)) * (1 - smooth((depth - 0.65) / 0.65));
         if (!cover) c.copy(b);
-        c.lerp(s1.copy(sand).lerp(seabed, 0.5), bed);
+        c.lerp(s1.copy(sand).lerp(seabed, 0.32 + 0.5 * (1 - smooth(depth / 0.4))), bed);
         cover = Math.max(cover, bed);
       }
       // Every facet has a shade of its own, lighter towards the sun.

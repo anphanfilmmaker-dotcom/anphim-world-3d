@@ -358,7 +358,32 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         const r = 0.7 + rand() * 1.1;
         b.solid(M.snow, new T.SphereGeometry(r, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.5, 1), 4 + rand() * (depth - 8), 0, (rand() < 0.5 ? -1 : 1) * (20 + rand() * 3));
       }
-      if (roadEnd + 20 < depth) b.disc(mat(0xbfe6f5, {roughness: 0.15, metalness: 0.15}), 5.5, roadEnd + 13, 0.09, -1, 24);
+      const u = roadEnd + 13;
+      if (roadEnd + 20 < depth && ctx.clear(u, -1, 6.2)) {
+        const rings = [
+          [0, 0.15, 0x6aa1bb], [3.7, 0.15, 0x83b4c9], [4.7, 0.16, 0xb9d9e3],
+          [5.25, 0.21, 0xd4e7ed], [5.62, 0.25, 0xecf5f8], [6, 0.02, 0xf5f7fa]
+        ];
+        const positions = [], indices = [], segments = 42;
+        for (const [r, y] of rings) for (let i = 0; i < segments; i++) {
+          const a = i * Math.PI * 2 / segments;
+          const k = r * (1 + 0.055 * Math.cos(3 * a) + 0.025 * Math.sin(5 * a));
+          positions.push(k * Math.cos(a), y, 0.82 * k * Math.sin(a));
+        }
+        for (let j = 0; j < rings.length - 1; j++) {
+          indices.length = 0;
+          for (let i = 0; i < segments; i++) {
+            const a = j * segments + i, n = j * segments + (i + 1) % segments, c = a + segments, d = n + segments;
+            indices.push(a, n, c, n, d, c);
+          }
+          const g = new T.BufferGeometry();
+          g.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+          g.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(positions.length / 3 * 2), 2));
+          g.setIndex(indices);
+          g.computeVertexNormals();
+          b.solid(mat(rings[j][2], {roughness: j < 2 ? 0.27 : 0.84}), g, u, 0, -1);
+        }
+      }
     },
     'film-set'(b, ctx) {
       const {depth, accent} = ctx;
