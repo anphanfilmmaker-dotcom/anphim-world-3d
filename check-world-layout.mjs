@@ -27,7 +27,8 @@ const {analyseRoadNetwork} = await import('./road-markings.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 const {approachGeometry} = await import('./district-approach.js');
 const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
-const {approvedFloorsFor} = await import('./approved-floor-plans.js');
+const {APPROVED_FLOORS, approvedFloorsFor} = await import('./approved-floor-plans.js');
+const {FLOOR_PLANS} = await import('./floor-plans.js');
 const {floorFromRings, insideFloor} = await import('./floor-geometry.js');
 const {buildInterior} = await import('./interior-builder.js');
 
@@ -327,8 +328,8 @@ const overlaps = ([ax0,az0,ax1,az1], [bx0,bz0,bx1,bz1]) =>
 for (const [i, layout] of hqFloors.entries()) {
   const label = `HQ floor ${i+1}`;
   const lift = layout.lift;
-  check(!layout.stair && lift?.core && lift.x === hqFloors[0].lift?.x && lift.core[3] === hqFloors[0].lift?.core?.[3],
-    `${label}: lift must use the aligned core instead of stairs`);
+  check(!layout.stair && lift?.core && lift.x === hqFloors[0].lift?.x && (lift.core[3] - lift.core[1]) <= 0.45,
+    `${label}: lift must use the aligned wall-flush core instead of stairs`);
   if (!lift?.core) continue;
   const [x0,z0,x1,z1] = lift.core, approach = [lift.x-0.84,z1,lift.x+0.84,z1+1.5];
   const fits = ([left,back,right,front]) =>
@@ -339,9 +340,11 @@ for (const [i, layout] of hqFloors.entries()) {
   const interior = buildInterior({type:'hq'}, {layout, nextLayout:hqFloors[i+1], hx:0, hz:0});
   const elevator = interior.getObjectByName('elevator-door');
   const core = elevator?.getObjectByName('elevator-core');
-  check(core && [z0,z1].every(z => !insideFloor([x0-0.025,z],layout.outline)) &&
-    new T.Box3().setFromObject(core).getSize(new T.Vector3()).z > 1.5,
-    `${label}: elevator must sit in a full-depth solid core anchored to the side perimeter`);
+  const anchoredWest = [z0,z1].every(z => !insideFloor([x0-0.025,z],layout.outline));
+  const anchoredNorth = [x0,x1].every(x => !insideFloor([x,z0-0.025],layout.outline));
+  check(core && (anchoredWest || anchoredNorth) &&
+    new T.Box3().setFromObject(core).getSize(new T.Vector3()).z >= 0.25,
+    `${label}: elevator must sit in a wall-flush solid core anchored to the perimeter`);
   check(elevator && Math.abs(elevator.position.z-z1) < 1e-6 &&
     elevator.children.some(mesh => mesh.material.emissiveIntensity > 1 && mesh.material.emissive.getHex()),
     `${label}: render a flush elevator door with an illuminated indicator`);
@@ -368,6 +371,28 @@ for (const [i, layout] of hqFloors.entries()) {
   floor.material.dispose();
 }
 notes.push('HQ interiors: stacked perimeter core, clear landings, separate executive desk, and repaired parquet');
+// All campus multi-storey interiors: ground floors sit flush with plinth (<= 0.5 m), stacked flush lifts replace stairs, no interior seam holes on Documents
+for (const [id, floors] of Object.entries(APPROVED_FLOORS)) {
+  check(floors[0].y <= 0.5, `${id}: ground floor y=${floors[0].y} m sits too high above plinth`);
+  if (floors.length > 1) {
+    for (const [fi, f] of floors.entries()) {
+      check(!f.stair && f.lift?.core && f.lift.x === floors[0].lift.x && (f.lift.core[3] - f.lift.core[1]) <= 2.0,
+        `${id} floor ${fi+1}: must use stacked wall-flush lift core instead of stairs`);
+    }
+  }
+}
+check(APPROVED_FLOORS['bld:facility:documents'].every(f => f.outline.length === 1),
+  'bld:facility:documents: floors must be continuous without inner seam holes');
+for (const [id, floors] of Object.entries(FLOOR_PLANS)) {
+  check(floors[0].level <= 0.5, `${id}: ground floor level=${floors[0].level} m sits too high above plinth`);
+  if (floors.length > 1) {
+    for (const [fi, f] of floors.entries()) {
+      check(!f.stair && f.lift?.core && f.lift.x === floors[0].lift.x && (f.lift.core[3] - f.lift.core[1]) <= 2.0,
+        `${id} floor ${fi+1}: must use stacked wall-flush lift core instead of stairs`);
+    }
+  }
+}
+notes.push('all building interiors: ground floors flush with plinth (<= 0.5 m), stacked flush lifts across all multi-storey buildings, continuous slabs');
 const arrivalSurfaces = hq.getObjectByName('hq-smooth-road-and-curbs').children;
 const stairLawns = hq.getObjectByName('hq-stair-lawns').children;
 const circulationSamples = paths.flatMap(p => p.curve.getSpacedPoints(Math.ceil(p.curve.getLength() / .2))

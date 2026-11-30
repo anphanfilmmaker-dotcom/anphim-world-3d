@@ -28,7 +28,10 @@ function drawElevator({x, core:[x0,z0,x1,z1]}, wallHeight, {g, box, mat, M}) {
   door.position.set(x,0,z1);
   g.add(door);
 
-  const width = 1.50, height = 2.12, jamb = 0.075, seam = 0.024, inset = 0.06;
+  const maxSide = Math.min(x-x0, x1-x);
+  const width = Math.min(1.50, Math.max(0.56, maxSide*2 - 0.14));
+  const height = Math.min(2.12, Math.max(1.25, wallHeight - 0.24));
+  const jamb = width < 1.0 ? 0.055 : 0.075, seam = 0.024, inset = 0.06;
   const leaf = (width-2*jamb-seam)/2;
   const aluminum = mat(0xd3dbdd, {roughness:0.38, metalness:0.38});
   const satin = mat(0xb0b7bb, {roughness:0.52, metalness:0.28});
@@ -37,7 +40,7 @@ function drawElevator({x, core:[x0,z0,x1,z1]}, wallHeight, {g, box, mat, M}) {
   core.name = 'elevator-core';
   for (const side of [-1,1]) {
     const wing = (side < 0 ? x-x0 : x1-x)-width/2;
-    box(door,wing,wallHeight,inset,M.wall,side*(width+wing)/2,wallHeight/2,-inset/2);
+    if (wing > 0.005) box(door,wing,wallHeight,inset,M.wall,side*(width+wing)/2,wallHeight/2,-inset/2);
     box(door,jamb,height,inset,aluminum,side*(width-jamb)/2,height/2,-inset/2);
     box(door,leaf,height-jamb-0.035,0.035,satin,side*(leaf+seam)/2,(height-jamb+0.035)/2,-0.035);
   }
@@ -45,8 +48,9 @@ function drawElevator({x, core:[x0,z0,x1,z1]}, wallHeight, {g, box, mat, M}) {
   box(door,width-2*jamb,height-jamb-0.035,0.004,reveal,0,(height-jamb+0.035)/2,-inset+0.003);
   box(door,width,jamb,inset,aluminum,0,height-jamb/2,-inset/2);
   box(door,width-2*jamb,0.035,inset,aluminum,0,0.0175,-inset/2);
-  box(door,0.27,0.105,0.016,reveal,0,height+0.17,0.006);
-  box(door,0.13,0.036,0.008,display,0,height+0.17,0.016);
+  const indY = Math.min(height + 0.17, wallHeight - 0.08);
+  box(door,0.27,0.105,0.016,reveal,0,indY,0.006);
+  box(door,0.13,0.036,0.008,display,0,indY,0.016);
 }
 
 function drawCore(layout, next, kit) {
@@ -56,7 +60,7 @@ function drawCore(layout, next, kit) {
     box(g,w,2.55,d,M.wall,x,1.275,z);
   }
   if (layout.lift?.core) {
-    drawElevator(layout.lift, Math.min(layout.height,3.6)-0.08, kit);
+    drawElevator(layout.lift, Math.min(layout.height, 2.63) - 0.08, kit);
   } else if (layout.lift) {
     const {x,z,w,d} = rect(layout.lift);
     if (insideFloor([x,z], layout.outline)) {

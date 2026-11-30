@@ -474,21 +474,42 @@ export function facilityRooms(k) {
     monitor(o, 0, 0.75, -0.12, key === 'online' || key === 'slow', 0.5);
     chair(o, 0, 0.55, Math.PI);
   }
-  /** Two framed pictures (no image, no text) on the far wall of the main space. */
-  function decor() {
-    const f = frame(main);
-    for (const s of [-1, 1]) {
-      const o = group(...f.back(s * Math.min(1.3, f.hu * 0.45), 0.03), f.out);
-      box(o, 0.9, 0.64, 0.03, S.coal, 0, 1.65, 0);
-      box(o, 0.8, 0.54, 0.035, s < 0 ? S.accent : S.cream, 0, 1.65, 0.005);
+  /** A flush perimeter elevator core matching authored buildings, scaled to storey height. */
+  function elevator({x, core: [x0, z0, x1, z1]}) {
+    const d = z1 - z0, wallHeight = Math.min(H, 2.63) - 0.08;
+    const door = group(...point(x, z1), -turn);
+    door.name = 'elevator-door';
+    const maxSide = Math.min(x - x0, x1 - x);
+    const width = Math.min(1.50, Math.max(0.56, maxSide * 2 - 0.14));
+    const height = Math.min(2.12, Math.max(1.15, wallHeight - 0.20));
+    const jamb = width < 1.0 ? 0.055 : 0.075, seam = 0.024, inset = 0.06;
+    const leaf = (width - 2 * jamb - seam) / 2;
+    const wall = mat(0xd8d2c7, {roughness: 0.9});
+    const aluminum = mat(0xd3dbdd, {roughness: 0.38, metalness: 0.38});
+    const satin = mat(0xb0b7bb, {roughness: 0.52, metalness: 0.28});
+    const reveal = mat(0x41494b), display = mat(0xc1ffec, {emissive: 0x52f4c2, emissiveIntensity: 1.35});
+    const core = box(door, x1 - x0, wallHeight, d - inset, wall, (x0 + x1) / 2 - x, wallHeight / 2, -(d + inset) / 2);
+    core.name = 'elevator-core';
+    for (const side of [-1, 1]) {
+      const wing = (side < 0 ? x - x0 : x1 - x) - width / 2;
+      if (wing > 0.005) box(door, wing, wallHeight, inset, wall, side * (width + wing) / 2, wallHeight / 2, -inset / 2);
+      box(door, jamb, height, inset, aluminum, side * (width - jamb) / 2, height / 2, -inset / 2);
+      box(door, leaf, height - jamb - 0.035, 0.035, satin, side * (leaf + seam) / 2, (height - jamb + 0.035) / 2, -0.035);
     }
+    box(door, width, wallHeight - height, inset, wall, 0, (wallHeight + height) / 2, -inset / 2);
+    box(door, width - 2 * jamb, height - jamb - 0.035, 0.004, reveal, 0, (height - jamb + 0.035) / 2, -inset + 0.003);
+    box(door, width, jamb, inset, aluminum, 0, height - jamb / 2, -inset / 2);
+    box(door, width - 2 * jamb, 0.035, inset, aluminum, 0, 0.0175, -inset / 2);
+    const indY = Math.min(height + 0.17, wallHeight - 0.08);
+    box(door, 0.27, 0.105, 0.016, reveal, 0, indY, 0.006);
+    box(door, 0.13, 0.036, 0.008, display, 0, indY, 0.016);
   }
   return Object.fromEntries(Object.entries(build).map(([type, make]) => [type, () => {
     make();
-    if (type !== 'reserve') decor();
     g.traverse(m => { if (m.isMesh && m.material?.transparent && m.material.opacity < 0.6) m.castShadow = false; });
     if (type !== 'reserve') [main, ...others].filter(z => z.hx * z.hz >= 1).slice(0, 3).forEach(z => pendant(z.x, z.z));
     if (!approved) return;
+    if (approved.lift?.core) elevator(approved.lift);
     if (approved.stair) stair(approved.stair);
     approved.void.forEach(railAround);
   }]));
