@@ -3,8 +3,8 @@
  * Centralized data bridge for AN PHIM World 3D Game Command Cockpit.
  * Ingests live Supabase metrics with local synchronous caching.
  *
- * Every panel and every 3D state reads through this class. Swapping the
- * snapshot for the production API only changes load() / _transformRawDb().
+ * Every panel and every 3D state reads through this class. The snapshot
+ * can populate the campus, but only the live API supplies operational status.
  * What the data must look like: data-contract.js (listed in DATA_CONTRACT.md).
  */
 import {validateCampusData} from './data-contract.js';
@@ -118,10 +118,9 @@ export class DataConnector {
       return this.cache;
     }
     const failures = [];
-    // 1. the snapshot exported from Supabase, 2. the API when a server runs one
     const sources = [
-      ['snapshot', './live_campus_data.json?t=' + Date.now(), raw => raw],
-      ['api', '/api/db', raw => this._transformRawDb(raw)]
+      ['api', '/api/db', raw => this._transformRawDb(raw)],
+      ['snapshot', './live_campus_data.json?t=' + Date.now(), raw => raw]
     ];
     for (const [source, url, shape] of sources) {
       let data;
@@ -146,6 +145,10 @@ export class DataConnector {
     }
     this._setProblem({state: 'failed', detail: failures.join(' · '), errors: []});
     return this.cache || this._getDefaults();
+  }
+
+  _liveData() {
+    return this.source === 'api' && !this.problem && this.cache?.sample !== true ? this.cache : null;
   }
 
   /** Calls fn() whenever a load brings in data that differs from the cache. */
@@ -189,10 +192,11 @@ export class DataConnector {
   }
 
   getDailyBriefing() {
-    // No briefing yet: dashes, never invented sentences.
-    return this.cache?.dailyBriefing || {
-      tramanh: {activeProjectsSummary: '—', pendingActionsSummary: '—', highlights: []},
-      hermes: {systemStatus: '—', mailScanStatus: '—', dbLatency: '—', backupStatus: '—'}
+    return {
+      tramanh: this.cache?.dailyBriefing?.tramanh || {activeProjectsSummary: '—', pendingActionsSummary: '—', highlights: []},
+      hermes: this._liveData()?.dailyBriefing?.hermes || {
+        systemStatus: 'Chưa kết nối', mailScanStatus: 'Chưa kết nối', dbLatency: 'Chưa kết nối', backupStatus: 'Chưa kết nối'
+      }
     };
   }
 
@@ -301,7 +305,7 @@ export class DataConnector {
   }
 
   getSystems() {
-    return this.cache?.systems || [];
+    return this._liveData()?.systems || [];
   }
 
   getScheduleToday() {
@@ -512,7 +516,7 @@ export class DataConnector {
    * data wins when it is there. inputs = expenses the mail scan could not complete, posts = what Hermes wrote.
    */
   getHermes() {
-    const h = this.cache?.dailyBriefing?.hermes || null;
+    const h = this._liveData()?.dailyBriefing?.hermes || null;
     const host = this.getSystemState('oracle');
     const stopped = h && !SYSTEM_STATUS[h.status] && STOPPED.test(plain(h.systemStatus));
     const own = h && SYSTEM_STATUS[stopped ? 'down' : h.status];
@@ -614,15 +618,21 @@ export class DataConnector {
       view.hostId = 'bld:facility:oracle';
     } else if (SYSTEM_TYPES[type]) {
       const key = SYSTEM_TYPES[type];
+      const live = this._liveData();
       view.facility = true;
       view.system = this.getSystemState(key);
+      view.connected = !!view.system.key;
       view.subtitle = view.system.name ? 'Hạ tầng · ' + view.system.name : 'Hạ tầng';
       view.serves = this.getSystemLinks(building.id);
+      if (!live) {
+        view.missions = [];
+        view.agents = [];
+      }
       view.working = view.agents.some(a => a.active);
       if (type === 'database') {
-        const h = this.getHermes(), st = this.getDataStatus();
-        view.source = st.source;
-        view.updatedAt = st.updatedAt;
+        const h = this.getHermes();
+        view.source = live ? this.source : null;
+        view.updatedAt = live?.updatedAt ?? null;
         view.latency = h.dbLatency;
         view.backup = h.backup;
         view.backupOk = h.backupOk;
@@ -635,8 +645,8 @@ export class DataConnector {
         // The data has one status for Drive and Gmail together
         view.services = [{id: 'drive', name: 'Drive', buildingId: 'bld:facility:drive', state: view.system}, {id: 'gmail', name: 'Gmail', state: view.system}];
       } else {
-        view.lastMessage = this.cache?.telegram?.lastMessage ?? null;
-        view.lastCommand = this.cache?.telegram?.lastCommand ?? null;
+        view.lastMessage = live?.telegram?.lastMessage ?? null;
+        view.lastCommand = live?.telegram?.lastCommand ?? null;
       }
     } else if (type === 'reserve') {
       // No data source for savings yet: the panels say so and the vault stays shut
@@ -784,7 +794,7 @@ export class DataConnector {
         return card;
       }
       case 'hermes': {
-        const h = this.cache?.dailyBriefing?.hermes;
+        const h = this._liveData()?.dailyBriefing?.hermes;
         if (!h) return {...card, connected: false};
         card.subtitle = 'Quét mail & tự động hóa';
         card.status = needsYou;
