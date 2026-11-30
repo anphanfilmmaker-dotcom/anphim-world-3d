@@ -24,6 +24,7 @@ const COLORS = {
 
 const SCAFFOLD_GAP = 0.32;
 const SCAFFOLD_ROUTE_HEADROOM = 4.5;
+const SCAFFOLD_SURFACE_MARGIN = 0.1;
 
 const BANNER = {
   building: {label: 'ĐANG XÂY', bg: '#f28c28', fg: '#1b1b1b'},
@@ -360,7 +361,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
 
     // A blocked bay becomes a walk-through opening, not a missing face.
     const hasOpenBay = faces.some(face => face.bays.some(bay => bay.open));
-    const portal = hasOpenBay ? SCAFFOLD_ROUTE_HEADROOM / scale + 0.06 : 0;
+    const portal = hasOpenBay ? (SCAFFOLD_ROUTE_HEADROOM + SCAFFOLD_SURFACE_MARGIN) / scale + 0.06 : 0;
     const top = Math.max(roof, portal + (hasOpenBay ? 1.4 : 0)), postTop = top + 0.12;
     const lifts = (from, to, min = 1) => {
       const count = Math.max(min, Math.round((to - from) / 1.65));

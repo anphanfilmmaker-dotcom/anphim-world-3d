@@ -27,7 +27,7 @@ function fixture(t, circulation, height = 8) {
   };
   const visuals = createStateVisuals({scene, renderer: {}, buildingObjects: new Map([['site', building]]), dataConnector, circulation});
   const overlay = () => scene.getObjectByName('state:site');
-  return {body, overlay, visuals};
+  return {body, building, overlay, visuals};
 }
 
 function boxes(root, name) {
@@ -53,16 +53,16 @@ test('a route crossing one bay leaves headroom below all four scaffold faces', t
   for (const side of [-1, 1]) assert.ok(tubes.some(p => side * p.x > 4 && p.d > 6 && p.y > 4.5), 'side upper rail remains');
   assert.ok(planks.some(p => facing(p) && p.y < 4.5 && Math.abs(p.x) > 1), 'clear front bays extend below the portal');
   assert.ok(planks.filter(p => facing(p) && Math.abs(p.x) - p.w / 2 < 0.75)
-    .every(p => p.y - p.h / 2 >= 4.5), 'no deck crosses the walkway below headroom');
+    .every(p => p.y - p.h / 2 >= 4.6), 'the portal reserves clearance for raised paving');
   assert.ok(Math.abs(body.material.clippingPlanes[0].constant - 2.64) < 1e-5, 'built height remains tied to progress');
   assert.equal(overlay().children[0].children.filter(o => o.material?.map?.image?.width === 1024).length, 2);
 });
 
-test('moving a Studio walkway rebuilds the openings without deleting its scaffold face', t => {
+test('editing a walkway or building rebuilds the scaffold without losing headroom', t => {
   const circulation = createCirculation();
   let revision = 0;
   circulation.walkRevision = () => revision;
-  const {overlay, visuals} = fixture(t, circulation, 4);
+  const {building, overlay, visuals} = fixture(t, circulation, 4);
   const old = overlay();
   circulation.zone('walk').path([[-5, 3.32], [5, 3.32]], 1.0);
   revision++;
@@ -70,5 +70,14 @@ test('moving a Studio walkway rebuilds the openings without deleting its scaffol
   assert.notEqual(overlay(), old);
   const planks = boxes(overlay(), 'scaffold-planks').filter(p => p.z > 3);
   assert.ok(planks.length >= 2, 'protected front still has a visible upper grid');
-  assert.ok(planks.every(p => p.y - p.h / 2 >= 4.5), 'the full front remains open below the scaffold');
+  assert.ok(planks.every(p => p.y - p.h / 2 >= 4.6), 'the full front remains open below the scaffold');
+
+  building.scale.setScalar(0.75);
+  circulation.remove('walk');
+  circulation.zone('walk').path([[-5, 3.32 * 0.75], [5, 3.32 * 0.75]], 1.0);
+  revision++;
+  visuals.tick(0);
+  const scaledPlanks = boxes(overlay(), 'scaffold-planks').filter(p => p.z > 3);
+  assert.ok(scaledPlanks.length >= 2, 'protected front is still visible after scaling');
+  assert.ok(scaledPlanks.every(p => (p.y - p.h / 2) * overlay().scale.y >= 4.6), 'world-space headroom is preserved');
 });
