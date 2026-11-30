@@ -28,7 +28,7 @@ const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await impo
 const {approachGeometry} = await import('./district-approach.js');
 const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
 const {APPROVED_FLOORS, approvedFloorsFor} = await import('./approved-floor-plans.js');
-const {FLOOR_PLANS} = await import('./floor-plans.js');
+const {FLOOR_PLANS, holedFloor} = await import('./floor-plans.js');
 const {floorFromRings, insideFloor} = await import('./floor-geometry.js');
 const {buildInterior} = await import('./interior-builder.js');
 
@@ -371,6 +371,23 @@ for (const [i, layout] of hqFloors.entries()) {
   floor.material.dispose();
 }
 notes.push('HQ interiors: stacked perimeter core, clear landings, separate executive desk, and repaired parquet');
+
+// The measured Google floor steps in at the bridge; the exterior recess starts behind that join.
+const googleMeasuredFloor = floorFromRings([[
+  [0,-5], [1.9,-5], [1.9,-2.85], [1.5,-2.45], [1.5,1.55], [1.9,1.55],
+  [1.9,-2.65], [2.3,-3.05], [4,-3.05], [4,2], [0,2]
+]]);
+for (const [i, {bridges}] of FLOOR_PLANS['bld:facility:google'].slice(0, 2).entries()) {
+  const floor = new T.Mesh(holedFloor(googleMeasuredFloor, [], bridges));
+  const covered = ([x,z]) => new T.Raycaster(new T.Vector3(x,1,z),new T.Vector3(0,-1,0)).intersectObject(floor).length > 0;
+  check([[1.9,-2.8], [2,-2.84], [2.1,-2.88], [2.21,-2.98]].every(covered) && !covered([2,-3.02]),
+    `Google Cloud floor ${i + 1}: bridge must close the rear parquet wedge without filling the exterior recess`);
+  floor.geometry.dispose();
+  floor.material.dispose();
+}
+googleMeasuredFloor.dispose();
+notes.push('Google Cloud interiors: rear bridge seam covered on both lower floors');
+
 // All campus multi-storey interiors: ground floors sit flush with plinth (<= 0.5 m), stacked flush lifts replace stairs, no interior seam holes on Documents
 for (const [id, floors] of Object.entries(APPROVED_FLOORS)) {
   check(floors[0].y <= 0.5, `${id}: ground floor y=${floors[0].y} m sits too high above plinth`);
