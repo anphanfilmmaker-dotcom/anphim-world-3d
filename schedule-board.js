@@ -13,6 +13,24 @@ function dayColor(day) {
   return COLORS[['high','medium','low'].find(p => events.some(e => e.priority === p))] || COLORS.open;
 }
 
+function addDayNumber(tile, day, width, height, depth) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  ctx.font = 'bold 88px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#183537';
+  ctx.fillText(String(day), canvas.width / 2, canvas.height / 2);
+  const map = new T.CanvasTexture(canvas);
+  map.colorSpace = T.SRGBColorSpace;
+  const label = new T.Mesh(new T.PlaneGeometry(width, height),
+    new T.MeshBasicMaterial({map, alphaTest: 0.3, toneMapped: false}));
+  label.position.z = depth / 2 + 0.001;
+  tile.add(label);
+}
+
 export function buildScheduleBoard(calendar, selected, {g, box, mat, M, person, anim}) {
   g.name = 'schedule-calendar';
   const boardLight = new T.PointLight(0xfff4e8, 0, 4.8);
@@ -21,15 +39,17 @@ export function buildScheduleBoard(calendar, selected, {g, box, mat, M, person, 
   g.add(boardLight);
   const tiles = new Map(), highlight = mat(0xff9d4d, {emissive:0x915009, emissiveIntensity:0.35});
   const rim = box(g, 0.488, 0.201, 0.028, highlight, 0,0,0);
+  const width = 0.45, height = 0.165, depth = 0.048;
   calendar.days.forEach((day,i) => {
     const slot = calendar.lead+i, x = (slot%7-3)*0.51, y = 1.9725-Math.floor(slot/7)*0.225;
-    const tile = box(g, 0.45, 0.165, 0.048, mat(dayColor(day)), x,y,0.183, {section:'calendar-day',id:day.key});
+    const tile = box(g, width, height, depth, mat(dayColor(day)), x,y,0.183, {section:'calendar-day',id:day.key});
     tile.name = 'calendar-tile';
+    addDayNumber(tile, day.day, width, height, depth);
     tiles.set(day.key, {tile, home:tile.position.clone()});
   });
   const carrier = person(M.staff);
   carrier.name = 'calendar-carrier';
-  const idle = new T.Vector3(-1.68,0,1.18);
+  const idle = new T.Vector3(-2.13,0,1.18);
   carrier.position.copy(idle);
   const {legs, arms} = carrier.userData;
   const lerp = (a,b,k) => a+(b-a)*k;
