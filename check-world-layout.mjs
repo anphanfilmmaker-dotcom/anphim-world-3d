@@ -73,6 +73,8 @@ notes.push(`projects: ${Object.keys(now.out).length} district projects, each on 
 const terrain = createTerrain(new T.Scene(), json('./campus-palette.json'), L);
 check(terrain.grid.land === 6 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
 notes.push('shoreline: Studio land mask preserves inland edits and replaces the re-painted river bed');
+check(terrain.grid.kept(5, 0, terrain.riverZ(0), 'height'), 'shoreline: the revision-5 river sculpt must survive the colour-only revision');
+notes.push('shoreline: revision-5 river sculpt kept independently of paint');
 const wet = (x, z) => terrain.height(x, z) < SEA_LEVEL + 0.25;
 const segGap = (x, z, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz); };
 const roads = plan.accessRoads || [], roadGap = (x, z) => Math.min(...roads.map(r => Math.min(...r.points.slice(1).map((p, i) => segGap(x, z, r.points[i], p))) - r.width / 2));
@@ -168,6 +170,7 @@ for (const {slot, frame} of frames) {
       for (const dx of [-8.8, 0, 8.8]) for (const dz of [-4.6, 0, 4.6]) {
         check(Math.abs(terrain.height(x + dx, z + dz) - mark.benchY) < 0.15, `${slot.label}: lodge footing has no level shelf at (${x + dx}, ${z + dz})`);
         check(!terrain.grid.kept(4, x + dx, z + dz), `${slot.label}: old Studio edits can alter the new lodge footing`);
+        check(!terrain.grid.kept(4, x + dx, z + dz, 'height'), `${slot.label}: old Studio heights can alter the new lodge footing`);
         // Orthographic sightline from the lodge footing towards the K87K district camera (main.js).
         let inView = true;
         for (let t = 1 / 160; t <= 1; t += 1 / 160) {

@@ -23,8 +23,10 @@ const inMask = (rev, col, row) => {
 };
 
 // Revisions 0–2 are compared to revision 3; subsequent masks are one transition each.
-export const landKept = (rev, col, row) => {
-  if (!inMask(rev, col, row)) return false;
-  for (let r = Math.max(3, rev + 1); r < MASKS.length; r++) if (!inMask(r, col, row)) return false;
+const PAINT_ONLY = new Set([5]);
+export const landKept = (rev, col, row, channel = 'color') => {
+  const kept = r => (channel === 'height' && PAINT_ONLY.has(r)) || inMask(r, col, row);
+  if (!kept(rev)) return false;
+  for (let r = Math.max(3, rev + 1); r < MASKS.length; r++) if (!kept(r)) return false;
   return true;
 };
