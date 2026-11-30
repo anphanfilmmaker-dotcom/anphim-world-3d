@@ -205,7 +205,9 @@ export function facilityRooms(k) {
    */
   function stair(st) {
     const [fx, fz] = point(...st.from), [tx, tz] = point(...st.to), len = Math.hypot(tx - fx, tz - fz);
-    const o = group(fx, fz, Math.atan2(tx - fx, tz - fz)), w = st.width - 0.1, n = st.steps;
+    const o = group(fx, fz, Math.atan2(tx - fx, tz - fz)), w = st.width - 0.1, n = st.steps, B = plan.below || 0;
+    // The flight from the storey below, seen through the opening
+    for (let i = 0; B && i < n; i++) { const h = (i + 1) * B / n; box(o, w, h, len / n, S.step, 0, h / 2 - B, (i + 0.5) * len / n); }
     if (floor < floors - 1) {
       for (let i = 0; i < n; i++) { const h = (i + 1) * H / n; box(o, w, h, len / n, S.step, 0, h / 2, (i + 0.5) * len / n); }
       return;
@@ -328,8 +330,8 @@ export function facilityRooms(k) {
       };
       if (floor) {
         rug(...f.back(0, 1.2), f.out, 2.4, 1.8);
-        plant(...f.back(s * (f.hu - 0.4), 0.4));
         writing(...f.back(0, 0.9), f.out);
+        plant(...f.back(s * (f.hu - 0.5), 2.3));   // clear of the desk: the upper storey is barely wider than it
         return beacon(...f.at(-s * (f.hu - 0.6), 0.6));
       }
       rug(...f.back(-s * 0.5, 1.5), f.out, 2.8, 1.8);
