@@ -1,16 +1,45 @@
 import * as T from 'three';
 import {ARRIVAL_RETURN_REACH, RING_SURFACE_HALF_WIDTH} from './road-surfaces.js?rev=1';
 
-/**
- * AN PHIM WORLD — HQ FINAL ART PASS: SMOOTH POLISH & HIGH-FIDELITY
- * Triệt tiêu 100% lỗi răng cưa ziczac và hình khối low-poly thô cứng:
- * 1. Dải mặt đường U-turn nhẵn mịn (Smooth Asphalt Ribbon) bo cong mượt mà, triệt tiêu răng cưa terrain.
- * 2. Dải vỉa hè đá kem uốn cong mượt mà (Smooth Walkway Ribbon) nối êm vào thảm cỏ.
- * 3. Gờ bó vỉa nổi (Raised Smooth Curb) bo theo đường cong Bezier.
- * 4. Dải hàng rào Hedge quanh đảo U-turn uốn cong liên tục (Continuous Smooth Curved Hedge), không còn đốt hộp blocky.
- * 5. Tán cây đa tầng hữu cơ (Multi-cluster Organic Foliage) bồng bềnh, cây hoa trắng nở rộ, thông xanh phân lớp.
- * 6. Hai hồ nước phản chiếu xanh ngọc teal trong suốt, bệ đảo tròn và cây giữa hồ.
- */
+function createStairLawns(root, terrain, stair) {
+  const garden = new T.Group();
+  garden.name = 'hq-stair-lawns';
+  root.add(garden);
+  const edge = new T.MeshStandardMaterial({color: '#d8c4a2', roughness: .9});
+  const turf = new T.MeshStandardMaterial({color: '#729d50', roughness: 1});
+  const innerX = stair.width / 2 + .85, outerX = 8.45;
+  const nearZ = stair.start + .24, farZ = stair.end - 1.67;
+  const surfaces = [];
+  function panel(side, inset, lift, material, name) {
+    const w = outerX - innerX - inset * 2, d = farZ - nearZ - inset * 2;
+    const geo = new T.PlaneGeometry(w, d, Math.ceil(w * 4), Math.ceil(d * 4));
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(side * (outerX + innerX) / 2, 0, (nearZ + farZ) / 2);
+    const mesh = new T.Mesh(geo, material);
+    mesh.name = name;
+    mesh.receiveShadow = true;
+    mesh.userData.keepInArrivalZone = mesh.userData.studioPassThrough = true;
+    surfaces.push({geo, lift});
+    garden.add(mesh);
+  }
+  for (const side of [-1, 1]) {
+    panel(side, 0, .075, edge, 'hq-stair-lawn-edge');
+    panel(side, .19, .09, turf, 'hq-stair-lawn-turf');
+  }
+  function sync() {
+    for (const {geo, lift} of surfaces) {
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) pos.setY(i, terrain.height(pos.getX(i), pos.getZ(i)) + lift);
+      pos.needsUpdate = true;
+      geo.computeVertexNormals();
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+    }
+  }
+  sync();
+  terrain.onHeightSync(sync);
+}
+
 export async function createHQGardens(scene, terrain, roads, L, report) {
   const root = new T.Group();
   root.name = 'HQ-final-art-pass-gardens-smooth';
@@ -19,85 +48,8 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
   // --- 1. VẬT LIỆU CHUẨN MỸ THUẬT AN PHIM ---
   const asphaltRoadMat = new T.MeshStandardMaterial({ color: 0x4f6078, roughness: 0.86 }); // Mặt đường nhựa asphalt sẫm mịn đồng bộ
   const roadStripeMat  = new T.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });  // Vạch kẻ đường trắng
-  const stonePavingMat = new T.MeshStandardMaterial({ color: 0xdfd9c7, roughness: 0.88 }); // Đá lát sân ấm áp
-  const stoneBorderMat = new T.MeshStandardMaterial({ color: 0xc8c0af, roughness: 0.8 });  // Viền đá kem
   const stoneWalkMat   = new T.MeshStandardMaterial({ color: 0xc9c1b0, roughness: 0.85 }); // Vỉa hè đá kem uốn cong
   const curbBevelMat   = new T.MeshStandardMaterial({ color: 0xb4bcc6, roughness: 0.78 }); // Bó vỉa bê tông đô thị đồng bộ
-  const poolBorderMat  = new T.MeshStandardMaterial({ color: 0xd8d2c2, roughness: 0.65 }); // Thành hồ đá kem
-  const waterMat       = new T.MeshStandardMaterial({
-    color: 0x22b2c4,
-    roughness: 0.03,
-    metalness: 0.25,
-    transparent: true,
-    opacity: 0.94
-  }); // Nước ngọc teal trong suốt lấp lánh
-  const soilMat        = new T.MeshStandardMaterial({ color: 0x3d3529, roughness: 1.0 });
-  const hedgeDarkMat   = new T.MeshStandardMaterial({ color: 0x2f6e35, roughness: 0.92 }); // Rào cây xanh đậm
-  const hedgeMidMat    = new T.MeshStandardMaterial({ color: 0x4f9140, roughness: 0.88 }); // Cây xanh mướt
-  const woodOrangeMat  = new T.MeshStandardMaterial({ color: 0xed8038, roughness: 0.72 });
-  const metalBenchMat  = new T.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.8 });
-  const trunkWoodMat   = new T.MeshStandardMaterial({ color: 0x544738, roughness: 0.95 });
-  const rockStoneMat   = new T.MeshStandardMaterial({ color: 0x7c786d, roughness: 0.92 });
-  const whitePetalMat  = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
-  const whitePillarMat = new T.MeshStandardMaterial({ color: 0xf1f3f5, roughness: 0.7 });
-  const lampMetalMat   = new T.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.7 });
-  const lampGlowMat    = new T.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfff7ed, emissiveIntensity: 0.7, roughness: 0.3 });
-
-  // Helpers
-  function addBox(parent, w, h, d, x, y, z, mat, rotY = 0) {
-    const geo = new T.BoxGeometry(w, h, d);
-    const m = new T.Mesh(geo, mat);
-    m.position.set(x, y + h / 2, z);
-    if (rotY) m.rotation.y = rotY;
-    m.castShadow = m.receiveShadow = true;
-    parent.add(m);
-    return m;
-  }
-
-  function addCylinder(parent, rt, rb, h, x, y, z, mat, segs = 24) {
-    const geo = new T.CylinderGeometry(rt, rb, h, segs);
-    const m = new T.Mesh(geo, mat);
-    m.position.set(x, y + h / 2, z);
-    m.castShadow = m.receiveShadow = true;
-    parent.add(m);
-    return m;
-  }
-
-  function addSphere(parent, r, x, y, z, mat, segs = 16) {
-    const geo = new T.SphereGeometry(r, segs, segs);
-    const m = new T.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    m.castShadow = m.receiveShadow = true;
-    parent.add(m);
-    return m;
-  }
-
-  // Clear path segments
-  const segments = [];
-  for (const p of roads.paths) {
-    const n = Math.ceil(p.curve.getLength() / 0.25);
-    let a = p.curve.getPointAt(0);
-    for (let i = 1; i <= n; i++) {
-      const b = p.curve.getPointAt(i / n);
-      segments.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, r: p.width / 2 + 0.15, id: p.id });
-      a = b;
-    }
-  }
-
-  function isClearPath(x, z, r = 0.3) {
-    if (Math.abs(x) < 2.5 + r && z > 9.5 && z < 16.5) return false;
-    for (const b of L.buildings) {
-      const g = L.grades[b.grade];
-      if (Math.abs(x - b.position[0]) < g[0] / 2 + r + 0.2 && Math.abs(z - b.position[2]) < g[2] / 2 + r + 0.2) return false;
-    }
-    for (const s of segments) {
-      const dx = s.bx - s.ax, dz = s.bz - s.az;
-      const t = T.MathUtils.clamp(((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
-      const dist = Math.hypot(x - s.ax - t * dx, z - s.az - t * dz) - s.r;
-      if (dist <= r) return false;
-    }
-    return true;
-  }
 
 
   // --- 2. SMOOTH U-TURN ROAD & TURF ISLAND (TRIỆT TIÊU 100% RĂNG CƯA & LỒI LÕM) ---
@@ -219,53 +171,12 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
     // để vạch dừng lại đúng trước vạch qua đường ở hai miệng đường vòng.
   }
 
-  // --- 2.1 ĐÃ GỠ BỎ 2 ĐƯỜNG ĐI BỘ HAI BÊN ĐƯỜNG CHỮ U THEO YÊU CẦU CỦA SẾP ---
-
-
-  // --- 3, 4, 5, 6: ĐÃ GỠ BỎ TOÀN BỘ KHUNG VIỀN XANH LÁ ĐẬM & ĐỐNG CÂY XUNG QUANH HQ THEO YÊU CẦU CỦA SẾP ---
-  // Trả lại không gian khoáng đạt, thảm cỏ tự nhiên sạch sẽ bao quanh sảnh HQ và đường U-turn.
-
-  // --- 3. ĐÃ GỠ BỎ HOÀN TOÀN MIẾNG BÊ TÔNG XÁM TRƯỚC SẢNH CHÍNH THEO YÊU CẦU CỦA SẾP ---
-  // Trả lại bề mặt sảnh chính và cầu thang sạch sẽ, thoáng đãng.
-
-    // --- 7. TURF SPATIAL AUDIT ---
-  const tf = globalThis.turf;
-  let turfChecks = 0;
-  const turfViolations = [];
-  if (tf) {
-    const poly = (ring) => tf.polygon([[...ring, ring[0]]]);
-    const corridors = segments.map(s => {
-      const dx = s.bx - s.ax, dz = s.bz - s.az;
-      const len = Math.hypot(dx, dz) || 1;
-      const nx = -dz / len * s.r, nz = dx / len * s.r;
-      return { s, p: poly([[s.ax + nx, s.az + nz], [s.bx + nx, s.bz + nz], [s.bx - nx, s.bz - nz], [s.ax - nx, s.az - nz]]) };
-    });
-
-    const checkPoints = [
-      { x:    0, z: 24.6, r: 1.5, name: 'Central Pine Tree' }
-    ];
-
-    for (const cp of checkPoints) {
-      const shape = poly(Array.from({ length: 16 }, (_, i) => [cp.x + Math.cos(i * Math.PI / 8) * cp.r, cp.z + Math.sin(i * Math.PI / 8) * cp.r]));
-      for (const c of corridors) {
-        turfChecks++;
-        if (tf.booleanIntersects(shape, c.p)) {
-          turfViolations.push({ name: cp.name, x: cp.x, z: cp.z, path: c.s.id });
-        }
-      }
-    }
-  }
-
+  const stair = terrain.stairDefs.find(s => s.id === 'HQ arrival stair');
+  createStairLawns(root, terrain, stair);
   report.hqGarden = {
-    revision: 'hq-smooth-polish-v3',
-    turfChecks,
-    turfViolations,
-    pools: 0,
-    forecourtPodium: 'removed-open-forecourt',
-    stairs: '8.6m grand entrance',
-    islandFocalGrove: true,
-    flankingParterres: 10,
-    clearPathVerified: turfViolations.length === 0
+    revision: 'hq-axial-forecourt',
+    stairs: stair.width,
+    stairLawns: 2
   };
 
   return root;

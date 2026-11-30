@@ -20,6 +20,9 @@ const {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} = await import
 const {SEA_LEVEL} = await import('./world-landscape.js'), {DataConnector} = await import('./data-connector.js');
 const {createRoads} = await import('./roads.js');
 const {createHQGardens} = await import('./hq-gardens.js');
+const {buildCourtFurniture} = await import('./court-furniture.js');
+const {migrateHQForecourt} = await import('./hq-forecourt-state.js');
+const {createPedestrianRouter} = await import('./pedestrian-router.js');
 const {analyseRoadNetwork} = await import('./road-markings.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 
@@ -218,15 +221,86 @@ notes.push(`roads: ${roads.length} access roads dry and outside the districts, $
 
 const hq = await createHQGardens(new T.Scene(), terrain, {paths}, L, {});
 const arrivalSurfaces = hq.getObjectByName('hq-smooth-road-and-curbs').children;
+const stairLawns = hq.getObjectByName('hq-stair-lawns').children;
+const circulationSamples = paths.flatMap(p => p.curve.getSpacedPoints(Math.ceil(p.curve.getLength() / .2))
+  .map(q => [q.x, q.z, p.width / 2]));
+check(stairLawns.length === 4 && stairLawns.every(m => {
+  const pos = m.geometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    if (circulationSamples.some(([x,z,r]) => Math.hypot(x - pos.getX(i), z - pos.getZ(i)) < r)) return false;
+  }
+  return true;
+}), 'HQ stair lawns must leave both road and pedestrian routes clear');
+
+const hqWalks = paths.filter(p => ['walk:HQ-entrance-axis', 'walk:HQ-west', 'walk:HQ-east',
+  'walk:commons-ring', 'walk:commons-finance', 'walk:commons-IT'].includes(p.id));
+const routeEnds = [['hq',0,2.5], ['arrival',0,14.5], ['west',-19,0], ['east',19,0], ['finance',-19,14], ['it',19,14]];
+const routePaths = [...hqWalks, ...routeEnds.map(([id,x,z]) => ({
+  id: 'door:' + id, class: 1, curve: new T.LineCurve3(new T.Vector3(x,0,z), new T.Vector3(x,0,z + .15))
+}))];
+const hqRouter = createPedestrianRouter(routePaths, L.buildings, terrain.surfaceHeight);
+check(routeEnds.slice(1).every(([id]) => hqRouter.route('hq', id).validationStatus === 'routed'),
+  'HQ pedestrian axis must link the entrance, arrival court and both sides of campus');
+
+const hqCourt = {id:'HQ Forecourt', x:0, z:6.1, w:23, d:7.8, r:.6};
+const legacyHQ = {
+  nativeCourtsState: [{...hqCourt, d:8.2}, {id:'custom-court', x:10}],
+  nativeWalksState: [
+    {id:'walk:commons-ring', points:[[7,5.5],[9.5,8.3],[9.25,11.8],[7,14.5],[3.5,14.1],[0,14.15],
+      [-3.5,14.1],[-7,14.5],[-9.25,11.8],[-9.5,8.3],[-7,5.5]]},
+    {id:'walk:HQ-west', points:[[-7,5.5],[-13,3],[-19,0]]},
+    {id:'walk:HQ-east', points:[[7,5.5],[13,3],[19,0]]},
+    {id:'custom-walk', points:[[9,20],[10,20]]}
+  ]
+};
+const migrate = state => migrateHQForecourt(state, paths, [hqCourt]);
+const migratedHQ = migrate(legacyHQ);
+check(migratedHQ.nativeWalksState.some(w => w.id === 'walk:HQ-entrance-axis') &&
+  migratedHQ.nativeCourtsState[0].d === 7.8 &&
+  migratedHQ.nativeCourtsState.includes(legacyHQ.nativeCourtsState[1]) &&
+  migratedHQ.nativeWalksState.includes(legacyHQ.nativeWalksState[3]) &&
+  migrate(migratedHQ) === migratedHQ,
+  'HQ migration must update the untouched legacy defaults once and keep custom surfaces');
+for (const edit of [
+  state => { state.nativeWalksState[1].hidden = true; },
+  state => { state.nativeWalksState[2].points[0][1] += 1; },
+  state => { state.nativeWalksState.splice(2, 1); },
+  state => { state.nativeCourtsState[0].x = 3; },
+  state => { state.nativeCourtsState[0].hidden = true; },
+  state => { state.nativeCourtsState.shift(); }
+]) {
+  const state = structuredClone(legacyHQ);
+  edit(state);
+  check(migrate(state) === state, 'HQ migration must preserve moved, hidden and missing legacy HQ surfaces');
+}
+
+const levelY = 6;
+function raisedFurniture(court, walkPaths = paths) {
+  const mesh = buildCourtFurniture(court, {roads: {paths: walkPaths}, levelY});
+  const pos = mesh.geometry.attributes.position;
+  return Array.from({length: pos.count}, (_, i) => [pos.getX(i), pos.getY(i), pos.getZ(i)])
+    .filter(([,y]) => y > levelY + .15);
+}
+const defaultPlanters = raisedFurniture(hqCourt);
+const movedPlanters = raisedFurniture({...hqCourt, z:12.125});
+check(defaultPlanters.length > 0 && defaultPlanters.length === raisedFurniture(hqCourt, []).length &&
+  movedPlanters.length > 0 && movedPlanters.length < defaultPlanters.length &&
+  !movedPlanters.some(([x,,z]) => Math.abs(x) <= 7 && Math.abs(z - 14.5) < 1),
+  'HQ planters must avoid the lower side path when Studio moves the forecourt toward the stairs');
+
 const startY = arrivalSurfaces.map(m => m.geometry.attributes.position.getY(0));
+const lawnY = stairLawns.map(m => m.geometry.attributes.position.getY(0));
 for (let i = 0; i < terrain.baseCount * 3; i += 3) {
   const [x, , z] = terrain.basePosArray.subarray(i, i + 3);
-  if (Math.abs(x) < 12 && z > 13 && z < 38) terrain.basePosArray[i + 1] += 0.5;
+  if (Math.abs(x) < 12 && z > 9 && z < 38) terrain.basePosArray[i + 1] += 0.5;
 }
 terrain.syncLiveBuffers(true, false);
 check(arrivalSurfaces.length > 0 && arrivalSurfaces.every((m, i) =>
   Math.abs(m.geometry.attributes.position.getY(0) - startY[i] - 0.5) < 1e-5
 ), 'HQ arrival asphalt, curbs, sidewalk and loading marks must follow a terrain height sync');
+check(stairLawns.every((m, i) =>
+  Math.abs(m.geometry.attributes.position.getY(0) - lawnY[i] - .5) < 1e-5
+), 'HQ stair lawns must follow a terrain height sync');
 
 for (const n of notes) console.log('ok   ' + n);
 const unique = [...new Set(fails)];

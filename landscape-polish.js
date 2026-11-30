@@ -350,7 +350,7 @@ export async function createLandscapePolish(scene, P, L, terrain, roads, registr
   const medianLeaves = new T.MeshStandardMaterial({color:0x6fae3f,flatShading:true});
   const medianTrunk = new T.MeshStandardMaterial({color:0x885d37});
   const medianCrown = new T.IcosahedronGeometry(1,1);
-  for (const [x,z,r,h] of [[0,26.9,1.45,3.9],[-1.55,28.9,1,2.5],[1.55,28.8,.95,2.3],[-.3,29.9,.5,.75],[-1.4,25.9,.55,.8],[1.45,25.8,.5,.7],[.2,25.2,.45,.65]]) {
+  for (const [x,z,r,h] of [[-1.55,27.9,1,2.35],[1.55,27.9,1,2.35],[-1.4,25.9,.55,.8],[1.4,25.9,.55,.8],[0,25.2,.45,.65]]) {
     if (Math.abs(x) + r >= 3.5 || z - r <= 24.5 || z + r >= 31.2) continue; // tán cây không vượt mép đảo
     const ground = terrain.height(x,z) + .06;
     const trunkHeight = h * .42;
