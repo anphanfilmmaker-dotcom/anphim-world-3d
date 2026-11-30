@@ -46,7 +46,8 @@ export function createCampusEditor({
   registry = null,
   layers = null,
   router = null,
-  network = null
+  network = null,
+  onWalkwaysRebuilt = null
 }) {
   let editModeActive = false;
   let activeTab = 'buildings'; // 'buildings' | 'props' | 'foliage' | 'roads' | 'terrain' | 'bulldoze'
@@ -1865,6 +1866,7 @@ export function createCampusEditor({
       }
       terrain.rebuild(roads.paths);
     }
+    onWalkwaysRebuilt?.();
     rebuildNativeWalkwaysAndCourtsMeshes();
     rebuildNativeSurfaceHandles();
     renderRoadsDynamicList();

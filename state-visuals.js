@@ -532,6 +532,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     const dim = o.dim, {w, h, d} = dim;
     const building = o.building, yaw = building.rotation.y, c = Math.cos(yaw), s = Math.sin(yaw), k = building.scale.x / dim.scale;
     o.placement = placementKey(building);
+    o.walkRevision = circulation?.walkRevision();
     const free = (dx, dz, r) => {
       const x = (dx + dim.cx) * k, z = (dz + dim.cz) * k;
       return !circulation || circulation.clear(building.position.x + x * c + z * s, building.position.z - x * s + z * c, r * k);
@@ -718,10 +719,11 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
   function tick(t) {
     lastT = t;
     let busy = false;
+    const walkRevision = circulation?.walkRevision();
     M.pulse.opacity = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(t * 3.2));
     for (const o of overlays.values()) {
       const g = o.building;
-      if (circulation && o.state?.mode && o.placement !== placementKey(g)) buildOverlay(o, o.state);
+      if (circulation && o.state?.mode && (o.placement !== placementKey(g) || o.walkRevision !== walkRevision)) buildOverlay(o, o.state);
       const group = o.group;
       if (!group) continue;
       group.visible = g.visible && !!g.parent;

@@ -26,7 +26,7 @@ const {createPedestrianRouter} = await import('./pedestrian-router.js');
 const {analyseRoadNetwork} = await import('./road-markings.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 const {approachGeometry} = await import('./district-approach.js');
-const {createCirculation, sampleCirculationCurve} = await import('./circulation.js');
+const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
 
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
 const base = process.argv[2] || 'origin/main';
@@ -293,6 +293,27 @@ circulation.remove('walk');
 circulation.remove('missing');
 check(circulation.clear(8, 10.9) && circulation.clear(-8, 8) && !circulation.clear(-8, 0), 'circulation: refresh removes only the replaced scope');
 notes.push('circulation: route, rotated link and plaza footprints; scoped refresh');
+const testPath = (id, type, z, width) => ({
+  id, class: type, width, points: [[-1, z], [1, z]],
+  curve: new T.LineCurve3(new T.Vector3(-1, 0, z), new T.Vector3(1, 0, z))
+});
+const studioRoads = {paths: [testPath('road:test', 2, 0, 4), testPath('walk:test', 1, 12, 2)]};
+const studioCirculation = createCampusCirculation(studioRoads, {});
+studioCirculation.zone('district:test').disk(0, 35, 4);
+const initialWalkRevision = studioCirculation.walkRevision();
+check(!studioCirculation.clear(0, 12), 'Studio circulation: index the original walkway');
+studioRoads.paths[1] = testPath('walk:test', 1, 22, 3);
+studioCirculation.syncCampusWalks();
+check(studioCirculation.walkRevision() > initialWalkRevision && studioCirculation.clear(0, 12) && !studioCirculation.clear(0, 23.25),
+  'Studio circulation: replace the old walkway with the saved position and width');
+check(!studioCirculation.clear(0, 0) && !studioCirculation.clear(0, 35), 'Studio circulation: leave vehicle and district footprints intact');
+const restoredWalkRevision = studioCirculation.walkRevision();
+studioCirculation.syncCampusWalks();
+check(studioCirculation.walkRevision() === restoredWalkRevision, 'Studio circulation: unchanged paths must not invalidate overlays');
+studioRoads.paths[1].hidden = true;
+studioCirculation.syncCampusWalks();
+check(studioCirculation.walkRevision() > restoredWalkRevision && studioCirculation.clear(0, 22), 'Studio circulation: hiding the last walkway clears its footprint');
+notes.push('circulation: restored and hidden Studio walkways replace footprints and invalidate construction clearance');
 notes.push(`districts: ${frames.filter(f => f.frame.road.curved).length} of ${frames.length} on a curved road of their own, lot 1 nearest the gate, lots clear of each other and of the road, every road long enough for all its lots`);
 notes.push(`roads: ${roads.length} access roads dry and outside the districts, ${roads.reduce((n, r) => n + (r.bridges || []).length, 0)} bridges (${bridgeLength.toFixed(0)} m)`);
 

@@ -64,12 +64,25 @@ export function sampleCirculationCurve(curve, spacing = 0.8) {
 }
 
 export function createCampusCirculation(roads, L) {
-  const circulation = createCirculation(), zone = circulation.zone('campus');
+  const circulation = createCirculation(), zone = circulation.zone('campus-roads');
   for (const road of roads.paths) {
-    if (!road.curve || road.hidden) continue;
+    if (road.class === 1 || !road.curve || road.hidden) continue;
     const width = road.id === 'road:campus-ring' ? 2 * (RING_SURFACE_HALF_WIDTH + 0.26 + 1.35) : road.width;
     zone.path(sampleCirculationCurve(road.curve), width);
   }
+  let walkSignature = '[]', walkRevision = 0;
+  circulation.syncCampusWalks = () => {
+    const walks = roads.paths.filter(p => p.class === 1 && p.curve && !p.hidden);
+    const signature = JSON.stringify(walks.map(p => [p.id, p.width, p.points || p.curve.points]));
+    if (signature === walkSignature) return;
+    walkSignature = signature;
+    walkRevision++;
+    circulation.remove('campus-walks');
+    const walkZone = circulation.zone('campus-walks');
+    for (const p of walks) walkZone.path(sampleCirculationCurve(p.curve), p.width);
+  };
+  circulation.walkRevision = () => walkRevision;
+  circulation.syncCampusWalks();
   const plan = districtPlan(L);
   if (!plan) return circulation;
   const outside = circulation.zone('district-approaches'), sidewalk = plan.template.sidewalkWidth;
