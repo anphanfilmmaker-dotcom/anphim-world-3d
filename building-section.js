@@ -350,13 +350,23 @@ function outsideRings(rings) {
   return rings.filter(ring => !rings.some(other => other !== ring && insideRing(ring[0], other)));
 }
 
+function perimeterEdges(ring) {
+  const edges = ringSegments(ring);
+  const corners = edges.map(([[x, z], [bx, bz]], i) => {
+    const [ax, az] = edges[(i + edges.length - 1) % edges.length][0];
+    const ux = x - ax, uz = z - az, vx = bx - x, vz = bz - z;
+    return ux * vx + uz * vz < Math.cos(Math.PI / 6) * Math.hypot(ux, uz) * Math.hypot(vx, vz);
+  });
+  return edges.map(([a, b], i) => ({a, b, jambs: [a, b].filter((_, j) => corners[(i + j) % edges.length])}));
+}
+
 // In each interval across the orthographic view, return only the backmost edge. This also
 // hides recessed side walls when another part of a stepped or concave footprint is behind them.
 function farEdges(edges, dx, dz) {
   const across = ([x, z]) => x * dz - z * dx;
-  const projected = edges.map(([a, b]) => {
+  const projected = edges.map(({a, b, jambs}) => {
     const u = across(a), v = across(b);
-    return {a, b, u, v, lo: Math.min(u, v), hi: Math.max(u, v)};
+    return {a, b, u, v, jambs, lo: Math.min(u, v), hi: Math.max(u, v)};
   });
   const breaks = [...new Set(projected.flatMap(({u, v}) => [u, v]))].sort((a, b) => a - b);
   const spans = [];
@@ -374,40 +384,70 @@ function farEdges(edges, dx, dz) {
     if (spans.at(-1)?.edge === far && spans.at(-1).hi === lo) spans.at(-1).hi = hi;
     else spans.push({edge: far, lo, hi});
   }
-  return spans.map(({edge: {a, b, u, v}, lo, hi}) => [lo, hi].map(p => {
-    const t = (p - u) / (v - u);
-    return [T.MathUtils.lerp(a[0], b[0], t), T.MathUtils.lerp(a[1], b[1], t)];
+  return spans.map(({edge: {a, b, u, v, jambs}, lo, hi}) => ({
+    jambs,
+    endpoints: [lo, hi].map(p => {
+      const t = (p - u) / (v - u);
+      return [T.MathUtils.lerp(a[0], b[0], t), T.MathUtils.lerp(a[1], b[1], t)];
+    }),
   }));
 }
 
+const FRAME_HALF_WIDTH = 0.04;
+const MULLION_SPACING = 1.35;
+const CORNER_FRAME_WIDTH = 0.08;
+
+function frameBands(from, to, bays, clipFrom = from, clipTo = to) {
+  return Array.from({length: Math.max(0, bays - 1)}, (_, i) => {
+    const mid = T.MathUtils.lerp(from, to, (i + 1) / bays);
+    return [Math.max(clipFrom, mid - FRAME_HALF_WIDTH), Math.min(clipTo, mid + FRAME_HALF_WIDTH)];
+  }).filter(([lo, hi]) => hi > lo);
+}
+
 function wallFaces(edges, height, glazing) {
-  const plaster = [], glass = [];
+  const plaster = [], glass = [], framing = [];
+  // Share floor-relative transom heights so adjoining panes meet even with different sills and heads.
+  const floorTransoms = frameBands(0, height, Math.max(2, Math.round(height / MULLION_SPACING)));
   const sorted = values => [...new Set(values)].sort((a, b) => a - b);
-  for (const [[ax, az], [bx, bz]] of edges) {
+  const inBand = (bands, at) => bands.some(([lo, hi]) => at > lo && at < hi);
+  for (const {endpoints: [[ax, az], [bx, bz]], jambs} of edges) {
     const len = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / len, tz = (bz - az) / len;
     const project = ([x, z]) => (x - ax) * tx + (z - az) * tz;
     const offset = ([x, z]) => (x - ax) * tz - (z - az) * tx;
+    const corners = jambs.map(project);
     const panes = glazing.flatMap(({left, right, lo, hi}) => {
       if (Math.max(Math.abs(offset(left)), Math.abs(offset(right))) > 0.42) return [];
-      const x0 = Math.max(0, Math.min(project(left), project(right)));
-      const x1 = Math.min(len, Math.max(project(left), project(right)));
-      return x1 - x0 > 0.015 ? [{x0, x1, lo, hi}] : [];
+      const a = project(left), b = project(right);
+      const from = Math.min(a, b), to = Math.max(a, b);
+      const x0 = Math.max(0, from), x1 = Math.min(len, to);
+      if (x1 - x0 <= 0.015) return [];
+      // Derive the grid from the whole pane, so it stays fixed as the camera clips its edges.
+      const mullions = frameBands(from, to, Math.round((to - from) / MULLION_SPACING), x0, x1);
+      const transoms = hi - lo < 1.4 ? [] : floorTransoms.filter(([bottom, top]) => lo <= bottom && top <= hi);
+      // Finish tall glazing at real bends, never at the moving ends of a visible segment.
+      if (transoms.length) for (const t of corners) {
+        const start = Math.max(x0, t - CORNER_FRAME_WIDTH), end = Math.min(x1, t + CORNER_FRAME_WIDTH);
+        if (end > start) mullions.push([start, end]);
+      }
+      return [{x0, x1, lo, hi, mullions, transoms}];
     });
-    const xs = sorted([0, len, ...panes.flatMap(p => [p.x0, p.x1])]);
+    const xs = sorted([0, len, ...panes.flatMap(p => [p.x0, p.x1, ...p.mullions.flat()])]);
     for (let i = 1; i < xs.length; i++) {
       const x0 = xs[i - 1], x1 = xs[i], mx = (x0 + x1) / 2;
       const strip = panes.filter(p => mx > p.x0 && mx < p.x1);
-      const ys = sorted([0, height, ...strip.flatMap(p => [p.lo, p.hi])]);
+      const ys = sorted([0, height, ...strip.flatMap(p => [p.lo, p.hi, ...p.transoms.flat()])]);
       for (let j = 1; j < ys.length; j++) {
         const y0 = ys[j - 1], y1 = ys[j], my = (y0 + y1) / 2;
-        const dest = strip.some(p => my > p.lo && my < p.hi) ? glass : plaster;
+        const glazed = strip.filter(p => my > p.lo && my < p.hi);
+        const framed = glazed.some(p => inBand(p.mullions, mx) || inBand(p.transoms, my));
+        const dest = framed ? framing : glazed.length ? glass : plaster;
         for (const [t, y] of [[x0,y0], [x1,y0], [x1,y1], [x0,y0], [x1,y1], [x0,y1]]) {
           dest.push(ax + t * tx, y, az + t * tz);
         }
       }
     }
   }
-  return [plaster, glass];
+  return [plaster, glass, framing];
 }
 
 /**
@@ -476,7 +516,8 @@ export function buildShell(host, layer, open = true) {
   const reveal = new T.Plane(new T.Vector3(0, 1, 0), 0);
   const wallClip = [planes.cut, reveal];
   const wallMats = open ? [{color: 0xe2dbcb, roughness: 0.85},
-    {color: 0x2d8781, roughness: 0.24, transparent: true, opacity: 0.72, depthWrite: false, forceSinglePass: true}]
+    {color: 0x2d8781, roughness: 0.24, transparent: true, opacity: 0.72, depthWrite: false, forceSinglePass: true},
+    {color: 0x929f96, roughness: 0.46, metalness: 0.22}]
     .map(style => new T.MeshStandardMaterial({...style, side: T.DoubleSide, clippingPlanes: wallClip})) : [];
   const wall = open ? new T.Mesh(new T.BufferGeometry(), wallMats) : null;
   if (wall) {
@@ -495,7 +536,7 @@ export function buildShell(host, layer, open = true) {
     const reach = Math.hypot(forward.x, forward.z) || 1;
     const dx = (forward.x * cos - forward.z * sin) / reach, dz = (forward.x * sin + forward.z * cos) / reach;
     if (activeFloor !== floor) {
-      edges = outsideRings(planOf(section, floor)?.outline ?? []).flatMap(ringSegments);
+      edges = outsideRings(planOf(section, floor)?.outline ?? []).flatMap(perimeterEdges);
       const local = p => {
         const x = p.x - pos.x, z = p.z - pos.z;
         return [x * cos - z * sin, x * sin + z * cos];
@@ -512,7 +553,7 @@ export function buildShell(host, layer, open = true) {
     if (Math.hypot(dx - prevX, dz - prevZ) < 0.005) return;
     prevX = dx; prevZ = dz;
     const faces = wallFaces(farEdges(edges, dx, dz), top - y, glazing);
-    const size = faces[0].length + faces[1].length;
+    const size = faces.reduce((total, vertices) => total + vertices.length, 0);
     let {geometry} = wall, position = geometry.getAttribute('position');
     if (!position || position.array.length < size) {
       geometry.dispose();
