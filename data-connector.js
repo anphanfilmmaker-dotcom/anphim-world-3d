@@ -54,6 +54,21 @@ const parseDay = s => {
 
 const DOC_OK = /^(signed|approved|done|ok|da ky|da duyet|hoan thanh|du)$/;
 
+const PLACEHOLDER_HOST = /(?:^|\.)example\.(?:com|org|net)$/i;
+
+/** Returns a usable external/relative URL, or null when empty or pointing at a placeholder domain (example.com/org/net). */
+export function liveUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw || !/^(https?:\/\/|\.{0,2}\/)/i.test(raw)) return null;
+  try {
+    const {protocol, hostname} = new URL(raw, 'https://invalid.local');
+    if ((protocol === 'http:' || protocol === 'https:') && PLACEHOLDER_HOST.test(hostname)) return null;
+  } catch {
+    return null;
+  }
+  return raw;
+}
+
 const PROJECT_TONE = {
   'Đang làm': 'ok',
   'Chờ feedback': 'warn',
@@ -512,7 +527,7 @@ export class DataConnector {
     const sys = this.getSystems().find(x => x.id === id);
     const st = sys && SYSTEM_STATUS[sys.status];
     return {key: st ? sys.status : null, label: st ? st.label : 'Chưa kết nối', tone: st ? st.tone : 'idle', name: sys?.name || null,
-      detail: sys?.detail || null, lastCheck: sys?.lastCheck || null, adminUrl: sys?.adminUrl || null};
+      detail: sys?.detail || null, lastCheck: sys?.lastCheck || null, adminUrl: liveUrl(sys?.adminUrl)};
   }
 
   /**
@@ -540,9 +555,12 @@ export class DataConnector {
 
   /** Kho Drive: every project by client, with whether it has a Drive folder (project.driveUrl). */
   getDriveBoard() {
-    const projects = this.getProjects().map(p => ({
-      ...p, hasDrive: !!p.driveUrl, mode: PROJECT_MODE[plain(p.status)] || null, finished: PROJECT_MODE[plain(p.status)] === 'done', files: p.documents || []
-    }));
+    const projects = this.getProjects().map(p => {
+      const driveUrl = liveUrl(p.driveUrl);
+      return {
+        ...p, driveUrl, hasDrive: !!driveUrl, mode: PROJECT_MODE[plain(p.status)] || null, finished: PROJECT_MODE[plain(p.status)] === 'done', files: p.documents || []
+      };
+    });
     const groups = new Map();
     for (const p of projects) (groups.get(p.client || 'Khác') || groups.set(p.client || 'Khác', []).get(p.client || 'Khác')).push(p);
     return {
@@ -682,12 +700,17 @@ export class DataConnector {
     return view;
   }
 
-  /** Workspace dashboard page: {key, label, url}; url is null until workspace.baseUrl is set. */
+  /** Returns a usable URL, or null when unconfigured or pointing at a placeholder domain. */
+  liveUrl(url) {
+    return liveUrl(url);
+  }
+
+  /** Workspace dashboard page: {key, label, url}; url is null until workspace.baseUrl is set to a real URL. */
   getWorkspacePage(key) {
     const ws = this.cache?.workspace;
     const page = ws?.pages?.[key];
     if (!page) return null;
-    const base = (ws.baseUrl || '').replace(/\/+$/, '');
+    const base = (liveUrl(ws.baseUrl) || '').replace(/\/+$/, '');
     return {key, label: page.label, url: base ? base + (page.path || '') : null};
   }
 
@@ -775,11 +798,13 @@ export class DataConnector {
         ];
         return card;
       }
-      case 'drive':
+      case 'drive': {
+        const d = this.getDriveBoard();
         card.subtitle = 'Thư mục Drive theo dự án';
-        card.status = {label: 'Lối tắt', tone: 'info'};
-        card.facts = [{label: 'Thư mục dự án', value: this.getProjects().length}];
+        card.status = d.withDrive ? {label: 'Lối tắt', tone: 'info'} : {label: 'Chưa kết nối', tone: 'idle'};
+        card.facts = [{label: 'Có thư mục Drive', value: `${d.withDrive}/${d.total}`}];
         return card;
+      }
       case 'schedule': {
         const events = this.getScheduleToday();
         const upcoming = events.find(e => !e.done);
