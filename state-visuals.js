@@ -236,7 +236,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
   const unitBox = new T.BoxGeometry(1, 1, 1);
   const std = (color, extra = {}) => new T.MeshStandardMaterial({color, roughness: 0.75, metalness: 0.1, ...extra});
   const M = {
-    scaffold: std(COLORS.scaffold, {metalness: 0.5, roughness: 0.5}),
+    scaffold: std(COLORS.scaffold),
     plank: std(COLORS.plank),
     frame: std(COLORS.frame, {metalness: 0.3}),
     deck: std(COLORS.deck, {roughness: 0.95}),
@@ -332,8 +332,10 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
   function addScaffold(group, dim, top, free) {
     const {w, d} = dim, off = 0.32, x1 = w / 2 + off, z1 = d / 2 + off;
     const tubes = new BoxBatch(unitBox, M.scaffold), planks = new BoxBatch(unitBox, M.plank);
-    const lifts = Math.max(2, Math.round(top / 0.95)), lift = top / lifts;
-    const nx = Math.max(2, Math.round(2 * x1 / 1.15)), nz = Math.max(2, Math.round(2 * z1 / 1.15));
+    const lifts = Math.max(1, Math.round(top / 1.8)), lift = top / lifts;
+    const nx = Math.max(1, Math.round(2 * x1 / 2.2)), nz = Math.max(1, Math.round(2 * z1 / 2.2));
+    const postH = top + 0.12;
+    const post = (x, z) => tubes.box(0.07, postH, 0.07, x, postH / 2, z);
     const sideClear = (fixed, span, across) => {
       const count = Math.ceil(span * 2 / 0.35);
       for (let i = 0; i <= count; i++) {
@@ -344,35 +346,28 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     };
     const xSides = [-x1, x1].filter(x => sideClear(x, z1, false)), zSides = [-z1, z1].filter(z => sideClear(z, x1, true));
     for (let i = 0; i <= nx; i++) {
-      const x = -x1 + 2 * x1 * i / nx;
-      for (const z of zSides) tubes.box(0.06, top + 0.5, 0.06, x, (top + 0.5) / 2, z);
+      const x = x1 * (2 * i / nx - 1);
+      for (const z of zSides) post(x, z);
     }
     for (let i = 0; i <= nz; i++) {
-      const z = -z1 + 2 * z1 * i / nz;
-      if (!zSides.includes(z)) for (const x of xSides) tubes.box(0.06, top + 0.5, 0.06, x, (top + 0.5) / 2, z);
+      const z = z1 * (2 * i / nz - 1);
+      if (!zSides.includes(z)) for (const x of xSides) post(x, z);
     }
     for (let l = 1; l <= lifts; l++) {
       const y = l * lift;
+      const [ya, yb] = l % 2 ? [y - lift, y] : [y, y - lift];
+      // Brace only the end bay of each face, leaving the other bays open.
       for (const z of zSides) {
-        tubes.box(2 * x1, 0.05, 0.05, 0, y, z);
-        tubes.box(2 * x1, 0.04, 0.04, 0, y + 0.42, z);
-        planks.box(2 * x1, 0.04, 0.2, 0, y - 0.045, z - Math.sign(z) * 0.15);
+        const side = Math.sign(z), x0 = side * x1, x2 = x0 * (1 - 2 / nx);
+        tubes.box(2 * x1, 0.06, 0.06, 0, y, z);
+        planks.box(2 * x1, 0.04, 0.2, 0, y - 0.045, z - side * 0.15);
+        tubes.strut([x0, ya, z], [x2, yb, z], 0.045);
       }
       for (const x of xSides) {
-        tubes.box(0.05, 0.05, 2 * z1, x, y, 0);
-        tubes.box(0.04, 0.04, 2 * z1, x, y + 0.42, 0);
-        planks.box(0.2, 0.04, 2 * z1 - 0.4, x - Math.sign(x) * 0.15, y - 0.045, 0);
-      }
-    }
-    // Cross braces on alternate bays keep it reading as scaffolding from far away.
-    for (let l = 0; l < lifts; l++) {
-      for (let i = l % 2; i < nx; i += 2) {
-        const a = -x1 + 2 * x1 * i / nx, b = -x1 + 2 * x1 * (i + 1) / nx;
-        for (const z of zSides) tubes.strut([a, l * lift, z], [b, (l + 1) * lift, z], 0.035);
-      }
-      for (let i = l % 2; i < nz; i += 2) {
-        const a = -z1 + 2 * z1 * i / nz, b = -z1 + 2 * z1 * (i + 1) / nz;
-        for (const x of xSides) tubes.strut([x, l * lift, a], [x, (l + 1) * lift, b], 0.035);
+        const side = Math.sign(x), z0 = -side * z1, z2 = z0 * (1 - 2 / nz);
+        tubes.box(0.06, 0.06, 2 * z1, x, y, 0);
+        planks.box(0.2, 0.04, 2 * z1 - 0.4, x - side * 0.15, y - 0.045, 0);
+        tubes.strut([x, ya, z0], [x, yb, z2], 0.045);
       }
     }
     tubes.build(group);
@@ -387,17 +382,15 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     deck.box(w * 0.96, 0.08, d * 0.96, 0, builtH, 0);
     const rest = h - builtH;
     if (rest > 0.35) {
-      const floors = Math.max(1, Math.round(rest / 1.1)), fh = rest / floors;
-      for (const x of [-x1, 0, x1]) for (const z of [-z1, 0, z1]) {
-        if (x === 0 && z === 0) continue;
-        steel.box(0.12, rest, 0.12, x, builtH + rest / 2, z);
-      }
+      const floors = Math.max(1, Math.round(rest / 1.9)), fh = rest / floors;
+      const post = (x, z) => steel.box(0.12, rest, 0.12, x, builtH + rest / 2, z);
+      for (const x of [-x1, x1]) for (const z of [-z1, z1]) post(x, z);
+      if (w > 4.5) for (const z of [-z1, z1]) post(0, z);
+      if (d > 4.5) for (const x of [-x1, x1]) post(x, 0);
       for (let f = 1; f <= floors; f++) {
         const y = builtH + f * fh;
         for (const z of [-z1, z1]) steel.box(2 * x1, 0.1, 0.1, 0, y, z);
         for (const x of [-x1, x1]) steel.box(0.1, 0.1, 2 * z1, x, y, 0);
-        steel.box(2 * x1, 0.08, 0.08, 0, y, 0);
-        steel.box(0.08, 0.08, 2 * z1, 0, y, 0);
       }
     }
     steel.build(group);
@@ -573,6 +566,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     if (delayed) {
       const sw = Math.min(7.5, Math.max(4.6, w * 0.95)), sh = sw * 0.4375;
       const cy = Math.max(h * 0.62, sh / 2 + 1.1), z = edge.z1 + 0.16;
+      const postWidth = 0.14, faceZ = z + postWidth / 2 + 0.02;
       const parts = [];
       if (mode === 'paused') parts.push('TẠM DỪNG');
       if (state.overdueDays > 0) parts.push(`TRỄ HẠN ${state.overdueDays} NGÀY`);
@@ -580,14 +574,14 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
       const text = parts.join(' · ');
       const tex = texture('delay:' + text, () => delayTexture(text));
       const front = sign(tex, sw, sh);
-      front.position.set(0, cy, z + 0.05);
+      front.position.set(0, cy, faceZ);
       const back = sign(tex, sw, sh);
-      back.position.set(0, cy, -z - 0.05);
+      back.position.set(0, cy, -faceZ);
       back.rotation.y = Math.PI;
       inner.add(front, back);
       const posts = new BoxBatch(unitBox, M.craneDark);
       for (const s of [1, -1]) {
-        for (const x of [-sw * 0.36, sw * 0.36]) if (free(x, s * z, 0.12)) posts.box(0.14, cy + sh / 2, 0.14, x, (cy + sh / 2) / 2, s * z);
+        for (const x of [-sw * 0.36, sw * 0.36]) if (free(x, s * z, 0.12)) posts.box(postWidth, cy + sh / 2, postWidth, x, (cy + sh / 2) / 2, s * z);
         posts.box(sw + 0.16, sh + 0.16, 0.06, 0, cy, s * z);
       }
       posts.build(inner);
