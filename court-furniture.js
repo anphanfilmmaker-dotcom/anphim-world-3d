@@ -38,7 +38,21 @@ const LAMP = mergeGeometries([
   part(new T.SphereGeometry(.2, 8, 6).translate(0, 2.78, 0), '#fff3cf')
 ]);
 
-function buildHQForecourt(c, levelY) {
+function sampleWalks(roads) {
+  const walks = [];
+  for (const p of roads?.paths || []) {
+    if (p.hidden || p.class !== 1 || !p.curve) continue;
+    const n = Math.max(2, Math.ceil(p.curve.getLength() / .6));
+    for (let i = 0; i <= n; i++) { const q = p.curve.getPointAt(i / n); walks.push([q.x, q.z, (p.width || 2) / 2]); }
+  }
+  return walks;
+}
+
+function overlapsWalk(walks, distance, padding) {
+  return walks.some(([x, z, r]) => distance(x, z) < r + padding);
+}
+
+function buildHQForecourt(c, levelY, walks) {
   const geos = [];
   const axisHalfWidth = Math.min(2.5, c.w / 6);
   const cos = Math.cos(c.rotY || 0), sin = Math.sin(c.rotY || 0);
@@ -62,8 +76,17 @@ function buildHQForecourt(c, levelY) {
       part(new T.IcosahedronGeometry(.83, 1).scale(1, 1.18, .93).translate(0, 1.91, 0), '#599747'),
       part(new T.IcosahedronGeometry(.48, 0).translate(.37, 1.57, .16), '#77aa52')
     ]);
-    for (const side of [-1, 1]) for (const row of [-1, 1])
-      place(bed.clone(), side * (axisHalfWidth + .85 + bedWidth / 2), row * (1.4 + bedDepth / 2));
+    for (const side of [-1, 1]) for (const row of [-1, 1]) {
+      const x = side * (axisHalfWidth + .85 + bedWidth / 2);
+      const z = row * (1.55 + bedDepth / 2);
+      const blocked = overlapsWalk(walks, (wx, wz) => {
+        const dx = wx - c.x, dz = wz - c.z;
+        const lx = dx * cos + dz * sin - x, lz = -dx * sin + dz * cos - z;
+        return Math.hypot(Math.max(0, Math.abs(lx) - bedWidth / 2), Math.max(0, Math.abs(lz) - bedDepth / 2));
+      }, .1);
+      if (!blocked) place(bed.clone(), x, z);
+    }
+    bed.dispose();
   }
 
   const mesh = new T.Mesh(mergeGeometries(geos), material);
@@ -74,19 +97,14 @@ function buildHQForecourt(c, levelY) {
 
 export function buildCourtFurniture(c, {roads, terrain, levelY, sampleY}) {
   if (!c || c.hidden || c.kind || c.w < 4.5 || c.d < 2.8) return null;
-  if (c.id === 'HQ Forecourt' && levelY != null) return buildHQForecourt(c, levelY);
+  const walks = sampleWalks(roads);
+  if (c.id === 'HQ Forecourt' && levelY != null) return buildHQForecourt(c, levelY, walks);
   const hw = c.w / 2, hd = c.d / 2, rot = c.rotY || 0, cos = Math.cos(rot), sin = Math.sin(rot);
   const world = (lx, lz) => [c.x + lx * cos - lz * sin, c.z + lx * sin + lz * cos];
   const inRect = (x, z, q, pad) => {
     const r = q.rotY || 0, dx = x - q.x, dz = z - q.z, lx = dx * Math.cos(r) + dz * Math.sin(r), lz = -dx * Math.sin(r) + dz * Math.cos(r);
     return Math.abs(lx) < q.w / 2 + pad && Math.abs(lz) < q.d / 2 + pad;
   };
-  const walks = [];
-  for (const p of roads?.paths || []) {
-    if (p.hidden || p.class !== 1 || !p.curve) continue;
-    const n = Math.max(2, Math.ceil(p.curve.getLength() / .6));
-    for (let i = 0; i <= n; i++) { const q = p.curve.getPointAt(i / n); walks.push([q.x, q.z, (p.width || 2) / 2]); }
-  }
   const placed = [];
   function blocked(x, z, r, walkPad = r * .5) {
     for (const f of placed) if (Math.hypot(x - f[0], z - f[1]) < r + f[2]) return true;
@@ -99,8 +117,7 @@ export function buildCourtFurniture(c, {roads, terrain, levelY, sampleY}) {
     // Thềm đá (kind khác 0) chỉ là lớp sơn nằm dưới mặt sân, đầu bậc thang đã được chừa ở trên: không tính là vật cản
     for (const o of terrain?.courts || []) if (o !== c && !o.hidden && !o.kind && inRect(x, z, o, r * .5)) return true;
     // Không đặt lên lối đi bộ đang dẫn vào sân
-    for (const w of walks) if (Math.hypot(x - w[0], z - w[1]) < w[2] + walkPad) return true;
-    return false;
+    return overlapsWalk(walks, (wx, wz) => Math.hypot(x - wx, z - wz), walkPad);
   }
   const geos = [], m = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), one = new T.Vector3(1, 1, 1);
   function place(geo, lx, lz, yawLocal, r, walkPad) {

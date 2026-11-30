@@ -1,7 +1,8 @@
 import * as T from 'three';
 import { TransformControls } from './vendor/TransformControls.js';
 import { applyCampusPaving } from './paving-pattern.js';
-import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt';
+import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-2';
+import { migrateHQForecourt } from './hq-forecourt-state.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { getStudioModelById, loadStudioCatalog } from './asset-pack-extractor.js?rev=146';
 import {
@@ -3822,21 +3823,7 @@ export function createCampusEditor({
   function loadStudioState(savedState) {
     if (!savedState) return { ok: false };
 
-    if (Array.isArray(savedState.nativeWalksState) &&
-        !savedState.nativeWalksState.some(w => w?.id === 'walk:HQ-entrance-axis')) {
-      const hqWalks = new Set(['walk:HQ-entrance-axis', 'walk:HQ-west', 'walk:HQ-east', 'walk:commons-ring']);
-      const hqCourt = initialNativeCourts.find(c => c.id === 'HQ Forecourt');
-      savedState = {
-        ...savedState,
-        nativeWalksState: [
-          ...initialNativeWalks.filter(w => hqWalks.has(w.id)),
-          ...savedState.nativeWalksState.filter(w => w && !hqWalks.has(w.id))
-        ],
-        nativeCourtsState: hqCourt && Array.isArray(savedState.nativeCourtsState)
-          ? savedState.nativeCourtsState.map(c => c?.id === hqCourt.id ? hqCourt : c)
-          : savedState.nativeCourtsState
-      };
-    }
+    savedState = migrateHQForecourt(savedState, initialNativeWalks, initialNativeCourts);
 
     // Bản lưu làm trên bố cục cũ (physical-topology.json đã dời nhà sau đó): vị trí tòa, sân và lối đi gốc lấy theo bố cục hiện tại,
     // nếu không tòa mới sẽ bị kéo về chỗ cũ. Sân / lối đi người dùng tự thêm (id không thuộc bố cục gốc), đường, địa hình và vật thể vẫn giữ.
