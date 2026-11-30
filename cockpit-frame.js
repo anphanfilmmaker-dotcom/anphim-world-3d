@@ -349,7 +349,7 @@ export class CockpitFrame {
     const root = document.createElement('div');
     root.id = 'cockpit-frame-root';
     root.innerHTML = `
-      <div class="cf-top" role="banner" aria-label="Thanh tài nguyên">
+      <div class="cf-top" role="banner" aria-label="Thanh tài nguyên" data-slot="top">
         <div class="cf-chip cf-brand"><div class="cf-brand-mark">AP</div><div><b>AN PHIM</b><span>WORLD</span></div></div>
         <div data-slot="datastate" style="display:contents"></div>
         <span class="cf-gap"></span>
@@ -385,6 +385,7 @@ export class CockpitFrame {
     document.body.appendChild(root);
     this.root = root;
     this.slot = Object.fromEntries([...root.querySelectorAll('[data-slot]')].map(el => [el.dataset.slot, el]));
+    this.builderToolbar = document.getElementById('clean-top-nav');
 
     root.addEventListener('click', e => this.onClick(e));
     const input = root.querySelector('[data-search]');
@@ -402,8 +403,10 @@ export class CockpitFrame {
     new ResizeObserver(() => document.body.style.setProperty('--cf-bh', this.slot.jump.offsetHeight + 'px')).observe(this.slot.jump);
     const settingsObserver = new ResizeObserver(() => this.layoutSettings());
     settingsObserver.observe(this.slot.controls);
+    settingsObserver.observe(this.slot.top);
     settingsObserver.observe(this.slot.place);
     settingsObserver.observe(this.slot.jump);
+    if (this.builderToolbar) settingsObserver.observe(this.builderToolbar);
     const details = document.getElementById('main-aside-panel');
     if (details) new MutationObserver(() => this.layoutTools()).observe(details, {attributes: true, attributeFilter: ['style']});
     addEventListener('resize', () => { this.layoutTools(); this.fitPanes(); });
@@ -459,9 +462,8 @@ export class CockpitFrame {
     document.body.style.setProperty('--cf-aside', (detailsWidth ? detailsWidth + 10 : 0) + 'px');
     this.root.classList.toggle('cf-details', detailsWidth > 0);
     if (tools) {
-      const nav = document.getElementById('clean-top-nav');
       const dock = document.getElementById('game-shader-dock');
-      const dockTop = 80 + (nav?.offsetHeight || 0) + 6;
+      const dockTop = 80 + (this.builderToolbar?.offsetHeight || 0) + 6;
       document.body.style.setProperty('--cf-dock-top', dockTop + 'px');
       document.body.style.setProperty('--cf-tools-top', dockTop + (dock ? dock.offsetHeight + 8 : 0) + 'px');
     }
@@ -474,13 +476,14 @@ export class CockpitFrame {
     if (!menu.classList.contains('cf-open')) return;
     const gap = 12;
     const {left, right} = popup.getBoundingClientRect();
+    const overlaps = rect => rect.left < right && rect.right > left;
+    const toolbar = this.builderToolbar?.getBoundingClientRect();
     const shortcuts = this.slot.jump.getBoundingClientRect();
-    const placeTop = this.slot.place.getBoundingClientRect().top;
-    const overlapsShortcuts = shortcuts.left < right && shortcuts.right > left;
-    const limit = (overlapsShortcuts ? Math.min(placeTop, shortcuts.top) : placeTop) - gap;
-    popup.style.maxHeight = Math.max(0, limit - gap) + 'px';
+    const topEdge = Math.max(this.slot.top.getBoundingClientRect().bottom, toolbar && overlaps(toolbar) ? toolbar.bottom : 0) + gap;
+    const bottomEdge = Math.min(this.slot.place.getBoundingClientRect().top, overlaps(shortcuts) ? shortcuts.top : Infinity) - gap;
+    popup.style.maxHeight = Math.max(0, bottomEdge - topEdge) + 'px';
     const anchorTop = menu.getBoundingClientRect().top;
-    const top = Math.max(gap, Math.min(anchorTop, limit - popup.offsetHeight));
+    const top = Math.max(topEdge, Math.min(anchorTop, bottomEdge - popup.offsetHeight));
     popup.style.top = (top - anchorTop) + 'px';
   }
 

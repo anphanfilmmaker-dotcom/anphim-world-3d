@@ -8,7 +8,7 @@ test('Settings shifts above the Campus button when space runs out and realigns w
   let shortcuts = {left: 400, right: 690, top: 330};
   const controls = {
     style: {},
-    offsetHeight: 175,
+    get offsetHeight() { return Math.min(175, parseFloat(this.style.maxHeight)); },
     getBoundingClientRect: () => ({left: 81, right: 311}),
     parentElement: {
       classList: {contains: name => name === 'cf-open'},
@@ -18,6 +18,7 @@ test('Settings shifts above the Campus button when space runs out and realigns w
   const frame = Object.create(CockpitFrame.prototype);
   frame.slot = {
     controls,
+    top: {getBoundingClientRect: () => ({bottom: 66})},
     place: {getBoundingClientRect: () => ({top: placeTop})},
     jump: {getBoundingClientRect: () => shortcuts}
   };
@@ -37,5 +38,13 @@ test('Settings shifts above the Campus button when space runs out and realigns w
   placeTop = 396;
   shortcuts = {left: 96, right: 386, top: 330};
   frame.layoutSettings();
+  assert.equal(anchorTop + parseFloat(controls.style.top) + controls.offsetHeight, shortcuts.top - 12);
+
+  placeTop = 356;
+  shortcuts = {...shortcuts, top: 290};
+  frame.builderToolbar = {getBoundingClientRect: () => ({left: 6, right: 394, bottom: 138})};
+  frame.layoutSettings();
+  assert.equal(anchorTop + parseFloat(controls.style.top), 150);
+  assert.equal(controls.style.maxHeight, '128px');
   assert.equal(anchorTop + parseFloat(controls.style.top) + controls.offsetHeight, shortcuts.top - 12);
 });
