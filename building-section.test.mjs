@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import {register} from 'node:module';
+import test from 'node:test';
+
+const three = new URL('./vendor/three.module.js', import.meta.url).href;
+register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
+const T = await import('three');
+const {buildShell, planOf, sectionOf, STUB_H} = await import('./building-section.js');
+const {approvedFloorsFor} = await import('./approved-floor-plans.js');
+const {insideFloor} = await import('./floor-geometry.js');
+
+const perimeter = shell => shell.group.getObjectByName('cutaway-perimeter');
+const positions = ({geometry}) => [...geometry.attributes.position.array.slice(0, geometry.drawRange.count * 3)];
+
+test('HQ ground floor spans the former seam between the two wings', () => {
+  const [{outline}] = approvedFloorsFor('bld:facility:hq');
+  assert.ok(insideFloor([0.85, -3], outline));
+  assert.ok(!insideFloor([0.85, -6.2], outline));
+});
+
+test('cutaway stops original massing at the floor and draws only the far exterior', () => {
+  const host = new T.Group(), material = new T.MeshStandardMaterial();
+  for (const x of [-1.1, 1.1]) {
+    const mesh = new T.Mesh(new T.BoxGeometry(2.4, 3, 4), material);
+    mesh.position.set(x, 1.5, 0);
+    host.add(mesh);
+  }
+  const outline = [[[-2,-2], [2,-2], [2,2], [-2,2]], [[-0.2,-1], [0.2,-1], [0.2,1], [-0.2,1]]];
+  const section = {pos: new T.Vector3(), rot: 0, plans: [], floors: [{y: 1, top: 3, layout: {outline}}]};
+  const shell = buildShell(host, 1);
+  assert.equal(STUB_H, 0);
+  shell.planes.stub.constant = section.floors[0].y + STUB_H;
+  shell.planes.cut.constant = 2.94;
+  shell.showPerimeter(section, 0, new T.Vector3(0, 0, -1));
+  const wall = perimeter(shell);
+  assert.equal(shell.group.children.length, host.children.length + 1);
+  for (const clone of shell.group.children.filter(m => m !== wall)) {
+    assert.deepEqual(clone.userData.clip, [shell.planes.stub]);
+    assert.ok(clone.userData.clip[0].distanceToPoint(new T.Vector3(0, 1.001, 0)) < 0);
+  }
+  assert.equal(wall.position.y, 1);
+  assert.deepEqual(new Set(positions(wall).filter((_, i) => i % 3 === 2)), new Set([-2]));
+  shell.showPerimeter(section, 0, new T.Vector3(0, 0, 1));
+  assert.deepEqual(new Set(positions(wall).filter((_, i) => i % 3 === 2)), new Set([2]));
+  shell.dispose();
+});
+
+test('measured circular floor keeps one far arc without a window-sized opening', () => {
+  const host = new T.Group(), mat = new T.MeshStandardMaterial();
+  const body = new T.Mesh(new T.CylinderGeometry(4, 4, 3, 64), mat);
+  body.position.y = 1.5;
+  host.add(body);
+  const prop = new T.Mesh(new T.CylinderGeometry(0.45, 0.45, 1), mat);
+  prop.position.set(1, 0.5, 1);
+  host.add(prop);
+  const section = sectionOf(host), plan = planOf(section, 0);
+  assert.equal(plan.outline.length, 1);
+  const aboveProp = new T.Raycaster(new T.Vector3(1, 1, 1), new T.Vector3(0, -1, 0));
+  assert.ok(aboveProp.intersectObject(new T.Mesh(plan.geometry, mat)).length);
+  const shell = buildShell(host, 1);
+  shell.showPerimeter(section, 0, new T.Vector3(0, 0, -1));
+  const p = positions(perimeter(shell));
+  const segments = Array.from({length: p.length / 18}, (_, i) => p.slice(i * 18, i * 18 + 6));
+  assert.ok(segments.length > 4);
+  for (const [a, , az, b, , bz] of segments) {
+    assert.ok(az <= 0 && bz <= 0);
+    assert.ok(Math.abs(Math.hypot(a, az) - 4) < 0.45 && Math.abs(Math.hypot(b, bz) - 4) < 0.45);
+  }
+  assert.ok(Math.min(...segments.flatMap(p => [p[0], p[3]])) < -3.7);
+  assert.ok(Math.max(...segments.flatMap(p => [p[0], p[3]])) > 3.7);
+  shell.dispose();
+});
+
+test('far wall keeps its glazing, but the same pane disappears on the camera side', () => {
+  const host = new T.Group(), pane = new T.Mesh(new T.PlaneGeometry(2, 1), new T.MeshStandardMaterial());
+  pane.position.set(0, 2, -2);
+  pane.userData.windowPane = {alongX: true};
+  host.add(pane);
+  const outline = [[[-2,-2], [2,-2], [2,2], [-2,2]]];
+  const section = {pos: new T.Vector3(), rot: 0, plans: [], floors: [{y: 1, top: 3, layout: {outline}}]};
+  const shell = buildShell(host, 1), wall = perimeter(shell);
+  shell.showPerimeter(section, 0, new T.Vector3(0, 0, -1));
+  const glazing = wall.geometry.groups.find(g => g.materialIndex === 1);
+  assert.equal(glazing.count, 6);
+  assert.ok(wall.material[1].transparent);
+  const glass = positions(wall).slice(glazing.start * 3);
+  assert.deepEqual(new Set(glass.filter((_, i) => i % 3 === 1)), new Set([0.5, 1.5]));
+  shell.showPerimeter(section, 0, new T.Vector3(0, 0, 1));
+  assert.ok(wall.geometry.groups.every(g => g.materialIndex !== 1));
+  shell.dispose();
+});
+
+test('a merged circular glazing band survives in the measured far perimeter', () => {
+  const host = new T.Group(), mat = new T.MeshStandardMaterial();
+  const body = new T.Mesh(new T.CylinderGeometry(4, 4, 3, 64), mat);
+  body.position.y = 1.5;
+  const band = new T.Mesh(new T.CylinderGeometry(4.05, 4.05, 1, 64).toNonIndexed(), mat);
+  band.position.y = 1.5;
+  band.userData.windowPanes = [{start: 0, count: band.geometry.attributes.position.count, shell: true}];
+  host.add(body, band);
+  const section = sectionOf(host), shell = buildShell(host, 1), wall = perimeter(shell);
+  shell.showPerimeter(section, 0, new T.Vector3(0, 0, -1));
+  const glazing = wall.geometry.groups.find(g => g.materialIndex === 1);
+  assert.ok(glazing.count > 6);
+  const glass = positions(wall).slice(glazing.start * 3);
+  assert.ok(glass.filter((_, i) => i % 3 === 2).every(z => z <= 0));
+  assert.deepEqual(new Set(glass.filter((_, i) => i % 3 === 1)), new Set([1, 2]));
+  shell.dispose();
+});

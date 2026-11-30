@@ -13,7 +13,7 @@ export const FLOOR_PLANS = {
   ],
   'bld:facility:hermes': [
     {level: 0.4, rooms: [{name: "Xưởng quét mail và tiếp nhận chi phí", use: 'room', box: [-3.62, 3.62, -3.71, 3.23], zones: [[0.23, 2.53, -2.61, 2.44]]}], stair: {box: [-1.8, 0.18, -2.12, 1.3], from: [-0.81, 0.3], to: [-0.81, -2.12], width: 1.98, steps: 10}},
-    {level: 4.0, cut: 0.55, rooms: [{name: "Soạn bài và duyệt bài chờ", use: 'room', box: [-2.91, 2.91, -3.0, 2.82], zones: [[0.24, 2.04, -2.05, 1.85]]}], stair: {box: [-1.8, 0.18, -2.12, 1.3], from: [-0.81, 0.3], to: [-0.81, -2.12], width: 1.98, steps: 10}}
+    {level: 4.0, rooms: [{name: "Soạn bài và duyệt bài chờ", use: 'room', box: [-2.91, 2.91, -3.0, 2.82], zones: [[0.24, 2.04, -2.05, 1.85]]}], stair: {box: [-1.8, 0.18, -2.12, 1.3], from: [-0.81, 0.3], to: [-0.81, -2.12], width: 1.98, steps: 10}}
   ],
   'bld:facility:supabase': [
     {level: 0.32, rooms: [{name: "Sảnh vận hành, thông tầng", use: 'room', box: [0.64, 3.85, -3.36, 2.26], zones: [[0.69, 1.94, -3.31, 2.19], [2.04, 3.79, 0.29, 2.19]]}, {name: "Kho máy sao lưu", use: 'storage', box: [-3.79, -0.12, -3.36, 1.1], zones: [[-3.74, -0.19, -3.31, 1.04]]}], stair: {box: [2.0, 3.85, -3.24, 0.24], from: [2.92, -0.76], to: [2.92, -3.24], width: 1.85, steps: 10}},
