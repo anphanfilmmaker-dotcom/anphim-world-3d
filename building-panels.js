@@ -23,7 +23,6 @@ const POST_STATUS = {
   published: {label: 'ĐÃ ĐĂNG', tone: 'ok', filter: 'Đã đăng'}
 };
 const NONE = '<span class="bp-none">Chưa kết nối</span>';
-const SOURCE = {api: 'Trực tiếp từ dashboard', snapshot: 'Bản chụp dữ liệu', offline: null};
 
 const STYLE = `
 #cockpit-frame-root{
@@ -551,8 +550,10 @@ export class BuildingPanels {
     const left = this.sec('Tình trạng & việc cần anh') + this.tiles([
       {label: 'Trạng thái', value: s.label, tone: s.tone === 'warn' || s.tone === 'alert' ? s.tone : ''}, {label: 'Kiểm tra gần nhất', value: s.lastCheck}]) +
       `<div class="bp-box" style="margin-top:6px">${s.detail ? esc(s.detail) : NONE}</div>` +
-      this.missions(v.missions, 'Cần anh xử lý', 'Không có việc nào ở tòa này.') +
-      this.sec('Phụ trách', null, 'agents') + (v.agents.map(a => this.agent(a)).join('') || '<div class="cf-empty">Chưa có agent nào được gán cho tòa này.</div>');
+      (v.connected || v.missions.length ? this.missions(v.missions, 'Cần anh xử lý', 'Không có việc nào ở tòa này.') :
+        this.sec('Cần anh xử lý', null, 'missions') + `<div class="cf-empty">${NONE}</div>`) +
+      this.sec('Phụ trách', null, 'agents') + (v.agents.map(a => this.agent(a)).join('') ||
+        `<div class="cf-empty">${v.connected ? 'Chưa có agent nào được gán cho tòa này.' : NONE}</div>`);
     const right = this.sec('Phục vụ cho', v.serves.length + ' tòa' + (down ? ' · đang bị ảnh hưởng' : ''), 'serves') +
       (v.serves.map(x => this.jump(x.id, x.label, down ? '<span class="cf-tag" data-tone="alert">BỊ ẢNH HƯỞNG</span>' : '', down ? 'alert' : '', 'serve:' + x.id)).join('') || '<div class="cf-empty">Chưa có tòa nào dựa vào hệ thống này.</div>') +
       extra + this.actions(s.adminUrl ? `<a class="cf-btn cf-primary" href="${esc(s.adminUrl)}" target="_blank" rel="noopener">Mở trang quản trị ↗</a>` :
@@ -567,7 +568,7 @@ export class BuildingPanels {
   }
 
   database(v) {
-    return this.system(v, this.sec('Dữ liệu', null, 'data') + `<div class="bp-box">${this.kv('Nguồn dữ liệu', SOURCE[v.source])}${this.kv('Cập nhật gần nhất', v.updatedAt && new Date(v.updatedAt).toLocaleString('vi-VN'))}
+    return this.system(v, this.sec('Dữ liệu', null, 'data') + `<div class="bp-box">${this.kv('Nguồn dữ liệu', v.source === 'api' ? 'Trực tiếp từ dashboard' : null)}${this.kv('Cập nhật gần nhất', v.updatedAt && new Date(v.updatedAt).toLocaleString('vi-VN'))}
       ${this.kv('Độ trễ', v.latency)}</div>` + this.sec('Sao lưu', null, 'backup') + `<div class="bp-box" data-tone="${v.backupOk === false ? 'warn' : ''}">${v.backup ? esc(v.backup) : NONE}</div>`);
   }
 
