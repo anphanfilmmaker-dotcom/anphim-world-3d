@@ -13,7 +13,6 @@ import * as T from 'three';
 const COLORS = {
   scaffold: 0x8f9aa3,
   plank: 0xb89868,
-  frame: 0x94634b,
   deck: 0xb9b4a8,
   crane: 0xf2b21c,
   craneDark: 0x30363d,
@@ -240,7 +239,6 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
   const M = {
     scaffold: std(COLORS.scaffold),
     plank: std(COLORS.plank),
-    frame: std(COLORS.frame, {metalness: 0.3}),
     deck: std(COLORS.deck, {roughness: 0.95}),
     crane: std(COLORS.crane, {metalness: 0.3, roughness: 0.55}),
     craneDark: std(COLORS.craneDark, {metalness: 0.4}),
@@ -332,59 +330,51 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
   }
 
   function addScaffold(group, {x1, z1}, top, free) {
-    // Keep the entry face open whenever a side or the rear can take the scaffold.
-    for (const [x, z] of [[x1, 0], [-x1, 0], [0, -z1], [0, z1]]) {
-      const alongX = x === 0, span = alongX ? x1 : z1;
-      const width = Math.min(2.5, span * 0.9);
-      const at = (u, y, inset = 0) => alongX
-        ? [u, y, z - Math.sign(z) * inset]
-        : [x - Math.sign(x) * inset, y, u];
-      for (const side of [1, -1]) {
-        const center = side * span * 0.44;
-        const start = center - width / 2, end = center + width / 2;
-        const samples = Math.ceil(width / 0.35);
-        let clear = true;
-        for (let i = 0; i <= samples && clear; i++) {
-          const u = start + width * i / samples;
-          const [sx, , sz] = at(u, 0);
-          const [px, , pz] = at(u, 0, 0.12);
-          clear = free(sx, sz, 0.14) && free(px, pz, 0.16);
+    const tubes = new BoxBatch(unitBox, M.scaffold), planks = new BoxBatch(unitBox, M.plank);
+    const lifts = Math.max(2, Math.round(top / 1.65)), lift = top / lifts, postH = top + 0.12;
+    const corners = new Set();
+    for (const [x, z] of [[0, z1], [0, -z1], [x1, 0], [-x1, 0]]) {
+      const alongX = x === 0, span = alongX ? x1 : z1, length = span * 2;
+      const side = Math.sign(alongX ? z : x);
+      const at = (u, y, inset = 0) => alongX ? [u, y, z - side * inset] : [x - side * inset, y, u];
+      const samples = Math.ceil(length / 0.35);
+      let clear = true;
+      for (let i = 0; i <= samples && clear; i++) {
+        const u = span * (2 * i / samples - 1);
+        const [sx, , sz] = at(u, 0);
+        const [px, , pz] = at(u, 0, 0.12);
+        clear = free(sx, sz, 0.2) && free(px, pz, 0.16);
+      }
+      if (!clear) continue;
+
+      const bays = Math.max(2, Math.round(length / 1.75));
+      for (let i = 0; i <= bays; i++) {
+        const post = at(span * (2 * i / bays - 1), postH / 2);
+        if (i === 0 || i === bays) {
+          const key = `${post[0]}:${post[2]}`;
+          if (corners.has(key)) continue;
+          corners.add(key);
         }
-        if (!clear) continue;
-        addScaffoldBay(group, alongX, at, start, end, top);
-        return;
+        tubes.box(0.075, postH, 0.075, ...post);
+      }
+      for (let l = 1; l <= lifts; l++) {
+        const y = l * lift;
+        tubes.box(alongX ? length : 0.06, 0.065, alongX ? 0.06 : length, ...at(0, y));
+        const deckLength = alongX ? length : length - 0.36;
+        planks.box(alongX ? deckLength : 0.22, 0.055, alongX ? 0.22 : deckLength, ...at(0, y - 0.03, 0.12));
+        if (l % 2 === 1) {
+          const end = side * (alongX ? 1 : -1) * span;
+          tubes.strut(at(end, y - lift), at(end * (1 - 2 / bays), y), 0.045);
+        }
       }
     }
-  }
-
-  function addScaffoldBay(group, alongX, at, start, end, top) {
-    const tubes = new BoxBatch(unitBox, M.scaffold), planks = new BoxBatch(unitBox, M.plank);
-    const lifts = Math.max(1, Math.round(top / 2.3)), lift = top / lifts;
-    const width = end - start, center = (start + end) / 2, postH = top + 0.38;
-    for (const u of [start, end]) tubes.box(0.10, postH, 0.10, ...at(u, postH / 2));
-    for (let l = 1; l <= lifts; l++) {
-      planks.box(alongX ? width : 0.28, 0.10, alongX ? 0.28 : width, ...at(center, l * lift, 0.12));
-    }
-    tubes.strut(at(start, top + 0.34), at(end, top + 0.34), 0.06);
-    tubes.strut(at(start, 0.14), at(end, lift), 0.065);
     tubes.build(group);
     planks.build(group);
   }
 
-  /** Bare structure for the part that is not built yet, plus the working deck on top of the built part. */
-  function addUnbuiltFrame(group, dim, builtH) {
-    const {w, h, d} = dim, x1 = w / 2 * 0.9, z1 = d / 2 * 0.9;
-    const steel = new BoxBatch(unitBox, M.frame), deck = new BoxBatch(unitBox, M.deck);
+  function addWorkingDeck(group, {w, d}, builtH) {
+    const deck = new BoxBatch(unitBox, M.deck);
     deck.box(w * 0.96, 0.08, d * 0.96, 0, builtH, 0);
-    const rest = h - builtH;
-    if (rest > 0.35) {
-      for (const x of [-x1, x1]) for (const z of [-z1, z1]) {
-        steel.box(0.16, rest, 0.16, x, builtH + rest / 2, z);
-      }
-      for (const z of [-z1, z1]) steel.box(2 * x1, 0.13, 0.13, 0, h, z);
-      for (const x of [-x1, x1]) steel.box(0.13, 0.13, 2 * z1, x, h, 0);
-    }
-    steel.build(group);
     deck.build(group);
   }
 
@@ -545,8 +535,8 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     setBuildingLook(o, o.clip, mode === 'paused');
 
     if (underConstruction) {
-      addScaffold(inner, edge, Math.min(h + 0.2, Math.max(1.6, builtH + 0.3)), free);
-      if (partBuilt) addUnbuiltFrame(inner, dim, builtH);
+      addScaffold(inner, edge, h + 0.2, free);
+      if (partBuilt) addWorkingDeck(inner, dim, builtH);
       const working = mode === 'building' || mode === 'revise';
       const pose = addCrane(inner, dim, builtH, working, free);
       if (pose) {
