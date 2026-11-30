@@ -60,7 +60,7 @@ function drawCore(layout, next, kit) {
     box(g,w,2.55,d,M.wall,x,1.275,z);
   }
   if (layout.lift?.core) {
-    drawElevator(layout.lift, Math.min(layout.height,3.6)-0.08, kit);
+    drawElevator(layout.lift, Math.min(layout.height, 2.63) - 0.08, kit);
   } else if (layout.lift) {
     const {x,z,w,d} = rect(layout.lift);
     if (insideFloor([x,z], layout.outline)) {

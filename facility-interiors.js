@@ -476,7 +476,7 @@ export function facilityRooms(k) {
   }
   /** A flush perimeter elevator core matching authored buildings, scaled to storey height. */
   function elevator({x, core: [x0, z0, x1, z1]}) {
-    const d = z1 - z0, wallHeight = Math.min(H, 3.6) - 0.08;
+    const d = z1 - z0, wallHeight = Math.min(H, 2.63) - 0.08;
     const door = group(...point(x, z1), -turn);
     door.name = 'elevator-door';
     const maxSide = Math.min(x - x0, x1 - x);

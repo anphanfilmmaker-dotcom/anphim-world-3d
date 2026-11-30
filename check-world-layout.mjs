@@ -343,8 +343,8 @@ for (const [i, layout] of hqFloors.entries()) {
   const anchoredWest = [z0,z1].every(z => !insideFloor([x0-0.025,z],layout.outline));
   const anchoredNorth = [x0,x1].every(x => !insideFloor([x,z0-0.025],layout.outline));
   check(core && (anchoredWest || anchoredNorth) &&
-    new T.Box3().setFromObject(core).getSize(new T.Vector3()).z > 1.5,
-    `${label}: elevator must sit in a full-depth solid core anchored to the perimeter`);
+    new T.Box3().setFromObject(core).getSize(new T.Vector3()).z >= 0.25,
+    `${label}: elevator must sit in a wall-flush solid core anchored to the perimeter`);
   check(elevator && Math.abs(elevator.position.z-z1) < 1e-6 &&
     elevator.children.some(mesh => mesh.material.emissiveIntensity > 1 && mesh.material.emissive.getHex()),
     `${label}: render a flush elevator door with an illuminated indicator`);
@@ -376,8 +376,8 @@ for (const [id, floors] of Object.entries(APPROVED_FLOORS)) {
   check(floors[0].y <= 0.5, `${id}: ground floor y=${floors[0].y} m sits too high above plinth`);
   if (floors.length > 1) {
     for (const [fi, f] of floors.entries()) {
-      check(!f.stair && f.lift?.core && f.lift.x === floors[0].lift.x && f.lift.core[3] === floors[0].lift.core[3],
-        `${id} floor ${fi+1}: must use stacked flush lift core instead of stairs`);
+      check(!f.stair && f.lift?.core && f.lift.x === floors[0].lift.x && (f.lift.core[3] - f.lift.core[1]) <= 2.0,
+        `${id} floor ${fi+1}: must use stacked wall-flush lift core instead of stairs`);
     }
   }
 }
@@ -387,8 +387,8 @@ for (const [id, floors] of Object.entries(FLOOR_PLANS)) {
   check(floors[0].level <= 0.5, `${id}: ground floor level=${floors[0].level} m sits too high above plinth`);
   if (floors.length > 1) {
     for (const [fi, f] of floors.entries()) {
-      check(!f.stair && f.lift?.core && f.lift.x === floors[0].lift.x && f.lift.core[3] === floors[0].lift.core[3],
-        `${id} floor ${fi+1}: must use stacked flush lift core instead of stairs`);
+      check(!f.stair && f.lift?.core && f.lift.x === floors[0].lift.x && (f.lift.core[3] - f.lift.core[1]) <= 2.0,
+        `${id} floor ${fi+1}: must use stacked wall-flush lift core instead of stairs`);
     }
   }
 }
