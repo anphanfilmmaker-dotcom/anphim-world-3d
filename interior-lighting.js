@@ -58,8 +58,8 @@ export function windowSpansAtFloor(windows, y, top) {
 // The campus models can have solid shells behind their glazing. Project the real panes onto the floor
 // for the cutaway instead of changing the exterior geometry to make the glass physically transmissive.
 export function addWindowDaylight(ground, windows, section, floor, sun) {
-  const {inner, layout} = section.plans[floor], {y, top} = section.floors[floor];
-  if (!layout || !windows.length) return;
+  const {inner, outline} = section.plans[floor], {y, top} = section.floors[floor];
+  if (!outline.length || !windows.length) return;
   const canvas = document.createElement('canvas');
   const width = inner.x1-inner.x0, depth = inner.z1-inner.z0;
   canvas.width = Math.ceil(width*36);
@@ -83,7 +83,7 @@ export function addWindowDaylight(ground, windows, section, floor, sun) {
     tangent.divideScalar(span);
     const inward = new T.Vector2(tangent.y,-tangent.x);
     const reachesFloor = sign => [0.28,0.58,0.95,1.28].some(distance =>
-      insideFloor([center.x+sign*distance*inward.x,center.y+sign*distance*inward.y], layout.outline));
+      insideFloor([center.x+sign*distance*inward.x,center.y+sign*distance*inward.y], outline));
     const plus = reachesFloor(1), minus = reachesFloor(-1);
     if (plus === minus) continue;
     if (!plus) inward.negate();

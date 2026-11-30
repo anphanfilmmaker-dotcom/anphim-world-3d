@@ -94,15 +94,24 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   // ---- geometry helpers: collect by material, merge once per district ----
   function batch() {
     const byMat = new Map();
-    const add = (material, geo) => {
-      if (!byMat.has(material)) byMat.set(material, []);
-      byMat.get(material).push(geo.index ? geo.toNonIndexed() : geo);
+    const add = (material, geo, pane) => {
+      if (!byMat.has(material)) byMat.set(material, {geos: [], panes: [], count: 0});
+      const bucket = byMat.get(material), geometry = geo.index ? geo.toNonIndexed() : geo;
+      const count = geometry.attributes.position.count;
+      if (pane) bucket.panes.push({...pane, start: bucket.count, count});
+      bucket.geos.push(geometry);
+      bucket.count += count;
     };
     const box = (material, w, h, d, x, y, z, ry = 0) => {
       const g = new T.BoxGeometry(w, h, d);
       if (ry) g.rotateY(ry);
       g.translate(x, y + h / 2, z);
-      add(material, g);
+      const alongX = w >= d;
+      const pane = material === M.glass ? {
+        axis: alongX ? [Math.cos(ry), 0, -Math.sin(ry)] : [Math.sin(ry), 0, Math.cos(ry)],
+        rows: 1, cols: Math.max(1, Math.round(Math.max(w, d) / 0.9))
+      } : undefined;
+      add(material, g, pane);
     };
     const flat = (material, shape, y) => {
       const g = new T.ShapeGeometry(shape, 10);
@@ -121,11 +130,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       add(material, g);
     };
     const build = (parent, {shadow = true, studioPassThrough = false} = {}) => {
-      for (const [material, geos] of byMat) {
+      for (const [material, {geos, panes}] of byMat) {
         for (const g of geos) for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
         const mesh = new T.Mesh(mergeGeometries(geos, false), material);
         mesh.castShadow = shadow;
         mesh.receiveShadow = true;
+        if (panes.length) mesh.userData.windowPanes = panes;
         if (studioPassThrough) mesh.userData.studioPassThrough = true;
         parent.add(mesh);
         geos.forEach(g => g.dispose());

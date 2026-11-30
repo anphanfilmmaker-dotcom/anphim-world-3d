@@ -89,3 +89,21 @@ test('far wall keeps its glazing, but the same pane disappears on the camera sid
   assert.ok(wall.geometry.groups.every(g => g.materialIndex !== 1));
   shell.dispose();
 });
+
+test('a merged circular glazing band survives in the measured far perimeter', () => {
+  const host = new T.Group(), mat = new T.MeshStandardMaterial();
+  const body = new T.Mesh(new T.CylinderGeometry(4, 4, 3, 64), mat);
+  body.position.y = 1.5;
+  const band = new T.Mesh(new T.CylinderGeometry(4.05, 4.05, 1, 64).toNonIndexed(), mat);
+  band.position.y = 1.5;
+  band.userData.windowPanes = [{start: 0, count: band.geometry.attributes.position.count, shell: true}];
+  host.add(body, band);
+  const section = sectionOf(host), shell = buildShell(host, 1), wall = perimeter(shell);
+  shell.showPerimeter(section, 0, new T.Vector3(0, 0, -1));
+  const glazing = wall.geometry.groups.find(g => g.materialIndex === 1);
+  assert.ok(glazing.count > 6);
+  const glass = positions(wall).slice(glazing.start * 3);
+  assert.ok(glass.filter((_, i) => i % 3 === 2).every(z => z <= 0));
+  assert.deepEqual(new Set(glass.filter((_, i) => i % 3 === 1)), new Set([1, 2]));
+  shell.dispose();
+});

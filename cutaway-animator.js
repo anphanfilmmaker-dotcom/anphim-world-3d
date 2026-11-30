@@ -26,8 +26,7 @@ const NIGHT_TOP = new T.Vector3(0.08,0.12,0.20), NIGHT_BOTTOM = new T.Vector3(0.
 const smooth = k => k * k * (3 - 2 * k), easeOut = k => 1 - Math.pow(1 - k, 3);
 const toward = (v, goal, step) => v < goal ? Math.min(goal, v + step) : Math.max(goal, v - step);
 /** Height a building is cut at to show a storey: just under the floor above. */
-// A storey whose approved plan sets `cut` (a roof cap inside the storey, as on Hermes' tower) is cut lower
-const cutAt = (section, floor) => Math.min(section.floors[floor].top - 0.06, section.floors[floor].y + (section.approved?.[floor]?.cut ?? 3.6));
+const cutAt = (section, floor) => Math.min(section.floors[floor].top - 0.06, section.floors[floor].y + 3.6);
 
 /** Shows the campus frame (`uAway` 0) dissolving into the plain backdrop of the lot (`uAway` 1). */
 const BACKDROP_SHADER = {

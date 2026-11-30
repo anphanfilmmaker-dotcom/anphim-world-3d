@@ -1422,10 +1422,10 @@ export function createArchitecture(P) {
     const ROUND = 64;
     cylinder(g, 4.8, 0.4, 0, 0, 0, M.stone, ROUND);
     cylinder(g, 4.2, 3.8, 0, 0.4, 0, M.cream, ROUND);
-    cylinder(g, 4.25, 1.6, 0, 1.8, 0, M.glass, ROUND);
+    cylinder(g, 4.25, 1.6, 0, 1.8, 0, M.glass, ROUND).userData.glazedShell = true;
     cylinder(g, 4.45, 0.25, 0, 4.2, 0, M.orange, ROUND);
     cylinder(g, 3.4, 2.6, 0, 4.45, 0, M.cream, ROUND);
-    cylinder(g, 3.45, 1.2, 0, 5.2, 0, M.glass, ROUND);
+    cylinder(g, 3.45, 1.2, 0, 5.2, 0, M.glass, ROUND).userData.glazedShell = true;
 
     const domeG = new T.Group();
     domeG.userData.toggleKey = 'glassDome';
