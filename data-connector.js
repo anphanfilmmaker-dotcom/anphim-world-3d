@@ -119,10 +119,9 @@ export class DataConnector {
     }
     const failures = [];
     const errors = [];
-    const sources = [
-      ['api', '/api/db', raw => this._transformRawDb(raw)],
-      ['snapshot', './live_campus_data.json?t=' + Date.now(), raw => raw]
-    ];
+    const cachedLive = this.source === 'api' && this.cache && this.cache.sample !== true;
+    const sources = [['api', '/api/db', raw => this._transformRawDb(raw)]];
+    if (!cachedLive) sources.push(['snapshot', './live_campus_data.json?t=' + Date.now(), raw => raw]);
     for (const [source, url, shape] of sources) {
       let data;
       try {
@@ -137,6 +136,10 @@ export class DataConnector {
       if (!check.ok) {
         failures.push(`${source}: ${check.errors.length} lỗi cấu trúc`);
         errors.push(...check.errors);
+        continue;
+      }
+      if (cachedLive && data.sample === true) {
+        failures.push(`${source}: dữ liệu mẫu`);
         continue;
       }
       const note = check.warnings.join('\n');

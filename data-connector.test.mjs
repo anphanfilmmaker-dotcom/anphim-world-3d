@@ -76,3 +76,31 @@ test('a valid live API takes priority and cached metrics stop showing when refre
   assert.equal(data.getProjects().length, snapshot.projects.length);
   assertDisconnected(data);
 });
+
+test('failed refresh retains real campus projects and dashboard links when a snapshot is available', async t => {
+  const live = {
+    ...snapshot, sample: false,
+    workspace: {...snapshot.workspace, baseUrl: 'https://live.example.test'},
+    projects: [{...snapshot.projects[0], name: 'Live project'}, ...snapshot.projects.slice(1)]
+  };
+  let api = () => Response.json(live);
+  t.mock.method(globalThis, 'fetch', async url => url === '/api/db' ? api() : Response.json(snapshot));
+  const data = new DataConnector();
+  await data.load();
+  const link = data.getWorkspacePage('overview').url;
+  assert.match(link, /^https:\/\/live\.example\.test/);
+
+  for (const [respond, state] of [
+    [() => new Response(null, {status: 503}), 'failed'],
+    [() => Response.json({projects: []}), 'invalid'],
+    [() => Response.json(snapshot), 'failed']
+  ]) {
+    api = respond;
+    await data.load(true);
+    assert.equal(data.getDataStatus().state, state);
+    assert.equal(data.getDataStatus().source, 'api');
+    assert.equal(data.getProjects()[0].name, 'Live project');
+    assert.equal(data.getWorkspacePage('overview').url, link);
+    assertDisconnected(data);
+  }
+});
