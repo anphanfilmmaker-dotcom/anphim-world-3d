@@ -1424,7 +1424,8 @@ export function createArchitecture(P) {
     cylinder(g, 4.2, 3.8, 0, 0.4, 0, M.cream, ROUND);
     cylinder(g, 4.25, 1.6, 0, 1.8, 0, M.glass, ROUND).userData.glazedShell = true;
     cylinder(g, 4.45, 0.25, 0, 4.2, 0, M.orange, ROUND);
-    cylinder(g, 3.4, 2.6, 0, 4.45, 0, M.cream, ROUND);
+    const upperBase = 4.44; // Sink the underside into the slab rather than sharing its top face.
+    cylinder(g, 3.4, 7.05 - upperBase, 0, upperBase, 0, M.cream, ROUND);
     cylinder(g, 3.45, 1.2, 0, 5.2, 0, M.glass, ROUND).userData.glazedShell = true;
 
     const domeG = new T.Group();
@@ -1455,6 +1456,9 @@ export function createArchitecture(P) {
     box(armG, 0.08, 0.35, 0.12, ox + 1.62, oy + 1.75, oz + 1.85, M.white);
     box(armG, 0.08, 0.35, 0.12, ox + 1.78, oy + 1.75, oz + 1.85, M.white);
     box(armG, 0.22, 0.22, 0.22, ox + 1.7, oy + 1.75, oz + 1.95, M.moss);
+    armG.traverse(part => {
+      if (part.isMesh) part.userData.exteriorOnly = true;
+    });
     g.add(armG);
 
     const dishG = new T.Group();
