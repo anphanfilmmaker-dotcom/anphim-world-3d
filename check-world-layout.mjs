@@ -160,6 +160,13 @@ for (const {slot, frame} of frames) {
       const [x, z] = mark.at;
       for (const dx of [-8.8, 0, 8.8]) for (const dz of [-4.6, 0, 4.6]) {
         check(Math.abs(terrain.height(x + dx, z + dz) - mark.benchY) < 0.15, `${slot.label}: lodge footing has no level shelf at (${x + dx}, ${z + dz})`);
+        check(!terrain.grid.kept(4, x + dx, z + dz), `${slot.label}: old Studio edits can alter the new lodge footing`);
+        // Orthographic sightline from the lodge footing towards the K87K district camera (main.js).
+        let inView = true;
+        for (let t = 1 / 160; t <= 1; t += 1 / 160) {
+          if (terrain.height(x + dx + 25 * t, z + dz + 80 * t) >= mark.benchY + 0.6 + 169 * t) inView = false;
+        }
+        check(inView, `${slot.label}: foreground terrain hides the lodge footing at (${x + dx}, ${z + dz})`);
       }
       check(Math.abs(mark.benchY - frame.y) <= 2, `${slot.label}: lodge is not on the lower valley shelf`);
     }
