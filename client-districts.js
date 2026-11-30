@@ -1,7 +1,7 @@
 /**
  * client-districts.js
  * One district per client around the campus ring road: gate, internal road
- * with a turnaround, sidewalks, crossings, a walking loop, numbered lots and
+ * with its own walking routes, numbered lots and
  * a landscape of its own. The land comes from physical-topology.json
  * (expansion.clientDistricts); clients and their projects come from
  * dataConnector, so no client or project is named in this file.
@@ -27,6 +27,15 @@ const LANDSCAPES = {
   'red-canyon': {label: 'Hẻm núi đá đỏ', ground: 0xdfa46e, verge: 0xcf8e58, lot: 0xf0d6b4, accent: 0xb5482a, walls: [0xf6e2c6, 0xeccba2, 0xf9efdd], tree: 'cactus', canopy: [0x5f9150]},
   'tropical-beach': {label: 'Bãi biển', ground: 0xf0deb0, verge: 0xe6cf98, lot: 0xfaf0d8, accent: 0x1596a8, walls: [0xffffff, 0xfdeccf, 0xdff3f4], tree: 'palm', canopy: [0x3fa05a, 0x4fb267]},
   meadow: {label: 'Đồng cỏ', ground: 0xa9cf7a, verge: 0x8cbc62, lot: 0xe4dcc4, accent: 0x5b6b7a, walls: [0xf4efe2, 0xe9e9e2], tree: 'round', canopy: [0x58a04c]}
+};
+const DISTRICT_FORM = {
+  grassland: {end: 'round', groves: [[0.16, 19, 3], [0.52, -21, 4], [0.86, 21, 3]]},
+  'flower-hills': {end: 'round', groves: [[0.18, 21, 4], [0.65, 21, 5], [0.88, -21, 4]]},
+  'snow-mountain': {walk: 0xb6c6cc, end: 'court', groves: [[0.24, 20, 6], [0.68, -20, 6], [0.89, 21, 7]]},
+  'film-set': {walk: 0xbeb6a8, end: 'court', groves: [[0.09, 20, 2], [0.39, 20, 3], [0.92, 21, 3]]},
+  'pine-forest': {walk: 0xb78c5f, groves: [[0.13, 20, 9], [0.41, 20, 13], [0.61, 20, 9], [0.84, 20, 12]]},
+  'red-canyon': {walk: 0xc8916a, surface: 0x99745c, end: 'court', unmarked: true, groves: [[0.22, -21, 4], [0.69, 21, 6], [0.87, -18, 3]]},
+  'tropical-beach': {end: 'round', promenade: -1, groves: [[0.18, -21, 3], [0.37, 20, 4], [0.75, -21, 5]]}
 };
 
 const HEX = n => '#' + n.toString(16).padStart(6, '0');
@@ -109,12 +118,13 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       g.translate(x, y, z);
       add(material, g);
     };
-    const build = (parent, {shadow = true} = {}) => {
+    const build = (parent, {shadow = true, studioPassThrough = false} = {}) => {
       for (const [material, geos] of byMat) {
         for (const g of geos) for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
         const mesh = new T.Mesh(mergeGeometries(geos, false), material);
         mesh.castShadow = shadow;
         mesh.receiveShadow = true;
+        if (studioPassThrough) mesh.userData.studioPassThrough = true;
         parent.add(mesh);
         geos.forEach(g => g.dispose());
       }
@@ -302,21 +312,24 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   const DRESS = {
     grassland(b, ctx) {
       const {rand, depth} = ctx;
-      for (let i = 0; i < 140; i++) {
-        const u = 4 + rand() * (depth - 8), v = (rand() < 0.5 ? -1 : 1) * (19.6 + rand() * 3.6);
+      for (const [at, offset] of [[0.21, 19.3], [0.47, -21.4], [0.62, 20.3], [0.86, -21.2]]) for (let i = 0; i < 35; i++) {
+        const u = at * depth + (rand() - 0.5) * 16, v = offset + (rand() - 0.5) * 3;
         b.solid(mat(rand() < 0.6 ? 0xf7d94c : 0xffffff), new T.IcosahedronGeometry(0.16, 0), u, 0.2, v);
       }
       // A windmill at the far end marks the district from the campus.
-      const u = depth - 7, v = 0;
+      const u = depth - 9, v = 20;
       b.solid(mat(0xf3efe6), new T.CylinderGeometry(0.9, 1.6, 9, 8), u, 4.5, v);
       b.solid(mat(0xb5482a), new T.ConeGeometry(1.25, 1.6, 8), u, 9.8, v);
       for (let i = 0; i < 4; i++) b.solid(mat(0xfaf7f0), new T.BoxGeometry(0.16, 5.2, 1.0).translate(0, 2.9, 0).rotateX(i * Math.PI / 2 + 0.4), u - 1.15, 8.6, v);
     },
     'flower-hills'(b, ctx) {
-      const {rand, depth} = ctx, petals = [0xff6fa8, 0xffd23f, 0x8e7cf0, 0xff8f3f, 0x5fd0c5, 0xffffff];
-      for (let c = 0; c < 26; c++) {
-        const cu = 4 + rand() * (depth - 8), cv = (rand() < 0.5 ? -1 : 1) * (20 + rand() * 2.6), colour = mat(petals[c % petals.length]);
-        for (let i = 0; i < 9; i++) b.solid(colour, new T.IcosahedronGeometry(0.19, 0), cu + (rand() - 0.5) * 2.4, 0.22, cv + (rand() - 0.5) * 1.6);
+      const {rand, depth} = ctx, petals = [0xec82b6, 0xf7ce69, 0x966cca];
+      for (const [start, end, side] of [[13, 28, 1], [43, 59, 1], [65, 81, -1], [85, 97, 1]]) {
+        for (let row = 0; row < petals.length; row++) {
+          const o = side * (19 + row * 1.65), h = 0.22 + row * 0.18, finish = Math.min(depth - 4, end - row * 1.2);
+          b.strip(mat(0x7b8950), start + row, finish, o, 1.5, 0, h);
+          for (let s = start + row + 0.4; s < finish - 0.3; s += 0.65) b.solid(mat(petals[row]), new T.IcosahedronGeometry(0.2, 0), s, h + 0.1, o + (rand() - 0.5) * 0.85);
+        }
       }
     },
     'snow-mountain'(b, ctx) {
@@ -328,7 +341,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       if (roadEnd + 20 < depth) b.disc(mat(0xbfe6f5, {roughness: 0.15, metalness: 0.15}), 5.5, roadEnd + 13, 0.09, -1, 24);
     },
     'film-set'(b, ctx) {
-      const {depth, roadEnd, accent} = ctx;
+      const {depth, accent} = ctx;
       // Red carpet beside the road, clear of the plaza palm and the spotlight poles.
       b.box(accent, 9.5, 0.03, 2, 6.2, 0.14, -6.4);
       for (const [u, v] of [[3, -10.5], [3, 10.5], [10.5, -10.5], [10.5, 10.5]]) {
@@ -338,14 +351,14 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         b.box(M.glow, 0.5, 0.42, 0.34, u + 0.45, 5.95, v);
       }
       // Studio water tower over the land kept for later.
-      const u = Math.min(depth - 8, Math.max(roadEnd + 12, depth - 14)), v = 13;
+      const u = depth - 9, v = 21;
       for (const [du, dv] of [[-1.3, -1.3], [1.3, -1.3], [-1.3, 1.3], [1.3, 1.3]]) b.box(M.pole, 0.24, 8, 0.24, u + du, 0, v + dv);
       b.solid(mat(0xe8e2d4), new T.CylinderGeometry(2.3, 2.3, 3.6, 14), u, 9.8, v);
       b.solid(accent, new T.ConeGeometry(2.6, 1.5, 14), u, 12.35, v);
       // Clapperboard billboard on the other side.
-      b.box(M.pole, 0.3, 4, 0.3, u, 0, -15.6);
-      b.box(mat(0x20242a), 0.3, 3.4, 5, u, 4, -15.6);
-      for (let i = 0; i < 5; i++) b.box(M.line, 0.34, 0.7, 0.5, u, 6.7, -17.6 + i);
+      b.box(M.pole, 0.3, 4, 0.3, u, 0, -21);
+      b.box(mat(0x20242a), 0.3, 3.4, 5, u, 4, -21);
+      for (let i = 0; i < 5; i++) b.box(M.line, 0.34, 0.7, 0.5, u, 6.7, -23 + i);
     },
     'pine-forest'(b, ctx) {
       const {rand, depth} = ctx;
@@ -386,43 +399,84 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     group.name = slot.id;
     group.position.set(slot.gateXZ[0], frame.y, slot.gateXZ[1]);
     group.rotation.y = frame.rotY;
-    const {depth, half, road} = frame, b = along(road), flatB = along(road);
+    const {depth, road} = frame, b = along(road), flatB = along(road);
     const open = openLotCount(slot, tpl, used), roadEnd = spineEnd(slot, tpl, open);
     const rw = tpl.roadWidth / 2, sw = tpl.sidewalkWidth, loop = tpl.walkLoopOffset, lots = slotLots(slot, tpl);
-    // Everything below is placed by (s, o): s metres along the district's road from the gate, o metres to its side.
-    // On a road with lots on one side only, that side gets the sidewalk, the lamps and the walking loop.
+    const form = DISTRICT_FORM[slot.landscape], surface = form?.surface ? mat(form.surface) : M.asphalt;
+    const walk = form?.walk ? mat(form.walk) : M.walk, boardwalk = mat(0xbd966f);
+    const walkWidth = side => side === form?.promenade ? 3.5 : sw;
     const sides = road.lotSide ? [road.lotSide] : [-1, 1];
     const [lotW, lotD] = tpl.lotSize, accent = mat(land.accent), rand = seeded(slot.id);
 
-    // The ground itself is the terrain, coloured by world-landscape.js for this slot's landscape.
-
-    // Walking loop behind the lots, with spokes back to the sidewalks.
-    if (road.curved) {
-      for (const s of sides) flatB.strip(M.walk, 5, depth - 3, s * loop, 1.6, 0.06, 0.012);
-      for (const u of road.joins ? [] : [5, depth - 3]) flatB.box(M.walk, 1.6, 0.012, (road.lotSide ? loop - rw - sw : 2 * loop) + 1.6, u, 0.06, road.lotSide * (loop + rw + sw) / 2);
-    } else {
+    const rows = [...new Set(lots.slice(0, open).map(lot => lot.s))];
+    const gaps = rows.flatMap((s, i) => i && s - rows[i - 1] >= 15 ? [(s + rows[i - 1]) / 2] : []);
+    const link = (material, s, from, to, width = 1.8) => flatB.box(material, width, 0.05, Math.abs(to - from), s, 0.14, (from + to) / 2);
+    const spokes = [], service = slot.landscape === 'film-set' ? 38 : null;
+    const parkAccess = road.joins && rows.length > 2 ? (rows[1] + rows[2]) / 2 : null;
+    if (!form) {
       const ring = roundedRect(5 - 0.8, -loop - 0.8, depth - 3 + 0.8, loop + 0.8, 5);
       ring.holes.push(roundedRect(5 + 0.8, -loop + 0.8, depth - 3 - 0.8, loop - 0.8, 4.2));
-      flatB.flat(M.walk, ring, 0.07);
+      flatB.flat(walk, ring, 0.07);
+      for (let s = tpl.firstLotAt; s <= depth - 6; s += 2 * tpl.lotPitch) {
+        spokes.push(s);
+        for (const side of sides) link(walk, s, side * (rw + sw), side * loop, 1.3);
+      }
+    } else if (slot.landscape === 'film-set') {
+      const alley = -20, width = 4.4, alleyEdge = alley - width / 2, serviceRoad = along(road);
+      serviceRoad.strip(surface, 8 + width / 2, service - width / 2, alley, width, 0.071, 0.05);
+      for (const s of [8, service]) serviceRoad.box(surface, width, 0.05, -rw - alleyEdge, s, 0.071, (alleyEdge - rw) / 2);
+      serviceRoad.build(group, {shadow: false, studioPassThrough: true});
+      flatB.box(walk, 8.4, 0.05, 12, service, 0.14, 11);
+      spokes.push(service);
+    } else if (slot.landscape === 'flower-hills') {
+      const garden = -18.2, end = gaps[0];
+      if (end != null) {
+        flatB.strip(walk, 9, end, garden, 1.8, 0.12, 0.025);
+        link(walk, 9, -10.8, garden);
+        link(walk, end, -rw - sw, garden);
+        spokes.push(end);
+      }
+    } else if (slot.landscape === 'grassland' && gaps.length) {
+      const s = gaps[0];
+      link(walk, s, rw + sw, 18.8);
+      flatB.disc(M.plaza, 2.6, s, 0.15, 18.8);
+      spokes.push(s);
+    } else if (slot.landscape === 'red-canyon' && gaps.length) {
+      const s = gaps[0];
+      link(walk, s, rw + sw, 18.4);
+      flatB.box(walk, 5.8, 0.05, 3.8, s, 0.07, 19);
+      spokes.push(s);
+    } else if (slot.landscape === 'snow-mountain' && gaps.length) {
+      spokes.push(gaps[0]);
+    } else if (form.promenade && gaps.length) {
+      spokes.push(gaps[0]);
     }
-    const spokes = [];
-    for (let u = tpl.firstLotAt; u <= depth - 6; u += 2 * tpl.lotPitch) spokes.push(u);
-    for (const u of spokes) for (const s of sides) flatB.box(M.walk, 1.3, 0.05, loop - rw - sw, u, 0.03, s * (rw + sw + (loop - rw - sw) / 2));
+    if (parkAccess != null) spokes.push(parkAccess);
 
     // Gate plaza, road with centre line, turnaround, sidewalks, crossings.
     flatB.flat(M.plaza, roundedRect(tpl.gatePlaza[0], -12, tpl.gatePlaza[1], 12, 1.2), 0.09);
-    b.strip(M.asphalt, -1.5, roadEnd, 0, tpl.roadWidth, 0, 0.12);
-    // A road that comes back on itself needs no turnaround.
+    b.strip(surface, -1.5, roadEnd, 0, tpl.roadWidth, 0, 0.12);
     if (!road.joins) {
-      flatB.disc(M.asphalt, tpl.turnaroundRadius, roadEnd, 0.125, 0);
-      b.solid(mat(land.verge), new T.CylinderGeometry(1.8, 1.8, 0.3, 18), roadEnd, 0.2, 0);
+      if (form?.end === 'court') {
+        flatB.box(surface, 4, 0.025, 10.4, roadEnd, 0.103, 0);
+      } else {
+        flatB.disc(surface, tpl.turnaroundRadius, roadEnd, 0.125, 0);
+        b.solid(mat(land.verge), new T.CylinderGeometry(1.8, 1.8, 0.3, 18), roadEnd, 0.2, 0);
+      }
     }
-    for (let u = 1.5; u < roadEnd - tpl.turnaroundRadius - 1; u += 3.2) if (!spokes.some(c => Math.abs(u + 0.8 - c) < 2.2)) flatB.box(M.line, 1.6, 0.01, 0.16, u + 0.8, 0.125, 0);
-    for (const s of [-1, 1]) {
-      // Where the road comes back onto itself, the kerb on the inside of the loop stops short of the junction.
-      const end = roadEnd - (road.joins && !sides.includes(s) ? tpl.roadWidth : 3);
-      if (sides.includes(s)) b.strip(M.walk, tpl.gatePlaza[1], end, s * (rw + sw / 2), sw, 0, 0.2);
-      b.strip(M.curb, road.joins && !sides.includes(s) ? tpl.gatePlaza[1] + tpl.roadWidth : 0, end, s * (rw + 0.09), 0.18, 0, 0.22);
+    if (!form?.unmarked) for (let u = 1.5; u < roadEnd - tpl.turnaroundRadius - 1; u += 3.2) {
+      if (!spokes.some(c => Math.abs(u + 0.8 - c) < 2.2)) flatB.box(M.line, 1.6, 0.01, 0.16, u + 0.8, 0.125, 0);
+    }
+    for (const side of [-1, 1]) {
+      const outside = sides.includes(side), width = walkWidth(side);
+      const end = roadEnd - (road.joins && !outside ? tpl.roadWidth : 3);
+      const cut = side < 0 && service != null ? [service - 2.2, service + 2.2] : !outside && parkAccess != null ? [parkAccess - 1.2, parkAccess + 1.2] : null;
+      const bands = start => cut ? [[start, cut[0]], [cut[1], end]] : [[start, end]];
+      if (outside) for (const [from, to] of bands(tpl.gatePlaza[1])) {
+        b.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, 0.2);
+      }
+      const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && service != null ? 10.2 : 0;
+      for (const [from, to] of bands(curbStart)) b.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, 0.22);
     }
     for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) flatB.box(M.line, 2.2, 0.012, 0.55, u, 0.125, i * 1.1);
     for (let i = -2; i <= 2; i++) flatB.box(M.line, 2.2, 0.012, 0.55, -1.6, 0.125, i * 1.1);
@@ -430,7 +484,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     // Street lamps along the road.
     const lampHeads = [];
     for (let u = 16, k = 0; u < roadEnd - 4; u += 12, k++) {
-      const s = road.lotSide || (k % 2 ? 1 : -1), v = s * (rw + sw - 0.3);
+      const s = road.lotSide || (k % 2 ? 1 : -1), v = s * (rw + walkWidth(s) - 0.3);
       b.box(M.pole, 0.14, 4.2, 0.14, u, 0.2, v);
       b.box(M.pole, 0.1, 0.1, 1.1, u, 4.3, v - s * 0.5);
       lampHeads.push([...road.map(u, v - s * 0.85), road.heading(u)]);
@@ -468,7 +522,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const raw = (batchOf, material, w, h, d, a, y, c) => { const [u, v] = on(a, c); batchOf.raw.box(material, w, h, d, u, y, v, turn); };
       if (lot.n <= open) {
         raw(b, mat(land.lot), lotW, 0.16, lotD, 0, 0.02, 0);
-        b.box(M.walk, 1.4, 0.05, tpl.lotSetback - rw - sw + 0.1, lot.s, 0.03, lot.side * (rw + sw + (tpl.lotSetback - rw - sw) / 2));
+        const curb = rw + walkWidth(lot.side);
+        b.box(walk, 1.4, 0.05, lot.setback - curb + 0.1, lot.s, 0.12, lot.side * (curb + lot.setback) / 2);
         const plate = board('lot:' + lot.n, 1.5, 0.9, 80, (ctx, w, h) => {
           ctx.fillStyle = '#20262d';
           ctx.fillRect(0, 0, w, h);
@@ -490,27 +545,29 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       }
     }
 
-    // Trees: a row along both long edges, a few at the far end, a grove on the land kept for later.
     const spots = [];
-    // A tree keeps to its place beside the road: on the inside of a tight bend, where that place is on the road again, it is left out.
     const spot = (u, v, s = 1) => {
       const [pu, pv] = road.map(u, v), jitter = [(rand() - 0.5) * 0.9, (rand() - 0.5) * 0.9, rand(), s * (0.82 + rand() * 0.4)];
-      if (road.clear(u, v)) spots.push({u: pu + jitter[0], v: pv + jitter[1], r: jitter[2], s: jitter[3]});
+      const x = pu + jitter[0], z = pv + jitter[1];
+      if (!road.clear(u, v) || road.land(x, z) > 0 || road.gapTo(x, z) < rw + walkWidth(Math.sign(v)) + 1.2) return;
+      if (lots.some(l => {
+        const dx = x - l.u, dz = z - l.v;
+        return Math.abs(dx * l.tu + dz * l.tv) < lotW / 2 + 1.1 && Math.abs(dz * l.tu - dx * l.tv) < lotD / 2 + 1.1;
+      })) return;
+      if (spokes.some(s => Math.abs(s - u) < 2.3) || (slot.landscape === 'flower-hills' && v < 0 && u < gaps[0] + 2)) return;
+      spots.push({u: x, v: z, r: jitter[2], s: jitter[3]});
     };
-    // Inside a road that comes back on itself: a park, with trees on both sides of its promenade.
-    const park = road.joins ? landmarks.park(road, b, flatB, {accent, rand}) : null;
+    const park = road.joins ? landmarks.park(road, b, flatB, {accent, rand, entry: parkAccess == null ? null : road.map(parkAccess, -rw)}) : null;
     if (park) for (const [u, v] of road.inside(3.5, 4.6)) if (park.keep(u, v)) spots.push({u: u + (rand() - 0.5) * 0.8, v: v + (rand() - 0.5) * 0.5, r: rand(), s: 0.85 + rand() * 0.3});
-    for (let u = 3; u <= depth - 3; u += land.tree === 'pine' ? 4 : 6) for (const v of [-21.4, 21.4]) spot(u, v);
-    if (!road.joins) for (const v of [-13, -7, 7, 13]) spot(depth - 1.6, v);
-    if (land.tree === 'pine' || land.tree === 'snowpine') for (let u = 6; u <= depth - 4; u += 7) for (const v of [-23.4, 23.4]) spot(u + 3, v, 0.8);
-    for (let u = roadEnd + 9; u < depth - 5; u += 6.5) for (const v of [-13.5, -4.5, 4.5, 13.5]) if (rand() < 0.55) spot(u, v);
-    if (!road.joins) spot(roadEnd, 0, 0.9);
+    for (const [at, offset, count] of form?.groves || []) for (let i = 0; i < count; i++) {
+      spot(depth * at + (i - (count - 1) / 2) * 2.8, offset + (rand() - 0.5) * 5);
+    }
     for (const s of [-1, 1]) spot(6.2, s * 10, 0.85);
     // No tree of the district stands on its landmark, or in front of the letters on its hill.
     const marked = (slot.landmarks || []).flatMap(m => landmarkClearings(m).map(([x, z, r]) => [...frame.toLocal(x, z), r + (m.kind === 'hill-sign' ? 6 : 2)]));
     plantTrees(group, land.tree, land.canopy, spots.filter(t => marked.every(([u, v, r]) => Math.hypot(t.u - u, t.v - v) > r)));
 
-    DRESS[slot.landscape]?.(b, {rand, depth, half, roadEnd, accent});
+    DRESS[slot.landscape]?.(b, {rand, depth, roadEnd, accent});
 
     flatB.build(group, {shadow: false});
     b.build(group);
