@@ -120,6 +120,7 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
     const outerCurbVerts = [], outerCurbIndices = [];
     // 4. Gờ bó vỉa trong (Inner Curb: +n)
     const innerCurbVerts = [], innerCurbIndices = [];
+    const roadSurfaces = [];
 
     let curbSegments = 0;
     for (let i = 0; i < stations.length; i++) {
@@ -174,6 +175,10 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
     function createRibbonMesh(verts, indices, mat, name) {
       const geo = new T.BufferGeometry();
       geo.setAttribute('position', new T.Float32BufferAttribute(verts, 3));
+      const pos = geo.attributes.position;
+      const lifts = Float32Array.from({length: pos.count}, (_, i) =>
+        pos.getY(i) - terrain.height(pos.getX(i), pos.getZ(i)));
+      roadSurfaces.push({geo, pos, lifts});
       geo.setIndex(indices);
       geo.computeVertexNormals();
       const mesh = new T.Mesh(geo, mat);
@@ -197,6 +202,18 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
         .flatMap(([px,pz]) => [px,terrain.height(px,pz)+.09,pz]);
       createRibbonMesh(vertices,[0,1,2,2,1,3],roadStripeMat,'hq-loading-edge');
     }
+
+    terrain.onHeightSync(() => {
+      for (const {geo, pos, lifts} of roadSurfaces) {
+        for (let i = 0; i < pos.count; i++) {
+          pos.setY(i, terrain.height(pos.getX(i), pos.getZ(i)) + lifts[i]);
+        }
+        pos.needsUpdate = true;
+        geo.computeVertexNormals();
+        geo.computeBoundingBox();
+        geo.computeBoundingSphere();
+      }
+    });
 
     // Vạch tim đường của đường vòng do cơ chế vạch kẻ chung (road-markings.js, gọi từ modular-roads.js) sinh ra,
     // để vạch dừng lại đúng trước vạch qua đường ở hai miệng đường vòng.

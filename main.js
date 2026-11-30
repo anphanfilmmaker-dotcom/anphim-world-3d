@@ -1,5 +1,5 @@
 import {createModularRoadSystem} from './modular-roads.js?rev=15';
-import {createHQGardens} from './hq-gardens.js?rev=64';
+import {createHQGardens} from './hq-gardens.js?rev=65';
 import {createGamePostProcessing} from './game-postprocessing.js?rev=2';
 import {createCampusEditor} from './campus-editor.js?rev=129';
 import {createLandscapePolish} from './landscape-polish.js?rev=120';
@@ -18,7 +18,7 @@ import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {createArchitecture} from './architecture.js?rev=v44';
 import {createAdapter, nightWindowGlow} from './materials.js?rev=10';
 import {createAssetRegistry} from './asset-registry.js?rev=8';
-import {createTerrain} from './terrain.js?rev=hq29';
+import {createTerrain} from './terrain.js?rev=hq30';
 import {createRoads} from './roads.js?rev=9';
 import {districtRoadCurve} from './road-surfaces.js?rev=1';
 import {createLandscape} from './landscape.js?rev=up4';
