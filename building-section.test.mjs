@@ -93,6 +93,14 @@ test('Hermes Tầng 2 parquet spans the footprint of the exterior robot arm', ()
   }
   floor.geometry.dispose();
   floor.material.dispose();
+
+  const shell = buildShell(host, 1);
+  shell.group.updateMatrixWorld(true);
+  const edge = new T.Raycaster(new T.Vector3(section.pos.x - 2.3, section.floors[1].top, section.pos.z + 1.85), down);
+  edge.layers.set(1);
+  const [slab, underside] = edge.intersectObject(shell.group).filter(h => h.point.y <= section.floors[1].y);
+  assert.ok(slab.point.y - underside.point.y > 0.001, 'exposed slab edge and shell underside must not be coplanar');
+  shell.dispose();
 });
 
 test('far wall keeps its glazing, but the same pane disappears on the camera side', () => {
