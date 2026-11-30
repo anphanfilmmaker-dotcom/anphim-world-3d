@@ -784,11 +784,13 @@ export class DataConnector {
         ];
         return card;
       }
-      case 'drive':
+      case 'drive': {
+        const d = this.getDriveBoard();
         card.subtitle = 'Thư mục Drive theo dự án';
-        card.status = {label: 'Lối tắt', tone: 'info'};
-        card.facts = [{label: 'Thư mục dự án', value: this.getProjects().length}];
+        card.status = d.withDrive ? {label: 'Lối tắt', tone: 'info'} : {label: 'Chưa kết nối', tone: 'idle'};
+        card.facts = [{label: 'Có thư mục Drive', value: `${d.withDrive}/${d.total}`}];
         return card;
+      }
       case 'schedule': {
         const events = this.getScheduleToday();
         const upcoming = events.find(e => !e.done);
