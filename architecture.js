@@ -1419,21 +1419,22 @@ export function createArchitecture(P) {
   function hermesLab() {
     const g = new T.Group();
     g.name = 'hermes-robotics-lab';
-    cylinder(g, 4.8, 0.4, 0, 0, 0, M.stone, 8);
-    cylinder(g, 4.2, 3.8, 0, 0.4, 0, M.cream, 8);
-    cylinder(g, 4.25, 1.6, 0, 1.8, 0, M.glass, 16);
-    cylinder(g, 4.45, 0.25, 0, 4.2, 0, M.orange, 8);
-    cylinder(g, 3.4, 2.6, 0, 4.45, 0, M.cream, 8);
-    cylinder(g, 3.45, 1.2, 0, 5.2, 0, M.glass, 16);
+    const ROUND = 64;
+    cylinder(g, 4.8, 0.4, 0, 0, 0, M.stone, ROUND);
+    cylinder(g, 4.2, 3.8, 0, 0.4, 0, M.cream, ROUND);
+    cylinder(g, 4.25, 1.6, 0, 1.8, 0, M.glass, ROUND);
+    cylinder(g, 4.45, 0.25, 0, 4.2, 0, M.orange, ROUND);
+    cylinder(g, 3.4, 2.6, 0, 4.45, 0, M.cream, ROUND);
+    cylinder(g, 3.45, 1.2, 0, 5.2, 0, M.glass, ROUND);
 
     const domeG = new T.Group();
     domeG.userData.toggleKey = 'glassDome';
     const domeMat = new T.MeshStandardMaterial({ color: P.colors.referenceGlass, roughness: 0.15, metalness: 0.3 });
-    const dome = new T.Mesh(new T.SphereGeometry(2.4, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
+    const dome = new T.Mesh(new T.SphereGeometry(2.4, ROUND, 16, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
     dome.position.set(0, 7.05, 0);
     dome.castShadow = true;
     domeG.add(dome);
-    cylinder(domeG, 2.5, 0.2, 0, 7.05, 0, M.metal, 24);
+    cylinder(domeG, 2.5, 0.2, 0, 7.05, 0, M.metal, ROUND);
     g.add(domeG);
 
     const armG = new T.Group();
