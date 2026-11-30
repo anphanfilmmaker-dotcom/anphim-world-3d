@@ -13,7 +13,7 @@ import * as T from 'three';
 const COLORS = {
   scaffold: 0x8f9aa3,
   plank: 0xb89868,
-  frame: 0xa3523c,
+  frame: 0x94634b,
   deck: 0xb9b4a8,
   crane: 0xf2b21c,
   craneDark: 0x30363d,
@@ -22,6 +22,8 @@ const COLORS = {
   pole: 0xe8e8e8,
   flag: {feedback: 0xf5c518, revise: 0xe53935, done: 0x2e9e4f}
 };
+
+const SCAFFOLD_GAP = 0.32;
 
 const BANNER = {
   building: {label: 'ĐANG XÂY', bg: '#f28c28', fg: '#1b1b1b'},
@@ -329,50 +331,44 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     });
   }
 
-  function addScaffold(group, dim, top, free) {
-    const {w, d} = dim, off = 0.32, x1 = w / 2 + off, z1 = d / 2 + off;
+  function addScaffold(group, {x1, z1}, top, free) {
+    // Keep the entry face open whenever a side or the rear can take the scaffold.
+    for (const [x, z] of [[x1, 0], [-x1, 0], [0, -z1], [0, z1]]) {
+      const alongX = x === 0, span = alongX ? x1 : z1;
+      const width = Math.min(2.5, span * 0.9);
+      const at = (u, y, inset = 0) => alongX
+        ? [u, y, z - Math.sign(z) * inset]
+        : [x - Math.sign(x) * inset, y, u];
+      for (const side of [1, -1]) {
+        const center = side * span * 0.44;
+        const start = center - width / 2, end = center + width / 2;
+        const samples = Math.ceil(width / 0.35);
+        let clear = true;
+        for (let i = 0; i <= samples && clear; i++) {
+          const u = start + width * i / samples;
+          const [sx, , sz] = at(u, 0);
+          const [px, , pz] = at(u, 0, 0.12);
+          clear = free(sx, sz, 0.14) && free(px, pz, 0.16);
+        }
+        if (!clear) continue;
+        addScaffoldBay(group, alongX, at, start, end, top);
+        return;
+      }
+    }
+  }
+
+  function addScaffoldBay(group, alongX, at, start, end, top) {
     const tubes = new BoxBatch(unitBox, M.scaffold), planks = new BoxBatch(unitBox, M.plank);
-    const lifts = Math.max(1, Math.round(top / 1.8)), lift = top / lifts;
-    const nx = Math.max(1, Math.round(2 * x1 / 2.2)), nz = Math.max(1, Math.round(2 * z1 / 2.2));
-    const postH = top + 0.12;
-    const post = (x, z) => tubes.box(0.07, postH, 0.07, x, postH / 2, z);
-    const sideClear = (fixed, span, across) => {
-      const count = Math.ceil(span * 2 / 0.35);
-      for (let i = 0; i <= count; i++) {
-        const along = -span + 2 * span * i / count;
-        if (!(across ? free(along, fixed, 0.2) : free(fixed, along, 0.2))) return false;
-      }
-      return true;
-    };
-    const xSides = [-x1, x1].filter(x => sideClear(x, z1, false)), zSides = [-z1, z1].filter(z => sideClear(z, x1, true));
-    for (let i = 0; i <= nx; i++) {
-      const x = x1 * (2 * i / nx - 1);
-      for (const z of zSides) post(x, z);
-    }
-    for (let i = 0; i <= nz; i++) {
-      const z = z1 * (2 * i / nz - 1);
-      if (!zSides.includes(z)) for (const x of xSides) post(x, z);
-    }
+    const lifts = Math.max(1, Math.round(top / 2.3)), lift = top / lifts;
+    const width = end - start, center = (start + end) / 2, postH = top + 0.38;
+    for (const u of [start, end]) tubes.box(0.10, postH, 0.10, ...at(u, postH / 2));
     for (let l = 1; l <= lifts; l++) {
-      const y = l * lift;
-      const [ya, yb] = l % 2 ? [y - lift, y] : [y, y - lift];
-      // Brace only the end bay of each face, leaving the other bays open.
-      for (const z of zSides) {
-        const side = Math.sign(z), x0 = side * x1, x2 = x0 * (1 - 2 / nx);
-        tubes.box(2 * x1, 0.06, 0.06, 0, y, z);
-        planks.box(2 * x1, 0.04, 0.2, 0, y - 0.045, z - side * 0.15);
-        tubes.strut([x0, ya, z], [x2, yb, z], 0.045);
-      }
-      for (const x of xSides) {
-        const side = Math.sign(x), z0 = -side * z1, z2 = z0 * (1 - 2 / nz);
-        tubes.box(0.06, 0.06, 2 * z1, x, y, 0);
-        planks.box(0.2, 0.04, 2 * z1 - 0.4, x - side * 0.15, y - 0.045, 0);
-        tubes.strut([x, ya, z0], [x, yb, z2], 0.045);
-      }
+      planks.box(alongX ? width : 0.28, 0.10, alongX ? 0.28 : width, ...at(center, l * lift, 0.12));
     }
+    tubes.strut(at(start, top + 0.34), at(end, top + 0.34), 0.06);
+    tubes.strut(at(start, 0.14), at(end, lift), 0.065);
     tubes.build(group);
     planks.build(group);
-    return {x1, z1};
   }
 
   /** Bare structure for the part that is not built yet, plus the working deck on top of the built part. */
@@ -382,16 +378,11 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     deck.box(w * 0.96, 0.08, d * 0.96, 0, builtH, 0);
     const rest = h - builtH;
     if (rest > 0.35) {
-      const floors = Math.max(1, Math.round(rest / 1.9)), fh = rest / floors;
-      const post = (x, z) => steel.box(0.12, rest, 0.12, x, builtH + rest / 2, z);
-      for (const x of [-x1, x1]) for (const z of [-z1, z1]) post(x, z);
-      if (w > 4.5) for (const z of [-z1, z1]) post(0, z);
-      if (d > 4.5) for (const x of [-x1, x1]) post(x, 0);
-      for (let f = 1; f <= floors; f++) {
-        const y = builtH + f * fh;
-        for (const z of [-z1, z1]) steel.box(2 * x1, 0.1, 0.1, 0, y, z);
-        for (const x of [-x1, x1]) steel.box(0.1, 0.1, 2 * z1, x, y, 0);
+      for (const x of [-x1, x1]) for (const z of [-z1, z1]) {
+        steel.box(0.16, rest, 0.16, x, builtH + rest / 2, z);
       }
+      for (const z of [-z1, z1]) steel.box(2 * x1, 0.13, 0.13, 0, h, z);
+      for (const x of [-x1, x1]) steel.box(0.13, 0.13, 2 * z1, x, h, 0);
     }
     steel.build(group);
     deck.build(group);
@@ -544,7 +535,8 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     const partBuilt = underConstruction && pct != null && pct < 100;
     const builtH = partBuilt ? h * Math.max(0.08, pct / 100) : h;
     const delayed = mode === 'paused' || state.overdueDays > 0;
-    const edge = {x1: w / 2, z1: d / 2};
+    const gap = underConstruction ? SCAFFOLD_GAP : 0;
+    const edge = {x1: w / 2 + gap, z1: d / 2 + gap};
 
     if (partBuilt) {
       o.clip = new T.Plane(new T.Vector3(0, -1, 0), 0);
@@ -553,7 +545,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     setBuildingLook(o, o.clip, mode === 'paused');
 
     if (underConstruction) {
-      Object.assign(edge, addScaffold(inner, dim, h + 0.2, free));
+      addScaffold(inner, edge, Math.min(h + 0.2, Math.max(1.6, builtH + 0.3)), free);
       if (partBuilt) addUnbuiltFrame(inner, dim, builtH);
       const working = mode === 'building' || mode === 'revise';
       const pose = addCrane(inner, dim, builtH, working, free);
