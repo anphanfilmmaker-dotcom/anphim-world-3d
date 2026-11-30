@@ -8,7 +8,7 @@
 import * as T from 'three';
 import { FullScreenQuad } from './vendor/postprocessing/Pass.js';
 import { buildFloor, buildInterior, buildLot, fitRoom, FLOOR_Y } from './interior-builder.js?rev=interior_v11';
-import { buildShell, planOf, sectionOf, STUB_H } from './building-section.js?rev=section_v3';
+import { buildShell, planOf, sectionOf, STUB_H } from './building-section.js?rev=section_v4';
 import { addWindowDaylight } from './interior-lighting.js';
 import { approveSection, floorHoles, holedFloor } from './floor-plans.js';
 import { disposeObject } from './dispose-helper.js';
@@ -170,8 +170,9 @@ export class CutawayAnimator {
     const side = (xmin+xmax)/2;
     const lift = up.y > 0.1 ? T.MathUtils.clamp((ymin+ymax)/(2*up.y),0.45,1.4) : 0.8;
     const at = this.place(cx+side*right.x, y+lift, cz+side*right.z);
-    const span = Math.max(3.9, (layout ? 0.84 : 1) *
-      Math.max((xmax-xmin+0.36)/aspect, (ymax-ymin+0.28)/0.80));
+    const fitBetweenPanels = (xmax-xmin+0.36)/aspect;
+    const fitHeight = (ymax-ymin+0.28)/(layout ? 0.95 : 0.80);
+    const span = Math.max(3.9, fitBetweenPanels, fitHeight);
     this.tweenCameraZoom(at.clone().add(offset), at, span, duration);
   }
 
@@ -210,7 +211,13 @@ export class CutawayAnimator {
       const house = this.currentInterior = new T.Group();
       house.position.set(section.pos.x, 0, section.pos.z);
       house.rotation.y = section.rot;
-      const holes = floorHoles(section.approved?.[floor], floor > room.floors[0]);
+      const prev = room.floors[room.floors.indexOf(floor) - 1];
+      const holes = floorHoles(section.approved?.[floor], prev != null);
+      // The building's own slab, and anything over the flight below, is cut open there too
+      const frame = new T.Matrix4().compose(new T.Vector3(section.pos.x, 0, section.pos.z),
+        new T.Quaternion().setFromAxisAngle(WORLD_UP, section.rot), new T.Vector3(1, 1, 1));
+      const y0 = prev != null ? section.floors[prev].y + 0.05 : level;
+      this.shell.setHoles(holes.map(([x0, x1, z0, z1]) => ({matrix: frame, x0: x0 + 0.02, x1: x1 - 0.02, z0: z0 + 0.02, z1: z1 - 0.02, y0, y1: level + 0.065})));
       const ground = buildFloor(holedFloor(plan.geometry, holes), view.type, !!plan.layout);
       ground.position.y = level + 0.07;   // above the shell's own slab, which can stand a few cm over the storey level
       house.add(ground);
@@ -221,7 +228,8 @@ export class CutawayAnimator {
         // Measured storeys (the seven facility buildings among them) get the storey's position among those on offer,
         // its rooms, its height and its approved plan
         const measured = plan.layout ? {floor} : {floor: room.floors.indexOf(floor), floors: room.floors.length, storey: plan,
-          height: clearance, gate: section.gate, top: planOf(section, room.floors.at(-1)).areas, approved: section.approved?.[floor]};
+          height: clearance, gate: section.gate, top: planOf(section, room.floors.at(-1)).areas, approved: section.approved?.[floor],
+          below: prev != null ? level - section.floors[prev].y : 0};
         const things = buildInterior(view, {...fit, ...measured, clearance});
         things.position.set(plan.rect?.cx ?? 0, level + 0.08 - FLOOR_Y, plan.rect?.cz ?? 0);
         things.rotation.y = fit.turn;
