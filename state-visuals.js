@@ -23,6 +23,7 @@ const COLORS = {
 };
 
 const SCAFFOLD_GAP = 0.32;
+const SCAFFOLD_ROUTE_HEADROOM = 4.5;
 
 const BANNER = {
   building: {label: 'ĐANG XÂY', bg: '#f28c28', fg: '#1b1b1b'},
@@ -329,47 +330,74 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     });
   }
 
-  function addScaffold(group, {x1, z1}, top, free) {
+  function addScaffold(group, {x1, z1}, roof, free, scale) {
     const tubes = new BoxBatch(unitBox, M.scaffold), planks = new BoxBatch(unitBox, M.plank);
-    const lifts = Math.max(2, Math.round(top / 1.65)), lift = top / lifts, postH = top + 0.12;
-    const corners = new Set();
-    for (const [x, z] of [[0, z1], [0, -z1], [x1, 0], [-x1, 0]]) {
+    const posts = new Map();
+    const faces = [[0, z1], [0, -z1], [x1, 0], [-x1, 0]].map(([x, z]) => {
       const alongX = x === 0, span = alongX ? x1 : z1, length = span * 2;
       const side = Math.sign(alongX ? z : x);
       const at = (u, y, inset = 0) => alongX ? [u, y, z - side * inset] : [x - side * inset, y, u];
-      const samples = Math.ceil(length / 0.35);
-      let clear = true;
-      for (let i = 0; i <= samples && clear; i++) {
-        const u = span * (2 * i / samples - 1);
-        const [sx, , sz] = at(u, 0);
-        const [px, , pz] = at(u, 0, 0.12);
-        clear = free(sx, sz, 0.2) && free(px, pz, 0.16);
-      }
-      if (!clear) continue;
+      const count = Math.max(2, Math.round(length / 1.75));
+      const edges = Array.from({length: count + 1}, (_, i) => span * (2 * i / count - 1));
+      const grounded = edges.map(u => {
+        const [px, , pz] = at(u, 0), key = `${px}:${pz}`;
+        if (!posts.has(key)) posts.set(key, {x: px, z: pz, grounded: free(px, pz, 0.2)});
+        return posts.get(key).grounded;
+      });
+      const bays = edges.slice(1).map((end, i) => {
+        const start = edges[i], samples = Math.ceil((end - start) / 0.35);
+        let open = !grounded[i] || !grounded[i + 1];
+        for (let j = 0; j <= samples && !open; j++) {
+          const u = start + (end - start) * j / samples;
+          const [rx, , rz] = at(u, 0), [px, , pz] = at(u, 0, 0.12);
+          open = !free(rx, rz, 0.2) || !free(px, pz, 0.21);
+        }
+        return {start, end, open};
+      });
+      return {alongX, at, bays};
+    });
+    if (![...posts.values()].some(p => p.grounded)) return;
 
-      const bays = Math.max(2, Math.round(length / 1.75));
-      for (let i = 0; i <= bays; i++) {
-        const post = at(span * (2 * i / bays - 1), postH / 2);
-        if (i === 0 || i === bays) {
-          const key = `${post[0]}:${post[2]}`;
-          if (corners.has(key)) continue;
-          corners.add(key);
-        }
-        tubes.box(0.075, postH, 0.075, ...post);
+    // A blocked bay becomes a walk-through opening, not a missing face.
+    const hasOpenBay = faces.some(face => face.bays.some(bay => bay.open));
+    const portal = hasOpenBay ? SCAFFOLD_ROUTE_HEADROOM / scale + 0.06 : 0;
+    const top = Math.max(roof, portal + (hasOpenBay ? 1.4 : 0)), postTop = top + 0.12;
+    const lifts = (from, to, min = 1) => {
+      const count = Math.max(min, Math.round((to - from) / 1.65));
+      return Array.from({length: count}, (_, i) => from + (to - from) * (i + 1) / count);
+    };
+    const lower = hasOpenBay ? lifts(0, portal).slice(0, -1) : [];
+    const upper = hasOpenBay ? [portal, ...lifts(portal, top)] : lifts(0, top, 2);
+    for (const {x, z, grounded} of posts.values()) {
+      const bottom = grounded ? 0 : portal;
+      tubes.box(0.075, postTop - bottom, 0.075, x, (postTop + bottom) / 2, z);
+    }
+    for (const {alongX, at, bays} of faces) {
+      const addRun = (start, end, y) => {
+        const width = end - start, mid = (start + end) / 2;
+        tubes.box(alongX ? width : 0.06, 0.065, alongX ? 0.06 : width, ...at(mid, y));
+        const plankStart = !alongX && start === bays[0].start ? start + 0.24 : start;
+        const plankEnd = !alongX && end === bays.at(-1).end ? end - 0.24 : end;
+        const plankWidth = plankEnd - plankStart;
+        if (plankWidth > 0) planks.box(alongX ? plankWidth : 0.22, 0.055, alongX ? 0.22 : plankWidth,
+          ...at((plankStart + plankEnd) / 2, y - 0.03, 0.12));
+      };
+      for (const y of upper) addRun(bays[0].start, bays.at(-1).end, y);
+      for (let i = 0; i < bays.length; i++) {
+        if (bays[i].open) continue;
+        const start = bays[i].start;
+        while (i + 1 < bays.length && !bays[i + 1].open) i++;
+        for (const y of lower) addRun(start, bays[i].end, y);
       }
-      for (let l = 1; l <= lifts; l++) {
-        const y = l * lift;
-        tubes.box(alongX ? length : 0.06, 0.065, alongX ? 0.06 : length, ...at(0, y));
-        const deckLength = alongX ? length : length - 0.36;
-        planks.box(alongX ? deckLength : 0.22, 0.055, alongX ? 0.22 : deckLength, ...at(0, y - 0.03, 0.12));
-        if (l % 2 === 1) {
-          const end = side * (alongX ? 1 : -1) * span;
-          tubes.strut(at(end, y - lift), at(end * (1 - 2 / bays), y), 0.045);
-        }
+      const brace = bays.find(bay => !bay.open);
+      if (brace) {
+        tubes.strut(at(brace.start, 0), at(brace.end, lower[0] ?? upper[0]), 0.045);
+      } else {
+        tubes.strut(at(bays[0].start, upper[0]), at(bays[0].end, upper[1]), 0.045);
       }
     }
-    tubes.build(group);
-    planks.build(group);
+    tubes.build(group).name = 'scaffold-tubes';
+    planks.build(group).name = 'scaffold-planks';
   }
 
   function addWorkingDeck(group, {w, d}, builtH) {
@@ -535,7 +563,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     setBuildingLook(o, o.clip, mode === 'paused');
 
     if (underConstruction) {
-      addScaffold(inner, edge, h + 0.2, free);
+      addScaffold(inner, edge, h + 0.2, free, k);
       if (partBuilt) addWorkingDeck(inner, dim, builtH);
       const working = mode === 'building' || mode === 'revise';
       const pose = addCrane(inner, dim, builtH, working, free);
