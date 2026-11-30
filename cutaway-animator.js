@@ -333,7 +333,7 @@ export class CutawayAnimator {
     this.closing = null;
   }
 
-  exit() {
+  exit({restoreCamera = true} = {}) {
     if (!this.isInspecting) return;
     this.isInspecting = false;
     if (this.staged) this.closing = this.room;
@@ -349,7 +349,8 @@ export class CutawayAnimator {
     this.controls.mouseButtons.RIGHT = T.MOUSE.PAN;
 
     // Restore camera position, lookAt target, and Orthographic Span
-    if (this.originalCameraState) {
+    if (!restoreCamera) this.originalCameraState = null;
+    else if (this.originalCameraState) {
       this.tweenCameraZoom(
         this.originalCameraState.position,
         this.originalCameraState.target,
@@ -359,8 +360,8 @@ export class CutawayAnimator {
           this.originalCameraState = null;
         },
         reason => {
-          // Interrupted by the user: stay where they are. A new inspect keeps the saved state.
-          if (reason !== 'replaced') this.originalCameraState = null;
+          // Re-entering a room during the return keeps the saved campus camera.
+          if (reason !== 'replaced' || !this.isInspecting) this.originalCameraState = null;
         }
       );
     }
