@@ -45,6 +45,16 @@ test('sample payload cannot supply operational data even through the API', async
   assertDisconnected(data);
 });
 
+test('invalid API data falls back to a valid campus snapshot', async t => {
+  t.mock.method(globalThis, 'fetch', async url =>
+    url === '/api/db' ? Response.json({projects: []}) : Response.json(snapshot));
+  const data = new DataConnector();
+  await data.load();
+  assert.equal(data.getDataStatus().source, 'snapshot');
+  assert.equal(data.getProjects().length, snapshot.projects.length);
+  assertDisconnected(data);
+});
+
 test('a valid live API takes priority and cached metrics stop showing when refresh fails', async t => {
   let available = true;
   const fetch = t.mock.method(globalThis, 'fetch', async url =>

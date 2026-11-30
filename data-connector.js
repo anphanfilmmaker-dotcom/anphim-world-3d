@@ -118,6 +118,7 @@ export class DataConnector {
       return this.cache;
     }
     const failures = [];
+    const errors = [];
     const sources = [
       ['api', '/api/db', raw => this._transformRawDb(raw)],
       ['snapshot', './live_campus_data.json?t=' + Date.now(), raw => raw]
@@ -134,16 +135,16 @@ export class DataConnector {
       }
       const check = validateCampusData(data);
       if (!check.ok) {
-        // Wrong-shaped data never reaches the panels: the last good data stays, flagged.
-        this._setProblem({state: 'invalid', detail: `${source}: ${check.errors.length} lỗi cấu trúc`, errors: check.errors});
-        return this.cache || this._getDefaults();
+        failures.push(`${source}: ${check.errors.length} lỗi cấu trúc`);
+        errors.push(...check.errors);
+        continue;
       }
       const note = check.warnings.join('\n');
       if (note && note !== this._warned) console.debug(`[DataConnector] ${check.warnings.length} ghi chú về dữ liệu (không chặn):\n` + note);
       this._warned = note;
       return this._store(data, source);
     }
-    this._setProblem({state: 'failed', detail: failures.join(' · '), errors: []});
+    this._setProblem({state: errors.length ? 'invalid' : 'failed', detail: failures.join(' · '), errors});
     return this.cache || this._getDefaults();
   }
 
