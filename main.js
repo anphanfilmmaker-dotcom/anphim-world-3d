@@ -27,7 +27,7 @@ import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v14';
 import {CockpitHUD} from './cockpit-hud.js';
 import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
-import {BuildingPanels} from './building-panels.js?rev=panels_v6';
+import {BuildingPanels} from './building-panels.js?rev=panels_v7';
 import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js';
 import {createWorldBackdrop} from './world-landscape.js';
