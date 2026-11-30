@@ -429,6 +429,25 @@ for (const [number, index] of [[2, 1], [3, 1], [6, 1], [8, 1], [10, 1], [15, 2],
 }
 notes.push('project cutaways: one solid roof surface below the cut on eight reported buildings');
 
+for (const [id, floor] of [['proj_11', 2], ['proj_14', 2], ['proj_18', 3]]) {
+  const host = projectHosts.get(`bld:project:${id}`);
+  const section = sectionOf(host);
+  const terrace = section.floors[2].y, level = section.floors[floor].y;
+  const shell = buildShell(host, 1);
+  shell.group.updateMatrixWorld(true);
+  shell.planes.stub.constant = level;
+  const point = host.localToWorld(new T.Vector3(2.6, 0, -1.1));
+  point.y = level + 0.1;
+  const ray = new T.Raycaster(point, new T.Vector3(0,-1,0));
+  ray.layers.set(1);
+  const [roof] = ray.intersectObject(shell.group);
+  check(roof?.face.normal.y > 0 && roof.point.y < terrace - 1e-4 && roof.point.y > terrace - 0.05 &&
+    roof.object.material.shadowSide === T.BackSide,
+    `${id} floor ${floor + 1}: terrace top must be below the upper tier and cast shadows from its back faces`);
+  shell.dispose();
+}
+notes.push('project terraces: stable exposed roof tops below the upper tier');
+
 const arrivalSurfaces = hq.getObjectByName('hq-smooth-road-and-curbs').children;
 const stairLawns = hq.getObjectByName('hq-stair-lawns').children;
 const circulationSamples = paths.flatMap(p => p.curve.getSpacedPoints(Math.ceil(p.curve.getLength() / .2))

@@ -30,7 +30,7 @@ import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
 import {BuildingPanels} from './building-panels.js?rev=panels_v7';
 import {createStateVisuals} from './state-visuals.js';
-import {createClientDistricts} from './client-districts.js?rev=3';
+import {createClientDistricts} from './client-districts.js?rev=4';
 import {createWorldBackdrop} from './world-landscape.js';
 import {districtPlan, districtGroundPads} from './district-layout.js';
 import {createCampusCirculation} from './circulation.js';
