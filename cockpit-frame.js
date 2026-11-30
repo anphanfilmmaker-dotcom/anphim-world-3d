@@ -403,6 +403,7 @@ export class CockpitFrame {
     const settingsObserver = new ResizeObserver(() => this.layoutSettings());
     settingsObserver.observe(this.slot.controls);
     settingsObserver.observe(this.slot.place);
+    settingsObserver.observe(this.slot.jump);
     const details = document.getElementById('main-aside-panel');
     if (details) new MutationObserver(() => this.layoutTools()).observe(details, {attributes: true, attributeFilter: ['style']});
     addEventListener('resize', () => { this.layoutTools(); this.fitPanes(); });
@@ -472,7 +473,11 @@ export class CockpitFrame {
     const menu = popup.parentElement;
     if (!menu.classList.contains('cf-open')) return;
     const gap = 12;
-    const limit = this.slot.place.getBoundingClientRect().top - gap;
+    const {left, right} = popup.getBoundingClientRect();
+    const shortcuts = this.slot.jump.getBoundingClientRect();
+    const placeTop = this.slot.place.getBoundingClientRect().top;
+    const overlapsShortcuts = shortcuts.left < right && shortcuts.right > left;
+    const limit = (overlapsShortcuts ? Math.min(placeTop, shortcuts.top) : placeTop) - gap;
     popup.style.maxHeight = Math.max(0, limit - gap) + 'px';
     const anchorTop = menu.getBoundingClientRect().top;
     const top = Math.max(gap, Math.min(anchorTop, limit - popup.offsetHeight));
