@@ -27,6 +27,9 @@ const {analyseRoadNetwork} = await import('./road-markings.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 const {approachGeometry} = await import('./district-approach.js');
 const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
+const {approvedFloorsFor} = await import('./approved-floor-plans.js');
+const {floorFromRings, insideFloor} = await import('./floor-geometry.js');
+const {buildInterior} = await import('./interior-builder.js');
 
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
 const base = process.argv[2] || 'origin/main';
@@ -318,6 +321,48 @@ notes.push(`districts: ${frames.filter(f => f.frame.road.curved).length} of ${fr
 notes.push(`roads: ${roads.length} access roads dry and outside the districts, ${roads.reduce((n, r) => n + (r.bridges || []).length, 0)} bridges (${bridgeLength.toFixed(0)} m)`);
 
 const hq = await createHQGardens(new T.Scene(), terrain, {paths}, L, {});
+const hqFloors = approvedFloorsFor('bld:facility:hq');
+const overlaps = ([ax0,az0,ax1,az1], [bx0,bz0,bx1,bz1]) =>
+  ax0 < bx1 && ax1 > bx0 && az0 < bz1 && az1 > bz0;
+for (const [i, layout] of hqFloors.entries()) {
+  const label = `HQ floor ${i+1}`;
+  const lift = layout.lift;
+  check(!layout.stair && lift?.wall && lift.x === hqFloors[0].lift.x && lift.wall[3] === hqFloors[0].lift.wall[3],
+    `${label}: lift must use the aligned core instead of stairs`);
+  if (!lift?.wall) continue;
+  const [x0,z0,x1,z1] = lift.wall, approach = [lift.x-1,z1,lift.x+1,z1+1.5];
+  const fits = ([left,back,right,front]) =>
+    [left,right].every(x => [back,front].every(z => insideFloor([x,z],layout.outline)));
+  check(fits([x0,z0,x1,z1]) && fits(approach) &&
+    layout.fixtures.every(([, , ...fixture]) => !overlaps(fixture,lift.wall) && !overlaps(fixture,approach)),
+    `${label}: lift and landing must fit the floor and clear all fixtures`);
+  const interior = buildInterior({type:'hq'}, {layout, nextLayout:hqFloors[i+1], hx:0, hz:0});
+  const elevator = interior.getObjectByName('elevator-door');
+  check(elevator && Math.abs(elevator.position.z-z1) < 1e-6 &&
+    elevator.children.some(mesh => mesh.material.emissiveIntensity > 1 && mesh.material.emissive.getHex()),
+    `${label}: render a flush elevator door with an illuminated indicator`);
+  const owner = layout.fixtures.find(([kind]) => kind === 'ownerDesk');
+  if (owner) {
+    const [, , left,back,right,front] = owner;
+    const desk = interior.children.find(o => Math.abs(o.position.x-(left+right)/2) < 1e-6 &&
+      Math.abs(o.position.z-(back+front)/2) < 1e-6);
+    const [wallLeft,,wallRight,wallFront] = layout.deskWall ?? [];
+    check(desk && Math.cos(desk.rotation.y) < -0.99 && wallLeft < left && wallRight > right &&
+      back-wallFront > 1.25 && left-lift.wall[2] > 1 &&
+      desk.children.some(o => o.isPointLight && o.userData.nightIntensity > 0),
+      `${label}: executive desk must face the front with a solid backing wall and blue room lighting`);
+  }
+  if (i === 0) continue;
+  const floor = new T.Mesh(floorFromRings(layout.outline));
+  const hasFloor = [1.43,1.71,2.01].every(x => [1.09,1.32,1.56].every(z => {
+    const ray = new T.Raycaster(new T.Vector3(x,1,z),new T.Vector3(0,-1,0));
+    return ray.intersectObject(floor).some(hit => Math.abs(hit.point.y) < 1e-6);
+  }));
+  check(hasFloor, `${label}: parquet must cover the old cutout at floor height`);
+  floor.geometry.dispose();
+  floor.material.dispose();
+}
+notes.push('HQ interiors: aligned elevator landings clear of furniture; upper parquet covers the old cutout');
 const arrivalSurfaces = hq.getObjectByName('hq-smooth-road-and-curbs').children;
 const stairLawns = hq.getObjectByName('hq-stair-lawns').children;
 const circulationSamples = paths.flatMap(p => p.curve.getSpacedPoints(Math.ceil(p.curve.getLength() / .2))
