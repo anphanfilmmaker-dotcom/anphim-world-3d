@@ -83,6 +83,11 @@ for (const f of frames) {
     if (ringBox) check(x < ringBox[0] || x > ringBox[2] || z < ringBox[1] || z > ringBox[3], `${slot.label} overlaps the campus ring road at (${x.toFixed(0)}, ${z.toFixed(0)})`);
   }
   const lots = slotLots(slot, tpl), road = frame.road, clear = tpl.roadWidth / 2 + tpl.sidewalkWidth;
+  const rows = [...new Set(lots.map(l => l.s))];
+  if (slot.road?.rowGaps) {
+    check(rows.length === slot.road.rowGaps.length + 1, `${slot.label}: authored lot rows lost`);
+    check(slot.road.rowGaps.every((gap, i) => rows[i + 1] - rows[i] >= gap - 1e-6), `${slot.label}: an open space between lot groups was lost`);
+  }
   // Lot 1 is nearest the gate and the numbers run on along the road; no lot touches another or the district's own road.
   check(lots.every((l, i) => !i || l.s >= lots[i - 1].s), `${slot.label}: lot numbers do not run along the road from the gate`);
   check(lots[0].s <= tpl.firstLotAt + tpl.lotPitch / 2 + 1e-6, `${slot.label}: lot 1 is not the first lot from the gate`);
@@ -129,7 +134,7 @@ for (const f of frames) {
 notes.push(`land: ${lotCount} lots on their pads (largest step ${worstStep.toFixed(2)} m), dry, nearest access road ${nearestRoad.toFixed(1)} m from a lot`);
 
 // Landmarks: every district in use has one, each stands on dry land clear of every lot and road, and the boats lie on the sea.
-const REACH = {'summit-lodge': 9, 'hill-sign': 1.5, lookout: 6, 'lagoon-club': 10, beach: 12, 'flower-hill': 14.5, 'rock-arch': 8};
+const REACH = {'alpine-lodge': 9, 'hill-sign': 1.5, lookout: 6, 'lagoon-club': 10, beach: 12, 'flower-hill': 14.5, 'rock-arch': 8};
 const lotGap = (x, z) => {
   let best = Infinity;
   for (const {slot, frame} of frames) {
@@ -149,8 +154,15 @@ for (const {slot, frame} of frames) {
     markCount++;
     if (mark.kind === 'park') { check(frame.road.joins, `${slot.label}: a park needs a road that comes back on itself`); continue; }
     check(mark.kind in REACH, `${slot.label}: unknown landmark kind ${mark.kind}`);
-    const reach = REACH[mark.kind] || 0, spots = [...(mark.at ? [mark.at] : []), ...(mark.path || []), ...(mark.cable ? [mark.cable] : [])];
+    const reach = REACH[mark.kind] || 0, spots = [...(mark.at ? [mark.at] : []), ...(mark.path || [])];
     check(spots.length > 0, `${slot.label}: landmark ${mark.kind} has no place`);
+    if (mark.kind === 'alpine-lodge') {
+      const [x, z] = mark.at;
+      for (const dx of [-8.8, 0, 8.8]) for (const dz of [-4.6, 0, 4.6]) {
+        check(Math.abs(terrain.height(x + dx, z + dz) - mark.benchY) < 0.15, `${slot.label}: lodge footing has no level shelf at (${x + dx}, ${z + dz})`);
+      }
+      check(Math.abs(mark.benchY - frame.y) <= 2, `${slot.label}: lodge is not on the lower valley shelf`);
+    }
     for (const [x, z] of spots) {
       // A footpath to a landmark is 2 m wide and starts at the district's road or on its walking loop, 1.5 m behind the lots.
       const footpath = !!mark.at && !!mark.path?.some(p => p[0] === x && p[1] === z);

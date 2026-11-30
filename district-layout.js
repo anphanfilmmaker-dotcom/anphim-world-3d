@@ -67,7 +67,7 @@ function buildRoad(slot) {
     }
     return best;
   };
-  const curved = !!slot.road?.points;
+  const curved = ctl.length > 2;
   /** Rotation about the vertical that turns the u axis along the road at s. */
   const heading = s => { const [, , tu, tv] = at(s); return Math.atan2(-tv, tu); };
   /** False when the place o metres beside the road at s is as near to another stretch of the road (the inside of a tight bend). */
@@ -147,12 +147,12 @@ const lotCache = new WeakMap();
 /**
  * Every lot of a slot, lot 1 nearest the gate: {n, id, s, u, v, side, tu, tv}; (u, v) is the lot centre and
  * (tu, tv) the direction of the road beside it. Lots stand in rows along the road, one on each side (or all on
- * `road.lotSide`); on a bend the next row moves on until its lots are clear of the ones before and of the road.
+ * `road.lotSide`). `road.rowGaps` keeps space between groups; bends can push the next row farther along.
  */
 export function slotLots(slot, template) {
   if (lotCache.has(slot)) return lotCache.get(slot);
   const lots = [], [lotW, lotD] = template.lotSize, road = slotFrame(slot, template).road;
-  const off = template.lotSetback + lotD / 2, keep = template.roadWidth / 2 + template.sidewalkWidth + 0.2;
+  const keep = template.roadWidth / 2 + template.sidewalkWidth + 0.2;
   const corners = l => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [l.u + a * l.tu * lotW / 2 - b * l.tv * lotD / 2, l.v + a * l.tv * lotW / 2 + b * l.tu * lotD / 2]);
   // Two lots are clear when a line along a side of either keeps them as far apart as two lots on a straight road.
   const spare = template.lotPitch - lotW - 1e-6;
@@ -160,7 +160,10 @@ export function slotLots(slot, template) {
     const d = r[(i + 1) % 4], nu = d[1] - c[1], nv = c[0] - d[0], l = Math.hypot(nu, nv), other = r === p ? q : p;
     return other.every(e => ((e[0] - c[0]) * nu + (e[1] - c[1]) * nv) / l >= spare);
   }));
-  const place = (s, side) => { const [u, v, tu, tv] = road.at(s); return {s, side, tu, tv, u: u - tv * side * off, v: v + tu * side * off}; };
+  const place = (s, side) => {
+    const [u, v, tu, tv] = road.at(s), setback = template.lotSetback + (slot.road?.lotOffsets?.[side] ?? 0), o = side * (setback + lotD / 2);
+    return {s, side, tu, tv, setback, u: u - tv * o, v: v + tu * o};
+  };
   const fits = l => {
     const c = corners(l);
     if (road.curved) {
@@ -174,21 +177,20 @@ export function slotLots(slot, template) {
   };
   const sides = road.lotSide ? [road.lotSide] : [-1, 1], last = road.len - (road.joins ? 0 : lotW / 2);
   let s = template.firstLotAt + template.lotPitch / 2;
-  for (let n = 1; n <= slot.lots;) {
+  for (let n = 1, i = 0; n <= slot.lots; i++) {
     let row = sides.map(side => place(s, side));
-    // Along a curved road each row stands as soon after the last as it fits: closer on the outside of a bend,
-    // further on where the lots of the inside would touch. A row that fits nowhere stays one pitch on.
+    // Keep the authored minimum gaps; the unplanned lots of a future district use the tightest valid pitch.
     if (road.curved && lots.length) {
-      const from = s - template.lotPitch / 2;
+      const from = slot.road.rowGaps ? s : s - template.lotPitch / 2;
       for (let d = from; d <= last; d += 0.5) { row = sides.map(side => place(d, side)); if (row.every(fits)) { s = d; break; } }
-      if (s < from + 1e-9 && !row.every(fits)) row = sides.map(side => place(s, side));
+      if (!row.every(fits)) row = sides.map(side => place(s, side));
     }
     for (const l of row) {
       if (n > slot.lots) break;
       l.c = corners(l);
       lots.push({...l, n, id: 'lot:' + slot.label + ':' + String(n++).padStart(2, '0')});
     }
-    s += template.lotPitch;
+    s += slot.road?.rowGaps?.[i] ?? template.lotPitch;
   }
   lotCache.set(slot, lots);
   return lots;

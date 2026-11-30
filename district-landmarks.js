@@ -9,7 +9,7 @@ import * as T from 'three';
 import {SEA_LEVEL} from './world-landscape.js';
 
 /** How far around `at` a landmark keeps the wild trees away. */
-export const LANDMARK_REACH = {'summit-lodge': 13, 'hill-sign': 5, lookout: 7, 'lagoon-club': 15, beach: 20, 'flower-hill': 17, 'rock-arch': 11};
+export const LANDMARK_REACH = {'alpine-lodge': 13, 'hill-sign': 5, lookout: 7, 'lagoon-club': 15, beach: 20, 'flower-hill': 17, 'rock-arch': 11};
 
 /** The ground a landmark keeps free of trees: [x, z, radius] round it and, every 2 m, along its path. */
 export function landmarkClearings(mark) {
@@ -123,11 +123,18 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
     return mesh;
   }
 
+  function approach(group, mark, material, lift) {
+    if (!(mark.path?.length > 1)) return group;
+    const holder = new T.Group(), path = ribbon(mark.path, 2, material, lift);
+    path.userData.studioPassThrough = true;
+    holder.add(group, path);
+    return holder;
+  }
+
   const KINDS = {
-    /** A lodge on a stone footing that caps the summit, and a cable car up to it from `cable` [x, z]. */
-    'summit-lodge'(mark, {accent}) {
-      const s = site(mark), {b} = s, floor = 0.25;
-      b.solid(M.rock, new T.CylinderGeometry(0.72, 1, 15, 4, 1).rotateY(Math.PI / 4).scale(17.3, 1, 9), 0, floor - 7.5, 0);
+    'alpine-lodge'(mark, {accent}) {
+      const s = site(mark), {b} = s, floor = 0.12;
+      b.box(M.rock, 17.6, 0.45, 9.2, 0, floor - 0.4, 0);
       b.box(M.curb, 17.6, 0.3, 9.2, 0, floor, 0);
       const y0 = floor + 0.3;
       b.box(M.rock, 13, 1.1, 6.4, 0.6, y0, 0);
@@ -145,27 +152,9 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
       b.box(M.pole, 0.1, 5, 0.1, 8.2, floor + 0.3, 3.6);
       b.box(accent, 1.6, 0.9, 0.05, 9.05, floor + 4.3, 3.6);
       for (const [x, z] of [[-8.2, -4], [8.2, -4], [-8.2, 4], [8.2, 4]]) s.lamp(x, z, 2.6, floor + 0.3);
-      if (mark.cable) {
-        // The cable car: a hut at the foot, one span up the face, the upper stop on the footing.
-        const [cx, cz] = s.local(...mark.cable), base = s.gy(cx, cz), top = [-8.4, floor + 3.6, 0], foot = [cx, base + 4.4, cz];
-        const turn = Math.atan2(-(top[2] - cz), top[0] - cx);
-        b.box(wood, 4.4, 3, 3.6, cx, base, cz, turn);
-        gable(b, M.snow, 5, 4.4, 1.4, cx, base + 3, cz, turn);
-        b.box(M.pole, 0.3, 4.6, 0.3, cx, base, cz);
-        for (const z of [-0.5, 0.5]) {
-          b.box(M.pole, 0.24, 3.4, 0.24, top[0], floor + 0.3, z * 2.4);
-          beam(b, M.pole, [foot[0], foot[1], foot[2] + z], [top[0], top[1], top[2] + z], 0.07);
-        }
-        b.box(M.pole, 0.24, 0.24, 3.2, top[0], floor + 3.6, 0);
-        for (const [t, z] of [[0.36, -0.5], [0.72, 0.5]]) {
-          const p = foot.map((v, i) => v + (top[i] - v) * t);
-          b.box(M.pole, 0.08, 1.1, 0.08, p[0], p[1] - 1.1, p[2] + z);
-          b.box(accent, 2, 1.7, 1.5, p[0], p[1] - 2.8, p[2] + z, turn);
-          b.box(M.glass, 2.04, 0.7, 1.54, p[0], p[1] - 2, p[2] + z, turn);
-        }
-        s.lamp(cx + 2.8, cz + 2.4, 3.4);
-      }
-      return s.finish();
+      const g = approach(s.finish(), mark, M.walk, 0.19);
+      g.traverse(o => { if (o.isMesh) o.userData.studioPassThrough = true; });
+      return g;
     },
 
     /** The client's name in tall white letters along `path`, read from the side `faces` points to. */
@@ -293,7 +282,7 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
       for (const [x, z] of [[-9, -4], [9, -4], [-9, 8], [9, 8]]) s.lamp(x, z, 3.2, 0.28);
       s.lamp(-2.9, 24.1, 2.4, top);
       plantTrees(s.g, 'palm', land.canopy, [[-11.2, -1.5], [11.4, 1], [-10.6, 4.6]].map(([u, v], i) => ({u, v, r: 0.2 + i * 0.3, s: 1 + i * 0.08})));
-      return s.finish();
+      return approach(s.finish(), mark, deck, 0.19);
     },
 
     /** Sand, sunshades, huts, a lifeguard tower and a jetty; the sea is on +z. */
@@ -431,7 +420,7 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
    * its length, a fountain in the middle, a pavilion at the far end, benches, lamps and flower beds.
    * Returns where trees may stand.
    */
-  function park(road, b, flatB, {accent, rand}) {
+  function park(road, b, flatB, {accent, rand, entry}) {
     const lamps = [], rows = new Map();
     for (const [u, v] of road.inside(1, 3.4)) {
       const k = Math.round(u), e = rows.get(k) || [Infinity, -Infinity];
@@ -441,9 +430,18 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
     const axis = [...rows].sort((p, q) => p[0] - q[0]).filter(([, [lo, hi]]) => hi - lo >= 5).map(([u, [lo, hi]]) => ({u, v: (lo + hi) / 2, w: (hi - lo) / 2}));
     if (axis.length < 12) return {lamps, keep: () => true};
     const from = axis[0], to = axis[axis.length - 1], mid = axis[axis.length >> 1], end = axis[axis.length - 4];
-    for (let i = 1; i < axis.length; i++) {
-      const p = axis[i - 1], q = axis[i];
+    const walk = (p, q) => {
       flatB.raw.box(M.walk, Math.hypot(q.u - p.u, q.v - p.v) + 0.1, 0.02, 2, (p.u + q.u) / 2, 0.05, (p.v + q.v) / 2, Math.atan2(-(q.v - p.v), q.u - p.u));
+    };
+    for (let i = 1; i < axis.length; i++) walk(axis[i - 1], axis[i]);
+    let entryGap = () => Infinity;
+    if (entry) {
+      const [u, v] = entry, join = axis.reduce((a, p) => Math.hypot(p.u - u, p.v - v) < Math.hypot(a.u - u, a.v - v) ? p : a);
+      walk(join, {u, v});
+      entryGap = (x, z) => {
+        const du = join.u - u, dv = join.v - v, t = T.MathUtils.clamp(((x - u) * du + (z - v) * dv) / (du * du + dv * dv || 1), 0, 1);
+        return Math.hypot(x - u - t * du, z - v - t * dv);
+      };
     }
     const plaza = Math.min(4.4, mid.w - 0.6);
     flatB.raw.disc(M.plaza, plaza, mid.u, 0.085, mid.v);
@@ -475,7 +473,7 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
     /** True where a tree at (u, v) is off the promenade, the fountain, the pavilion and the beds. */
     const keep = (u, v) => {
       const p = axis.reduce((best, q) => Math.abs(q.u - u) < Math.abs(best.u - u) ? q : best, axis[0]);
-      return Math.abs(v - p.v) >= 2.5 && Math.hypot(u - mid.u, v - mid.v) > plaza + 1.3 && Math.hypot(u - end.u, v - end.v) > 4.6 && spots.every(([bu, bv, r]) => Math.hypot(u - bu, v - bv) > r);
+      return Math.abs(v - p.v) >= 2.5 && entryGap(u, v) > 1.6 && Math.hypot(u - mid.u, v - mid.v) > plaza + 1.3 && Math.hypot(u - end.u, v - end.v) > 4.6 && spots.every(([bu, bv, r]) => Math.hypot(u - bu, v - bv) > r);
     };
     return {lamps, keep};
   }
