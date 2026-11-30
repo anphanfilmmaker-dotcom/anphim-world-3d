@@ -400,6 +400,9 @@ export class CockpitFrame {
       if (!e.target.closest?.('.cf-pop-search') && this.query) { input.value = this.query = ''; this.renderResults(); }
     });
     new ResizeObserver(() => document.body.style.setProperty('--cf-bh', this.slot.jump.offsetHeight + 'px')).observe(this.slot.jump);
+    const settingsObserver = new ResizeObserver(() => this.layoutSettings());
+    settingsObserver.observe(this.slot.controls);
+    settingsObserver.observe(this.slot.place);
     const details = document.getElementById('main-aside-panel');
     if (details) new MutationObserver(() => this.layoutTools()).observe(details, {attributes: true, attributeFilter: ['style']});
     addEventListener('resize', () => { this.layoutTools(); this.fitPanes(); });
@@ -454,12 +457,26 @@ export class CockpitFrame {
     const detailsWidth = tools && details ? details.offsetWidth : 0;
     document.body.style.setProperty('--cf-aside', (detailsWidth ? detailsWidth + 10 : 0) + 'px');
     this.root.classList.toggle('cf-details', detailsWidth > 0);
-    if (!tools) return;
-    const nav = document.getElementById('clean-top-nav');
-    const dock = document.getElementById('game-shader-dock');
-    const dockTop = 80 + (nav?.offsetHeight || 0) + 6;
-    document.body.style.setProperty('--cf-dock-top', dockTop + 'px');
-    document.body.style.setProperty('--cf-tools-top', dockTop + (dock ? dock.offsetHeight + 8 : 0) + 'px');
+    if (tools) {
+      const nav = document.getElementById('clean-top-nav');
+      const dock = document.getElementById('game-shader-dock');
+      const dockTop = 80 + (nav?.offsetHeight || 0) + 6;
+      document.body.style.setProperty('--cf-dock-top', dockTop + 'px');
+      document.body.style.setProperty('--cf-tools-top', dockTop + (dock ? dock.offsetHeight + 8 : 0) + 'px');
+    }
+    this.layoutSettings();
+  }
+
+  layoutSettings() {
+    const popup = this.slot.controls;
+    const menu = popup.parentElement;
+    if (!menu.classList.contains('cf-open')) return;
+    const gap = 12;
+    const limit = this.slot.place.getBoundingClientRect().top - gap;
+    popup.style.maxHeight = Math.max(0, limit - gap) + 'px';
+    const anchorTop = menu.getBoundingClientRect().top;
+    const top = Math.max(gap, Math.min(anchorTop, limit - popup.offsetHeight));
+    popup.style.top = (top - anchorTop) + 'px';
   }
 
   /** When the window is too short for both right panels, only the one opened last stays. */
@@ -777,6 +794,7 @@ export class CockpitFrame {
       this.closeMenus();
       menu.classList.toggle('cf-open', !open);
       if (!open && menu.dataset.menu === 'search') menu.querySelector('[data-search]').focus();
+      if (!open && menu.dataset.menu === 'settings') this.layoutSettings();
     }
   }
 }
