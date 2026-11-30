@@ -216,7 +216,7 @@ export class CutawayAnimator {
         new T.Quaternion().setFromAxisAngle(WORLD_UP, section.rot), new T.Vector3(1, 1, 1));
       const y0 = prev != null ? section.floors[prev].y + 0.05 : level;
       this.shell.setHoles(holes.map(([x0, x1, z0, z1]) => ({matrix: frame, x0: x0 + 0.02, x1: x1 - 0.02, z0: z0 + 0.02, z1: z1 - 0.02, y0, y1: level + 0.065})));
-      const ground = buildFloor(holedFloor(plan.geometry, holes), view.type, !!plan.layout);
+      const ground = buildFloor(holedFloor(plan.geometry, holes, section.approved?.[floor]?.bridges), view.type, !!plan.layout);
       ground.position.y = level + 0.07;   // above the shell's own slab, which can stand a few cm over the storey level
       house.add(ground);
       house.userData.daylight = addWindowDaylight(ground, this.shell.windows, section, floor, this.sunLight);
