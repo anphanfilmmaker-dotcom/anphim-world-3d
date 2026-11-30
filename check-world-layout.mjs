@@ -328,8 +328,8 @@ const overlaps = ([ax0,az0,ax1,az1], [bx0,bz0,bx1,bz1]) =>
 for (const [i, layout] of hqFloors.entries()) {
   const label = `HQ floor ${i+1}`;
   const lift = layout.lift;
-  check(!layout.stair && lift?.core && lift.x === hqFloors[0].lift?.x && lift.core[3] === hqFloors[0].lift?.core?.[3],
-    `${label}: lift must use the aligned core instead of stairs`);
+  check(!layout.stair && lift?.core && lift.x === hqFloors[0].lift?.x && (lift.core[3] - lift.core[1]) <= 0.45,
+    `${label}: lift must use the aligned wall-flush core instead of stairs`);
   if (!lift?.core) continue;
   const [x0,z0,x1,z1] = lift.core, approach = [lift.x-0.84,z1,lift.x+0.84,z1+1.5];
   const fits = ([left,back,right,front]) =>
