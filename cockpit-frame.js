@@ -245,8 +245,10 @@ button.cf-note:hover{background:var(--cf-bg2)}
 .cf-next b{color:var(--cf-mute);font-weight:700}
 .cf-actions{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
 .cf-actions .cf-btn{height:30px;border-radius:10px;background:rgba(255,255,255,.08);border:1px solid var(--cf-line);font-size:11.5px}
+.cf-actions .cf-btn[aria-disabled=true]{height:auto;min-height:30px;padding:5px 11px;white-space:normal;flex-wrap:wrap;row-gap:3px;line-height:1.25}
+.cf-unlinked{padding:1px 6px;border-radius:6px;border:1px solid var(--cf-line);font-size:9.5px;font-weight:800;color:var(--cf-mute);white-space:nowrap}
 .cf-actions .cf-primary{background:var(--cf-accent);color:#1b2428;border-color:transparent}
-.cf-actions .cf-primary:hover:not(:disabled){background:#ffa53c}
+.cf-actions .cf-primary:hover:not(:disabled):not([aria-disabled=true]){background:#ffa53c}
 .cf-agent{padding:6px 0;border-top:1px solid rgba(255,255,255,.06)}
 .cf-agent:first-child{border-top:0;padding-top:0}
 .cf-agent b{font-size:12.5px;font-weight:800}
@@ -551,7 +553,7 @@ export class CockpitFrame {
     const page = this.data.getWorkspacePage('overview');
     this.slot.dashboard.innerHTML = page?.url
       ? `<a class="cf-ib" href="${esc(page.url)}" target="_blank" rel="noopener" title="Mở dashboard" aria-label="Mở dashboard">${icon('chart', 20)}</a>`
-      : `<span class="cf-ib" aria-disabled="true" title="Mở dashboard: chưa có địa chỉ AN PHIM Workspace (workspace.baseUrl trong dữ liệu)">${icon('chart', 20)}</span>`;
+      : `<span class="cf-ib" aria-disabled="true" title="Mở dashboard · Chưa kết nối">${icon('chart', 20)}</span>`;
     this.slot.missions.parentElement.classList.toggle('cf-open', this.missionsOpen);
     this.slot.missions.parentElement.inert = !this.missionsOpen;
   }
@@ -575,10 +577,11 @@ export class CockpitFrame {
       <div class="cf-row-btn" data-tone="${s.tone}" title="${esc(s.title || s.chip.title)}"><i class="cf-dot"></i>${esc(s.label)}<em>${esc(s.when)}</em></div>`;
   }
 
-  /** Link to a Workspace dashboard page; greyed out until workspace.baseUrl is set in the data. */
-  link(page, text, cls) {
+  /** Link to a Workspace dashboard page; greyed out and marked "Chưa kết nối" until a real workspace.baseUrl is set. */
+  link(page, text, cls, disabledTitle = 'Chưa kết nối AN PHIM Workspace') {
     if (page?.url) return `<a class="${cls}" href="${esc(page.url)}" target="_blank" rel="noopener" title="${esc(text)}"><span class="cf-lbl">${esc(text)}</span> ${icon('external', 13)}</a>`;
-    return `<span class="${cls}" aria-disabled="true" title="Chưa có địa chỉ AN PHIM Workspace (workspace.baseUrl trong dữ liệu)"><span class="cf-lbl">${esc(text)}</span> ${icon('external', 13)}</span>`;
+    const disabledCls = String(cls || '').replace(/\bcf-primary\b/g, '').trim();
+    return `<span class="${disabledCls}" aria-disabled="true" title="${esc(disabledTitle)}"><span class="cf-lbl">${esc(text)}</span><span class="cf-unlinked">Chưa kết nối</span></span>`;
   }
 
   renderMissions() {

@@ -44,7 +44,7 @@ Bấm vào chip để thử nạp lại ngay. Dòng "DB: …" trong Cài đặt 
 
 1. Viết phần đổi tên bảng/cột của Supabase sang các trường dưới đây trong `_transformRawDb` (`data-connector.js`), hoặc trong script xuất `live_campus_data.json`. Đây là chỗ duy nhất biết tên cột của database.
 2. Chạy `npm run check:data -- file-xuat.json` cho tới khi đạt.
-3. Bỏ `sample: true`, điền `workspace.baseUrl` thật và `driveUrl` thật của từng dự án (bản mẫu đang dùng địa chỉ `https://example.com/…-mau`).
+3. Bỏ `sample: true`, điền `workspace.baseUrl` thật và `driveUrl` thật của từng dự án (bản mẫu để trống để nút ở trạng thái "Chưa kết nối").
 
 ## 17 key gốc
 

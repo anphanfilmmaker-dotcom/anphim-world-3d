@@ -283,6 +283,11 @@ export class BuildingPanels {
     return page ? this.frame.link(page, text, 'cf-btn' + (primary ? ' cf-primary' : '')) : '';
   }
 
+  extLink(url, text, primary, disabledTitle) {
+    const live = this.data.liveUrl(url);
+    return this.frame.link({url: live}, text, 'cf-btn' + (primary ? ' cf-primary' : ''), disabledTitle);
+  }
+
   actions(...buttons) {
     return `<div class="cf-actions">${buttons.join('')}</div>`;
   }
@@ -359,7 +364,7 @@ export class BuildingPanels {
       <div class="bp-subtitle">${tab === 'expenses' ? 'Tổng chi lọc' : 'Tổng thu lọc'}: <b>${esc(this.frame.money(total))}</b></div>
       ${rows.map(e => `<div class="bp-rowbtn" data-focus="entry:${esc(e.id)}"><span class="cf-row"><b class="cf-fill">${esc(e.description)}</b><span class="bp-amt" data-tone="${tab === 'expenses' ? 'out' : 'in'}">${esc(this.frame.money(e.amountFormatted))}</span></span>
         <small>${esc([e.date, e.category, e.method, this.data.getProject(e.projectId)?.name].filter(Boolean).join(' · '))}</small></div>`).join('') || '<div class="cf-empty">Không có khoản nào khớp bộ lọc.</div>'}
-      ${this.sec('Theo dõi dòng tiền', 'Ngày · Tháng · Năm')}<div class="bp-subtitle">Xem biểu đồ thu chi bên dashboard.</div>
+      ${this.sec('Theo dõi dòng tiền', 'Ngày · Tháng · Năm')}<div class="bp-subtitle">${v.page?.url ? 'Xem biểu đồ thu chi bên dashboard.' : 'Chưa kết nối dashboard Tài chính.'}</div>
       ${this.actions(this.open(v.page, 'Mở Tài chính bên dashboard', true))}`;
     return [left, right];
   }
@@ -382,7 +387,7 @@ export class BuildingPanels {
         `<div class="bp-box" data-tone="${sel.missing.length ? 'warn' : ''}">${sel.missing.length ? 'Thiếu: ' + esc(sel.missing.join(', ')) : sel.complete ? 'Đầy đủ giấy tờ' : sel.known ? `Có ${sel.have}/${b.papers.length} giấy tờ, phần còn lại chưa có dữ liệu` : 'Chưa có dữ liệu giấy tờ của dự án này'}</div>
         <div class="bp-box" style="margin-top:6px">${sel.project.note ? this.frame.text(sel.project.note) : '<span class="bp-none">Chưa có ghi chú</span>'}</div>` : '') +
       this.actions(this.open(v.page, 'Mở Giấy tờ bên dashboard', true),
-        sel?.project.driveUrl ? `<a class="cf-btn" href="${esc(sel.project.driveUrl)}" target="_blank" rel="noopener">Mở Drive của dự án ↗</a>` : '<span class="cf-btn" aria-disabled="true" title="Dự án chưa có link Drive trong dữ liệu">Mở Drive của dự án ↗</span>',
+        this.extLink(sel?.project.driveUrl, 'Mở Drive của dự án', false, 'Dự án chưa có link Drive trong dữ liệu'),
         own ? `<button class="cf-btn" data-enter="${esc(own.id)}">→ Đến tòa ${esc(sel.project.name)}</button>` : '');
     return [left, right];
   }
@@ -405,7 +410,7 @@ export class BuildingPanels {
       (ms.length ? `<div class="cf-bar" data-tone="ok" style="margin:0 0 6px"><i style="width:${v.progress}%"></i></div>` : '') +
       ms.map((m, i) => `<div class="bp-ms" data-state="${m.state}" data-focus="milestone:${i}"><i></i><span class="cf-fill">${esc(m.name)}</span><span class="cf-time">${esc(m.date || '')}</span></div>`).join('') +
       this.actions(this.open(v.page, 'Mở dự án bên dashboard', true),
-        p.driveUrl ? `<a class="cf-btn" href="${esc(p.driveUrl)}" target="_blank" rel="noopener">Mở Drive ↗</a>` : '<span class="cf-btn" aria-disabled="true" title="Dự án chưa có link Drive trong dữ liệu">Mở Drive ↗</span>');
+        this.extLink(p.driveUrl, 'Mở Drive', false, 'Dự án chưa có link Drive trong dữ liệu'));
     return [left, right];
   }
 
@@ -510,7 +515,7 @@ export class BuildingPanels {
         <span class="cf-row"><b class="cf-fill">${esc(p.name)}</b><span class="cf-tag" data-tone="${STATUS_TONE[p.status] || 'info'}">${esc(String(p.status || '').toUpperCase())}</span></span>
         <small>${p.hasDrive ? 'Đã có thư mục Drive' : 'Chưa có link Drive'}</small></button>` + (on ? `<div class="bp-box" style="margin:-2px 0 7px">
         ${p.files.map(f => this.kv(f.title, f.status)).join('') || '<span class="bp-none">Chưa có file giấy tờ trong dữ liệu</span>'}
-        ${this.actions(p.hasDrive ? `<a class="cf-btn" href="${esc(p.driveUrl)}" target="_blank" rel="noopener">Mở Drive ↗</a>` : '<span class="cf-btn" aria-disabled="true" title="Dự án chưa có link Drive trong dữ liệu">Mở Drive ↗</span>',
+        ${this.actions(this.extLink(p.driveUrl, 'Mở Drive', false, 'Dự án chưa có link Drive trong dữ liệu'),
           own ? `<button class="cf-btn" data-enter="${esc(own.id)}">→ Đến tòa dự án</button>` : '')}</div>` : '');
     };
     const right = this.sec('Dự án theo khách hàng', `${d.withDrive}/${d.total} có thư mục`, 'projects') +
@@ -555,8 +560,7 @@ export class BuildingPanels {
       this.sec('Phụ trách', null, 'agents') + (v.agents.map(a => this.agent(a)).join('') || '<div class="cf-empty">Chưa có agent nào được gán cho tòa này.</div>');
     const right = this.sec('Phục vụ cho', v.serves.length + ' tòa' + (down ? ' · đang bị ảnh hưởng' : ''), 'serves') +
       (v.serves.map(x => this.jump(x.id, x.label, down ? '<span class="cf-tag" data-tone="alert">BỊ ẢNH HƯỞNG</span>' : '', down ? 'alert' : '', 'serve:' + x.id)).join('') || '<div class="cf-empty">Chưa có tòa nào dựa vào hệ thống này.</div>') +
-      extra + this.actions(s.adminUrl ? `<a class="cf-btn cf-primary" href="${esc(s.adminUrl)}" target="_blank" rel="noopener">Mở trang quản trị ↗</a>` :
-        '<span class="cf-btn" aria-disabled="true" title="Chưa có địa chỉ trang quản trị">Mở trang quản trị ↗</span>');
+      extra + this.actions(this.extLink(s.adminUrl, 'Mở trang quản trị', true, 'Chưa có địa chỉ trang quản trị'));
     return [left, right];
   }
 
