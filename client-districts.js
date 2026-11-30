@@ -118,13 +118,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       g.translate(x, y, z);
       add(material, g);
     };
-    const build = (parent, {shadow = true, studioPassThrough = false} = {}) => {
+    const build = (parent, {shadow = true} = {}) => {
       for (const [material, geos] of byMat) {
         for (const g of geos) for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
         const mesh = new T.Mesh(mergeGeometries(geos, false), material);
         mesh.castShadow = shadow;
         mesh.receiveShadow = true;
-        if (studioPassThrough) mesh.userData.studioPassThrough = true;
         parent.add(mesh);
         geos.forEach(g => g.dispose());
       }
@@ -568,8 +567,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
 
     DRESS[slot.landscape]?.(b, {rand, depth, roadEnd, accent});
 
-    flatB.build(group, {shadow: false, studioPassThrough: true});
-    b.build(group, {studioPassThrough: true});
+    flatB.build(group, {shadow: false});
+    b.build(group);
     if (lampHeads.length) {
       const heads = new T.InstancedMesh(LAMP_HEAD, M.lampHead, lampHeads.length), m = new T.Matrix4();
       lampHeads.forEach(([u, v, turn], i) => heads.setMatrixAt(i, m.makeRotationY(turn).setPosition(u, 4.26, v)));

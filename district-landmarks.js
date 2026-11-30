@@ -152,9 +152,7 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
       b.box(M.pole, 0.1, 5, 0.1, 8.2, floor + 0.3, 3.6);
       b.box(accent, 1.6, 0.9, 0.05, 9.05, floor + 4.3, 3.6);
       for (const [x, z] of [[-8.2, -4], [8.2, -4], [-8.2, 4], [8.2, 4]]) s.lamp(x, z, 2.6, floor + 0.3);
-      const g = approach(s.finish(), mark, M.walk, 0.19);
-      g.traverse(o => { if (o.isMesh) o.userData.studioPassThrough = true; });
-      return g;
+      return approach(s.finish(), mark, M.walk, 0.19);
     },
 
     /** The client's name in tall white letters along `path`, read from the side `faces` points to. */
