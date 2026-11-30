@@ -178,8 +178,13 @@ export function createGamePostProcessing(renderer, scene, camera) {
       transform: translateX(-50%);
       z-index: 40;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
+      justify-content: center;
       gap: 10px;
+      width: max-content;
+      max-width: calc(100% - 28px);
+      white-space: nowrap;
       background: rgba(15, 23, 42, 0.92);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
@@ -212,6 +217,11 @@ export function createGamePostProcessing(renderer, scene, camera) {
         <input type="checkbox" id="chk-shader-grade" style="accent-color:#38bdf8;cursor:pointer;">
         Color+Vignette
       </label>
+      <div id="live-coord-badge" style="display:flex;align-items:center;gap:8px;padding:3px 8px;border:1px solid rgba(56,189,248,0.4);border-radius:10px;font-family:monospace;cursor:pointer;" title="Click để copy tọa độ này vào clipboard">
+        <span style="color:#38bdf8;">📍 Tọa độ:</span>
+        <b id="live-coord-text" style="color:#34d399;">X: 0.00 | Z: 0.00</b>
+        <span id="live-coord-tip" style="font-size:9px;color:#94a3b8;background:#1e293b;padding:2px 5px;border-radius:4px;">Click để Copy</span>
+      </div>
     `;
 
     document.body.appendChild(dock);

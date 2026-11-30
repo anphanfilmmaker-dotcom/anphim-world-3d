@@ -283,8 +283,8 @@ button.cf-note:hover{background:var(--cf-bg2)}
 @media (max-width:640px){.cf-tiles{bottom:calc(var(--cf-pad) + 62px);gap:4px}.cf-tile{width:36px;height:40px;flex:none}}
 }
 
-/* Builder tools (old top nav, shader dock, coordinate badge) only show in "Công cụ" mode. */
-body.cf-frame:not(.cf-tools) #clean-top-nav,body.cf-frame:not(.cf-tools) #game-shader-dock,body.cf-frame:not(.cf-tools) #live-coord-badge{display:none!important}
+/* Builder tools (old top nav and shader dock) only show in "Công cụ" mode. */
+body.cf-frame:not(.cf-tools) #clean-top-nav,body.cf-frame:not(.cf-tools) #game-shader-dock{display:none!important}
 body.cf-frame.cf-tools #clean-top-nav{top:80px!important}
 /* The old Details panel (opened from the builder toolbar) sits below the bars, beside the right column. */
 body.cf-frame #main-aside-panel{top:var(--cf-tools-top,166px);right:14px;z-index:46;max-height:calc(100vh - var(--cf-tools-top,166px) - var(--cf-bh,49px) - 35px)}
