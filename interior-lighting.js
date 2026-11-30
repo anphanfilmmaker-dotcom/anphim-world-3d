@@ -51,6 +51,10 @@ function shellPanesAtFloor({mesh,start,count}, y, top) {
   });
 }
 
+export function windowSpansAtFloor(windows, y, top) {
+  return windows.flatMap(pane => pane.shell ? shellPanesAtFloor(pane,y,top) : [{...pane,...paneBounds(pane)}]);
+}
+
 // The campus models can have solid shells behind their glazing. Project the real panes onto the floor
 // for the cutaway instead of changing the exterior geometry to make the glass physically transmissive.
 export function addWindowDaylight(ground, windows, section, floor, sun) {
@@ -69,7 +73,7 @@ export function addWindowDaylight(ground, windows, section, floor, sun) {
   const sunPlan = new T.Vector2(solar.x,solar.z).normalize();
   const draw = (x,z,first) => ctx[first ? 'moveTo' : 'lineTo']((x-inner.x0)*36,(z-inner.z0)*36);
   let count = 0;
-  const panes = windows.flatMap(pane => pane.shell ? shellPanesAtFloor(pane,y,top) : [{...pane,...paneBounds(pane)}]);
+  const panes = windowSpansAtFloor(windows,y,top);
   for (const {rows,cols,left,right,lo,hi} of panes) {
     local(left); local(right);
     const center = new T.Vector2((left.x+right.x)/2,(left.z+right.z)/2);

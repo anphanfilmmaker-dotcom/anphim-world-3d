@@ -8,7 +8,7 @@
 import * as T from 'three';
 import { FullScreenQuad } from './vendor/postprocessing/Pass.js';
 import { buildFloor, buildInterior, buildLot, fitRoom, FLOOR_Y } from './interior-builder.js?rev=interior_v11';
-import { buildShell, planOf, sectionOf, STUB_H } from './building-section.js?rev=section_v4';
+import { buildShell, planOf, sectionOf, STUB_H } from './building-section.js?rev=section_v5';
 import { addWindowDaylight } from './interior-lighting.js';
 import { approveSection, floorHoles, holedFloor } from './floor-plans.js';
 import { disposeObject } from './dispose-helper.js';
@@ -86,7 +86,6 @@ export class CutawayAnimator {
     this.campusTexture = null; // the campus as last drawn on screen, kept to dissolve from
     this.size = new T.Vector2();
     this.forward = new T.Vector3();
-    this.far = [0, 0];         // which wall along each of the building's axes is the far one: -1 or 1
     this.backdrop = new FullScreenQuad(new T.ShaderMaterial({...BACKDROP_SHADER, uniforms: T.UniformsUtils.clone(BACKDROP_SHADER.uniforms), depthTest: false, depthWrite: false, toneMapped: false}));
   }
 
@@ -426,22 +425,11 @@ export class CutawayAnimator {
       const k = 1 - Math.exp(-dt / 110);
       this.level += (section.floors[floor].y - this.level) * (dt ? k : 1);
       this.ceiling += (cutAt(section, floor) - this.ceiling) * (dt ? k : 1);
-      const stub = section.floors[floor].layout ? 0.62 : STUB_H;
-      planes.stub.constant = this.roof + (Math.min(this.level + stub, this.ceiling) - this.roof) * open;
+      planes.stub.constant = this.roof + (Math.min(this.level + STUB_H, this.ceiling) - this.roof) * open;
       planes.cut.constant = this.roof + (this.ceiling - this.roof) * open;
 
-      // Walls stay up to the cut only on the two far sides of the storey, also while the camera is rotated
-      const {inner} = planOf(section, floor), {pos, rot} = section;
-      const axes = [[Math.cos(rot), -Math.sin(rot), inner.x0, inner.x1, planes.farX], [Math.sin(rot), Math.cos(rot), inner.z0, inner.z1, planes.farZ]];
       this.forward.copy(this.controls.target).sub(this.camera.position);
-      const reach = Math.hypot(this.forward.x, this.forward.z) || 1;
-      axes.forEach(([ax, az, lo, hi, plane], i) => {
-        const facing = (this.forward.x * ax + this.forward.z * az) / reach;
-        if (!this.far[i] || Math.abs(facing) > 0.08) this.far[i] = facing >= 0 ? 1 : -1;
-        const s = this.far[i], origin = pos.x * ax + pos.z * az;
-        plane.normal.set(ax * s, 0, az * s);
-        plane.constant = -s * origin - (s > 0 ? hi - 0.15 : -(lo + 0.15));
-      });
+      this.shell.showPerimeter(section, floor, this.forward);
     }
     this.lot?.userData.update(this.camera, smooth(this.fade));
     this.currentInterior?.userData.update?.(now / 1000, this.camera);
