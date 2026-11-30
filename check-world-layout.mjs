@@ -31,6 +31,8 @@ const {APPROVED_FLOORS, approvedFloorsFor} = await import('./approved-floor-plan
 const {FLOOR_PLANS, holedFloor} = await import('./floor-plans.js');
 const {floorFromRings, insideFloor} = await import('./floor-geometry.js');
 const {buildInterior} = await import('./interior-builder.js');
+const {createClientDistricts} = await import('./client-districts.js');
+const {buildShell, sectionOf} = await import('./building-section.js');
 
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
 const base = process.argv[2] || 'origin/main';
@@ -410,6 +412,59 @@ for (const [id, floors] of Object.entries(FLOOR_PLANS)) {
   }
 }
 notes.push('all building interiors: ground floors flush with plinth (<= 0.5 m), stacked flush lifts across all multi-storey buildings, continuous slabs');
+
+const projectHosts = new Map();
+const signContext = {
+  fillRect() {}, strokeRect() {}, fillText() {}, clearRect() {}, translate() {}, scale() {},
+  measureText: () => ({width: 1, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 1, actualBoundingBoxAscent: 1, actualBoundingBoxDescent: 0})
+};
+globalThis.document = {createElement: () => ({getContext: () => signContext})};
+try {
+  createClientDistricts({scene: new T.Scene(), terrain, L, dataConnector: data, buildingObjects: projectHosts, clickable: []});
+} finally {
+  delete globalThis.document;
+}
+for (const [number, index] of [[2, 1], [3, 1], [6, 1], [8, 1], [10, 1], [15, 2], [17, 3], [27, 2]]) {
+  const id = `bld:project:proj_${String(number).padStart(2, '0')}`;
+  const host = projectHosts.get(id);
+  const level = host && sectionOf(host).floors[index]?.y;
+  const block = host?.userData.storeyBlocks.find(b => Math.abs(host.position.y + b.y + b.count * b.height - level) < 1e-5);
+  check(block, `${id} floor ${index + 1}: expected a roof at the cut`);
+  if (!block) continue;
+  const shell = buildShell(host, 1);
+  shell.group.updateMatrixWorld(true);
+  shell.planes.stub.constant = level;
+  const point = host.localToWorld(new T.Vector3(block.x + 0.11, 0, block.z + 0.17));
+  point.y = level + 0.1;
+  const ray = new T.Raycaster(point, new T.Vector3(0,-1,0));
+  ray.layers.set(1);
+  const faces = ray.intersectObject(shell.group).filter(hit =>
+    shell.planes.stub.distanceToPoint(hit.point) >= 0 && hit.point.y > level - 0.05);
+  check(faces.length === 1 && faces[0].face.normal.y < 0 && faces[0].object.material.shadowSide === T.FrontSide,
+    `${id} floor ${index + 1}: cut must expose one roof surface that doesn't shadow itself from its back face`);
+  shell.dispose();
+}
+notes.push('project cutaways: one solid roof surface below the cut on eight reported buildings');
+
+for (const [id, floor] of [['proj_11', 2], ['proj_14', 2], ['proj_18', 3]]) {
+  const host = projectHosts.get(`bld:project:${id}`);
+  const section = sectionOf(host);
+  const terrace = section.floors[2].y, level = section.floors[floor].y;
+  const shell = buildShell(host, 1);
+  shell.group.updateMatrixWorld(true);
+  shell.planes.stub.constant = level;
+  const point = host.localToWorld(new T.Vector3(2.6, 0, -1.1));
+  point.y = level + 0.1;
+  const ray = new T.Raycaster(point, new T.Vector3(0,-1,0));
+  ray.layers.set(1);
+  const [roof] = ray.intersectObject(shell.group);
+  check(roof?.face.normal.y > 0 && roof.point.y < terrace - 1e-4 && roof.point.y > terrace - 0.05 &&
+    roof.object.material.shadowSide === T.BackSide,
+    `${id} floor ${floor + 1}: terrace top must be below the upper tier and cast shadows from its back faces`);
+  shell.dispose();
+}
+notes.push('project terraces: stable exposed roof tops below the upper tier');
+
 const arrivalSurfaces = hq.getObjectByName('hq-smooth-road-and-curbs').children;
 const stairLawns = hq.getObjectByName('hq-stair-lawns').children;
 const circulationSamples = paths.flatMap(p => p.curve.getSpacedPoints(Math.ceil(p.curve.getLength() / .2))
