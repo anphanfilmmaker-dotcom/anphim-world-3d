@@ -12,6 +12,7 @@
  */
 import * as T from 'three';
 import {districtRoadCurve} from './road-surfaces.js?rev=1';
+import {APPROACH_LIFT, approachGeometry} from './district-approach.js';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} from './district-layout.js';
 import {createLandmarks, landmarkClearings} from './district-landmarks.js';
@@ -226,6 +227,16 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
 
   /** Height a road runs at: the ground, or the deck of a bridge where one carries it over water. */
   const roadHeight = (x, z) => Math.max(terrain.height(x, z), terrain.world?.deck?.(x, z) ?? -Infinity);
+  const approachMaterials = [M.asphalt, M.curb, mat(0xc3bdb0), mat(0xffffff, {vertexColors: true, transparent: true, depthWrite: false})];
+  function approach(curve, width, shoulder, verge) {
+    const {geometry, syncHeight} = approachGeometry(curve, {width, sidewalk: tpl.sidewalkWidth, surface: roadHeight, shoulder, verge});
+    const mesh = new T.Mesh(geometry, approachMaterials);
+    mesh.name = 'district-approach-surface';
+    mesh.receiveShadow = true;
+    mesh.userData.studioPassThrough = true;
+    mesh.userData.syncRoadHeight = syncHeight;
+    return mesh;
+  }
 
   /** A ribbon laid on the natural ground along world points, for roads outside the level pads. */
   function drapedRibbon(points, width, material, lift = 0.07) {
@@ -249,6 +260,13 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     g.computeVertexNormals();
     const mesh = new T.Mesh(g, material);
     mesh.receiveShadow = true;
+    mesh.userData.syncRoadHeight = () => {
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) p.setY(i, roadHeight(p.getX(i), p.getZ(i)) + lift);
+      p.needsUpdate = true;
+      g.computeVertexNormals();
+      g.computeBoundingSphere();
+    };
     return mesh;
   }
 
@@ -838,7 +856,6 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   const access = new T.Group();
   access.name = 'client-district-access';
   root.add(access);
-  for (const road of plan.accessRoads || []) access.add(drapedRibbon(road.points, road.width, M.asphalt));
   // Bridges: a deck under the road and its sidewalks, parapets, and piers down to the bed of the water.
   for (const road of plan.accessRoads || []) for (const [from, to] of road.bridges || []) {
     const a = road.points[from], b = road.points[to], len = Math.hypot(b[0] - a[0], b[1] - a[1]), wide = road.width + 2 * tpl.sidewalkWidth + 0.8;
@@ -932,28 +949,20 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         const u = T.MathUtils.clamp(d / len, 0, 1), p = curve.getPointAt(u), t = curve.getTangentAt(u);
         return [p.x - t.z * o, p.z + t.x * o];
       };
-      for (const s of [-1, 1]) {
-        let piece = [];
-        const close = () => {
-          if (piece.length > 1) branchDress.add(drapedRibbon(piece, tpl.sidewalkWidth, M.walk, 0.09));
-          piece = [];
-        };
-        for (let d = 0; d <= len; d += 1.2) {
-          const p = at(d, s * (road.width / 2 + tpl.sidewalkWidth / 2));
-          if (free(p, tpl.sidewalkWidth / 2 + 0.2)) piece.push(p); else close();
-        }
-        close();
-      }
+      const reach = road.width / 2 + tpl.sidewalkWidth;
+      branchDress.add(approach(curve, road.width,
+        (d, s) => free(at(d, s * (reach - tpl.sidewalkWidth / 2)), tpl.sidewalkWidth / 2 + 0.2),
+        (d, s) => free(at(d, s * reach), 1.05) && railTop(road, at(d, s * reach)) == null));
       for (let d = 2; d < len - 3.5; d += 3.2) {
         const dash = [at(d, 0), at(d + 0.8, 0), at(d + 1.6, 0)];
-        if (dash.every(p => free(p, 0.6))) branchDress.add(drapedRibbon(dash, 0.16, M.line, 0.1));
+        if (dash.every(p => free(p, 0.6))) branchDress.add(drapedRibbon(dash, 0.16, M.line, APPROACH_LIFT + 0.055));
       }
       // Street lamps, on alternate sides, behind the sidewalk; on a bridge they stand on its parapet.
       for (let d = 9, k = 0; d < len - 6; d += 18, k++) {
-        const s = k % 2 ? 1 : -1, reach = road.width / 2 + tpl.sidewalkWidth + 0.25, p = at(d, s * reach);
+        const s = k % 2 ? 1 : -1, p = at(d, s * (reach + 0.25));
         if (!free(p, 0.6)) continue;
         const rail = railTop(road, p), foot = rail ?? terrain.height(...p) - 0.1, tall = rail == null ? 4.4 : 3.6;
-        const arm = at(d, s * (reach - 0.9)), turn = Math.atan2(-(arm[1] - p[1]), arm[0] - p[0]);
+        const arm = at(d, s * (reach - 0.65)), turn = Math.atan2(-(arm[1] - p[1]), arm[0] - p[0]);
         posts.box(M.pole, 0.14, tall, 0.14, p[0], foot, p[1]);
         posts.box(M.pole, 1.1, 0.1, 0.1, (p[0] + arm[0]) / 2, foot + tall - 0.1, (p[1] + arm[1]) / 2, turn);
         heads.push([arm[0], foot + tall - 0.14, arm[1], turn + Math.PI / 2]);
@@ -970,9 +979,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   function gateRoad(slot) {
     if (!slot.ringXZ) return null;
     const g = new T.Group(), f = slotFrame(slot, tpl);
-    g.add(drapedRibbon([slot.ringXZ, f.toWorld(1, 0)], tpl.roadWidth, M.asphalt));
-    const len = Math.hypot(slot.ringXZ[0] - slot.gateXZ[0], slot.ringXZ[1] - slot.gateXZ[1]);
-    for (const s of [-1, 1]) g.add(drapedRibbon([f.toWorld(-len + 4.2, s * (tpl.roadWidth / 2 + 1)), f.toWorld(1, s * (tpl.roadWidth / 2 + 1))], tpl.sidewalkWidth, M.walk, 0.09));
+    const curve = districtRoadCurve([slot.ringXZ, f.toWorld(tpl.gatePlaza[0], 0)]);
+    g.add(approach(curve, tpl.roadWidth, d => d >= ringHalf + 0.2, d => d >= ringHalf + 1.25 && d < curve.getLength() - 0.8));
     return g;
   }
 
@@ -1054,6 +1062,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   refresh();
   clearLand();
   dressBranches();
+  terrain.onHeightSync?.(() => {
+    if (root.parent) access.traverse(o => o.userData.syncRoadHeight?.());
+  });
   dataConnector.subscribe?.(api.refresh);
   return api;
 }
