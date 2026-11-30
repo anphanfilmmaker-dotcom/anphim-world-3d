@@ -11,6 +11,7 @@
  * a building in the topology (AN PHIM's internal ones) stay where they are.
  */
 import * as T from 'three';
+import {districtRoadCurve} from './road-surfaces.js?rev=1';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} from './district-layout.js';
 import {createLandmarks, landmarkClearings} from './district-landmarks.js';
@@ -218,9 +219,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
 
   /** A ribbon laid on the natural ground along world points, for roads outside the level pads. */
   function drapedRibbon(points, width, material, lift = 0.07) {
-    const v = points.map(p => new T.Vector3(p[0], 0, p[1]));
-    const curve = v.length > 2 ? new T.CatmullRomCurve3(v, false, 'catmullrom', 0.15) : new T.LineCurve3(v[0], v[1]);
-    const n = Math.max(2, Math.ceil(curve.getLength() / 1.2)), across = 4, pos = [], idx = [];
+    const closed = points.length > 3 && points[0][0] === points.at(-1)[0] && points[0][1] === points.at(-1)[1];
+    const curve = districtRoadCurve(closed ? points.slice(0, -1) : points, closed);
+    const n = Math.max(2, Math.ceil(curve.getLength() / 0.4)), across = Math.max(2, Math.ceil(width / 0.4)), pos = [], idx = [];
     for (let i = 0; i <= n; i++) {
       const p = curve.getPointAt(i / n), t = curve.getTangentAt(i / n), nx = -t.z, nz = t.x;
       for (let j = 0; j <= across; j++) {
@@ -868,8 +869,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     for (const road of plan.accessRoads || []) {
       // Sidewalks and centre lines also stop where another branch road joins or leaves this one.
       const others = (plan.accessRoads || []).filter(o => o !== road), free = (p, r) => base(p, r) && others.every(o => clearOf(o, p[0], p[1], r));
-      const v = road.points.map(p => new T.Vector3(p[0], 0, p[1]));
-      const curve = v.length > 2 ? new T.CatmullRomCurve3(v, false, 'catmullrom', 0.15) : new T.LineCurve3(v[0], v[1]);
+      const curve = districtRoadCurve(road.points);
       const len = curve.getLength();
       const at = (d, o) => {
         const u = T.MathUtils.clamp(d / len, 0, 1), p = curve.getPointAt(u), t = curve.getTangentAt(u);

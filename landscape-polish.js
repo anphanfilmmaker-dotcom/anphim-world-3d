@@ -363,50 +363,6 @@ export async function createLandscapePolish(scene, P, L, terrain, roads, registr
     trunk.userData.arrivalMedianPlant = crown.userData.arrivalMedianPlant = true;
     islandGroup.add(trunk,crown);
   }
-
-  // Bó vỉa sáng viền quanh đảo, bám theo mép trong của đường vòng đón khách: che mép cỏ răng cưa nơi cỏ gặp mặt đường
-  const arrivalPath = roads?.paths?.find(p => p.id === 'road:HQ-arrival' && p.curve && !p.hidden);
-  if (arrivalPath) {
-    const ringPath = roads.paths.find(p => p.id === 'road:campus-ring' && p.curve && !p.hidden);
-    const ringPts = ringPath ? ringPath.curve.getSpacedPoints(600) : [];
-    const half = (arrivalPath.width || 4) / 2, CURB_W = .45, RING_CLEAR = (ringPath?.width || 8.4) / 2 + .1;
-    const a0 = arrivalPath.curve.getPointAt(0), a1 = arrivalPath.curve.getPointAt(1), apex = arrivalPath.curve.getPointAt(.5);
-    const midX = ((a0.x + a1.x) / 2 + apex.x) / 2, midZ = ((a0.z + a1.z) / 2 + apex.z) / 2;
-    const rows = [];
-    for (let i = 0; i <= 120; i++) {
-      const q = arrivalPath.curve.getPointAt(i / 120), t = arrivalPath.curve.getTangentAt(i / 120);
-      if (ringPts.some(r => Math.hypot(r.x - q.x, r.z - q.z) < RING_CLEAR)) continue;
-      let nx = -t.z, nz = t.x;
-      if ((midX - q.x) * nx + (midZ - q.z) * nz < 0) { nx = -nx; nz = -nz; }
-      rows.push([q.x + nx * (half - .1), q.z + nz * (half - .1), q.x + nx * (half - .1 + CURB_W), q.z + nz * (half - .1 + CURB_W)]);
-    }
-    if (rows.length > 2) {
-      // Khép kín cạnh đáy đảo (phía đường chính) bằng một đoạn thẳng
-      const first = rows[0], last = rows[rows.length - 1], dx = first[0] - last[0], dz = first[1] - last[1], len = Math.hypot(dx, dz) || 1;
-      let nx = -dz / len, nz = dx / len;
-      if ((midX - last[0]) * nx + (midZ - last[1]) * nz < 0) { nx = -nx; nz = -nz; }
-      for (let i = 1; i < 16; i++) {
-        const x = last[0] + dx * i / 16, z = last[1] + dz * i / 16;
-        rows.push([x, z, x + nx * CURB_W, z + nz * CURB_W]);
-      }
-      rows.push(first);
-      const verts = [], indices = [];
-      rows.forEach(([x0, z0, x1, z1], i) => {
-        verts.push(x0, terrain.height(x0, z0) + .1, z0, x1, terrain.height(x1, z1) + .1, z1);
-        if (i) { const k = (i - 1) * 2; indices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
-      });
-      const curbGeo = new T.BufferGeometry();
-      curbGeo.setAttribute('position', new T.Float32BufferAttribute(verts, 3));
-      curbGeo.setIndex(indices);
-      curbGeo.computeVertexNormals();
-      const curb = new T.Mesh(curbGeo, new T.MeshStandardMaterial({color: 0xd9d4c8, roughness: .85, side: T.DoubleSide}));
-      curb.name = 'u-turn-island-curb';
-      curb.receiveShadow = true;
-      curb.userData.arrivalMedianPlant = true;
-      islandGroup.add(curb);
-    }
-  }
-
   // Viền rào cắt tỉa ôm theo mép đảo (thân thẳng + đầu cong) và vài tảng đá cảnh, theo ảnh tham chiếu
   const medianHedge = new T.MeshStandardMaterial({color:0x3f8a3d,roughness:.9,flatShading:true});
   const medianRock = new T.MeshStandardMaterial({color:0xa3a9ae,roughness:.95,flatShading:true});
@@ -546,4 +502,3 @@ export async function createLandscapePolish(scene, P, L, terrain, roads, registr
   return { root, bushGroup, islandGroup, forecourtDeco, markingsGroup, itCourtyardGroup, courtyardGreens, commonsGreens };
 
 }
-

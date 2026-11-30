@@ -18,6 +18,10 @@ register('data:text/javascript,' + encodeURIComponent(`export function resolve(s
 const T = await import('three'), {createTerrain} = await import('./terrain.js');
 const {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} = await import('./district-layout.js');
 const {SEA_LEVEL} = await import('./world-landscape.js'), {DataConnector} = await import('./data-connector.js');
+const {createRoads} = await import('./roads.js');
+const {createHQGardens} = await import('./hq-gardens.js');
+const {analyseRoadNetwork} = await import('./road-markings.js');
+const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
 const base = process.argv[2] || 'origin/main';
@@ -189,8 +193,40 @@ for (const road of roads) {
     }
   }
 }
+const {paths} = await createRoads(null, null, L, terrain);
+const ringPath = paths.find(p => p.id === 'road:campus-ring').curve;
+const arrival = paths.find(p => p.id === L.roadPlan.arrival.id);
+const curves = ringPath.curves || [];
+check(curves.length === 2 * L.roadPlan.ringCorners.length && curves.every((a, i) => {
+  const b = curves[(i + 1) % curves.length];
+  return a.getPoint(1).distanceTo(b.getPoint(0)) < 1e-6 &&
+    a.getTangent(1).dot(b.getTangent(0)) > 0.99999;
+}), 'ring road arcs must meet the straights with no gap or kink');
+const net = analyseRoadNetwork([
+  {id: 'ring', curve: ringPath, halfW: RING_SURFACE_HALF_WIDTH, closed: true},
+  {id: arrival.id, curve: arrival.curve, halfW: 2.02, roundReturns: true},
+  ...roads.map(r => ({id: r.id, curve: districtRoadCurve(r.points), halfW: r.width / 2, roundReturns: true}))
+]);
+const returns = junctionReturns(net, net.roads[0]);
+check(returns.filter(c => c.arrival).length === 4 && returns.filter(c => c.median).length === 2,
+  'the two HQ arrival junctions must each have two curb returns, one on the median');
+check(returns.filter(c => !c.arrival && Math.abs(c.junction.z - 15) < 1 && c.junction.x > 50).length === 2,
+  'the east bridge junction must have a curb return on each side');
+notes.push(`road surfaces: tangent ring joins and ${returns.length} rounded junction returns`);
 notes.push(`districts: ${frames.filter(f => f.frame.road.curved).length} of ${frames.length} on a curved road of their own, lot 1 nearest the gate, lots clear of each other and of the road, every road long enough for all its lots`);
 notes.push(`roads: ${roads.length} access roads dry and outside the districts, ${roads.reduce((n, r) => n + (r.bridges || []).length, 0)} bridges (${bridgeLength.toFixed(0)} m)`);
+
+const hq = await createHQGardens(new T.Scene(), terrain, {paths}, L, {});
+const arrivalSurfaces = hq.getObjectByName('hq-smooth-road-and-curbs').children;
+const startY = arrivalSurfaces.map(m => m.geometry.attributes.position.getY(0));
+for (let i = 0; i < terrain.baseCount * 3; i += 3) {
+  const [x, , z] = terrain.basePosArray.subarray(i, i + 3);
+  if (Math.abs(x) < 12 && z > 13 && z < 38) terrain.basePosArray[i + 1] += 0.5;
+}
+terrain.syncLiveBuffers(true, false);
+check(arrivalSurfaces.length > 0 && arrivalSurfaces.every((m, i) =>
+  Math.abs(m.geometry.attributes.position.getY(0) - startY[i] - 0.5) < 1e-5
+), 'HQ arrival asphalt, curbs, sidewalk and loading marks must follow a terrain height sync');
 
 for (const n of notes) console.log('ok   ' + n);
 const unique = [...new Set(fails)];

@@ -1,8 +1,8 @@
-import {createModularRoadSystem} from './modular-roads.js?rev=14';
-import {createHQGardens} from './hq-gardens.js?rev=63';
+import {createModularRoadSystem} from './modular-roads.js?rev=15';
+import {createHQGardens} from './hq-gardens.js?rev=65';
 import {createGamePostProcessing} from './game-postprocessing.js?rev=2';
 import {createCampusEditor} from './campus-editor.js?rev=129';
-import {createLandscapePolish} from './landscape-polish.js?rev=119';
+import {createLandscapePolish} from './landscape-polish.js?rev=120';
 import {createCampusGreenery} from './campus-greenery.js?rev=13';
 import {createGroundDebug} from './ground-debug.js?rev=20';
 import {createPedestrianRouter} from './pedestrian-router.js?rev=20';
@@ -18,10 +18,11 @@ import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {createArchitecture} from './architecture.js?rev=v44';
 import {createAdapter, nightWindowGlow} from './materials.js?rev=10';
 import {createAssetRegistry} from './asset-registry.js?rev=8';
-import {createTerrain} from './terrain.js?rev=hq28';
-import {createRoads} from './roads.js?rev=8';
+import {createTerrain} from './terrain.js?rev=hq30';
+import {createRoads} from './roads.js?rev=9';
+import {districtRoadCurve} from './road-surfaces.js?rev=1';
 import {createLandscape} from './landscape.js?rev=up4';
-import {createUrbanPlanningEngine} from './urban-planning-engine.js?rev=median2';
+import {createUrbanPlanningEngine} from './urban-planning-engine.js?rev=median3';
 import {dataConnector} from './data-connector.js';
 import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v15';
 import {CockpitHUD} from './cockpit-hud.js';
@@ -29,7 +30,7 @@ import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
 import {BuildingPanels} from './building-panels.js?rev=panels_v7';
 import {createStateVisuals} from './state-visuals.js';
-import {createClientDistricts} from './client-districts.js';
+import {createClientDistricts} from './client-districts.js?rev=1';
 import {createWorldBackdrop} from './world-landscape.js';
 import {districtPlan, districtGroundPads} from './district-layout.js';
 
@@ -1154,14 +1155,8 @@ async function main() {
       ...gates.map(s => ({points: [s.ringXZ, s.gateXZ], halfW: half})),
       ...(plan.accessRoads || []).map(r => ({points: r.points, halfW: r.width / 2}))
     ];
-    const polyline = pts => {
-      const path = new T.CurvePath();
-      for (let i = 0; i < pts.length - 1; i++)
-        path.add(new T.LineCurve3(new T.Vector3(pts[i][0], 0, pts[i][1]), new T.Vector3(pts[i + 1][0], 0, pts[i + 1][1])));
-      return path;
-    };
     const districtDef = (id, pts, halfW) => ({
-      id, districtGate: true, markings: false, halfW, signature: JSON.stringify(pts), curve: polyline(pts),
+      id, districtGate: true, markings: false, roundReturns: true, halfW, signature: JSON.stringify(pts), curve: districtRoadCurve(pts),
       yAt: (x, z) => Math.max(terrain.height(x, z), terrain.world?.deck?.(x, z) ?? -Infinity) + 0.15
     });
     roads.extraRoadDefs = (roads.extraRoadDefs || []).filter(d => !d.districtGate).concat(

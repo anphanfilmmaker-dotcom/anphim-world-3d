@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { getStudioModelById } from './asset-pack-extractor.js?rev=146';
 import { analyseRoadNetwork, sideOpenings, isInside, buildMarkingBoxes, createMarkingMesh } from './road-markings.js?rev=10';
+import { junctionReturns, RING_SURFACE_HALF_WIDTH } from './road-surfaces.js?rev=1';
 
 /**
  * AN PHIM HIGH-FIDELITY UNIFIED ROAD NETWORK
@@ -38,9 +39,9 @@ export async function createModularRoadSystem(scene, terrain, roads) {
   // =========================================================================
   // 1. MẶT ĐƯỜNG VÀNH ĐAI, BÓ VỈA, VỈA HÈ VÀ VẠCH KẺ ĐƯỜNG (dựng lại được khi mạng lưới đường thay đổi)
   // =========================================================================
-  const halfW = 4.2; // Mặt đường rộng 8.4m
+  const halfW = RING_SURFACE_HALF_WIDTH;
   const curbW = 0.26, curbH = 0.07, walkW = 1.35;
-  const ROAD_COLS = [-1, -0.78, -0.4, 0, 0.4, 0.78, 1];
+  const ROAD_COLS = Array.from({length: 25}, (_, i) => i / 12 - 1);
   let dynamicGroup = null, lastSignature = null;
 
   // Danh sách tuyến đường xe chạy đưa vào cơ chế vạch kẻ: vành đai, đường vòng HQ, các nhánh cố định, và đường do Studio vẽ
@@ -49,7 +50,7 @@ export async function createModularRoadSystem(scene, terrain, roads) {
     const ring = roads?.paths?.find(p => p.id === 'road:campus-ring' && p.curve && !p.hidden);
     if (ring) defs.push({ id: ring.id, curve: ring.curve, halfW, closed: true, yAt: (x, z) => terrain.height(x, z) + 0.07 });
     const arrival = roads?.paths?.find(p => p.id === 'road:HQ-arrival' && p.curve && !p.hidden);
-    if (arrival) defs.push({ id: arrival.id, curve: arrival.curve, halfW: 2.02, walkW, edges: false, yAt: (x, z) => terrain.height(x, z) + 0.088 });
+    if (arrival) defs.push({ id: arrival.id, curve: arrival.curve, halfW: 2.02, walkW, edges: false, roundReturns: true, yAt: (x, z) => terrain.height(x, z) + 0.088 });
     for (const d of roads?.extraRoadDefs || []) defs.push(d);
     // Đường Studio vẽ dùng polygonOffset để nổi trên địa hình nên vạch phải nằm cao hơn hẳn mặt đường mới không bị che ở góc nhìn xiên
     for (const d of extra || []) defs.push({ yAt: (x, z) => terrain.height(x, z) + 0.15, ...d });
@@ -62,9 +63,19 @@ export async function createModularRoadSystem(scene, terrain, roads) {
     const net = analyseRoadNetwork(defs);
     const ring = net.roads.find(r => r.id === 'road:campus-ring');
     if (ring) {
-      const curve = ring.curve, N = 360, len = ring.len;
+      const curve = ring.curve, len = ring.len, steps = Math.ceil(len / 0.34);
+      const corners = junctionReturns(net, ring);
+      const cornerCuts = side => corners.filter(c => c.ringSide === side)
+        .map(c => [Math.min(c.ringStart, c.ringEnd), Math.max(c.ringStart, c.ringEnd)]);
+      const stations = [...new Set([
+        ...Array.from({length: steps + 1}, (_, i) => i * len / steps),
+        ...corners.map(c => c.ringEnd < 0 ? c.ringEnd + len : c.ringEnd >= len ? c.ringEnd - len : c.ringEnd)
+      ])].sort((a, b) => a - b);
+      const N = stations.length - 1;
       // +1 = phía trong campus (pháp tuyến (-tz, tx)), -1 = phía ngoài
-      const openIn = sideOpenings(net, ring, 1, true), openOut = sideOpenings(net, ring, -1, true);
+      const curbNet = {...net, junctions: net.junctions.filter(j => !corners.some(c => c.junction === j))};
+      const openIn = [...sideOpenings(curbNet, ring, 1, true), ...cornerCuts(1)];
+      const openOut = [...sideOpenings(curbNet, ring, -1, true), ...cornerCuts(-1)];
       // Đường do module khác dựng (đường cổng và đường nhánh của các quận) đi qua dải bó vỉa / vỉa hè: ngắt đúng chỗ mặt nhựa của chúng phủ lên
       const crossers = roads?.crossingRoads || [];
       const covered = (x, z) => crossers.some(c => {
@@ -75,45 +86,46 @@ export async function createModularRoadSystem(scene, terrain, roads) {
         }
         return false;
       });
-      const crossed = side => Array.from({length: N + 1}, (_, i) => {
+      const crossed = (s, side) => {
         if (!crossers.length) return false;
-        const p = curve.getPointAt(i / N), d = curve.getTangentAt(Math.min(0.999999, i / N));
+        const p = curve.getPointAt(s / len), d = curve.getTangentAt(s / len);
         return [halfW, halfW + curbW + walkW].some(o => covered(p.x - d.z * o * side, p.z + d.x * o * side));
-      });
-      const crossIn = crossed(1), crossOut = crossed(-1);
-      const cutIn = i => crossIn[i] || isInside(openIn, ring, (i / N) * len), cutOut = i => crossOut[i] || isInside(openOut, ring, (i / N) * len);
+      };
+      const medianEnds = corners.filter(c => c.median).map(c => c.ringEnd).sort((a, b) => a - b);
+      const onMedian = s => medianEnds.length === 2 && s >= medianEnds[0] && s <= medianEnds[1];
 
       const roadVerts = [], roadIndices = [];
       const innerCurbVerts = [], innerCurbIndices = [], outerCurbVerts = [], outerCurbIndices = [];
       const innerWalkVerts = [], innerWalkIndices = [], outerWalkVerts = [], outerWalkIndices = [];
 
       for (let i = 0; i <= N; i++) {
-        const t = i / N;
+        const t = stations[i] / len;
         const p = curve.getPointAt(t);
         const d = curve.getTangentAt(Math.min(0.999999, t));
         const nx = -d.z, nz = d.x;
 
         const rOut_x = p.x - nx * halfW, rOut_z = p.z - nz * halfW;
         const rIn_x  = p.x + nx * halfW, rIn_z  = p.z + nz * halfW;
-        const rY_Out = terrain.height(rOut_x, rOut_z) + 0.045;
-        const rIn_y  = terrain.height(rIn_x,  rIn_z)  + 0.045;
         // Mặt nhựa phủ kín tới sát bó vỉa (che mép răng cưa của lớp sơn địa hình), chia nhiều cột ngang để ôm theo độ dốc ngang
         for (const c of ROAD_COLS) {
           const vx = p.x + nx * halfW * c, vz = p.z + nz * halfW * c;
-          roadVerts.push(vx, terrain.height(vx, vz) + 0.045, vz);
+          roadVerts.push(vx, terrain.height(vx, vz) + 0.055, vz);
         }
 
-        const icY = rIn_y + curbH, ocY = rY_Out + curbH;
+        const curbLift = 0.055 + curbH;
+        const icY = terrain.height(rIn_x, rIn_z) + curbLift, ocY = terrain.height(rOut_x, rOut_z) + curbLift;
         const ic2_x = p.x + nx * (halfW + curbW), ic2_z = p.z + nz * (halfW + curbW);
         const oc2_x = p.x - nx * (halfW + curbW), oc2_z = p.z - nz * (halfW + curbW);
-        innerCurbVerts.push(rIn_x, icY, rIn_z, ic2_x, icY, ic2_z);
-        outerCurbVerts.push(rOut_x, ocY, rOut_z, oc2_x, ocY, oc2_z);
+        const ic2Y = terrain.height(ic2_x, ic2_z) + curbLift, oc2Y = terrain.height(oc2_x, oc2_z) + curbLift;
+        innerCurbVerts.push(rIn_x, icY, rIn_z, ic2_x, ic2Y, ic2_z);
+        outerCurbVerts.push(rOut_x, ocY, rOut_z, oc2_x, oc2Y, oc2_z);
 
         // Vỉa hè nằm ngang bằng mặt bó vỉa, cao hơn mặt cỏ một chút để không bị các tam giác địa hình che mất
-        const iw2_x = p.x + nx * (halfW + curbW + walkW), iw2_z = p.z + nz * (halfW + curbW + walkW);
-        innerWalkVerts.push(ic2_x, icY, ic2_z, iw2_x, Math.max(icY - 0.03, terrain.height(iw2_x, iw2_z) + 0.1), iw2_z);
+        const innerReach = halfW + curbW + (onMedian(stations[i]) ? 0.28 : walkW);
+        const iw2_x = p.x + nx * innerReach, iw2_z = p.z + nz * innerReach;
+        innerWalkVerts.push(ic2_x, ic2Y, ic2_z, iw2_x, terrain.height(iw2_x, iw2_z) + 0.1, iw2_z);
         const ow2_x = p.x - nx * (halfW + curbW + walkW), ow2_z = p.z - nz * (halfW + curbW + walkW);
-        outerWalkVerts.push(oc2_x, ocY, oc2_z, ow2_x, Math.max(ocY - 0.03, terrain.height(ow2_x, ow2_z) + 0.1), ow2_z);
+        outerWalkVerts.push(oc2_x, oc2Y, oc2_z, ow2_x, terrain.height(ow2_x, ow2_z) + 0.1, ow2_z);
 
         if (i < N) {
           // Dải trong chạy từ mép đường vào tâm, dải ngoài chạy từ mép đường ra ngoài: hai thứ tự đỉnh ngược nhau để cả hai pháp tuyến hướng lên
@@ -122,11 +134,12 @@ export async function createModularRoadSystem(scene, terrain, roads) {
             const a = i * C + c, b = a + C;
             roadIndices.push(a, a + 1, b, a + 1, b + 1, b);
           }
-          if (!cutOut(i) && !cutOut(i + 1)) {
+          const middle = (stations[i] + stations[i + 1]) / 2;
+          if (!crossed(middle, -1) && !isInside(openOut, ring, middle)) {
             outerCurbIndices.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
             outerWalkIndices.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
           }
-          if (!cutIn(i) && !cutIn(i + 1)) {
+          if (!crossed(middle, 1) && !isInside(openIn, ring, middle)) {
             innerCurbIndices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
             innerWalkIndices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
           }
@@ -150,6 +163,59 @@ export async function createModularRoadSystem(scene, terrain, roads) {
       ribbon(outerCurbVerts, outerCurbIndices, curbMat, 'ring-road-outer-curb');
       ribbon(innerWalkVerts, innerWalkIndices, sidewalkMat, 'ring-road-inner-walkway');
       ribbon(outerWalkVerts, outerWalkIndices, sidewalkMat, 'ring-road-outer-walkway');
+      const apron = [], apronIdx = [], curb = [], curbIdx = [], walk = [], walkIdx = [];
+      const point = (vertices, p, lift) => {
+        vertices.push(p.x, terrain.height(p.x, p.y) + lift, p.y);
+      };
+      const face = (vertices, indices, a, b, c) => {
+        const [ax, , az] = vertices.slice(a * 3, a * 3 + 3);
+        const [bx, , bz] = vertices.slice(b * 3, b * 3 + 3);
+        const [cx, , cz] = vertices.slice(c * 3, c * 3 + 3);
+        if ((bz - az) * (cx - ax) > (bx - ax) * (cz - az)) indices.push(a, b, c);
+        else indices.push(a, c, b);
+      };
+      const quad = (vertices, indices, a, b, columns) => {
+        face(vertices, indices, a, b, a + columns);
+        face(vertices, indices, b, b + columns, a + columns);
+      };
+      for (const {curve, anchor, ringFirst, arrival, median} of corners) {
+        const startA = apron.length / 3, startC = curb.length / 3, startW = walk.length / 3;
+        point(apron, anchor, 0.09);
+        const steps = 16, columns = 5;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps, p = curve.getPoint(t), d = curve.getTangent(t);
+          const normal = new T.Vector2(d.y, -d.x);
+          const mix = T.MathUtils.smoothstep(ringFirst ? t : 1 - t, 0, 1);
+          const curWidth = T.MathUtils.lerp(curbW, arrival ? 0.14 : curbW, mix);
+          const walkWidth = T.MathUtils.lerp(median ? 0.28 : walkW, arrival && !median ? 1.19 : 0, mix);
+          const curLift = T.MathUtils.lerp(0.055 + curbH, 0.115, mix);
+          const edge = p.clone().addScaledVector(normal, curWidth);
+          for (let j = 1; j <= columns; j++) point(apron, anchor.clone().lerp(p, j / columns), 0.09);
+          point(curb, p, curLift);
+          point(curb, edge, curLift);
+          for (let j = 0; j <= columns; j++) {
+            const f = j / columns;
+            point(walk, edge.clone().addScaledVector(normal, walkWidth * f), T.MathUtils.lerp(curLift, 0.1, f));
+          }
+          if (!i) continue;
+          const a = startA + 1 + (i - 1) * columns;
+          face(apron, apronIdx, startA, a, a + columns);
+          for (let j = 0; j < columns - 1; j++) quad(apron, apronIdx, a + j, a + j + 1, columns);
+          const c = startC + (i - 1) * 2, w = startW + (i - 1) * (columns + 1);
+          quad(curb, curbIdx, c, c + 1, 2);
+          for (let j = 0; j < columns; j++) quad(walk, walkIdx, w + j, w + j + 1, columns + 1);
+        }
+      }
+      if (corners.length) {
+        for (const [verts, indices, mat, name] of [
+          [apron, apronIdx, asphaltMat, 'ring-junction-asphalt'],
+          [curb, curbIdx, curbMat, 'ring-junction-curbs'],
+          [walk, walkIdx, sidewalkMat, 'ring-junction-walkways']
+        ]) {
+          const mesh = ribbon(verts, indices, mat, name);
+          mesh.userData.studioPassThrough = mesh.userData.keepInArrivalZone = true;
+        }
+      }
     }
     // Vạch tim, vạch mép, vạch dừng và vạch qua đường của cả mạng lưới trong một InstancedMesh
     group.add(createMarkingMesh(buildMarkingBoxes(net), whiteLineMat, 'road-markings-instanced'));
