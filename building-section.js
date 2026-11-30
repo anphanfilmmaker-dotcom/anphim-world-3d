@@ -488,6 +488,7 @@ export function buildShell(host, layer, open = true) {
       m.onBeforeCompile = holed(source);
       m.customProgramCacheKey = () => source.customProgramCacheKey() + '|holes';
       m.side = T.DoubleSide;
+      if (open) m.shadowSide = source.userData.cutawayShadowSide ?? m.shadowSide;
       m.clippingPlanes = clip;
       m.clipShadows = true;
       made.set(source, m);

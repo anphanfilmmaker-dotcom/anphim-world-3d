@@ -80,7 +80,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     curb: mat(0xb9bec4),
     line: mat(0xf8fafc, {roughness: 0.7}),
     glass: mat(0x2c4a66, {roughness: 0.25, metalness: 0.35}),
-    roof: mat(0x5d646c),
+    roof: Object.assign(mat(0x5d646c), {userData: {cutawayShadowSide: T.FrontSide}}),
     trunk: mat(0x7a5a3c),
     rock: mat(0x8d949b, {flatShading: true}),
     pole: mat(0x39424e, {roughness: 0.5, metalness: 0.5}),
@@ -764,11 +764,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       }
     };
     const block = (w, d, x, y0, z, n, material = wall) => {
+      const roofBase = y0 + n * fh, roofInset = 0.01;
       g.userData.storeyBlocks.push({x, z, w, d, y: y0, count: n, height: fh});
-      b.box(material, w, n * fh, d, x, y0, z);
+      b.box(material, w, n * fh + roofInset, d, x, y0, z);
       bands(w, d, x, y0, z, n);
-      b.box(M.roof, w + 0.3, 0.22, d + 0.3, x, y0 + n * fh, z);
-      return y0 + n * fh + 0.22;
+      b.box(M.roof, w + 0.3, 0.22 + roofInset, d + 0.3, x, roofBase - roofInset, z);
+      return roofBase + 0.22;
     };
     let top;
     if (style === 0) {
