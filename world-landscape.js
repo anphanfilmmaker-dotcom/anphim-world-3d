@@ -130,6 +130,16 @@ const FAR = [
 ];
 // The one island in the sea: open water stops at this rectangle, and the districts inside it are its land.
 const ISLAND = [122, -66, 290, 98];
+// East of VistaX, give the headland one seaward slope instead of letting the warped landscape mix set the waterline.
+function eastIslandShore(x, z, y) {
+  const east = x - ISLAND[2];
+  if (east <= -4 || east >= 48 || z <= -47 || z >= 31) return y;
+  const along = smooth((z + 47) / 13) * (1 - smooth((z - 16) / 15));
+  const across = smooth((east + 4) / 8) * (1 - smooth((east - 36) / 12));
+  const shore = 12 + 3 * Math.cos((z + 8) / 17);
+  const slope = SEA_LEVEL + 2.8 * Math.tanh((shore - east) / 8);
+  return T.MathUtils.lerp(y, slope, along * across);
+}
 // The strait that keeps the island off the mainland, along its west and north shores: [x, z] points and half its width.
 const STRAIT = {half: 8, points: [[112, 122], [106, 90], [104, 56], [106, 24], [104, -8], [107, -42], [120, -68], [150, -78], [200, -79], [250, -80], [300, -74]]};
 const CAMPUS = [-66, -66, 66, 52];
@@ -268,6 +278,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         if (w.points && q < 6) y += (Math.min(y, 1.3) - y) * (1 - smooth((q - 1.4) / 4.6)) * 0.85;
         if (q < 1.45) y += (Math.min(y, -1.3) - y) * (1 - smooth((q - 0.72) / 0.5)) + (0.9 - y) * (1 - smooth(Math.abs(q - 1.22) / 0.45)) * 0.8;
       }
+      y = eastIslandShore(x, z, y);
       // Beside the campus the ground stays as the campus has it; the landscapes take over within a few metres.
       y = y0 + (y - y0) * smooth(open * 8);
     }

@@ -3,8 +3,8 @@
  * Centralized data bridge for AN PHIM World 3D Game Command Cockpit.
  * Ingests live Supabase metrics with local synchronous caching.
  *
- * Every panel and every 3D state reads through this class. Swapping the
- * snapshot for the production API only changes load() / _transformRawDb().
+ * Every panel and every 3D state reads through this class. The snapshot
+ * can populate the campus, but only the live API supplies operational status.
  * What the data must look like: data-contract.js (listed in DATA_CONTRACT.md).
  */
 import {validateCampusData} from './data-contract.js';
@@ -53,6 +53,21 @@ const parseDay = s => {
 };
 
 const DOC_OK = /^(signed|approved|done|ok|da ky|da duyet|hoan thanh|du)$/;
+
+const PLACEHOLDER_HOST = /(?:^|\.)example\.(?:com|org|net)$/i;
+
+/** Returns a usable external/relative URL, or null when empty or pointing at a placeholder domain (example.com/org/net). */
+export function liveUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw || !/^(https?:\/\/|\.{0,2}\/)/i.test(raw)) return null;
+  try {
+    const {protocol, hostname} = new URL(raw, 'https://invalid.local');
+    if ((protocol === 'http:' || protocol === 'https:') && PLACEHOLDER_HOST.test(hostname)) return null;
+  } catch {
+    return null;
+  }
+  return raw;
+}
 
 const PROJECT_TONE = {
   'Đang làm': 'ok',
@@ -118,11 +133,10 @@ export class DataConnector {
       return this.cache;
     }
     const failures = [];
-    // 1. the snapshot exported from Supabase, 2. the API when a server runs one
-    const sources = [
-      ['snapshot', './live_campus_data.json?t=' + Date.now(), raw => raw],
-      ['api', '/api/db', raw => this._transformRawDb(raw)]
-    ];
+    const errors = [];
+    const cachedLive = this.source === 'api' && this.cache && this.cache.sample !== true;
+    const sources = [['api', '/api/db', raw => this._transformRawDb(raw)]];
+    if (!cachedLive) sources.push(['snapshot', './live_campus_data.json?t=' + Date.now(), raw => raw]);
     for (const [source, url, shape] of sources) {
       let data;
       try {
@@ -135,17 +149,25 @@ export class DataConnector {
       }
       const check = validateCampusData(data);
       if (!check.ok) {
-        // Wrong-shaped data never reaches the panels: the last good data stays, flagged.
-        this._setProblem({state: 'invalid', detail: `${source}: ${check.errors.length} lỗi cấu trúc`, errors: check.errors});
-        return this.cache || this._getDefaults();
+        failures.push(`${source}: ${check.errors.length} lỗi cấu trúc`);
+        errors.push(...check.errors);
+        continue;
+      }
+      if (cachedLive && data.sample === true) {
+        failures.push(`${source}: dữ liệu mẫu`);
+        continue;
       }
       const note = check.warnings.join('\n');
       if (note && note !== this._warned) console.debug(`[DataConnector] ${check.warnings.length} ghi chú về dữ liệu (không chặn):\n` + note);
       this._warned = note;
       return this._store(data, source);
     }
-    this._setProblem({state: 'failed', detail: failures.join(' · '), errors: []});
+    this._setProblem({state: errors.length ? 'invalid' : 'failed', detail: failures.join(' · '), errors});
     return this.cache || this._getDefaults();
+  }
+
+  _liveData() {
+    return this.source === 'api' && !this.problem && this.cache?.sample !== true ? this.cache : null;
   }
 
   /** Calls fn() whenever a load brings in data that differs from the cache. */
@@ -189,10 +211,11 @@ export class DataConnector {
   }
 
   getDailyBriefing() {
-    // No briefing yet: dashes, never invented sentences.
-    return this.cache?.dailyBriefing || {
-      tramanh: {activeProjectsSummary: '—', pendingActionsSummary: '—', highlights: []},
-      hermes: {systemStatus: '—', mailScanStatus: '—', dbLatency: '—', backupStatus: '—'}
+    return {
+      tramanh: this.cache?.dailyBriefing?.tramanh || {activeProjectsSummary: '—', pendingActionsSummary: '—', highlights: []},
+      hermes: this._liveData()?.dailyBriefing?.hermes || {
+        systemStatus: 'Chưa kết nối', mailScanStatus: 'Chưa kết nối', dbLatency: 'Chưa kết nối', backupStatus: 'Chưa kết nối'
+      }
     };
   }
 
@@ -301,7 +324,7 @@ export class DataConnector {
   }
 
   getSystems() {
-    return this.cache?.systems || [];
+    return this._liveData()?.systems || [];
   }
 
   getScheduleToday() {
@@ -504,7 +527,7 @@ export class DataConnector {
     const sys = this.getSystems().find(x => x.id === id);
     const st = sys && SYSTEM_STATUS[sys.status];
     return {key: st ? sys.status : null, label: st ? st.label : 'Chưa kết nối', tone: st ? st.tone : 'idle', name: sys?.name || null,
-      detail: sys?.detail || null, lastCheck: sys?.lastCheck || null, adminUrl: sys?.adminUrl || null};
+      detail: sys?.detail || null, lastCheck: sys?.lastCheck || null, adminUrl: liveUrl(sys?.adminUrl)};
   }
 
   /**
@@ -512,7 +535,7 @@ export class DataConnector {
    * data wins when it is there. inputs = expenses the mail scan could not complete, posts = what Hermes wrote.
    */
   getHermes() {
-    const h = this.cache?.dailyBriefing?.hermes || null;
+    const h = this._liveData()?.dailyBriefing?.hermes || null;
     const host = this.getSystemState('oracle');
     const stopped = h && !SYSTEM_STATUS[h.status] && STOPPED.test(plain(h.systemStatus));
     const own = h && SYSTEM_STATUS[stopped ? 'down' : h.status];
@@ -532,9 +555,12 @@ export class DataConnector {
 
   /** Kho Drive: every project by client, with whether it has a Drive folder (project.driveUrl). */
   getDriveBoard() {
-    const projects = this.getProjects().map(p => ({
-      ...p, hasDrive: !!p.driveUrl, mode: PROJECT_MODE[plain(p.status)] || null, finished: PROJECT_MODE[plain(p.status)] === 'done', files: p.documents || []
-    }));
+    const projects = this.getProjects().map(p => {
+      const driveUrl = liveUrl(p.driveUrl);
+      return {
+        ...p, driveUrl, hasDrive: !!driveUrl, mode: PROJECT_MODE[plain(p.status)] || null, finished: PROJECT_MODE[plain(p.status)] === 'done', files: p.documents || []
+      };
+    });
     const groups = new Map();
     for (const p of projects) (groups.get(p.client || 'Khác') || groups.set(p.client || 'Khác', []).get(p.client || 'Khác')).push(p);
     return {
@@ -614,15 +640,21 @@ export class DataConnector {
       view.hostId = 'bld:facility:oracle';
     } else if (SYSTEM_TYPES[type]) {
       const key = SYSTEM_TYPES[type];
+      const live = this._liveData();
       view.facility = true;
       view.system = this.getSystemState(key);
+      view.connected = !!view.system.key;
       view.subtitle = view.system.name ? 'Hạ tầng · ' + view.system.name : 'Hạ tầng';
       view.serves = this.getSystemLinks(building.id);
+      if (!live) {
+        view.missions = [];
+        view.agents = [];
+      }
       view.working = view.agents.some(a => a.active);
       if (type === 'database') {
-        const h = this.getHermes(), st = this.getDataStatus();
-        view.source = st.source;
-        view.updatedAt = st.updatedAt;
+        const h = this.getHermes();
+        view.source = live ? this.source : null;
+        view.updatedAt = live?.updatedAt ?? null;
         view.latency = h.dbLatency;
         view.backup = h.backup;
         view.backupOk = h.backupOk;
@@ -635,8 +667,8 @@ export class DataConnector {
         // The data has one status for Drive and Gmail together
         view.services = [{id: 'drive', name: 'Drive', buildingId: 'bld:facility:drive', state: view.system}, {id: 'gmail', name: 'Gmail', state: view.system}];
       } else {
-        view.lastMessage = this.cache?.telegram?.lastMessage ?? null;
-        view.lastCommand = this.cache?.telegram?.lastCommand ?? null;
+        view.lastMessage = live?.telegram?.lastMessage ?? null;
+        view.lastCommand = live?.telegram?.lastCommand ?? null;
       }
     } else if (type === 'reserve') {
       // No data source for savings yet: the panels say so and the vault stays shut
@@ -668,12 +700,17 @@ export class DataConnector {
     return view;
   }
 
-  /** Workspace dashboard page: {key, label, url}; url is null until workspace.baseUrl is set. */
+  /** Returns a usable URL, or null when unconfigured or pointing at a placeholder domain. */
+  liveUrl(url) {
+    return liveUrl(url);
+  }
+
+  /** Workspace dashboard page: {key, label, url}; url is null until workspace.baseUrl is set to a real URL. */
   getWorkspacePage(key) {
     const ws = this.cache?.workspace;
     const page = ws?.pages?.[key];
     if (!page) return null;
-    const base = (ws.baseUrl || '').replace(/\/+$/, '');
+    const base = (liveUrl(ws.baseUrl) || '').replace(/\/+$/, '');
     return {key, label: page.label, url: base ? base + (page.path || '') : null};
   }
 
@@ -761,11 +798,13 @@ export class DataConnector {
         ];
         return card;
       }
-      case 'drive':
+      case 'drive': {
+        const d = this.getDriveBoard();
         card.subtitle = 'Thư mục Drive theo dự án';
-        card.status = {label: 'Lối tắt', tone: 'info'};
-        card.facts = [{label: 'Thư mục dự án', value: this.getProjects().length}];
+        card.status = d.withDrive ? {label: 'Lối tắt', tone: 'info'} : {label: 'Chưa kết nối', tone: 'idle'};
+        card.facts = [{label: 'Có thư mục Drive', value: `${d.withDrive}/${d.total}`}];
         return card;
+      }
       case 'schedule': {
         const events = this.getScheduleToday();
         const upcoming = events.find(e => !e.done);
@@ -784,7 +823,7 @@ export class DataConnector {
         return card;
       }
       case 'hermes': {
-        const h = this.cache?.dailyBriefing?.hermes;
+        const h = this._liveData()?.dailyBriefing?.hermes;
         if (!h) return {...card, connected: false};
         card.subtitle = 'Quét mail & tự động hóa';
         card.status = needsYou;

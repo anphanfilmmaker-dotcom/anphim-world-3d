@@ -82,7 +82,7 @@
       "paymentd3": 0.0,
       "duedate": "11/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_1",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -134,7 +134,7 @@
       "paymentd3": 0.0,
       "duedate": "12/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_2",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -186,7 +186,7 @@
       "paymentd3": 0.0,
       "duedate": "13/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_3",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -238,7 +238,7 @@
       "paymentd3": 0.0,
       "duedate": "14/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_4",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -290,7 +290,7 @@
       "paymentd3": 0.0,
       "duedate": "15/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_5",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -342,7 +342,7 @@
       "paymentd3": 0.0,
       "duedate": "16/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_6",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -394,7 +394,7 @@
       "paymentd3": 0.0,
       "duedate": "17/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_7",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -446,7 +446,7 @@
       "paymentd3": 0.0,
       "duedate": "18/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_8",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -498,7 +498,7 @@
       "paymentd3": 0.0,
       "duedate": "19/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_9",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -550,7 +550,7 @@
       "paymentd3": 0.0,
       "duedate": "20/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_10",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -602,7 +602,7 @@
       "paymentd3": 0.0,
       "duedate": "21/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_11",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -654,7 +654,7 @@
       "paymentd3": 0.0,
       "duedate": "22/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_12",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -706,7 +706,7 @@
       "paymentd3": 0.0,
       "duedate": "23/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_13",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -758,7 +758,7 @@
       "paymentd3": 0.0,
       "duedate": "24/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_14",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -810,7 +810,7 @@
       "paymentd3": 0.0,
       "duedate": "25/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_15",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -862,7 +862,7 @@
       "paymentd3": 0.0,
       "duedate": "26/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_16",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -914,7 +914,7 @@
       "paymentd3": 0.0,
       "duedate": "27/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_17",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -966,7 +966,7 @@
       "paymentd3": 0.0,
       "duedate": "10/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_18",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -1018,7 +1018,7 @@
       "paymentd3": 0.0,
       "duedate": "11/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_19",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -1070,7 +1070,7 @@
       "paymentd3": 0.0,
       "duedate": "12/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_20",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -1122,7 +1122,7 @@
       "paymentd3": 0.0,
       "duedate": "13/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_21",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -1174,7 +1174,7 @@
       "paymentd3": 0.0,
       "duedate": "14/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_22",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -1226,7 +1226,7 @@
       "paymentd3": 0.0,
       "duedate": "15/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_23",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -1278,7 +1278,7 @@
       "paymentd3": 0.0,
       "duedate": "16/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_24",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -1330,7 +1330,7 @@
       "paymentd3": 0.0,
       "duedate": "17/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_25",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -1382,7 +1382,7 @@
       "paymentd3": 0.0,
       "duedate": "18/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_26",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -1434,7 +1434,7 @@
       "paymentd3": 0.0,
       "duedate": "19/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_27",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -1486,7 +1486,7 @@
       "paymentd3": 0.0,
       "duedate": "20/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_28",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -1538,7 +1538,7 @@
       "paymentd3": 0.0,
       "duedate": "21/12/2026",
       "nextaction": "Review milestone deliverables",
-      "driveUrl": "https://example.com/anphim-drive-mau/proj_29",
+      "driveUrl": "",
       "milestones": [
         {
           "date": "01/11/2026",
@@ -2053,7 +2053,7 @@
     ]
   },
   "workspace": {
-    "baseUrl": "https://example.com/anphim-workspace-mau",
+    "baseUrl": "",
     "pages": {
       "overview": {
         "label": "Tổng quan",

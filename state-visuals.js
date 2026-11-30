@@ -13,7 +13,6 @@ import * as T from 'three';
 const COLORS = {
   scaffold: 0x8f9aa3,
   plank: 0xb89868,
-  frame: 0xa3523c,
   deck: 0xb9b4a8,
   crane: 0xf2b21c,
   craneDark: 0x30363d,
@@ -22,6 +21,10 @@ const COLORS = {
   pole: 0xe8e8e8,
   flag: {feedback: 0xf5c518, revise: 0xe53935, done: 0x2e9e4f}
 };
+
+const SCAFFOLD_GAP = 0.32;
+const SCAFFOLD_ROUTE_HEADROOM = 4.5;
+const SCAFFOLD_SURFACE_MARGIN = 0.1;
 
 const BANNER = {
   building: {label: 'ĐANG XÂY', bg: '#f28c28', fg: '#1b1b1b'},
@@ -236,9 +239,8 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
   const unitBox = new T.BoxGeometry(1, 1, 1);
   const std = (color, extra = {}) => new T.MeshStandardMaterial({color, roughness: 0.75, metalness: 0.1, ...extra});
   const M = {
-    scaffold: std(COLORS.scaffold, {metalness: 0.5, roughness: 0.5}),
+    scaffold: std(COLORS.scaffold),
     plank: std(COLORS.plank),
-    frame: std(COLORS.frame, {metalness: 0.3}),
     deck: std(COLORS.deck, {roughness: 0.95}),
     crane: std(COLORS.crane, {metalness: 0.3, roughness: 0.55}),
     craneDark: std(COLORS.craneDark, {metalness: 0.4}),
@@ -329,78 +331,79 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     });
   }
 
-  function addScaffold(group, dim, top, free) {
-    const {w, d} = dim, off = 0.32, x1 = w / 2 + off, z1 = d / 2 + off;
+  function addScaffold(group, {x1, z1}, roof, free, scale) {
     const tubes = new BoxBatch(unitBox, M.scaffold), planks = new BoxBatch(unitBox, M.plank);
-    const lifts = Math.max(2, Math.round(top / 0.95)), lift = top / lifts;
-    const nx = Math.max(2, Math.round(2 * x1 / 1.15)), nz = Math.max(2, Math.round(2 * z1 / 1.15));
-    const sideClear = (fixed, span, across) => {
-      const count = Math.ceil(span * 2 / 0.35);
-      for (let i = 0; i <= count; i++) {
-        const along = -span + 2 * span * i / count;
-        if (!(across ? free(along, fixed, 0.2) : free(fixed, along, 0.2))) return false;
-      }
-      return true;
+    const posts = new Map();
+    const faces = [[0, z1], [0, -z1], [x1, 0], [-x1, 0]].map(([x, z]) => {
+      const alongX = x === 0, span = alongX ? x1 : z1, length = span * 2;
+      const side = Math.sign(alongX ? z : x);
+      const at = (u, y, inset = 0) => alongX ? [u, y, z - side * inset] : [x - side * inset, y, u];
+      const count = Math.max(2, Math.round(length / 1.75));
+      const edges = Array.from({length: count + 1}, (_, i) => span * (2 * i / count - 1));
+      const grounded = edges.map(u => {
+        const [px, , pz] = at(u, 0), key = `${px}:${pz}`;
+        if (!posts.has(key)) posts.set(key, {x: px, z: pz, grounded: free(px, pz, 0.2)});
+        return posts.get(key).grounded;
+      });
+      const bays = edges.slice(1).map((end, i) => {
+        const start = edges[i], samples = Math.ceil((end - start) / 0.35);
+        let open = !grounded[i] || !grounded[i + 1];
+        for (let j = 0; j <= samples && !open; j++) {
+          const u = start + (end - start) * j / samples;
+          const [rx, , rz] = at(u, 0), [px, , pz] = at(u, 0, 0.12);
+          open = !free(rx, rz, 0.2) || !free(px, pz, 0.21);
+        }
+        return {start, end, open};
+      });
+      return {alongX, at, bays};
+    });
+    if (![...posts.values()].some(p => p.grounded)) return;
+
+    // A blocked bay becomes a walk-through opening, not a missing face.
+    const hasOpenBay = faces.some(face => face.bays.some(bay => bay.open));
+    const portal = hasOpenBay ? (SCAFFOLD_ROUTE_HEADROOM + SCAFFOLD_SURFACE_MARGIN) / scale + 0.06 : 0;
+    const top = Math.max(roof, portal + (hasOpenBay ? 1.4 : 0)), postTop = top + 0.12;
+    const lifts = (from, to, min = 1) => {
+      const count = Math.max(min, Math.round((to - from) / 1.65));
+      return Array.from({length: count}, (_, i) => from + (to - from) * (i + 1) / count);
     };
-    const xSides = [-x1, x1].filter(x => sideClear(x, z1, false)), zSides = [-z1, z1].filter(z => sideClear(z, x1, true));
-    for (let i = 0; i <= nx; i++) {
-      const x = -x1 + 2 * x1 * i / nx;
-      for (const z of zSides) tubes.box(0.06, top + 0.5, 0.06, x, (top + 0.5) / 2, z);
+    const lower = hasOpenBay ? lifts(0, portal).slice(0, -1) : [];
+    const upper = hasOpenBay ? [portal, ...lifts(portal, top)] : lifts(0, top, 2);
+    for (const {x, z, grounded} of posts.values()) {
+      const bottom = grounded ? 0 : portal;
+      tubes.box(0.075, postTop - bottom, 0.075, x, (postTop + bottom) / 2, z);
     }
-    for (let i = 0; i <= nz; i++) {
-      const z = -z1 + 2 * z1 * i / nz;
-      if (!zSides.includes(z)) for (const x of xSides) tubes.box(0.06, top + 0.5, 0.06, x, (top + 0.5) / 2, z);
-    }
-    for (let l = 1; l <= lifts; l++) {
-      const y = l * lift;
-      for (const z of zSides) {
-        tubes.box(2 * x1, 0.05, 0.05, 0, y, z);
-        tubes.box(2 * x1, 0.04, 0.04, 0, y + 0.42, z);
-        planks.box(2 * x1, 0.04, 0.2, 0, y - 0.045, z - Math.sign(z) * 0.15);
+    for (const {alongX, at, bays} of faces) {
+      const addRun = (start, end, y) => {
+        const width = end - start, mid = (start + end) / 2;
+        tubes.box(alongX ? width : 0.06, 0.065, alongX ? 0.06 : width, ...at(mid, y));
+        const plankStart = !alongX && start === bays[0].start ? start + 0.24 : start;
+        const plankEnd = !alongX && end === bays.at(-1).end ? end - 0.24 : end;
+        const plankWidth = plankEnd - plankStart;
+        if (plankWidth > 0) planks.box(alongX ? plankWidth : 0.22, 0.055, alongX ? 0.22 : plankWidth,
+          ...at((plankStart + plankEnd) / 2, y - 0.03, 0.12));
+      };
+      for (const y of upper) addRun(bays[0].start, bays.at(-1).end, y);
+      for (let i = 0; i < bays.length; i++) {
+        if (bays[i].open) continue;
+        const start = bays[i].start;
+        while (i + 1 < bays.length && !bays[i + 1].open) i++;
+        for (const y of lower) addRun(start, bays[i].end, y);
       }
-      for (const x of xSides) {
-        tubes.box(0.05, 0.05, 2 * z1, x, y, 0);
-        tubes.box(0.04, 0.04, 2 * z1, x, y + 0.42, 0);
-        planks.box(0.2, 0.04, 2 * z1 - 0.4, x - Math.sign(x) * 0.15, y - 0.045, 0);
-      }
-    }
-    // Cross braces on alternate bays keep it reading as scaffolding from far away.
-    for (let l = 0; l < lifts; l++) {
-      for (let i = l % 2; i < nx; i += 2) {
-        const a = -x1 + 2 * x1 * i / nx, b = -x1 + 2 * x1 * (i + 1) / nx;
-        for (const z of zSides) tubes.strut([a, l * lift, z], [b, (l + 1) * lift, z], 0.035);
-      }
-      for (let i = l % 2; i < nz; i += 2) {
-        const a = -z1 + 2 * z1 * i / nz, b = -z1 + 2 * z1 * (i + 1) / nz;
-        for (const x of xSides) tubes.strut([x, l * lift, a], [x, (l + 1) * lift, b], 0.035);
+      const brace = bays.find(bay => !bay.open);
+      if (brace) {
+        tubes.strut(at(brace.start, 0), at(brace.end, lower[0] ?? upper[0]), 0.045);
+      } else {
+        tubes.strut(at(bays[0].start, upper[0]), at(bays[0].end, upper[1]), 0.045);
       }
     }
-    tubes.build(group);
-    planks.build(group);
-    return {x1, z1};
+    tubes.build(group).name = 'scaffold-tubes';
+    planks.build(group).name = 'scaffold-planks';
   }
 
-  /** Bare structure for the part that is not built yet, plus the working deck on top of the built part. */
-  function addUnbuiltFrame(group, dim, builtH) {
-    const {w, h, d} = dim, x1 = w / 2 * 0.9, z1 = d / 2 * 0.9;
-    const steel = new BoxBatch(unitBox, M.frame), deck = new BoxBatch(unitBox, M.deck);
+  function addWorkingDeck(group, {w, d}, builtH) {
+    const deck = new BoxBatch(unitBox, M.deck);
     deck.box(w * 0.96, 0.08, d * 0.96, 0, builtH, 0);
-    const rest = h - builtH;
-    if (rest > 0.35) {
-      const floors = Math.max(1, Math.round(rest / 1.1)), fh = rest / floors;
-      for (const x of [-x1, 0, x1]) for (const z of [-z1, 0, z1]) {
-        if (x === 0 && z === 0) continue;
-        steel.box(0.12, rest, 0.12, x, builtH + rest / 2, z);
-      }
-      for (let f = 1; f <= floors; f++) {
-        const y = builtH + f * fh;
-        for (const z of [-z1, z1]) steel.box(2 * x1, 0.1, 0.1, 0, y, z);
-        for (const x of [-x1, x1]) steel.box(0.1, 0.1, 2 * z1, x, y, 0);
-        steel.box(2 * x1, 0.08, 0.08, 0, y, 0);
-        steel.box(0.08, 0.08, 2 * z1, 0, y, 0);
-      }
-    }
-    steel.build(group);
     deck.build(group);
   }
 
@@ -551,7 +554,8 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     const partBuilt = underConstruction && pct != null && pct < 100;
     const builtH = partBuilt ? h * Math.max(0.08, pct / 100) : h;
     const delayed = mode === 'paused' || state.overdueDays > 0;
-    const edge = {x1: w / 2, z1: d / 2};
+    const gap = underConstruction ? SCAFFOLD_GAP : 0;
+    const edge = {x1: w / 2 + gap, z1: d / 2 + gap};
 
     if (partBuilt) {
       o.clip = new T.Plane(new T.Vector3(0, -1, 0), 0);
@@ -560,8 +564,8 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     setBuildingLook(o, o.clip, mode === 'paused');
 
     if (underConstruction) {
-      Object.assign(edge, addScaffold(inner, dim, h + 0.2, free));
-      if (partBuilt) addUnbuiltFrame(inner, dim, builtH);
+      addScaffold(inner, edge, h + 0.2, free, k);
+      if (partBuilt) addWorkingDeck(inner, dim, builtH);
       const working = mode === 'building' || mode === 'revise';
       const pose = addCrane(inner, dim, builtH, working, free);
       if (pose) {
@@ -573,6 +577,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     if (delayed) {
       const sw = Math.min(7.5, Math.max(4.6, w * 0.95)), sh = sw * 0.4375;
       const cy = Math.max(h * 0.62, sh / 2 + 1.1), z = edge.z1 + 0.16;
+      const postWidth = 0.14, faceZ = z + postWidth / 2 + 0.02;
       const parts = [];
       if (mode === 'paused') parts.push('TẠM DỪNG');
       if (state.overdueDays > 0) parts.push(`TRỄ HẠN ${state.overdueDays} NGÀY`);
@@ -580,14 +585,14 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
       const text = parts.join(' · ');
       const tex = texture('delay:' + text, () => delayTexture(text));
       const front = sign(tex, sw, sh);
-      front.position.set(0, cy, z + 0.05);
+      front.position.set(0, cy, faceZ);
       const back = sign(tex, sw, sh);
-      back.position.set(0, cy, -z - 0.05);
+      back.position.set(0, cy, -faceZ);
       back.rotation.y = Math.PI;
       inner.add(front, back);
       const posts = new BoxBatch(unitBox, M.craneDark);
       for (const s of [1, -1]) {
-        for (const x of [-sw * 0.36, sw * 0.36]) if (free(x, s * z, 0.12)) posts.box(0.14, cy + sh / 2, 0.14, x, (cy + sh / 2) / 2, s * z);
+        for (const x of [-sw * 0.36, sw * 0.36]) if (free(x, s * z, 0.12)) posts.box(postWidth, cy + sh / 2, postWidth, x, (cy + sh / 2) / 2, s * z);
         posts.box(sw + 0.16, sh + 0.16, 0.06, 0, cy, s * z);
       }
       posts.build(inner);
