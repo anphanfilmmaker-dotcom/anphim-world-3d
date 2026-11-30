@@ -21,8 +21,43 @@ function rounded(parent, w, h, d, r, material, x, y, z) {
   return mesh;
 }
 
-function drawCore(layout, next, {g, box, M}) {
-  if (layout.lift) {
+function drawElevator({x, core:[x0,z0,x1,z1]}, wallHeight, {g, box, mat, M}) {
+  const d = z1-z0;
+  const door = new T.Group();
+  door.name = 'elevator-door';
+  door.position.set(x,0,z1);
+  g.add(door);
+
+  const width = 1.50, height = 2.12, jamb = 0.075, seam = 0.024, inset = 0.06;
+  const leaf = (width-2*jamb-seam)/2;
+  const aluminum = mat(0xd3dbdd, {roughness:0.38, metalness:0.38});
+  const satin = mat(0xb0b7bb, {roughness:0.52, metalness:0.28});
+  const reveal = mat(0x41494b), display = mat(0xc1ffec, {emissive:0x52f4c2, emissiveIntensity:1.35});
+  const core = box(door,x1-x0,wallHeight,d-inset,M.wall,(x0+x1)/2-x,wallHeight/2,-(d+inset)/2);
+  core.name = 'elevator-core';
+  for (const side of [-1,1]) {
+    const wing = (side < 0 ? x-x0 : x1-x)-width/2;
+    box(door,wing,wallHeight,inset,M.wall,side*(width+wing)/2,wallHeight/2,-inset/2);
+    box(door,jamb,height,inset,aluminum,side*(width-jamb)/2,height/2,-inset/2);
+    box(door,leaf,height-jamb-0.035,0.035,satin,side*(leaf+seam)/2,(height-jamb+0.035)/2,-0.035);
+  }
+  box(door,width,wallHeight-height,inset,M.wall,0,(wallHeight+height)/2,-inset/2);
+  box(door,width-2*jamb,height-jamb-0.035,0.004,reveal,0,(height-jamb+0.035)/2,-inset+0.003);
+  box(door,width,jamb,inset,aluminum,0,height-jamb/2,-inset/2);
+  box(door,width-2*jamb,0.035,inset,aluminum,0,0.0175,-inset/2);
+  box(door,0.27,0.105,0.016,reveal,0,height+0.17,0.006);
+  box(door,0.13,0.036,0.008,display,0,height+0.17,0.016);
+}
+
+function drawCore(layout, next, kit) {
+  const {g, box, M} = kit;
+  if (layout.deskWall) {
+    const {x,z,w,d} = rect(layout.deskWall);
+    box(g,w,2.55,d,M.wall,x,1.275,z);
+  }
+  if (layout.lift?.core) {
+    drawElevator(layout.lift, Math.min(layout.height,3.6)-0.08, kit);
+  } else if (layout.lift) {
     const {x,z,w,d} = rect(layout.lift);
     if (insideFloor([x,z], layout.outline)) {
       box(g, w, 0.18, d, M.dark, x, 0.09, z);
@@ -107,13 +142,14 @@ export function buildAuthoredStorey(layout, next, view, kit) {
   const shelfOffsets = new Map();
   const tone = state => state === 'done' ? M.ok : state === 'todo' ? M.filed : M.paper;
   const fixtures = layout.fixtures.map(([, , ...bounds]) => bounds);
-  const occupied = [...fixtures, layout.stair, layout.lift].filter(Boolean);
+  const occupied = [...fixtures, layout.stair, layout.lift?.core ?? layout.lift, layout.deskWall].filter(Boolean);
   const fits = (x,z,w,d) => [-0.5,0,0.5].every(i => [-0.5,0,0.5].every(j =>
     insideFloor([x+w*i,z+d*j],layout.outline)));
   const clear = (x,z,w,d) => fits(x,z,w,d) && occupied.every(([x0,z0,x1,z1]) =>
     x+w/2 <= x0 || x-w/2 >= x1 || z+d/2 <= z0 || z-d/2 >= z1);
   const rug = (o,dz,w,d,finish) => {
-    if (fits(o.position.x,o.position.z+dz,w,d)) {
+    const offset = new T.Vector3(0,0,dz).applyEuler(o.rotation);
+    if (fits(o.position.x+offset.x,o.position.z+offset.z,w,d)) {
       rounded(o,w,0.014,d,0.10,finish,0,0.006,dz).castShadow = false;
     }
   };
@@ -167,7 +203,8 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       cyl(o,0.053,0.016,blue,-w*0.39,0.93,-0.083,14).rotation.x = Math.PI/2;
       items.slice(0,3).forEach((item,i) =>
         box(o,0.255,0.023,0.135,tone(item.tone),w*0.32,0.79+i*0.025,d*0.23,item.focus));
-      const chair = group(o.position.x-0.18,o.position.z+1.00,0,o.userData.focus);
+      const at = new T.Vector3(-0.18,0,1).applyEuler(o.rotation);
+      const chair = group(o.position.x+at.x,o.position.z+at.z,o.rotation.y,o.userData.focus);
       rounded(chair,0.57,0.11,0.53,0.10,ink,0,0.45,0);
       rounded(chair,0.49,0.58,0.14,0.09,ink,0,0.76,0.218).rotation.x = 0.13;
       rounded(chair,0.32,0.33,0.055,0.07,blue,0,0.77,0.156);
@@ -180,7 +217,7 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         box(chair,0.045,0.15,0.08,metal,side*0.28,0.49,0.02);
         rounded(chair,0.085,0.045,0.27,0.022,ink,side*0.28,0.58,0.03);
       }
-      rug(chair,0.18,1.62,1.68,mat(0x667992));
+      rug(chair,0.07,1.62,1.18,mat(0x667992));
       const accent = new T.PointLight(0x4096ff, 1.5, 4.1);
       accent.position.set(0.36,1.26,-0.13);
       accent.userData.nightIntensity = 17;
@@ -195,11 +232,11 @@ export function buildAuthoredStorey(layout, next, view, kit) {
     const {x,z,w,d} = rect(bounds), {key} = layout.rooms[owner];
     const focus = kind === 'vault' ? {section:'kpi'}
       : key === 'missions' ? {section:'missions'} : {section:'room',id:key};
-    const deskBack = kind === 'deskBack';
-    const o = group(x,z,kind === 'lounge' ? -Math.PI/2 : deskBack ? Math.PI : 0,kind === 'plant' ? null : focus);
+    const deskBack = kind === 'deskBack', executive = kind === 'ownerDesk' || kind === 'ownerReturn';
+    const o = group(x,z,kind === 'lounge' ? -Math.PI/2 : deskBack || executive ? Math.PI : 0,kind === 'plant' ? null : focus);
     const items = roomActivity(key, view);
     if (kind === 'plant') { plant(o); continue; }
-    if (kind === 'ownerDesk' || kind === 'ownerReturn') { ownerDesk(o,w,d,kind,items); continue; }
+    if (executive) { ownerDesk(o,w,d,kind,items); continue; }
     if (kind === 'vault') {
       rounded(o,w,1.2,d,0.065,metal,0,0.60,0);
       for (const side of [-1,1]) {
