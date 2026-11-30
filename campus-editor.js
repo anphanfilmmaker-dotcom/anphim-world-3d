@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { TransformControls } from './vendor/TransformControls.js';
 import { applyCampusPaving } from './paving-pattern.js';
-import { buildCourtFurniture } from './court-furniture.js';
+import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { getStudioModelById, loadStudioCatalog } from './asset-pack-extractor.js?rev=146';
 import {
@@ -1778,7 +1778,7 @@ export function createCampusEditor({
     geo.setAttribute('normal', new T.Float32BufferAttribute(normals, 3));
     posAttr.needsUpdate = true;
 
-    const mesh = new T.Mesh(geo, roadMaterials.campusOrange);
+    const mesh = new T.Mesh(geo, c.id === 'HQ Forecourt' ? roadMaterials.campusYellow : roadMaterials.campusOrange);
     mesh.receiveShadow = true;
     mesh.renderOrder = 4; // Render above yellow walkways (2) & yellow borders (3)
 
@@ -1844,6 +1844,7 @@ export function createCampusEditor({
           wm.name = `native_walk_${p.id}`;
           wm.userData.isNativeWalkMesh = true;
           wm.userData.walkId = p.id;
+          if (p.id === 'walk:commons-ring') wm.userData.keepInArrivalZone = true;
           nativeWalkwaysGroup.add(wm);
         }
       }
@@ -2351,6 +2352,9 @@ export function createCampusEditor({
     const stripeIndices = [];
 
     const cols = 4; // 4 lateral segments across width for smooth terrain drape
+    const hqStair = ['walk:commons-ring', 'walk:HQ-entrance-axis'].includes(options.walkId) &&
+      terrain.stairDefs.find(s => s.id === 'HQ arrival stair');
+    const hqLandingEdge = hqStair && L.roadPlan.arrival.dropoffXZ[1] - L.roadPlan.arrival.width / 2;
 
     for (const chain of rawChains) {
       const curvePoints = chain.map(p => new T.Vector3(p[0], 0, p[1]));
@@ -2403,19 +2407,24 @@ export function createCampusEditor({
           normals.push(nx, ny, nz);
           uvs.push(frac, (i / segments) * Math.max(1, totalLen / 2));
         }
+      }
 
-        if (i < segments) {
-          const row0 = baseVertex + i * (cols + 1);
-          const row1 = baseVertex + (i + 1) * (cols + 1);
-          for (let j = 0; j < cols; j++) {
-            const p00 = row0 + j;
-            const p01 = row0 + j + 1;
-            const p10 = row1 + j;
-            const p11 = row1 + j + 1;
-            // CCW upward normal winding:
-            indices.push(p00, p01, p10);
-            indices.push(p01, p11, p10);
+      for (let i = 0; i < segments; i++) {
+        const row0 = baseVertex + i * (cols + 1);
+        const row1 = baseVertex + (i + 1) * (cols + 1);
+        for (let j = 0; j < cols; j++) {
+          const p00 = row0 + j;
+          const p01 = row0 + j + 1;
+          const p10 = row1 + j;
+          const p11 = row1 + j + 1;
+          if (hqStair) {
+            const x = (positions[p00 * 3] + positions[p11 * 3]) / 2;
+            const z = (positions[p00 * 3 + 2] + positions[p11 * 3 + 2]) / 2;
+            if (Math.abs(x - hqStair.cross) < hqStair.width / 2 && z >= hqStair.start && z <= hqLandingEdge) continue;
           }
+          // CCW upward normal winding:
+          indices.push(p00, p01, p10);
+          indices.push(p01, p11, p10);
         }
       }
 
@@ -3812,6 +3821,22 @@ export function createCampusEditor({
 
   function loadStudioState(savedState) {
     if (!savedState) return { ok: false };
+
+    if (Array.isArray(savedState.nativeWalksState) &&
+        !savedState.nativeWalksState.some(w => w?.id === 'walk:HQ-entrance-axis')) {
+      const hqWalks = new Set(['walk:HQ-entrance-axis', 'walk:HQ-west', 'walk:HQ-east', 'walk:commons-ring']);
+      const hqCourt = initialNativeCourts.find(c => c.id === 'HQ Forecourt');
+      savedState = {
+        ...savedState,
+        nativeWalksState: [
+          ...initialNativeWalks.filter(w => hqWalks.has(w.id)),
+          ...savedState.nativeWalksState.filter(w => w && !hqWalks.has(w.id))
+        ],
+        nativeCourtsState: hqCourt && Array.isArray(savedState.nativeCourtsState)
+          ? savedState.nativeCourtsState.map(c => c?.id === hqCourt.id ? hqCourt : c)
+          : savedState.nativeCourtsState
+      };
+    }
 
     // Bản lưu làm trên bố cục cũ (physical-topology.json đã dời nhà sau đó): vị trí tòa, sân và lối đi gốc lấy theo bố cục hiện tại,
     // nếu không tòa mới sẽ bị kéo về chỗ cũ. Sân / lối đi người dùng tự thêm (id không thuộc bố cục gốc), đường, địa hình và vật thể vẫn giữ.

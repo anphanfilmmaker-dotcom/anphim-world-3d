@@ -38,8 +38,43 @@ const LAMP = mergeGeometries([
   part(new T.SphereGeometry(.2, 8, 6).translate(0, 2.78, 0), '#fff3cf')
 ]);
 
+function buildHQForecourt(c, levelY) {
+  const geos = [];
+  const axisHalfWidth = Math.min(2.5, c.w / 6);
+  const cos = Math.cos(c.rotY || 0), sin = Math.sin(c.rotY || 0);
+  const place = (geo, x, z) => geos.push(geo.rotateY(-(c.rotY || 0)).translate(
+    c.x + x * cos - z * sin, levelY, c.z + x * sin + z * cos));
+  const stone = '#e2c393', joint = '#b79564';
+  place(box(axisHalfWidth * 2, .023, c.d - .04, 0, .009, 0, stone), 0, 0);
+  for (const side of [-1, 1])
+    place(box(.075, .027, c.d - .04, 0, .011, 0, joint), side * axisHalfWidth, 0);
+  for (let z = 1.2; z < c.d / 2 - .15; z += 1.2)
+    for (const side of [-1, 1])
+      place(box(axisHalfWidth * 2, .027, .045, 0, .011, 0, joint), 0, side * z);
+
+  const bedWidth = Math.min(4.65, c.w / 2 - axisHalfWidth - 1.5);
+  const bedDepth = Math.min(1.95, c.d / 2 - 1.65);
+  if (bedWidth >= 2.5 && bedDepth >= 1.15) {
+    const bed = mergeGeometries([
+      box(bedWidth, .20, bedDepth, 0, .10, 0, STONE),
+      box(bedWidth - .28, .04, bedDepth - .28, 0, .21, 0, '#719e4e'),
+      part(new T.CylinderGeometry(.075, .12, 1.20, 6).translate(0, .81, 0), '#795338'),
+      part(new T.IcosahedronGeometry(.83, 1).scale(1, 1.18, .93).translate(0, 1.91, 0), '#599747'),
+      part(new T.IcosahedronGeometry(.48, 0).translate(.37, 1.57, .16), '#77aa52')
+    ]);
+    for (const side of [-1, 1]) for (const row of [-1, 1])
+      place(bed.clone(), side * (axisHalfWidth + .85 + bedWidth / 2), row * (1.4 + bedDepth / 2));
+  }
+
+  const mesh = new T.Mesh(mergeGeometries(geos), material);
+  mesh.name = `court_furniture_${c.id}`;
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
+}
+
 export function buildCourtFurniture(c, {roads, terrain, levelY, sampleY}) {
   if (!c || c.hidden || c.kind || c.w < 4.5 || c.d < 2.8) return null;
+  if (c.id === 'HQ Forecourt' && levelY != null) return buildHQForecourt(c, levelY);
   const hw = c.w / 2, hd = c.d / 2, rot = c.rotY || 0, cos = Math.cos(rot), sin = Math.sin(rot);
   const world = (lx, lz) => [c.x + lx * cos - lz * sin, c.z + lx * sin + lz * cos];
   const inRect = (x, z, q, pad) => {

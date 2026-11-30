@@ -20,6 +20,7 @@ const {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} = await import
 const {SEA_LEVEL} = await import('./world-landscape.js'), {DataConnector} = await import('./data-connector.js');
 const {createRoads} = await import('./roads.js');
 const {createHQGardens} = await import('./hq-gardens.js');
+const {createPedestrianRouter} = await import('./pedestrian-router.js');
 const {analyseRoadNetwork} = await import('./road-markings.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 
@@ -218,15 +219,40 @@ notes.push(`roads: ${roads.length} access roads dry and outside the districts, $
 
 const hq = await createHQGardens(new T.Scene(), terrain, {paths}, L, {});
 const arrivalSurfaces = hq.getObjectByName('hq-smooth-road-and-curbs').children;
+const stairLawns = hq.getObjectByName('hq-stair-lawns').children;
+const circulationSamples = paths.flatMap(p => p.curve.getSpacedPoints(Math.ceil(p.curve.getLength() / .2))
+  .map(q => [q.x, q.z, p.width / 2]));
+check(stairLawns.length === 4 && stairLawns.every(m => {
+  const pos = m.geometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    if (circulationSamples.some(([x,z,r]) => Math.hypot(x - pos.getX(i), z - pos.getZ(i)) < r)) return false;
+  }
+  return true;
+}), 'HQ stair lawns must leave both road and pedestrian routes clear');
+
+const hqWalks = paths.filter(p => ['walk:HQ-entrance-axis', 'walk:HQ-west', 'walk:HQ-east',
+  'walk:commons-ring', 'walk:commons-finance', 'walk:commons-IT'].includes(p.id));
+const routeEnds = [['hq',0,2.5], ['arrival',0,14.5], ['west',-19,0], ['east',19,0], ['finance',-19,14], ['it',19,14]];
+const routePaths = [...hqWalks, ...routeEnds.map(([id,x,z]) => ({
+  id: 'door:' + id, class: 1, curve: new T.LineCurve3(new T.Vector3(x,0,z), new T.Vector3(x,0,z + .15))
+}))];
+const hqRouter = createPedestrianRouter(routePaths, L.buildings, terrain.surfaceHeight);
+check(routeEnds.slice(1).every(([id]) => hqRouter.route('hq', id).validationStatus === 'routed'),
+  'HQ pedestrian axis must link the entrance, arrival court and both sides of campus');
+
 const startY = arrivalSurfaces.map(m => m.geometry.attributes.position.getY(0));
+const lawnY = stairLawns.map(m => m.geometry.attributes.position.getY(0));
 for (let i = 0; i < terrain.baseCount * 3; i += 3) {
   const [x, , z] = terrain.basePosArray.subarray(i, i + 3);
-  if (Math.abs(x) < 12 && z > 13 && z < 38) terrain.basePosArray[i + 1] += 0.5;
+  if (Math.abs(x) < 12 && z > 9 && z < 38) terrain.basePosArray[i + 1] += 0.5;
 }
 terrain.syncLiveBuffers(true, false);
 check(arrivalSurfaces.length > 0 && arrivalSurfaces.every((m, i) =>
   Math.abs(m.geometry.attributes.position.getY(0) - startY[i] - 0.5) < 1e-5
 ), 'HQ arrival asphalt, curbs, sidewalk and loading marks must follow a terrain height sync');
+check(stairLawns.every((m, i) =>
+  Math.abs(m.geometry.attributes.position.getY(0) - lawnY[i] - .5) < 1e-5
+), 'HQ stair lawns must follow a terrain height sync');
 
 for (const n of notes) console.log('ok   ' + n);
 const unique = [...new Set(fails)];

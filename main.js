@@ -1,8 +1,8 @@
 import {createModularRoadSystem} from './modular-roads.js?rev=15';
-import {createHQGardens} from './hq-gardens.js?rev=65';
+import {createHQGardens} from './hq-gardens.js?rev=66';
 import {createGamePostProcessing} from './game-postprocessing.js?rev=2';
-import {createCampusEditor} from './campus-editor.js?rev=129';
-import {createLandscapePolish} from './landscape-polish.js?rev=120';
+import {createCampusEditor} from './campus-editor.js?rev=130';
+import {createLandscapePolish} from './landscape-polish.js?rev=121';
 import {createCampusGreenery} from './campus-greenery.js?rev=13';
 import {createGroundDebug} from './ground-debug.js?rev=20';
 import {createPedestrianRouter} from './pedestrian-router.js?rev=20';
@@ -10,7 +10,7 @@ import {runSpatialLint} from './spatial-lint.js?rev=1';
 import {getStudioModelById} from './asset-pack-extractor.js?rev=146';
 import * as T from 'three';
 import {composeCapture} from './capture.js?rev=hq9';
-import {createEcosystemDesign} from './ecosystem-design.js?rev=sep_master_plan_v9';
+import {createEcosystemDesign} from './ecosystem-design.js?rev=sep_master_plan_v10';
 import {createNetwork} from './network.js?rev=21';
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {createCameraDirector} from './camera-director.js?rev=4';
@@ -94,7 +94,7 @@ async function main() {
     } catch (_) {}
   }));
 
-  const [L, P] = await Promise.all([fetchJSON('./physical-topology.json?rev=sep_master_plan_v13'), fetchJSON('./campus-palette.json?rev=finalPaletteV10')]);
+  const [L, P] = await Promise.all([fetchJSON('./physical-topology.json?rev=sep_master_plan_v14'), fetchJSON('./campus-palette.json?rev=finalPaletteV10')]);
   console.log('[STEP 2] topology loaded');
   report.lightRig = P.lighting;
   report.paletteVersion = P.schemaVersion;
