@@ -262,6 +262,17 @@ approach.syncHeight();
 check(Math.abs(approachPos.getY(0) - yBefore - 0.5) < 1e-5, 'district approach must follow terrain height edits');
 const asphaltOnly = approachGeometry(approachCurve, {width: 6, sidewalk: 2, surface: () => 0, shoulder: () => false});
 check(asphaltOnly.geometry.groups.map(g => g.materialIndex).join() === '0', 'district approach must keep only asphalt when both sides are closed');
+for (const road of roads) {
+  const {geometry} = approachGeometry(districtRoadCurve(road.points), {width: road.width, sidewalk: tpl.sidewalkWidth, surface: () => 0});
+  const p = geometry.attributes.position, idx = geometry.index.array;
+  let folds = 0;
+  for (let i = 0; i < idx.length; i += 3) {
+    const [a, b, c] = [idx[i], idx[i + 1], idx[i + 2]];
+    const area = (p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) - (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a));
+    if (area < -1e-6) folds++;
+  }
+  check(folds === 0, `${road.id}: ${folds} folded approach triangles`);
+}
 const emptyApproach = approachGeometry(districtRoadCurve([[0, 0], [0, 0]]), {width: 6, sidewalk: 2, surface: () => NaN});
 check(emptyApproach.geometry.groups.length === 0, 'a zero-length district approach must not build any surfaces');
 notes.push('district approaches: shared seams, junction and bridge clearances, terrain height sync');

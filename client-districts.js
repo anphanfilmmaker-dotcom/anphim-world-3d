@@ -230,12 +230,13 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   const roadHeight = (x, z) => Math.max(terrain.height(x, z), terrain.world?.deck?.(x, z) ?? -Infinity);
   const approachMaterials = [M.asphalt, M.curb, mat(0xc3bdb0), mat(0xffffff, {vertexColors: true, transparent: true, depthWrite: false})];
   function approach(curve, width, shoulder, verge) {
-    const {geometry, syncHeight} = approachGeometry(curve, {width, sidewalk: tpl.sidewalkWidth, surface: roadHeight, shoulder, verge});
+    const {geometry, syncHeight, at} = approachGeometry(curve, {width, sidewalk: tpl.sidewalkWidth, surface: roadHeight, shoulder, verge});
     const mesh = new T.Mesh(geometry, approachMaterials);
     mesh.name = 'district-approach-surface';
     mesh.receiveShadow = true;
     mesh.userData.studioPassThrough = true;
     mesh.userData.syncRoadHeight = syncHeight;
+    mesh.userData.approachAt = at;
     return mesh;
   }
 
@@ -1060,14 +1061,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const others = (plan.accessRoads || []).filter(o => o !== road), free = (p, r) => base(p, r) && others.every(o => clearOf(o, p[0], p[1], r));
       const curve = districtRoadCurve(road.points);
       const len = curve.getLength();
-      const at = (d, o) => {
-        const u = T.MathUtils.clamp(d / len, 0, 1), p = curve.getPointAt(u), t = curve.getTangentAt(u);
-        return [p.x - t.z * o, p.z + t.x * o];
-      };
       const reach = road.width / 2 + tpl.sidewalkWidth;
-      branchDress.add(approach(curve, road.width,
-        (d, s) => free(at(d, s * (reach - tpl.sidewalkWidth / 2)), tpl.sidewalkWidth / 2 + 0.2),
-        (d, s) => free(at(d, s * reach), 1.05) && railTop(road, at(d, s * reach)) == null));
+      const mesh = approach(curve, road.width,
+        (d, s, at) => free(at(d, s * (reach - tpl.sidewalkWidth / 2)), tpl.sidewalkWidth / 2 + 0.2),
+        (d, s, at) => free(at(d, s * reach), 1.05) && railTop(road, at(d, s * reach)) == null);
+      const at = mesh.userData.approachAt;
+      branchDress.add(mesh);
       for (let d = 2; d < len - 3.5; d += 3.2) {
         const dash = [at(d, 0), at(d + 0.8, 0), at(d + 1.6, 0)];
         if (dash.every(p => free(p, 0.6))) branchDress.add(drapedRibbon(dash, 0.16, M.line, APPROACH_LIFT + 0.055));

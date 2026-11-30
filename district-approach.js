@@ -7,8 +7,11 @@ export function approachGeometry(curve, {width, sidewalk, surface, shoulder = ()
   const length = curve.getLength(), half = width / 2;
   const geometry = new T.BufferGeometry();
   if (!length || width <= 0 || sidewalk <= KERB) return {geometry, syncHeight() {}};
+  const reach = half + sidewalk + VERGE, chord = Math.min(reach, length / 2);
   const at = (d, o) => {
-    const u = d / length, p = curve.getPointAt(u), t = curve.getTangentAt(u);
+    const p = curve.getPointAt(d / length);
+    const a = curve.getPointAt(Math.max(0, d - chord) / length);
+    const t = curve.getPointAt(Math.min(length, d + chord) / length).sub(a).normalize();
     return [p.x - t.z * o, p.z + t.x * o];
   };
   const across = Math.ceil(width / 0.32), steps = Math.ceil(length / 0.32);
@@ -60,5 +63,5 @@ export function approachGeometry(curve, {width, sidewalk, surface, shoulder = ()
     geometry.computeBoundingSphere();
   }
   syncHeight();
-  return {geometry, syncHeight};
+  return {geometry, syncHeight, at};
 }
