@@ -230,7 +230,7 @@ function docTexture(count) {
   });
 }
 
-export function createStateVisuals({scene, renderer, buildingObjects, dataConnector}) {
+export function createStateVisuals({scene, renderer, buildingObjects, dataConnector, circulation}) {
   renderer.localClippingEnabled = true;
 
   const unitBox = new T.BoxGeometry(1, 1, 1);
@@ -329,27 +329,36 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     });
   }
 
-  function addScaffold(group, dim, top) {
+  function addScaffold(group, dim, top, free) {
     const {w, d} = dim, off = 0.32, x1 = w / 2 + off, z1 = d / 2 + off;
     const tubes = new BoxBatch(unitBox, M.scaffold), planks = new BoxBatch(unitBox, M.plank);
     const lifts = Math.max(2, Math.round(top / 0.95)), lift = top / lifts;
     const nx = Math.max(2, Math.round(2 * x1 / 1.15)), nz = Math.max(2, Math.round(2 * z1 / 1.15));
+    const sideClear = (fixed, span, across) => {
+      const count = Math.ceil(span * 2 / 0.35);
+      for (let i = 0; i <= count; i++) {
+        const along = -span + 2 * span * i / count;
+        if (!(across ? free(along, fixed, 0.2) : free(fixed, along, 0.2))) return false;
+      }
+      return true;
+    };
+    const xSides = [-x1, x1].filter(x => sideClear(x, z1, false)), zSides = [-z1, z1].filter(z => sideClear(z, x1, true));
     for (let i = 0; i <= nx; i++) {
       const x = -x1 + 2 * x1 * i / nx;
-      for (const z of [-z1, z1]) tubes.box(0.06, top + 0.5, 0.06, x, (top + 0.5) / 2, z);
+      for (const z of zSides) tubes.box(0.06, top + 0.5, 0.06, x, (top + 0.5) / 2, z);
     }
-    for (let i = 1; i < nz; i++) {
+    for (let i = 0; i <= nz; i++) {
       const z = -z1 + 2 * z1 * i / nz;
-      for (const x of [-x1, x1]) tubes.box(0.06, top + 0.5, 0.06, x, (top + 0.5) / 2, z);
+      if (!zSides.includes(z)) for (const x of xSides) tubes.box(0.06, top + 0.5, 0.06, x, (top + 0.5) / 2, z);
     }
     for (let l = 1; l <= lifts; l++) {
       const y = l * lift;
-      for (const z of [-z1, z1]) {
+      for (const z of zSides) {
         tubes.box(2 * x1, 0.05, 0.05, 0, y, z);
         tubes.box(2 * x1, 0.04, 0.04, 0, y + 0.42, z);
         planks.box(2 * x1, 0.04, 0.2, 0, y - 0.045, z - Math.sign(z) * 0.15);
       }
-      for (const x of [-x1, x1]) {
+      for (const x of xSides) {
         tubes.box(0.05, 0.05, 2 * z1, x, y, 0);
         tubes.box(0.04, 0.04, 2 * z1, x, y + 0.42, 0);
         planks.box(0.2, 0.04, 2 * z1 - 0.4, x - Math.sign(x) * 0.15, y - 0.045, 0);
@@ -359,11 +368,11 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     for (let l = 0; l < lifts; l++) {
       for (let i = l % 2; i < nx; i += 2) {
         const a = -x1 + 2 * x1 * i / nx, b = -x1 + 2 * x1 * (i + 1) / nx;
-        for (const z of [-z1, z1]) tubes.strut([a, l * lift, z], [b, (l + 1) * lift, z], 0.035);
+        for (const z of zSides) tubes.strut([a, l * lift, z], [b, (l + 1) * lift, z], 0.035);
       }
       for (let i = l % 2; i < nz; i += 2) {
         const a = -z1 + 2 * z1 * i / nz, b = -z1 + 2 * z1 * (i + 1) / nz;
-        for (const x of [-x1, x1]) tubes.strut([x, l * lift, a], [x, (l + 1) * lift, b], 0.035);
+        for (const x of xSides) tubes.strut([x, l * lift, a], [x, (l + 1) * lift, b], 0.035);
       }
     }
     tubes.build(group);
@@ -395,10 +404,13 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     deck.build(group);
   }
 
-  function addCrane(group, dim, builtH, working) {
+  function addCrane(group, dim, builtH, working, free) {
     const {w, h, d} = dim;
+    const x = w / 2 + 1.25, z = d / 2 + 0.55;
+    const baseAt = [[-x, -z], [x, -z], [-x, z], [x, z]].find(([a, b]) => free(a, b, 1.07));
+    if (!baseAt) return null;
     const crane = new T.Group();
-    crane.position.set(-w / 2 - 1.25, 0, -d / 2 - 0.55);
+    crane.position.set(baseAt[0], 0, baseAt[1]);
     group.add(crane);
     const mastH = h + Math.max(2.2, h * 0.35);
     const jibLen = Math.hypot(w, d) * 0.72 + 1.6, tail = jibLen * 0.36, a = 0.25;
@@ -470,8 +482,8 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     trolley.add(cable, hook);
 
     // Angle that points the jib from the mast at the middle of the building.
-    const aim = Math.atan2(-(d / 2 + 0.55), w / 2 + 1.25);
-    const reach = Math.hypot(w / 2 + 1.25, d / 2 + 0.55);
+    const aim = Math.atan2(baseAt[1], -baseAt[0]);
+    const reach = Math.hypot(...baseAt);
     const maxDrop = Math.max(0.8, mastH + jy - builtH - 0.75);
     const pose = t => {
       let angle, x, drop;
@@ -507,6 +519,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     animated.push(t => { flag.rotation.y = 0.22 * Math.sin(t * 2.1 + x); });
   }
 
+  const placementKey = g => `${g.position.x}:${g.position.z}:${g.rotation.y}:${g.scale.x}`;
   function buildOverlay(o, state) {
     if (o.group) disposeGroup(o.group);
     o.animate = [];
@@ -517,6 +530,13 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     group.userData.buildingId = o.id;
     root.add(group);
     const dim = o.dim, {w, h, d} = dim;
+    const building = o.building, yaw = building.rotation.y, c = Math.cos(yaw), s = Math.sin(yaw), k = building.scale.x / dim.scale;
+    o.placement = placementKey(building);
+    o.walkRevision = circulation?.walkRevision();
+    const free = (dx, dz, r) => {
+      const x = (dx + dim.cx) * k, z = (dz + dim.cz) * k;
+      return !circulation || circulation.clear(building.position.x + x * c + z * s, building.position.z - x * s + z * c, r * k);
+    };
     const inner = new T.Group();
     inner.position.set(dim.cx, dim.y0, dim.cz);
     group.add(inner);
@@ -540,10 +560,10 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     setBuildingLook(o, o.clip, mode === 'paused');
 
     if (underConstruction) {
-      Object.assign(edge, addScaffold(inner, dim, h + 0.2));
+      Object.assign(edge, addScaffold(inner, dim, h + 0.2, free));
       if (partBuilt) addUnbuiltFrame(inner, dim, builtH);
       const working = mode === 'building' || mode === 'revise';
-      const pose = addCrane(inner, dim, builtH, working);
+      const pose = addCrane(inner, dim, builtH, working, free);
       if (pose) {
         o.animate.push(pose);
         o.busy = true;
@@ -567,7 +587,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
       inner.add(front, back);
       const posts = new BoxBatch(unitBox, M.craneDark);
       for (const s of [1, -1]) {
-        for (const x of [-sw * 0.36, sw * 0.36]) posts.box(0.14, cy + sh / 2, 0.14, x, (cy + sh / 2) / 2, s * z);
+        for (const x of [-sw * 0.36, sw * 0.36]) if (free(x, s * z, 0.12)) posts.box(0.14, cy + sh / 2, 0.14, x, (cy + sh / 2) / 2, s * z);
         posts.box(sw + 0.16, sh + 0.16, 0.06, 0, cy, s * z);
       }
       posts.build(inner);
@@ -583,7 +603,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
       inner.add(front, back);
     }
 
-    if (M.flag[mode]) addFlag(inner, M.flag[mode], edge.x1 + 0.3, edge.z1 + 0.3, h + 1.7, o.animate);
+    if (M.flag[mode] && free(edge.x1 + 0.3, edge.z1 + 0.3, 0.12)) addFlag(inner, M.flag[mode], edge.x1 + 0.3, edge.z1 + 0.3, h + 1.7, o.animate);
 
     if (mode === 'revise') {
       const ring = new BoxBatch(unitBox, M.pulse), rx = edge.x1 + 0.55, rz = edge.z1 + 0.55;
@@ -699,9 +719,12 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
   function tick(t) {
     lastT = t;
     let busy = false;
+    const walkRevision = circulation?.walkRevision();
     M.pulse.opacity = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(t * 3.2));
     for (const o of overlays.values()) {
-      const g = o.building, group = o.group;
+      const g = o.building;
+      if (circulation && o.state?.mode && (o.placement !== placementKey(g) || o.walkRevision !== walkRevision)) buildOverlay(o, o.state);
+      const group = o.group;
       if (!group) continue;
       group.visible = g.visible && !!g.parent;
       group.position.copy(g.position);

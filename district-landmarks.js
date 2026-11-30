@@ -32,7 +32,7 @@ const seeded = text => {
   };
 };
 
-export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground, lampHead}) {
+export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground, circulation, lampHead}) {
   const wood = mat(0x8a5a3c), darkWood = mat(0x4a3428), deck = mat(0xb98a5a), white = mat(0xf7f4ec), straw = mat(0xcaa560), sand = mat(0xf0deb0);
   const sail = mat(0xffffff, {side: T.DoubleSide}), stripes = [0xf2545b, 0xffffff, 0xf7b32b, 0x2bb3c0];
 
@@ -43,6 +43,7 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
     g.position.set(x, y, z);
     g.rotation.y = turn;
     const world = (lx, lz) => [x + lx * cos + lz * sin, z - lx * sin + lz * cos];
+    const free = (lx, lz, r) => !circulation || circulation.clear(...world(lx, lz), r);
     const local = (wx, wz) => [(wx - x) * cos - (wz - z) * sin, (wx - x) * sin + (wz - z) * cos];
     const gy = (lx, lz) => ground(...world(lx, lz)) - y;
     const finish = () => {
@@ -57,6 +58,7 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
     };
     /** A lamp on a pole, `h` above the ground at its foot. */
     const lamp = (lx, lz, h = 3.4, base = gy(lx, lz)) => {
+      if (!free(lx, lz, 0.14)) return;
       b.box(M.pole, 0.12, h, 0.12, lx, base, lz);
       lamps.push([lx, base + h + 0.06, lz]);
     };
@@ -418,7 +420,7 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
    * its length, a fountain in the middle, a pavilion at the far end, benches, lamps and flower beds.
    * Returns where trees may stand.
    */
-  function park(road, b, flatB, {accent, rand, entry}) {
+  function park(road, b, flatB, {accent, rand, entry, path, disk, free, defer}) {
     const lamps = [], rows = new Map();
     for (const [u, v] of road.inside(1, 3.4)) {
       const k = Math.round(u), e = rows.get(k) || [Infinity, -Infinity];
@@ -430,6 +432,7 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
     const from = axis[0], to = axis[axis.length - 1], mid = axis[axis.length >> 1], end = axis[axis.length - 4];
     const walk = (p, q) => {
       flatB.raw.box(M.walk, Math.hypot(q.u - p.u, q.v - p.v) + 0.1, 0.02, 2, (p.u + q.u) / 2, 0.05, (p.v + q.v) / 2, Math.atan2(-(q.v - p.v), q.u - p.u));
+      path([[p.u, p.v], [q.u, q.v]], 2);
     };
     for (let i = 1; i < axis.length; i++) walk(axis[i - 1], axis[i]);
     let entryGap = () => Infinity;
@@ -443,6 +446,11 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
     }
     const plaza = Math.min(4.4, mid.w - 0.6);
     flatB.raw.disc(M.plaza, plaza, mid.u, 0.085, mid.v);
+    disk(mid.u, mid.v, plaza);
+    for (const p of [from, to]) {
+      flatB.raw.disc(M.plaza, 1.5, p.u, 0.08, p.v, 16);
+      disk(p.u, p.v, 1.5);
+    }
     b.raw.solid(M.curb, new T.CylinderGeometry(2, 2.1, 0.5, 20), mid.u, 0.3, mid.v);
     b.raw.solid(M.water, new T.CylinderGeometry(1.75, 1.75, 0.1, 20), mid.u, 0.52, mid.v);
     b.raw.solid(M.curb, new T.CylinderGeometry(0.22, 0.34, 1.3, 10), mid.u, 0.95, mid.v);
@@ -451,23 +459,29 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
     pavilion(b.raw, accent, end.u, 0, end.v, Math.min(2.4, end.w - 1.4));
     const beds = [0xff6fa8, 0xffd23f, 0x8e7cf0, 0xff8f3f];
     const spots = [];
-    axis.forEach((p, i) => {
-      const d = p.u - from.u, clearOf = q => Math.abs(p.u - q.u) > 5.5;
-      if (i % 9 === 4 && clearOf(mid) && clearOf(end)) {
-        const side = (i / 9 | 0) % 2 ? 1 : -1;
-        b.raw.box(darkWood, 1.7, 0.42, 0.5, p.u, 0.05, p.v + side * 1.55);
-        b.raw.box(darkWood, 1.7, 0.5, 0.08, p.u, 0.47, p.v + side * 1.8);
-        b.raw.box(M.pole, 0.11, 3, 0.11, p.u + 1.6, 0.05, p.v - side * 1.35);
-        lamps.push([p.u + 1.6, 3.11, p.v - side * 1.35]);
-      }
-      if (i % 9 === 0 && d > 3 && clearOf(mid) && clearOf(end) && p.w > 4) for (const side of [-1, 1]) {
-        const bu = p.u, bv = p.v + side * 2.6, colour = mat(beds[(i / 9 | 0) % beds.length]);
-        flatB.raw.disc(mat(0x6b4a34), 1.15, bu, 0.07, bv, 14);
-        for (let k = 0; k < 9; k++) b.raw.solid(colour, new T.IcosahedronGeometry(0.2, 0), bu + (rand() - 0.5) * 1.5, 0.24, bv + (rand() - 0.5) * 1.5);
-        spots.push([bu, bv, 1.6]);
-      }
+    defer(() => {
+      axis.forEach((p, i) => {
+        const d = p.u - from.u, clearOf = q => Math.abs(p.u - q.u) > 5.5;
+        if (i % 9 === 4 && clearOf(mid) && clearOf(end)) {
+          const side = (i / 9 | 0) % 2 ? 1 : -1;
+          if (free(p.u, p.v + side * 1.8, 0.95)) {
+            b.raw.box(darkWood, 1.7, 0.42, 0.5, p.u, 0.05, p.v + side * 1.8);
+            b.raw.box(darkWood, 1.7, 0.5, 0.08, p.u, 0.47, p.v + side * 2.05);
+          }
+          if (free(p.u + 1.6, p.v - side * 1.5, 0.12)) {
+            b.raw.box(M.pole, 0.11, 3, 0.11, p.u + 1.6, 0.05, p.v - side * 1.5);
+            lamps.push([p.u + 1.6, 3.11, p.v - side * 1.5]);
+          }
+        }
+        if (i % 9 === 0 && d > 3 && clearOf(mid) && clearOf(end) && p.w > 4) for (const side of [-1, 1]) {
+          const bu = p.u, bv = p.v + side * 2.6, colour = mat(beds[(i / 9 | 0) % beds.length]);
+          if (!free(bu, bv, 1.2)) continue;
+          flatB.raw.disc(mat(0x6b4a34), 1.15, bu, 0.07, bv, 14);
+          for (let k = 0; k < 9; k++) b.raw.solid(colour, new T.IcosahedronGeometry(0.2, 0), bu + (rand() - 0.5) * 1.5, 0.24, bv + (rand() - 0.5) * 1.5);
+          spots.push([bu, bv, 1.6]);
+        }
     });
-    for (const p of [from, to]) flatB.raw.disc(M.plaza, 1.5, p.u, 0.08, p.v, 16);
+    });
     /** True where a tree at (u, v) is off the promenade, the fountain, the pavilion and the beds. */
     const keep = (u, v) => {
       const p = axis.reduce((best, q) => Math.abs(q.u - u) < Math.abs(best.u - u) ? q : best, axis[0]);

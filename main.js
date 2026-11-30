@@ -33,6 +33,7 @@ import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js?rev=1';
 import {createWorldBackdrop} from './world-landscape.js';
 import {districtPlan, districtGroundPads} from './district-layout.js';
+import {createCampusCirculation} from './circulation.js';
 
 window.THREE = T;
 
@@ -272,6 +273,7 @@ async function main() {
   const V23 = await fetchJSON('./assets-manifest.json?rev=local-v23');
   const A = createArchitecture(P), adapter = createAdapter(P), registry = createAssetRegistry(adapter, report);
   const terrain = createTerrain(scene, P, L), roads = await createRoads(scene, P, L, terrain, adapter, report);
+  const circulation = createCampusCirculation(roads, L);
   console.log('[STEP 3] roads created');
   report.terrain = {waterNormalY: terrain.waterNormalY, riverWidth: terrain.riverWidth};
 
@@ -1077,14 +1079,14 @@ async function main() {
   schedBtn.onclick = () => inspector(sg.userData.binding);
   document.querySelector('#building-nav').append(schedBtn);
 
-  const landscape = await createLandscape(scene, P, L, terrain, roads.paths, adapter, layers, report, registry, V23);
+  const landscape = await createLandscape(scene, P, L, terrain, roads.paths, adapter, layers, report, registry, V23, circulation);
   console.log('[STEP 5] landscape created');
   await createEcosystemDesign(scene, P, L, terrain, roads, registry, layers, report, A);
   console.log('[STEP 6] ecosystem design created');
   await createLandscapePolish(scene, P, L, terrain, roads, registry, layers, report, A);
   await createHQGardens(scene,terrain,roads,L,report);
   await createModularRoadSystem(scene, terrain, roads);
-  createCampusGreenery(scene, L, terrain, roads, landscape, layers, report);
+  createCampusGreenery(scene, L, terrain, roads, landscape, layers, report, circulation);
   console.log('[STEP 6.5] HQ gardens created');
   scene.traverse(o => {
     if (o.name === 'hq-arrival-stair-terrace' || o.parent?.name === 'hq-arrival-stair-terrace') {
@@ -1121,7 +1123,7 @@ async function main() {
     clickable.push(model);
   }
 
-  const editor = createCampusEditor({ scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network });
+  const editor = createCampusEditor({ scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks });
   console.log('[STEP 9] campus editor created');
 
   // P1: Run Spatial Lint
@@ -1141,8 +1143,9 @@ async function main() {
   // Cockpit Command Engine (Spec Kit Integration)
   await dataConnector.load();
   // Client districts around the ring road: land from the topology, clients and projects from the data.
-  createWorldBackdrop({scene, terrain, camera, controls});
-  const clientDistricts = createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable});
+  const clientDistricts = createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, circulation});
+  createWorldBackdrop({scene, terrain, camera, controls, circulation});
+  clientDistricts.clearLand();
   window.__clientDistricts = clientDistricts;
   // Where a district's gate road or a branch road leaves the ring, the ring opens its curb and sidewalk and gets
   // its junction markings; the district draws its own road, so its lines are left to it.
@@ -1248,7 +1251,7 @@ async function main() {
   window.__buildingPanels = buildingPanels;
 
   // Project state drawn on the building exteriors (scaffolding, crane, built height, DELAY sign)
-  const stateVisuals = createStateVisuals({scene, renderer, buildingObjects, dataConnector});
+  const stateVisuals = createStateVisuals({scene, renderer, buildingObjects, dataConnector, circulation});
   window.__stateVisuals = stateVisuals;
 
   // Chế độ click chọn tòa nhà (Cockpit / Cutaway)

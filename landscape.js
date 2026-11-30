@@ -2,13 +2,14 @@ import * as T from 'three';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js';
 
-export async function createLandscape(scene,P,L,terrain,paths,adapter,layers,report,registry,V23){
+export async function createLandscape(scene,P,L,terrain,paths,adapter,layers,report,registry,V23,circulation){
  let seed=22026;const rand=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);
  const C=k=>new T.Color(P.colors[k]);
 
  const urbanEngine = createUrbanPlanningEngine(L, terrain);
 
  function clear(x, z, margin = 1.0){
+   if (circulation && !circulation.clear(x, z, margin)) return false;
    // 1. Phải vượt qua Bộ Thanh tra Quy hoạch Đô thị (Right-Of-Way Corridor Mask)
    if (!urbanEngine.isSafeVegetationSpot(x, z, { paths }, margin)) {
      return false;

@@ -446,20 +446,23 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         c.lerp(colour[s.land].wild, hill);
         cover = Math.max(cover, hill);
       }
-      // The shore: sand at the water's edge, sea bed below it. The river keeps its own banks.
+      // A narrow damp edge gives way to sand, with the pale bed showing through the shallows.
       const still = waters.reduce((m, w) => Math.max(m, 1 - smooth((basin(x, z, w) - 1.3) / 0.35)), 0);
-      if (y < 1.5 && (weights[seaAnchor] > 0.02 || still > 0)) {
-        const shore = (1 - smooth((y - 0.5) / 1.0)) * Math.max(smooth(weights[seaAnchor] / 0.2), still);
+      const depth = SEA_LEVEL - y;
+      if (depth > -1.32 && (weights[seaAnchor] > 0 || still > 0)) {
+        const fringe = 0.14 * (noise(x * 0.16, z * 0.16) - 0.5);
+        const shore = (1 - smooth((-depth - 0.19 - fringe) / 1.06)) * Math.max(smooth(weights[seaAnchor] / 0.2), still);
         if (!cover) c.copy(b);
-        // Under water the bed is pale in the shallows and dark in the deep, and the water takes its blue from it.
-        c.lerp(s1.copy(sand).lerp(seabed, smooth((-0.2 - y) / 1.2)).lerp(abyss, smooth((-1.1 - y) / 3.2)), shore);
+        const damp = (1 - smooth((Math.abs(depth) - 0.06) / 0.44)) * 0.64;
+        c.lerp(s1.copy(sand).lerp(seabed, Math.max(damp, smooth((depth - 0.38) / 1.15))).lerp(abyss, smooth((depth - 1.6) / 3.5)), shore);
         cover = Math.max(cover, shore);
       }
-      // The river bed is pale too, so the river runs light blue between its banks.
-      if (y < 0.7 && Math.abs(z - riverZ(x)) < 14) {
-        const bed = (1 - smooth((y - 0.15) / 0.5)) * smooth((y + 0.9) / 0.5);
+      // The same bed colours follow the river out into the sea.
+      const river = Math.abs(z - riverZ(x));
+      if (depth > -0.65 && river < 14) {
+        const bed = (1 - smooth((river - 6) / 8)) * (1 - smooth((-depth - 0.03) / 0.62)) * (1 - smooth((depth - 0.65) / 0.65));
         if (!cover) c.copy(b);
-        c.lerp(s1.copy(sand).lerp(seabed, 0.5), bed);
+        c.lerp(s1.copy(sand).lerp(seabed, 0.32 + 0.5 * (1 - smooth(depth / 0.4))), bed);
         cover = Math.max(cover, bed);
       }
       // Every facet has a shade of its own, lighter towards the sun.
@@ -493,7 +496,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
 }
 
 /** The land past the campus ground, the sea, the river's upper course and the forests. */
-export function createWorldBackdrop({scene, terrain, camera, controls, reach = 2000}) {
+export function createWorldBackdrop({scene, terrain, camera, controls, circulation, reach = 2000}) {
   const world = terrain.world, group = new T.Group();
   group.name = 'world-backdrop';
   scene.add(group);
@@ -602,11 +605,13 @@ export function createWorldBackdrop({scene, terrain, camera, controls, reach = 2
       if (skip(px, pz) || rectGap(px, pz, world.campus) < 14 || world.onPad(px, pz, 2) || world.onRoad(px, pz, 4) || Math.abs(pz - terrain.riverZ(px)) < 11) continue;
       const g = world.growth(px, pz);
       if (!g || hash(i + 13, j + 29) > g.density) continue;
+      const scale = 0.8 + hash(i + 3, j + 71) * 0.7 + (lo ? 0.5 : 0);
+      if (circulation && !circulation.clear(px, pz, scale * 1.8)) continue;
       const y = ground(px, pz);
       if (y < 1.2 || y > 60 || Math.abs(ground(px + 2, pz) - y) > 2.6 || Math.abs(ground(px, pz + 2) - y) > 2.6) continue;
       // Here and there a tree in blossom among the green ones.
       const pink = hash(i + 77, j + 19) < g.blossom;
-      spots[pink ? 'round' : g.kind].push({x: px, y, z: pz, s: 0.8 + hash(i + 3, j + 71) * 0.7 + (lo ? 0.5 : 0), r: hash(i + 7, j + 5), color: pink ? BLOSSOM[Math.floor(hash(i + 41, j + 2) * BLOSSOM.length)] : g.colors[Math.floor(hash(i + 41, j + 2) * g.colors.length)]});
+      spots[pink ? 'round' : g.kind].push({x: px, y, z: pz, s: scale, r: hash(i + 7, j + 5), color: pink ? BLOSSOM[Math.floor(hash(i + 41, j + 2) * BLOSSOM.length)] : g.colors[Math.floor(hash(i + 41, j + 2) * g.colors.length)]});
     }
   };
   // Boulders: along the sea shore, the lagoon and the river, out in the shallows, and loose on the mountains.
@@ -618,7 +623,9 @@ export function createWorldBackdrop({scene, terrain, camera, controls, reach = 2
     const shore = y > -1.3 && y < 1.1 && (river < 9 ? chance < 0.2 : world.isSea(px, pz) && chance < 0.34), g = !shore && y > 4 && y < 70 ? world.growth(px, pz) : null;
     if (!shore && !(g?.rocky && chance < 0.035)) continue;
     const big = hash(i + 51, j + 8);
-    rocks.push({x: px, y: Math.max(y, shore ? -0.5 : y), z: pz, s: shore ? 0.7 + big * big * 2.2 : 1 + big * 2.4, r: hash(i + 2, j + 67), tone: hash(i + 19, j + 73)});
+    const scale = shore ? 0.7 + big * big * 2.2 : 1 + big * 2.4;
+    if (circulation && !circulation.clear(px, pz, scale * 1.2)) continue;
+    rocks.push({x: px, y: Math.max(y, shore ? -0.5 : y), z: pz, s: scale, r: hash(i + 2, j + 67), tone: hash(i + 19, j + 73)});
   }
   // Outside the two ring-road corridors and off every road of the campus ground.
   plant(0, 300, 6.5, (x, z) => Math.abs(x) < 70 && z > -70 && z < 56);

@@ -25,6 +25,8 @@ const {migrateHQForecourt} = await import('./hq-forecourt-state.js');
 const {createPedestrianRouter} = await import('./pedestrian-router.js');
 const {analyseRoadNetwork} = await import('./road-markings.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
+const {approachGeometry} = await import('./district-approach.js');
+const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
 
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
 const base = process.argv[2] || 'origin/main';
@@ -69,6 +71,10 @@ notes.push(`projects: ${Object.keys(now.out).length} district projects, each on 
 
 // ---- 3 + 4. land and roads, on the ground the app builds ----
 const terrain = createTerrain(new T.Scene(), json('./campus-palette.json'), L);
+check(terrain.grid.land === 6 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
+notes.push('shoreline: Studio land mask preserves inland edits and replaces the re-painted river bed');
+check(terrain.grid.kept(5, 0, terrain.riverZ(0), 'height'), 'shoreline: the revision-5 river sculpt must survive the colour-only revision');
+notes.push('shoreline: revision-5 river sculpt kept independently of paint');
 const wet = (x, z) => terrain.height(x, z) < SEA_LEVEL + 0.25;
 const segGap = (x, z, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz); };
 const roads = plan.accessRoads || [], roadGap = (x, z) => Math.min(...roads.map(r => Math.min(...r.points.slice(1).map((p, i) => segGap(x, z, r.points[i], p))) - r.width / 2));
@@ -164,6 +170,7 @@ for (const {slot, frame} of frames) {
       for (const dx of [-8.8, 0, 8.8]) for (const dz of [-4.6, 0, 4.6]) {
         check(Math.abs(terrain.height(x + dx, z + dz) - mark.benchY) < 0.15, `${slot.label}: lodge footing has no level shelf at (${x + dx}, ${z + dz})`);
         check(!terrain.grid.kept(4, x + dx, z + dz), `${slot.label}: old Studio edits can alter the new lodge footing`);
+        check(!terrain.grid.kept(4, x + dx, z + dz, 'height'), `${slot.label}: old Studio heights can alter the new lodge footing`);
         // Orthographic sightline from the lodge footing towards the K87K district camera (main.js).
         let inView = true;
         for (let t = 1 / 160; t <= 1; t += 1 / 160) {
@@ -235,6 +242,78 @@ check(returns.filter(c => c.arrival).length === 4 && returns.filter(c => c.media
 check(returns.filter(c => !c.arrival && Math.abs(c.junction.z - 15) < 1 && c.junction.x > 50).length === 2,
   'the east bridge junction must have a curb return on each side');
 notes.push(`road surfaces: tangent ring joins and ${returns.length} rounded junction returns`);
+const approachCurve = districtRoadCurve([[0, 0], [8, 0], [16, 0]]);
+let roadbedY = 4;
+const approach = approachGeometry(approachCurve, {width: 6, sidewalk: 2,
+  surface: (x, z) => roadbedY + z * 0.2,
+  shoulder: d => d >= 3, verge: (d, side) => d >= 8 && side === 1
+});
+const approachPos = approach.geometry.attributes.position, approachIndices = approach.geometry.index.array;
+const materialVertices = i => {
+  const g = approach.geometry.groups.find(g => g.materialIndex === i);
+  return new Set(approachIndices.slice(g.start, g.start + g.count));
+};
+const [roadVerts, curbVerts, walkVerts, vergeVerts] = [0, 1, 2, 3].map(materialVertices);
+for (const [a, b] of [[roadVerts, curbVerts], [curbVerts, walkVerts], [walkVerts, vergeVerts]]) {
+  check([...a].some(v => b.has(v)), 'district approach bands must share their seam vertices');
+}
+check([...walkVerts].every(v => approachPos.getX(v) >= 2.8), 'district approach sidewalks must stop at junctions');
+check([...vergeVerts].every(v => approachPos.getZ(v) >= 5 && approachPos.getX(v) >= 7.8), 'district approach verges must stop at bridges');
+const yBefore = approachPos.getY(0);
+roadbedY += 0.5;
+approach.syncHeight();
+check(Math.abs(approachPos.getY(0) - yBefore - 0.5) < 1e-5, 'district approach must follow terrain height edits');
+const asphaltOnly = approachGeometry(approachCurve, {width: 6, sidewalk: 2, surface: () => 0, shoulder: () => false});
+check(asphaltOnly.geometry.groups.map(g => g.materialIndex).join() === '0', 'district approach must keep only asphalt when both sides are closed');
+for (const road of roads) {
+  const {geometry} = approachGeometry(districtRoadCurve(road.points), {width: road.width, sidewalk: tpl.sidewalkWidth, surface: () => 0});
+  const p = geometry.attributes.position, idx = geometry.index.array;
+  let folds = 0;
+  for (let i = 0; i < idx.length; i += 3) {
+    const [a, b, c] = [idx[i], idx[i + 1], idx[i + 2]];
+    const area = (p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) - (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a));
+    if (area < -1e-6) folds++;
+  }
+  check(folds === 0, `${road.id}: ${folds} folded approach triangles`);
+}
+const emptyApproach = approachGeometry(districtRoadCurve([[0, 0], [0, 0]]), {width: 6, sidewalk: 2, surface: () => NaN});
+check(emptyApproach.geometry.groups.length === 0, 'a zero-length district approach must not build any surfaces');
+notes.push('district approaches: shared seams, junction and bridge clearances, terrain height sync');
+
+const circulation = createCirculation(), testRoad = circulation.zone('road'), testWalk = circulation.zone('walk');
+check(circulation.clear(0, 0, 1), 'circulation: empty registry should be clear');
+testRoad.path(sampleCirculationCurve(new T.LineCurve3(new T.Vector3(-10, 0, 0), new T.Vector3(10, 0, 0))), 4);
+testWalk.box(8, 8, 6, 2, Math.PI / 2);
+testWalk.disk(-8, 8, 2);
+testWalk.path([], 6);
+check(!circulation.clear(-8, 2.4, 0.5) && circulation.clear(-8, 2.6, 0.5), 'circulation: clearance at a sampled road edge');
+check(!circulation.clear(8, 10.9) && circulation.clear(10.5, 8), 'circulation: rotated pedestrian link');
+check(!circulation.clear(-8, 10.4, 0.5) && circulation.clear(-8, 10.6, 0.5), 'circulation: circular plaza clearance');
+circulation.remove('walk');
+circulation.remove('missing');
+check(circulation.clear(8, 10.9) && circulation.clear(-8, 8) && !circulation.clear(-8, 0), 'circulation: refresh removes only the replaced scope');
+notes.push('circulation: route, rotated link and plaza footprints; scoped refresh');
+const testPath = (id, type, z, width) => ({
+  id, class: type, width, points: [[-1, z], [1, z]],
+  curve: new T.LineCurve3(new T.Vector3(-1, 0, z), new T.Vector3(1, 0, z))
+});
+const studioRoads = {paths: [testPath('road:test', 2, 0, 4), testPath('walk:test', 1, 12, 2)]};
+const studioCirculation = createCampusCirculation(studioRoads, {});
+studioCirculation.zone('district:test').disk(0, 35, 4);
+const initialWalkRevision = studioCirculation.walkRevision();
+check(!studioCirculation.clear(0, 12), 'Studio circulation: index the original walkway');
+studioRoads.paths[1] = testPath('walk:test', 1, 22, 3);
+studioCirculation.syncCampusWalks();
+check(studioCirculation.walkRevision() > initialWalkRevision && studioCirculation.clear(0, 12) && !studioCirculation.clear(0, 23.25),
+  'Studio circulation: replace the old walkway with the saved position and width');
+check(!studioCirculation.clear(0, 0) && !studioCirculation.clear(0, 35), 'Studio circulation: leave vehicle and district footprints intact');
+const restoredWalkRevision = studioCirculation.walkRevision();
+studioCirculation.syncCampusWalks();
+check(studioCirculation.walkRevision() === restoredWalkRevision, 'Studio circulation: unchanged paths must not invalidate overlays');
+studioRoads.paths[1].hidden = true;
+studioCirculation.syncCampusWalks();
+check(studioCirculation.walkRevision() > restoredWalkRevision && studioCirculation.clear(0, 22), 'Studio circulation: hiding the last walkway clears its footprint');
+notes.push('circulation: restored and hidden Studio walkways replace footprints and invalidate construction clearance');
 notes.push(`districts: ${frames.filter(f => f.frame.road.curved).length} of ${frames.length} on a curved road of their own, lot 1 nearest the gate, lots clear of each other and of the road, every road long enough for all its lots`);
 notes.push(`roads: ${roads.length} access roads dry and outside the districts, ${roads.reduce((n, r) => n + (r.bridges || []).length, 0)} bridges (${bridgeLength.toFixed(0)} m)`);
 
