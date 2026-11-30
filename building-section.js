@@ -380,34 +380,52 @@ function farEdges(edges, dx, dz) {
   }));
 }
 
+const FRAME_HALF_WIDTH = 0.04;
+const MULLION_SPACING = 1.35;
+
+function frameBands(from, to, bays, clipFrom = from, clipTo = to) {
+  return Array.from({length: Math.max(0, bays - 1)}, (_, i) => {
+    const mid = T.MathUtils.lerp(from, to, (i + 1) / bays);
+    return [Math.max(clipFrom, mid - FRAME_HALF_WIDTH), Math.min(clipTo, mid + FRAME_HALF_WIDTH)];
+  }).filter(([lo, hi]) => hi > lo);
+}
+
 function wallFaces(edges, height, glazing) {
-  const plaster = [], glass = [];
+  const plaster = [], glass = [], framing = [];
   const sorted = values => [...new Set(values)].sort((a, b) => a - b);
+  const inBand = (bands, at) => bands.some(([lo, hi]) => at > lo && at < hi);
   for (const [[ax, az], [bx, bz]] of edges) {
     const len = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / len, tz = (bz - az) / len;
     const project = ([x, z]) => (x - ax) * tx + (z - az) * tz;
     const offset = ([x, z]) => (x - ax) * tz - (z - az) * tx;
     const panes = glazing.flatMap(({left, right, lo, hi}) => {
       if (Math.max(Math.abs(offset(left)), Math.abs(offset(right))) > 0.42) return [];
-      const x0 = Math.max(0, Math.min(project(left), project(right)));
-      const x1 = Math.min(len, Math.max(project(left), project(right)));
-      return x1 - x0 > 0.015 ? [{x0, x1, lo, hi}] : [];
+      const a = project(left), b = project(right);
+      const from = Math.min(a, b), to = Math.max(a, b);
+      const x0 = Math.max(0, from), x1 = Math.min(len, to);
+      if (x1 - x0 <= 0.015) return [];
+      // Derive the grid from the whole pane, so it stays fixed as the camera clips its edges.
+      const mullions = frameBands(from, to, Math.round((to - from) / MULLION_SPACING), x0, x1);
+      const transoms = hi - lo < 1.4 ? [] : frameBands(lo, hi, Math.max(2, Math.round((hi - lo) / MULLION_SPACING)));
+      return [{x0, x1, lo, hi, mullions, transoms}];
     });
-    const xs = sorted([0, len, ...panes.flatMap(p => [p.x0, p.x1])]);
+    const xs = sorted([0, len, ...panes.flatMap(p => [p.x0, p.x1, ...p.mullions.flat()])]);
     for (let i = 1; i < xs.length; i++) {
       const x0 = xs[i - 1], x1 = xs[i], mx = (x0 + x1) / 2;
       const strip = panes.filter(p => mx > p.x0 && mx < p.x1);
-      const ys = sorted([0, height, ...strip.flatMap(p => [p.lo, p.hi])]);
+      const ys = sorted([0, height, ...strip.flatMap(p => [p.lo, p.hi, ...p.transoms.flat()])]);
       for (let j = 1; j < ys.length; j++) {
         const y0 = ys[j - 1], y1 = ys[j], my = (y0 + y1) / 2;
-        const dest = strip.some(p => my > p.lo && my < p.hi) ? glass : plaster;
+        const glazed = strip.filter(p => my > p.lo && my < p.hi);
+        const framed = glazed.some(p => inBand(p.mullions, mx) || inBand(p.transoms, my));
+        const dest = framed ? framing : glazed.length ? glass : plaster;
         for (const [t, y] of [[x0,y0], [x1,y0], [x1,y1], [x0,y0], [x1,y1], [x0,y1]]) {
           dest.push(ax + t * tx, y, az + t * tz);
         }
       }
     }
   }
-  return [plaster, glass];
+  return [plaster, glass, framing];
 }
 
 /**
@@ -476,7 +494,8 @@ export function buildShell(host, layer, open = true) {
   const reveal = new T.Plane(new T.Vector3(0, 1, 0), 0);
   const wallClip = [planes.cut, reveal];
   const wallMats = open ? [{color: 0xe2dbcb, roughness: 0.85},
-    {color: 0x2d8781, roughness: 0.24, transparent: true, opacity: 0.72, depthWrite: false, forceSinglePass: true}]
+    {color: 0x2d8781, roughness: 0.24, transparent: true, opacity: 0.72, depthWrite: false, forceSinglePass: true},
+    {color: 0x929f96, roughness: 0.46, metalness: 0.22}]
     .map(style => new T.MeshStandardMaterial({...style, side: T.DoubleSide, clippingPlanes: wallClip})) : [];
   const wall = open ? new T.Mesh(new T.BufferGeometry(), wallMats) : null;
   if (wall) {
@@ -512,7 +531,7 @@ export function buildShell(host, layer, open = true) {
     if (Math.hypot(dx - prevX, dz - prevZ) < 0.005) return;
     prevX = dx; prevZ = dz;
     const faces = wallFaces(farEdges(edges, dx, dz), top - y, glazing);
-    const size = faces[0].length + faces[1].length;
+    const size = faces.reduce((total, vertices) => total + vertices.length, 0);
     let {geometry} = wall, position = geometry.getAttribute('position');
     if (!position || position.array.length < size) {
       geometry.dispose();
