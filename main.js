@@ -235,8 +235,8 @@ async function main() {
     cluster: {pos: [71, 65, 70], target: [31, 2, -6], span: 76},
     hero: {pos: [31, 30, 48], target: [0, 12, -4], span: 31},
     showcase: {pos: [136, 42, 52], target: [86, 6, 2], span: 54},
-    front: {pos: [0, 13, 75], target: [0, 13, -5], span: 23},
-    side: {pos: [-75, 13, -5], target: [0, 13, -5], span: 23},
+    front: {pos: [0, 30, 75], target: [0, 13, -5], span: 23},
+    side: {pos: [-75, 30, -5], target: [0, 13, -5], span: 23},
     back: {pos: [0, 18, -75], target: [0, 12, -5], span: 29},
     hqRearAngle: {pos: [-25, 42, -35], target: [0, 10, -5], span: 28}
   };
