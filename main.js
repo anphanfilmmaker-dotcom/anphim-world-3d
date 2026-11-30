@@ -24,7 +24,7 @@ import {districtRoadCurve} from './road-surfaces.js?rev=1';
 import {createLandscape} from './landscape.js?rev=up4';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js?rev=median3';
 import {dataConnector} from './data-connector.js';
-import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v17';
+import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v18';
 import {CockpitHUD} from './cockpit-hud.js';
 import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';

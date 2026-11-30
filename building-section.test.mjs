@@ -119,6 +119,38 @@ test('curtain wall mullions and transom occupy only strips inside the far glazin
   shell.dispose();
 });
 
+test('transoms align across chamfered glazing with different sill and head heights', () => {
+  const host = new T.Group(), mat = new T.MeshStandardMaterial();
+  const rear = new T.Mesh(new T.PlaneGeometry(5, 2.8), mat);
+  rear.position.set(-0.5, 1.5, -2);
+  const chamfer = new T.Mesh(new T.PlaneGeometry(Math.SQRT2, 2), mat);
+  chamfer.position.set(2.5, 1.9, -1.5);
+  chamfer.rotation.y = -Math.PI / 4;
+  for (const pane of [rear, chamfer]) {
+    pane.userData.windowPane = {alongX: true};
+    host.add(pane);
+  }
+  const outline = [[[-3,-2], [2,-2], [3,-1], [3,2], [-3,2]]];
+  const section = {pos: new T.Vector3(), rot: 0, plans: [], floors: [{y: 0, top: 3, layout: {outline}}]};
+  const shell = buildShell(host, 1), wall = perimeter(shell);
+  const materialAt = (x, y) => {
+    const ray = new T.Raycaster(new T.Vector3(x, y, 0), new T.Vector3(0, 0, -1));
+    ray.layers.set(1);
+    return ray.intersectObject(wall)[0]?.face.materialIndex;
+  };
+  shell.showPerimeter(section, 0, new T.Vector3(0, 0, -1));
+  for (const x of [1.98, 2.02]) {
+    assert.equal(materialAt(x, 1.5), 2);
+    assert.equal(materialAt(x, 1.56), 2);
+  }
+  for (const x of [1.9, 2.1]) {
+    assert.equal(materialAt(x, 1.5), 2);
+    assert.equal(materialAt(x, 1.56), 1);
+    assert.equal(materialAt(x, 1.9), 1);
+  }
+  shell.dispose();
+});
+
 test('a merged circular glazing band survives in the measured far perimeter', () => {
   const host = new T.Group(), mat = new T.MeshStandardMaterial();
   const body = new T.Mesh(new T.CylinderGeometry(4, 4, 3, 64), mat);
