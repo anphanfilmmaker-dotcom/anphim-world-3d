@@ -20,7 +20,7 @@ const MAX_FLOORS = 6;
 const meshesOf = host => {
   const list = [];
   host.traverseVisible(m => {
-    if (m.isMesh && !m.isInstancedMesh && m.geometry?.attributes?.position && m.material?.visible !== false) list.push(m);
+    if (m.isMesh && !m.isInstancedMesh && !m.userData.exteriorOnly && m.geometry?.attributes?.position && m.material?.visible !== false) list.push(m);
   });
   return list;
 };

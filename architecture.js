@@ -1455,6 +1455,9 @@ export function createArchitecture(P) {
     box(armG, 0.08, 0.35, 0.12, ox + 1.62, oy + 1.75, oz + 1.85, M.white);
     box(armG, 0.08, 0.35, 0.12, ox + 1.78, oy + 1.75, oz + 1.85, M.white);
     box(armG, 0.22, 0.22, 0.22, ox + 1.7, oy + 1.75, oz + 1.95, M.moss);
+    armG.traverse(part => {
+      if (part.isMesh) part.userData.exteriorOnly = true;
+    });
     g.add(armG);
 
     const dishG = new T.Group();
