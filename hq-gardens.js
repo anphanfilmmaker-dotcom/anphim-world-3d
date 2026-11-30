@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {ARRIVAL_RETURN_REACH, RING_SURFACE_HALF_WIDTH} from './road-surfaces.js?rev=1';
 
 /**
  * AN PHIM WORLD — HQ FINAL ART PASS: SMOOTH POLISH & HIGH-FIDELITY
@@ -104,12 +105,12 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
   smoothRoadGroup.name = 'hq-smooth-road-and-curbs';
   root.add(smoothRoadGroup);
 
-  const turfMat = new T.MeshStandardMaterial({ color: 0x6fa659, roughness: 0.92 }); // Màu cỏ mượt AN PHIM đồng nhất 100% với terrain
-
   const uRoadPath = roads.paths.find(p => p.id === 'road:HQ-arrival' || (p.class === 2 && p.curve));
   if (uRoadPath && uRoadPath.curve) {
     const curve = uRoadPath.curve;
-    const N = 260; // 260 phân đoạn siêu mịn
+    const columns = 13, steps = 260;
+    const edge = (RING_SURFACE_HALF_WIDTH + ARRIVAL_RETURN_REACH) / curve.getLength();
+    const stations = [...new Set([...Array.from({length: steps + 1}, (_, i) => i / steps), edge, 1 - edge])].sort((a, b) => a - b);
 
     // 1. Dải mặt đường nhựa U-turn nhẵn bóng
     const roadVerts = [], roadIndices = [];
@@ -119,88 +120,54 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
     const outerCurbVerts = [], outerCurbIndices = [];
     // 4. Gờ bó vỉa trong (Inner Curb: +n)
     const innerCurbVerts = [], innerCurbIndices = [];
-    // 5. TẤM THẢM CỎ ĐẢO CHỮ U PHỦ KÍN 100% (SMOOTH TURF ISLAND CAP)
-    const islandTurfVerts = [], islandTurfIndices = [];
 
-    let walkSegCount = 0;
-    let islandSegCount = 0;
-
-    for (let i = 0; i <= N; i++) {
-      const t = i / N;
-      const p = curve.getPointAt(t);
-      const d = curve.getTangentAt(Math.min(0.999999, t));
+    let curbSegments = 0;
+    for (let i = 0; i < stations.length; i++) {
+      const t = stations[i];
+      const p = curve.getPoint(t);
+      const d = curve.getTangent(t);
       // Normal vector vuông góc với tiếp tuyến: vì uốn theo chiều kim đồng hồ, +n luôn hướng VÀO TRONG ĐẢO, -n luôn hướng RA NGOÀI ĐẢO
       const nx = -d.z, nz = d.x;
 
       // 1. Mặt đường chính asphalt (Half-width: 2.02m)
       const rOut_x = p.x - nx * 2.02, rOut_z = p.z - nz * 2.02;
       const rIn_x  = p.x + nx * 2.02, rIn_z  = p.z + nz * 2.02;
-      const rY_Out = terrain.height(rOut_x, rOut_z) + 0.045;
-      const rY_In  = terrain.height(rIn_x,  rIn_z)  + 0.045;
-      roadVerts.push(rOut_x, rY_Out, rOut_z, rIn_x, rY_In, rIn_z);
-
-      if (i < N) {
-        const k = i * 2;
-        roadIndices.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
+      const rY_Out = terrain.height(rOut_x, rOut_z);
+      const rY_In  = terrain.height(rIn_x,  rIn_z);
+      for (let j = 0; j < columns; j++) {
+        const u = j / (columns - 1);
+        const x = T.MathUtils.lerp(rOut_x, rIn_x, u), z = T.MathUtils.lerp(rOut_z, rIn_z, u);
+        roadVerts.push(x, terrain.height(x, z) + 0.075, z);
+      }
+      if (i < stations.length - 1) for (let j = 0; j < columns - 1; j++) {
+        const a = i * columns + j, b = a + columns;
+        roadIndices.push(a, a + 1, b, a + 1, b + 1, b);
       }
 
-      // 2 & 3. Vỉa hè ngoài và Bó vỉa ngoài (CHỈ tạo khi z <= 31.70m, dừng vuông vắn trước ngã ba z=31.80m)
-      if (p.z <= 31.70) {
-        // Gờ bó vỉa ngoài: nhô cao +0.075m tại mép ngoài mặt đường
+      if (t >= edge && t <= 1 - edge) {
         const oc1_x = p.x - nx * 2.02, oc1_z = p.z - nz * 2.02;
         const oc2_x = p.x - nx * 2.16, oc2_z = p.z - nz * 2.16;
-        const ocY = rY_Out + 0.035;
-        outerCurbVerts.push(oc1_x, ocY, oc1_z, oc2_x, ocY, oc2_z);
+        outerCurbVerts.push(oc1_x, rY_Out + 0.115, oc1_z, oc2_x, terrain.height(oc2_x, oc2_z) + 0.115, oc2_z);
 
         // Vỉa hè ngoài đá kem uốn cong
         const ow1_x = p.x - nx * 2.16, ow1_z = p.z - nz * 2.16;
         const ow2_x = p.x - nx * 3.35, ow2_z = p.z - nz * 3.35;
-        const owY1 = rY_Out + 0.025;
-        const owY2 = terrain.height(ow2_x, ow2_z) + 0.040;
+        const owY1 = terrain.height(ow1_x, ow1_z) + 0.115;
+        const owY2 = terrain.height(ow2_x, ow2_z) + 0.1;
         outerWalkVerts.push(ow1_x, owY1, ow1_z, ow2_x, owY2, ow2_z);
 
-        const nextP = i < N ? curve.getPointAt((i + 1) / N) : null;
-        if (nextP && nextP.z <= 31.70) {
-          const wk = walkSegCount * 2;
-          outerCurbIndices.push(wk, wk + 2, wk + 1, wk + 1, wk + 2, wk + 3);
-          outerWalkIndices.push(wk, wk + 2, wk + 1, wk + 1, wk + 2, wk + 3);
-        }
-        walkSegCount++;
-      }
-
-      // 4 & 5. Bó vỉa trong và TẤM THẢM CỎ ĐẢO CHỮ U PHỦ KÍN 100% (z <= 31.70m)
-      if (p.z <= 31.70) {
         // Gờ bó vỉa trong ôm trọn mép trong của mặt đường
         const ic1_x = p.x + nx * 2.02, ic1_z = p.z + nz * 2.02;
         const ic2_x = p.x + nx * 2.16, ic2_z = p.z + nz * 2.16;
-        const icY = rY_In + 0.035;
-        innerCurbVerts.push(ic1_x, icY, ic1_z, ic2_x, icY, ic2_z);
+        innerCurbVerts.push(ic1_x, rY_In + 0.115, ic1_z, ic2_x, terrain.height(ic2_x, ic2_z) + 0.115, ic2_z);
 
-        // Tấm thảm cỏ mượt khép kín đậy toàn bộ lòng đảo U-turn:
-        // Đỉnh 1: ngay mép bó vỉa trong
-        const turfRim_x = p.x + nx * 2.15;
-        const turfRim_z = p.z + nz * 2.15;
-        const turfRim_y = rY_In + 0.028;
-
-        // Đỉnh 2: trục tâm đảo U-turn (kéo kín vào trục đối xứng)
-        let turfCore_x = 0;
-        let turfCore_z = p.z;
-        if (p.z <= 24.5) {
-          // Ở vòm cong trên đỉnh, quy về tâm đường cong (0, 24.5) để tạo quạt tròn trơn tru
-          turfCore_x = 0;
-          turfCore_z = 24.5;
+        if (stations[i + 1] <= 1 - edge) {
+          const k = curbSegments * 2;
+          outerCurbIndices.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
+          outerWalkIndices.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
+          innerCurbIndices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
         }
-        const turfCore_y = terrain.height(turfCore_x, turfCore_z) + 0.048;
-
-        islandTurfVerts.push(turfRim_x, turfRim_y, turfRim_z, turfCore_x, turfCore_y, turfCore_z);
-
-        const nextP = i < N ? curve.getPointAt((i + 1) / N) : null;
-        if (nextP && nextP.z <= 31.70) {
-          const ik = islandSegCount * 2;
-          innerCurbIndices.push(ik, ik + 2, ik + 1, ik + 1, ik + 2, ik + 3);
-          islandTurfIndices.push(ik, ik + 2, ik + 1, ik + 1, ik + 2, ik + 3);
-        }
-        islandSegCount++;
+        curbSegments++;
       }
     }
 
@@ -216,12 +183,11 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
       return mesh;
     }
 
-    // Add smooth meshes (Khóa chặt mặt đường, vỉa hè và thảm cỏ đảo)
+    // Mặt đường, vỉa hè và bó vỉa
     createRibbonMesh(roadVerts, roadIndices, asphaltRoadMat, 'smooth-u-turn-asphalt');
     createRibbonMesh(outerWalkVerts, outerWalkIndices, stoneWalkMat, 'smooth-outer-walkway');
     createRibbonMesh(outerCurbVerts, outerCurbIndices, curbBevelMat, 'smooth-outer-curb');
     createRibbonMesh(innerCurbVerts, innerCurbIndices, curbBevelMat, 'smooth-inner-curb');
-    createRibbonMesh(islandTurfVerts, islandTurfIndices, turfMat, 'smooth-island-turf-cap');
     // Delineate the curbside loading edge at the foot of the HQ stair.
     const [dropX, dropZ] = L.roadPlan.arrival.dropoffXZ;
     for (let i = -2; i <= 2; i++) {

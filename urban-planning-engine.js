@@ -221,7 +221,6 @@ export function createUrbanPlanningEngine(L, terrain) {
             o.name === 'smooth-outer-walkway' ||
             o.name === 'smooth-outer-curb' ||
             o.name === 'smooth-inner-curb' ||
-            o.name === 'smooth-island-turf-cap' ||
             o.name?.includes('stair') ||
             o.parent?.name?.includes('stair') ||
             o.name?.includes('road-markings') ||
