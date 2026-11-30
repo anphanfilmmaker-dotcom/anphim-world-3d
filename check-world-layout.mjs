@@ -17,7 +17,7 @@ const three = pathToFileURL('./vendor/three.module.js').href;
 register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
 const T = await import('three'), {createTerrain} = await import('./terrain.js');
 const {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} = await import('./district-layout.js');
-const {SEA_LEVEL} = await import('./world-landscape.js'), {DataConnector} = await import('./data-connector.js');
+const {createWorldBackdrop, SEA_LEVEL} = await import('./world-landscape.js'), {DataConnector} = await import('./data-connector.js');
 const {createRoads} = await import('./roads.js');
 const {createHQGardens} = await import('./hq-gardens.js');
 const {buildCourtFurniture} = await import('./court-furniture.js');
@@ -79,6 +79,16 @@ check(terrain.grid.land === 6 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kep
 notes.push('shoreline: Studio land mask preserves inland edits and replaces the re-painted river bed');
 check(terrain.grid.kept(5, 0, terrain.riverZ(0), 'height'), 'shoreline: the revision-5 river sculpt must survive the colour-only revision');
 notes.push('shoreline: revision-5 river sculpt kept independently of paint');
+const coast = createWorldBackdrop({scene: new T.Scene(), terrain}).getObjectByName('world-land');
+for (let z = -40; z <= 26; z += 0.5) {
+  const ray = new T.Raycaster(new T.Vector3(340, SEA_LEVEL, z), new T.Vector3(-1, 0, 0), 0, 53);
+  const hits = [];
+  // The backdrop disables picking; inspect the actual rendered triangles at sea level.
+  T.Mesh.prototype.raycast.call(coast, ray, hits);
+  const banks = [...new Set(hits.map(h => Math.round(h.point.x * 1e5)))];
+  check(banks.length === 1, `VistaX: expected one east shoreline at z=${z}, got ${banks.length}`);
+}
+notes.push('shoreline: VistaX east coast crosses the waterline once per transect');
 const wet = (x, z) => terrain.height(x, z) < SEA_LEVEL + 0.25;
 const segGap = (x, z, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz); };
 const roads = plan.accessRoads || [], roadGap = (x, z) => Math.min(...roads.map(r => Math.min(...r.points.slice(1).map((p, i) => segGap(x, z, r.points[i], p))) - r.width / 2));
