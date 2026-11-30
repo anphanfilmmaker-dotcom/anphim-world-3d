@@ -327,17 +327,21 @@ const overlaps = ([ax0,az0,ax1,az1], [bx0,bz0,bx1,bz1]) =>
 for (const [i, layout] of hqFloors.entries()) {
   const label = `HQ floor ${i+1}`;
   const lift = layout.lift;
-  check(!layout.stair && lift?.wall && lift.x === hqFloors[0].lift.x && lift.wall[3] === hqFloors[0].lift.wall[3],
+  check(!layout.stair && lift?.core && lift.x === hqFloors[0].lift?.x && lift.core[3] === hqFloors[0].lift?.core?.[3],
     `${label}: lift must use the aligned core instead of stairs`);
-  if (!lift?.wall) continue;
-  const [x0,z0,x1,z1] = lift.wall, approach = [lift.x-1,z1,lift.x+1,z1+1.5];
+  if (!lift?.core) continue;
+  const [x0,z0,x1,z1] = lift.core, approach = [lift.x-0.84,z1,lift.x+0.84,z1+1.5];
   const fits = ([left,back,right,front]) =>
     [left,right].every(x => [back,front].every(z => insideFloor([x,z],layout.outline)));
-  check(fits([x0,z0,x1,z1]) && fits(approach) &&
-    layout.fixtures.every(([, , ...fixture]) => !overlaps(fixture,lift.wall) && !overlaps(fixture,approach)),
+  check(fits(lift.core) && fits(approach) &&
+    layout.fixtures.every(([, , ...fixture]) => !overlaps(fixture,lift.core) && !overlaps(fixture,approach)),
     `${label}: lift and landing must fit the floor and clear all fixtures`);
   const interior = buildInterior({type:'hq'}, {layout, nextLayout:hqFloors[i+1], hx:0, hz:0});
   const elevator = interior.getObjectByName('elevator-door');
+  const core = elevator?.getObjectByName('elevator-core');
+  check(core && [z0,z1].every(z => !insideFloor([x0-0.025,z],layout.outline)) &&
+    new T.Box3().setFromObject(core).getSize(new T.Vector3()).z > 1.5,
+    `${label}: elevator must sit in a full-depth solid core anchored to the side perimeter`);
   check(elevator && Math.abs(elevator.position.z-z1) < 1e-6 &&
     elevator.children.some(mesh => mesh.material.emissiveIntensity > 1 && mesh.material.emissive.getHex()),
     `${label}: render a flush elevator door with an illuminated indicator`);
@@ -348,7 +352,8 @@ for (const [i, layout] of hqFloors.entries()) {
       Math.abs(o.position.z-(back+front)/2) < 1e-6);
     const [wallLeft,,wallRight,wallFront] = layout.deskWall ?? [];
     check(desk && Math.cos(desk.rotation.y) < -0.99 && wallLeft < left && wallRight > right &&
-      back-wallFront > 1.25 && left-lift.wall[2] > 1 &&
+      back-wallFront > 1.25 && left-x1 >= 2.5 &&
+      Math.hypot(desk.position.x-lift.x,desk.position.z-z1) >= 4.5 &&
       desk.children.some(o => o.isPointLight && o.userData.nightIntensity > 0),
       `${label}: executive desk must face the front with a solid backing wall and blue room lighting`);
   }
@@ -362,7 +367,7 @@ for (const [i, layout] of hqFloors.entries()) {
   floor.geometry.dispose();
   floor.material.dispose();
 }
-notes.push('HQ interiors: aligned elevator landings clear of furniture; upper parquet covers the old cutout');
+notes.push('HQ interiors: stacked perimeter core, clear landings, separate executive desk, and repaired parquet');
 const arrivalSurfaces = hq.getObjectByName('hq-smooth-road-and-curbs').children;
 const stairLawns = hq.getObjectByName('hq-stair-lawns').children;
 const circulationSamples = paths.flatMap(p => p.curve.getSpacedPoints(Math.ceil(p.curve.getLength() / .2))

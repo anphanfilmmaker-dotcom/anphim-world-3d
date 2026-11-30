@@ -1,6 +1,6 @@
 // Stock campus floors traced from the approved AN PHIM plan: x/z in building-local metres, y relative to the lot.
 // Fixture bounds are full-size footprints. Room entries describe HUD zones, not extra walls.
-const hqLift = west => ({x:-3.29, wall:[west,-1.47,-2.10,-1.31]});
+const hqLift = west => ({x:-3.66, core:[west,-2.22,-2.65,-0.50]});
 
 export const APPROVED_FLOORS = {
   'bld:facility:hq': [
@@ -42,8 +42,8 @@ export const APPROVED_FLOORS = {
       rooms: [
         {"key":"decision","title":"Phòng làm việc của An"},
       ],
-      fixtures: [["ownerDesk",0,-0.99,-2.76,1.13,-2.06],["ownerReturn",0,-0.99,-4.335,-0.29,-2.76]],
-      deskWall: [-1.17,-4.62,1.39,-4.47],
+      fixtures: [["ownerDesk",0,-0.07,-1.05,2.05,-0.35],["ownerReturn",0,-0.07,-2.37,0.63,-1.05]],
+      deskWall: [-0.30,-2.53,2.441,-2.38],
       lift: hqLift(-4.525),
     },
   ],
