@@ -7,7 +7,7 @@ import {districtPlan, districtGroundPads} from './district-layout.js';
 // vườn có hàng rào cây cắt tỉa + cây tán tròn nở hoa, thông sẫm, cây tán đa diện sáng, đá cảnh, đèn lối đi.
 // Mọi vị trí được tính tự động từ khoảng trống thật của campus (không đè nhà, đường, sân, cầu thang, cây có sẵn)
 // và dùng seed cố định nên bố cục giống nhau ở mỗi lần tải.
-export function createCampusGreenery(scene, L, terrain, roads, landscape, layers, report) {
+export function createCampusGreenery(scene, L, terrain, roads, landscape, layers, report, circulation) {
   const root = new T.Group();
   root.name = 'campus-greenery-layers';
   scene.add(root);
@@ -116,6 +116,7 @@ export function createCampusGreenery(scene, L, terrain, roads, landscape, layers
   }
   // ignoreSoft: bỏ qua cây/bụi rời có sẵn (vườn rào được ưu tiên và sẽ dọn chúng khỏi lòng vườn)
   function free(x, z, r, ignoreSoft = false, ignorePads = false) {
+    if (circulation && !circulation.clear(x, z, r)) return false;
     for (let gx = Math.floor((x - r) / CELL); gx <= Math.floor((x + r) / CELL); gx++)
       for (let gz = Math.floor((z - r) / CELL); gz <= Math.floor((z + r) / CELL); gz++)
         for (const d of bins.get(gx + ',' + gz) || []) {

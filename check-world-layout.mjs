@@ -26,6 +26,7 @@ const {createPedestrianRouter} = await import('./pedestrian-router.js');
 const {analyseRoadNetwork} = await import('./road-markings.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 const {approachGeometry} = await import('./district-approach.js');
+const {createCirculation, sampleCirculationCurve} = await import('./circulation.js');
 
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
 const base = process.argv[2] || 'origin/main';
@@ -262,6 +263,20 @@ check(asphaltOnly.geometry.groups.map(g => g.materialIndex).join() === '0', 'dis
 const emptyApproach = approachGeometry(districtRoadCurve([[0, 0], [0, 0]]), {width: 6, sidewalk: 2, surface: () => NaN});
 check(emptyApproach.geometry.groups.length === 0, 'a zero-length district approach must not build any surfaces');
 notes.push('district approaches: shared seams, junction and bridge clearances, terrain height sync');
+
+const circulation = createCirculation(), testRoad = circulation.zone('road'), testWalk = circulation.zone('walk');
+check(circulation.clear(0, 0, 1), 'circulation: empty registry should be clear');
+testRoad.path(sampleCirculationCurve(new T.LineCurve3(new T.Vector3(-10, 0, 0), new T.Vector3(10, 0, 0))), 4);
+testWalk.box(8, 8, 6, 2, Math.PI / 2);
+testWalk.disk(-8, 8, 2);
+testWalk.path([], 6);
+check(!circulation.clear(-8, 2.4, 0.5) && circulation.clear(-8, 2.6, 0.5), 'circulation: clearance at a sampled road edge');
+check(!circulation.clear(8, 10.9) && circulation.clear(10.5, 8), 'circulation: rotated pedestrian link');
+check(!circulation.clear(-8, 10.4, 0.5) && circulation.clear(-8, 10.6, 0.5), 'circulation: circular plaza clearance');
+circulation.remove('walk');
+circulation.remove('missing');
+check(circulation.clear(8, 10.9) && circulation.clear(-8, 8) && !circulation.clear(-8, 0), 'circulation: refresh removes only the replaced scope');
+notes.push('circulation: route, rotated link and plaza footprints; scoped refresh');
 notes.push(`districts: ${frames.filter(f => f.frame.road.curved).length} of ${frames.length} on a curved road of their own, lot 1 nearest the gate, lots clear of each other and of the road, every road long enough for all its lots`);
 notes.push(`roads: ${roads.length} access roads dry and outside the districts, ${roads.reduce((n, r) => n + (r.bridges || []).length, 0)} bridges (${bridgeLength.toFixed(0)} m)`);
 

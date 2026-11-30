@@ -493,7 +493,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
 }
 
 /** The land past the campus ground, the sea, the river's upper course and the forests. */
-export function createWorldBackdrop({scene, terrain, camera, controls, reach = 2000}) {
+export function createWorldBackdrop({scene, terrain, camera, controls, circulation, reach = 2000}) {
   const world = terrain.world, group = new T.Group();
   group.name = 'world-backdrop';
   scene.add(group);
@@ -602,11 +602,13 @@ export function createWorldBackdrop({scene, terrain, camera, controls, reach = 2
       if (skip(px, pz) || rectGap(px, pz, world.campus) < 14 || world.onPad(px, pz, 2) || world.onRoad(px, pz, 4) || Math.abs(pz - terrain.riverZ(px)) < 11) continue;
       const g = world.growth(px, pz);
       if (!g || hash(i + 13, j + 29) > g.density) continue;
+      const scale = 0.8 + hash(i + 3, j + 71) * 0.7 + (lo ? 0.5 : 0);
+      if (circulation && !circulation.clear(px, pz, scale * 1.8)) continue;
       const y = ground(px, pz);
       if (y < 1.2 || y > 60 || Math.abs(ground(px + 2, pz) - y) > 2.6 || Math.abs(ground(px, pz + 2) - y) > 2.6) continue;
       // Here and there a tree in blossom among the green ones.
       const pink = hash(i + 77, j + 19) < g.blossom;
-      spots[pink ? 'round' : g.kind].push({x: px, y, z: pz, s: 0.8 + hash(i + 3, j + 71) * 0.7 + (lo ? 0.5 : 0), r: hash(i + 7, j + 5), color: pink ? BLOSSOM[Math.floor(hash(i + 41, j + 2) * BLOSSOM.length)] : g.colors[Math.floor(hash(i + 41, j + 2) * g.colors.length)]});
+      spots[pink ? 'round' : g.kind].push({x: px, y, z: pz, s: scale, r: hash(i + 7, j + 5), color: pink ? BLOSSOM[Math.floor(hash(i + 41, j + 2) * BLOSSOM.length)] : g.colors[Math.floor(hash(i + 41, j + 2) * g.colors.length)]});
     }
   };
   // Boulders: along the sea shore, the lagoon and the river, out in the shallows, and loose on the mountains.
@@ -618,7 +620,9 @@ export function createWorldBackdrop({scene, terrain, camera, controls, reach = 2
     const shore = y > -1.3 && y < 1.1 && (river < 9 ? chance < 0.2 : world.isSea(px, pz) && chance < 0.34), g = !shore && y > 4 && y < 70 ? world.growth(px, pz) : null;
     if (!shore && !(g?.rocky && chance < 0.035)) continue;
     const big = hash(i + 51, j + 8);
-    rocks.push({x: px, y: Math.max(y, shore ? -0.5 : y), z: pz, s: shore ? 0.7 + big * big * 2.2 : 1 + big * 2.4, r: hash(i + 2, j + 67), tone: hash(i + 19, j + 73)});
+    const scale = shore ? 0.7 + big * big * 2.2 : 1 + big * 2.4;
+    if (circulation && !circulation.clear(px, pz, scale * 1.2)) continue;
+    rocks.push({x: px, y: Math.max(y, shore ? -0.5 : y), z: pz, s: scale, r: hash(i + 2, j + 67), tone: hash(i + 19, j + 73)});
   }
   // Outside the two ring-road corridors and off every road of the campus ground.
   plant(0, 300, 6.5, (x, z) => Math.abs(x) < 70 && z > -70 && z < 56);

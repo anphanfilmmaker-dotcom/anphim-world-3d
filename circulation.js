@@ -1,0 +1,81 @@
+import {districtPlan} from './district-layout.js';
+import {districtRoadCurve, RING_SURFACE_HALF_WIDTH} from './road-surfaces.js?rev=1';
+
+export function createCirculation() {
+  const cell = 8, bins = new Map(), scopes = new Map();
+  const buckets = (x, z, xx, zz) => {
+    const keys = [];
+    for (let i = Math.floor(x / cell); i <= Math.floor(xx / cell); i++) {
+      for (let j = Math.floor(z / cell); j <= Math.floor(zz / cell); j++) keys.push(`${i}:${j}`);
+    }
+    return keys;
+  };
+  const insert = (scope, keys, gap) => {
+    const entry = {keys, gap};
+    if (!scopes.has(scope)) scopes.set(scope, []);
+    scopes.get(scope).push(entry);
+    for (const key of keys) {
+      if (!bins.has(key)) bins.set(key, new Set());
+      bins.get(key).add(entry);
+    }
+  };
+  const clear = (x, z, r = 0) => buckets(x - r, z - r, x + r, z + r).every(key => {
+    for (const e of bins.get(key) || []) if (e.gap(x, z) <= r) return false;
+    return true;
+  });
+  function zone(scope) {
+    const segment = ([ax, az], [bx, bz], half) => {
+      const dx = bx - ax, dz = bz - az;
+      insert(scope, buckets(Math.min(ax, bx) - half, Math.min(az, bz) - half, Math.max(ax, bx) + half, Math.max(az, bz) + half), (x, z) => {
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        return Math.hypot(x - ax - t * dx, z - az - t * dz) - half;
+      });
+    };
+    return {
+      path(points, width) { for (let i = 1; i < points.length; i++) segment(points[i - 1], points[i], width / 2); },
+      disk(x, z, radius) { segment([x, z], [x, z], radius); },
+      box(x, z, width, depth, yaw = 0) {
+        const c = Math.cos(yaw), s = Math.sin(yaw), w = width / 2, d = depth / 2;
+        const hx = Math.abs(c) * w + Math.abs(s) * d, hz = Math.abs(s) * w + Math.abs(c) * d;
+        insert(scope, buckets(x - hx, z - hz, x + hx, z + hz), (a, b) => {
+          const dx = a - x, dz = b - z;
+          return Math.hypot(Math.max(0, Math.abs(dx * c - dz * s) - w), Math.max(0, Math.abs(dx * s + dz * c) - d));
+        });
+      }
+    };
+  }
+  const remove = scope => {
+    for (const entry of scopes.get(scope) || []) for (const key of entry.keys) {
+      const bin = bins.get(key);
+      bin.delete(entry);
+      if (!bin.size) bins.delete(key);
+    }
+    scopes.delete(scope);
+  };
+  return {zone, clear, remove};
+}
+
+export function sampleCirculationCurve(curve, spacing = 0.8) {
+  const n = Math.max(1, Math.ceil(curve.getLength() / spacing));
+  return Array.from({length: n + 1}, (_, i) => {
+    const p = curve.getPointAt(i / n);
+    return [p.x, p.z];
+  });
+}
+
+export function createCampusCirculation(roads, L) {
+  const circulation = createCirculation(), zone = circulation.zone('campus');
+  for (const road of roads.paths) {
+    if (!road.curve || road.hidden) continue;
+    const width = road.id === 'road:campus-ring' ? 2 * (RING_SURFACE_HALF_WIDTH + 0.26 + 1.35) : road.width;
+    zone.path(sampleCirculationCurve(road.curve), width);
+  }
+  const plan = districtPlan(L);
+  if (!plan) return circulation;
+  const outside = circulation.zone('district-approaches'), sidewalk = plan.template.sidewalkWidth;
+  for (const road of plan.accessRoads || []) {
+    outside.path(sampleCirculationCurve(districtRoadCurve(road.points)), road.width + 2 * sidewalk);
+  }
+  for (const r of plan.roundabouts || []) outside.disk(...r.center, r.radius + sidewalk);
+  return circulation;
+}
