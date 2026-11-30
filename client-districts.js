@@ -118,12 +118,13 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       g.translate(x, y, z);
       add(material, g);
     };
-    const build = (parent, {shadow = true} = {}) => {
+    const build = (parent, {shadow = true, studioPassThrough = false} = {}) => {
       for (const [material, geos] of byMat) {
         for (const g of geos) for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
         const mesh = new T.Mesh(mergeGeometries(geos, false), material);
         mesh.castShadow = shadow;
         mesh.receiveShadow = true;
+        if (studioPassThrough) mesh.userData.studioPassThrough = true;
         parent.add(mesh);
         geos.forEach(g => g.dispose());
       }
@@ -409,7 +410,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
 
     const rows = [...new Set(lots.slice(0, open).map(lot => lot.s))];
     const gaps = rows.flatMap((s, i) => i && s - rows[i - 1] >= 15 ? [(s + rows[i - 1]) / 2] : []);
-    const link = (material, s, from, to, width = 1.8, y = 0.14) => flatB.box(material, width, 0.05, Math.abs(to - from), s, y, (from + to) / 2);
+    const link = (material, s, from, to, width = 1.8) => flatB.box(material, width, 0.05, Math.abs(to - from), s, 0.14, (from + to) / 2);
     const spokes = [], service = slot.landscape === 'film-set' ? 38 : null;
     const parkAccess = road.joins && rows.length > 2 ? (rows[1] + rows[2]) / 2 : null;
     if (!form) {
@@ -421,9 +422,10 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         for (const side of sides) link(walk, s, side * (rw + sw), side * loop, 1.3);
       }
     } else if (slot.landscape === 'film-set') {
-      const alley = -20, width = 4.4;
-      flatB.strip(surface, 8 + width / 2, service - width / 2, alley, width, 0.071, 0.05);
-      for (const s of [8, service]) link(surface, s, -rw, alley - width / 2, width, 0.071);
+      const alley = -20, width = 4.4, alleyEdge = alley - width / 2, serviceRoad = along(road);
+      serviceRoad.strip(surface, 8 + width / 2, service - width / 2, alley, width, 0.071, 0.05);
+      for (const s of [8, service]) serviceRoad.box(surface, width, 0.05, -rw - alleyEdge, s, 0.071, (alleyEdge - rw) / 2);
+      serviceRoad.build(group, {shadow: false, studioPassThrough: true});
       flatB.box(walk, 8.4, 0.05, 12, service, 0.14, 11);
       spokes.push(service);
     } else if (slot.landscape === 'flower-hills') {
