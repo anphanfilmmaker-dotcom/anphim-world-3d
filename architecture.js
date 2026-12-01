@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { HQ_UPPER_ENVELOPES } from './approved-floor-plans.js';
+import { HQ_GROUND_ENVELOPE, HQ_UPPER_ENVELOPES } from './approved-floor-plans.js';
 
 export function createArchitecture(P) {
   const mat = (key, rough = 0.8) => new T.MeshStandardMaterial({
@@ -995,6 +995,7 @@ export function createArchitecture(P) {
     box(g, 26.2, 0.08, 22.2, 0, 0.35, 0, M.stone);
 
     // 2. Podium Base Level (Y=0.35 to 5.55) - ĐẶC KHÍCH 100%, KHÔNG LỖ LỦNG, KHÔNG LÕM SAU
+    const podiumStart = slot();
     // Cánh trái (X: [-12.6, 0.4], Z: [-10.1, 7.9])
     box(g, 13, 5.2, 18, -6.1, 0.35, -1.1, M.cream);
     windows(g, 11.8, 4.6, 0.12, -6.1, 0.65, 7.98, 1, 5);
@@ -1126,7 +1127,9 @@ export function createArchitecture(P) {
     box(g, 10.5, 0.17, 0.35, 6.9, 2.1, 11.04, M.cream);
 
     // 7. Entrance Canopy & Signature Steps
+    const entryStart = slot();
     windows(g, 7.2, 3.6, 0.15, -0.65, 0.7, 9.3, 1, 3);
+    const canopyStart = slot();
     box(g, 8.6, 0.45, 3.1, -0.65, 4.4, 9.7, M.orange);
     for (const x of [-4.5, 3.2]) box(g, 0.5, 4.25, 0.55, x, 0.35, 10.7, M.orange);
     box(g, 7.8, 0.055, 0.08, -0.65, 4.55, 11.29, M.white);
@@ -1150,6 +1153,7 @@ export function createArchitecture(P) {
     for (const x of [10.1, 10.55, 11, 11.45, 11.9, 12.35]) {
       box(g, 0.19, 5.9, 0.3, x, 0.6, 11.04, M.orange);
     }
+    const wingFinsEnd = slot();
     for (const x of [-1.7, -1.4, -1.1]) {
       box(g, 0.12, 4.5, 0.22, x, 0.65, 8.08, M.orange);
     }
@@ -1161,7 +1165,8 @@ export function createArchitecture(P) {
     const groovesEnd = slot();
 
     // Solid rear lift bay continues the podium up to the executive storey.
-    const liftBay = box(g, 5.08, 13.45, 2.55, -1.03, 5.55, -8.83, M.cream);
+    const liftBayStart = slot();
+    box(g, 5.08, 13.45, 2.55, -1.03, 5.55, -8.83, M.cream);
 
     // Convert approved campus metres back to the unfitted Studio model's frame.
     const scale = 14 / 23.192, centerZ = 0.104;
@@ -1174,16 +1179,22 @@ export function createArchitecture(P) {
         delete m.userData.windowPane;
       }
     };
+    retire(podiumStart,terraceStart);
+    retire(crownEnd,entryStart);
+    retire(entryStart,canopyStart);
+    retire(groovesStart,groovesEnd);
+    retire(wingFinsEnd,groovesStart);
+    retire(liftBayStart,slot());
+    const {entry} = HQ_GROUND_ENVELOPE;
+    const entryX = (entry.left+entry.right)/(2*scale);
+    const entryZ = entry.z/scale+centerZ;
+    for (const m of g.children.slice(canopyStart,solarStart)) m.position.x += entryX+0.65;
     retire(lanternStart,towerStart);
     retire(shoulderStart,shoulderEnd);
-    retire(groovesStart,groovesEnd);
     for (const m of g.children.slice(terraceStart,lanternStart)) {
       m.scale.y *= (lower - 3.75) / (7.30 - 3.75);
       m.position.y = 3.75 + (m.position.y - 3.75) * (lower - 3.75) / (7.30 - 3.75);
     }
-    const liftHeight = (lower - 5.55) / 13.45;
-    liftBay.scale.y *= liftHeight;
-    liftBay.position.y = 5.55 + (liftBay.position.y - 5.55) * liftHeight;
     // Keep the slanted crown and its trim (including solar panels) on the roof of the new storeys.
     const crownY = (25.95 - roof) / (25.95 - 5.55);
     const crownTransform = new T.Matrix4().makeScale(0.70,crownY,0.79);
@@ -1198,7 +1209,8 @@ export function createArchitecture(P) {
       m.rotation.set(0,0,0);
       m.scale.set(1,1,1);
     }
-    for (const [index,{y,height,outline,windows: glazing}] of HQ_UPPER_ENVELOPES.entries()) {
+    const envelopes = [...HQ_UPPER_ENVELOPES,HQ_GROUND_ENVELOPE];
+    for (const [index,{y,height,outline,windows: glazing,entry}] of envelopes.entries()) {
       const slab = (bottom,top,finish) => {
         const shape = new T.Shape(outline.map(([x,z]) => new T.Vector2(x/scale,-(z/scale + centerZ))));
         const geo = new T.ExtrudeGeometry(shape,{depth:top-bottom,bevelEnabled:false}).rotateX(-Math.PI/2);
@@ -1209,7 +1221,7 @@ export function createArchitecture(P) {
       };
       const start = rawY(y), sill = rawY(y+0.36), head = rawY(y+height-0.32);
       slab(start-0.22,start-0.018,M.stone);
-      slab(head,rawY(y+height)-(index === 0 ? 0.05 : 0),M.stone);
+      slab(head,rawY(y+height)-(entry ? 0.22 : index === 0 ? 0.05 : 0),M.stone);
       const run = ([ax,az],[bx,bz],bottom,finishTop,glass = false) => {
         const w = Math.hypot(bx-ax,bz-az)/scale;
         if (w < 0.01) return;
@@ -1228,6 +1240,13 @@ export function createArchitecture(P) {
       };
       outline.forEach((a,i) => {
         const b = outline[(i+1)%outline.length], [ax,az] = a, [bx,bz] = b;
+        if (entry && az === entry.z && bz === entry.z) {
+          run(a,b,start,head,true);
+          for (const side of [-1,1]) {
+            box(g,0.055,0.42,0.08,entryX+side*0.15,rawY(y+0.85),entryZ+0.08,M.cream);
+          }
+          return;
+        }
         const onEdge = ([x,z]) => Math.abs((x-ax)*(bz-az)-(z-az)*(bx-ax)) < 0.0001 &&
           x >= Math.min(ax,bx) && x <= Math.max(ax,bx) && z >= Math.min(az,bz) && z <= Math.max(az,bz);
         const pane = glazing.find(([c,d]) => onEdge(c) && onEdge(d));
@@ -1243,7 +1262,7 @@ export function createArchitecture(P) {
 
     const socket = new T.Object3D();
     socket.name = 'entry-socket';
-    socket.position.set(-0.65, 0, 12.3);
+    socket.position.set(entryX,0,entryZ);
     g.add(socket);
 
     return g;

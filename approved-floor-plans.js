@@ -1,6 +1,16 @@
 // Stock campus floors traced from the approved AN PHIM plan: x/z in building-local metres, y relative to the lot.
 // Fixture bounds are full-size footprints. Room entries describe HUD zones, not extra walls.
 const hqLift = {x:-0.62, core:[-1.78,-6.03,0.54,-5.65]};
+const hqEntry = {left:-2.44, right:1.20, z:5.32};
+export const HQ_GROUND_ENVELOPE = {
+  y:0.3, height:3.1, entry:hqEntry,
+  outline:[[-7.52,-6.04],[7.52,-6.04],[7.52,6.38],[hqEntry.right,6.38],
+    [hqEntry.right,hqEntry.z],[hqEntry.left,hqEntry.z],[hqEntry.left,4.58],[-7.52,4.58]],
+  windows:[
+    [[-7.38,4.58],[-2.59,4.58]], [[1.35,6.38],[7.37,6.38]],
+    [[-7.52,-3.32],[-7.52,4.36]], [[7.52,-1.30],[7.52,6.15]],
+  ],
+};
 const hqBreakdownOutline = [[-5.35,-6.04],[6.85,-6.04],[6.85,2.58],
   [1.12,2.58],[1.12,1.14],[-2.45,1.14],[-2.45,-0.31],[-5.35,-0.31]];
 const hqCeoOutline = [[-4.32,-6.04],[2.50,-6.04],[2.50,-0.25],[2.54,-0.21],[2.54,1.59],
@@ -22,8 +32,7 @@ export const HQ_UPPER_ENVELOPES = [
 export const APPROVED_FLOORS = {
   'bld:facility:hq': [
     {y: 0.3, height: 3.1,
-      // The two wings share a single floor; the massing seam between them is not a courtyard.
-      outline: [[[-7.465,4.44],[-7.411,4.563],[-7.335,4.585],[-2.835,4.585],[-2.835,4.92],[-2.87,4.92],[-2.851,5.344],[-2.7,5.43],[-2.7,5.39],[0.785,5.39],[0.802,6.311],[0.921,6.395],[1.665,6.395],[1.665,6.115],[2.2,6.115],[2.2,6.395],[7.498,6.353],[7.53,6.28],[7.505,-1.762],[7.223,-1.886],[7.53,-2.147],[7.524,-5.961],[7.395,-6.04],[-7.361,-6.037],[-7.478,-5.926]],[[1.345,5.39],[1.67,5.39],[1.67,5.83],[1.345,5.83]]],
+      outline: [HQ_GROUND_ENVELOPE.outline],
       rooms: [
         {"key":"reception","title":"Sảnh điều phối"},
         {"key":"missions","title":"Khu nhiệm vụ"},
@@ -34,21 +43,24 @@ export const APPROVED_FLOORS = {
         {"key":"handover","title":"Khu họp bàn giao"},
       ],
       fixtures: [
-        ["receptionDesk",0,-4.98,2.97,-3.05,4.08],
-        ["briefTable",6,2.48,-4.38,6.08,-3.18],["briefTv",6,2.98,-6.025,5.58,-5.94],
-        ["showcase",2,-7.11,-6.025,-2.56,-5.88],["equipment",2,-7.08,-4.78,-5.33,-4.25],
-        ["producerTable",2,-5.98,-3.03,-4.63,-0.16],
-        ["guestRug",5,1.67,-0.30,6.16,3.79],["guestSofa",5,3.50,-0.11,5.92,0.86],
-        ["guestChairSide",5,1.86,0.15,2.76,1.05],["guestChairFront",5,3.64,2.62,4.54,3.52],
-        ["coffeeTable",5,3.80,1.37,5.13,1.99],["plant",5,5.77,2.10,6.33,2.66],
-        ["stool",5,2.80,3.23,3.20,3.63],["cafeCounter",5,6.84,-0.10,7.49,2.10],
-        ["plant",0,-7.19,3.42,-6.49,4.12],["plant",2,-7.25,0.40,-6.45,1.20],
-        ["plant",2,-3.25,-5.47,-2.47,-4.69],["plant",6,6.66,-5.60,7.32,-4.94],
-        ["plant",5,6.57,5.29,7.29,6.01],
+        ["receptionDesk",0,-3.75,2.83,-3.16,4.43],["guestLockers",0,-7.02,4.18,-4.96,4.53],
+        ["briefTable",6,2.55,-4.55,6.15,-3.25],["briefTv",6,2.00,-6.015,6.38,-5.90],
+        ["briefMoodboard",6,7.36,-5.14,7.49,-2.87],["briefCabinet",6,1.83,-2.11,4.12,-1.68],
+        ["showcase",2,-7.15,-6.015,-2.13,-5.89],["awardPlinth",2,-3.55,-4.67,-3.00,-4.12],
+        ["awardPlinth",2,-3.55,-3.99,-3.00,-3.44],["gardenBench",2,-6.56,-3.81,-4.10,-3.42],
+        ["guestWorkTable",2,-5.98,-2.30,-4.66,0.08],
+        ["guestRug",5,1.83,-0.03,5.99,3.65],["guestSofa",5,2.65,0.13,5.22,1.08],
+        ["guestChairSide",5,1.99,1.36,2.93,2.30],["guestChairWest",5,4.93,1.36,5.87,2.30],
+        ["guestChairFront",5,3.46,2.54,4.43,3.51],["coffeeTable",5,3.31,1.46,4.60,2.16],
+        ["magazineShelf",5,1.82,5.80,5.97,6.31],["cafeCounter",5,6.84,-0.20,7.49,2.00],
+        ["plant",2,-6.87,0.85,-6.17,1.55],["plant",0,-3.78,1.56,-3.15,2.19],
+        ["plant",2,-2.63,-5.55,-2.03,-4.95],["plant",0,0.54,-5.54,1.12,-4.96],
+        ["plant",6,6.62,-5.75,7.22,-5.15],["plant",5,6.22,2.75,6.85,3.38],
+        ["plant",5,6.56,5.10,7.29,5.83],
       ],
       lift: hqLift,
       zoneLights: [[-4.91,-4.72],[4.84,1.49]],
-      briefGlass: {x:1.18, z:-1.37, rear:-6.028, right:7.49, opening:[-3.43,-2.08]},
+      briefGlass: {x:1.20, z:-1.42, rear:-6.028, right:7.51, opening:[-3.25,-1.90]},
     },
     {y: 3.4, height: 3.8,
       outline: [hqBreakdownOutline],

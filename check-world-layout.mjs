@@ -27,7 +27,7 @@ const {analyseRoadNetwork} = await import('./road-markings.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 const {approachGeometry} = await import('./district-approach.js');
 const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
-const {APPROVED_FLOORS, HQ_UPPER_ENVELOPES, approvedFloorsFor} = await import('./approved-floor-plans.js');
+const {APPROVED_FLOORS, HQ_GROUND_ENVELOPE, HQ_UPPER_ENVELOPES, approvedFloorsFor} = await import('./approved-floor-plans.js');
 const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
 const {floorFromRings, insideFloor} = await import('./floor-geometry.js');
 const {buildInterior} = await import('./interior-builder.js');
@@ -367,33 +367,49 @@ for (const [i, layout] of hqFloors.entries()) {
     `${label}: render a flush elevator door with an illuminated indicator`);
   if (i === 0) {
     const {briefGlass} = layout;
-    const route = [approach[0],approach[1],approach[2],5.30];
+    const {entry} = HQ_GROUND_ENVELOPE;
+    const route = [approach[0],approach[1],approach[2],entry.z-0.02];
+    const named = name => interior.children.filter(o => o.name === name);
+    const fitsChair = chair => fits([chair.position.x-0.245,chair.position.z-0.245,chair.position.x+0.245,chair.position.z+0.245]);
     check(!interior.getObjectByName('hq-circulation-runner') && fits(route) &&
-      layout.fixtures.every(([, , ...fixture]) => !overlaps(fixture,route)),
+      layout.fixtures.every(([, , ...fixture]) => fits(fixture) && !overlaps(fixture,route)) &&
+      Math.abs((entry.left+entry.right)/2-lift.x) < 0.001 &&
+      insideFloor([entry.left+0.02,entry.z-0.02],layout.outline) &&
+      insideFloor([entry.right-0.02,entry.z-0.02],layout.outline) &&
+      !insideFloor([lift.x,entry.z+0.05],layout.outline) && insideFloor([entry.right+0.05,entry.z+0.05],layout.outline),
       'HQ ground floor: preserve a clear parquet path from the lift to the entrance with no runner');
     const {x,opening:[start,end]} = briefGlass;
     const door = interior.getObjectByName('brief-sliding-door');
     check(Math.abs(end-start-1.35) < 1e-6 && door &&
       new T.Box3().setFromObject(door).getSize(new T.Vector3()).z >= 1.349 &&
-      layout.fixtures.every(([, , ...fixture]) => !overlaps(fixture,[route[2],start,x+0.65,end])),
+      layout.fixtures.every(([, , ...fixture]) => !overlaps(fixture,[route[2],start,x+0.55,end])),
       'HQ ground floor: keep access to the 1.35 m glass sliding door clear');
     const fascia = interior.getObjectByName('reception-fascia');
-    const staff = interior.getObjectByName('receptionDesk-staff-chair');
-    const visitor = interior.getObjectByName('receptionDesk-visitor-chair');
-    check(fascia && staff && visitor && staff.position.z < fascia.parent.position.z &&
-      new T.Box3().setFromObject(fascia).getSize(new T.Vector3()).y >= 0.9,
-      'HQ ground floor: reception faces the entrance with a solid counter and seating behind and beside it');
+    const staff = named('reception-staff-chair'), counter = fascia && new T.Box3().setFromObject(fascia);
+    check(counter && counter.max.x < entry.left && staff.length === 2 &&
+      staff.every(chair => chair.position.x < fascia.parent.position.x && fitsChair(chair)) &&
+      counter.getSize(new T.Vector3()).y >= 0.9 && Math.abs(counter.getSize(new T.Vector3()).z-1.6) < 0.01 &&
+      named('guestLockers').length === 1,
+      'HQ ground floor: a 1.6 m reception counter outside the entrance width serves two staff beside the guest lockers');
     const plants = layout.fixtures.filter(([kind]) => kind === 'plant');
     check(plants.length >= 5 && plants.every(([, , ...bounds]) => fits(bounds) && !overlaps(bounds,route)),
       'HQ ground floor: add greenery without obstructing the entrance or lift');
     const sofaBack = layout.fixtures.find(([kind]) => kind === 'guestSofa')[3];
     check(briefGlass.z - briefGlass.rear >= 4.6 && sofaBack - briefGlass.z >= 1.2,
       'HQ ground floor: expand the brief room while leaving space by the sofa');
-    for (const [kind,count] of [['producerTable',6],['briefTable',10]]) {
+    for (const [kind,count] of [['guestWorkTable',6],['briefTable',10]]) {
       const chairs = interior.children.filter(o => o.name === kind+'-chair');
-      const fitsChair = chair => fits([chair.position.x-0.245,chair.position.z-0.245,chair.position.x+0.245,chair.position.z+0.245]);
       check(chairs.length === count && chairs.every(fitsChair), `HQ ground floor: ${kind} must have ${count} seats inside the room`);
     }
+    const countFixtures = (name,count) => {
+      let shown = 0;
+      interior.traverse(o => { if (o.name === name) shown++; });
+      return shown === count;
+    };
+    check([['showcase-poster-frame',3],['awardPlinth',2],['gardenBench',1],['guest-work-power',2],['briefTv',1],
+      ['briefMoodboard',1],['briefCabinet',1],['guestRug',1],['guestSofa',1],['guestChairSide',1],['guestChairWest',1],
+      ['guestChairFront',1],['coffeeTable',1],['magazineShelf',1],['self-serve-stool',3]]
+      .every(([name,count]) => countFixtures(name,count)), 'HQ ground floor: the showcase, work table, brief and waiting rooms have their plan furniture');
     const briefChair = interior.children.filter(o => o.name === 'briefTable-chair').at(7);
     const pick = briefChair && CutawayAnimator.prototype.pick.call({staged:true, currentInterior:interior},
       new T.Raycaster(new T.Vector3(briefChair.position.x,briefChair.position.y+0.46,briefGlass.z+0.4),new T.Vector3(0,0,-1)));
@@ -486,13 +502,18 @@ notes.push('HQ interiors: stacked core, clear landings, continuous parquet, furn
   });
   exterior.fit(host,'E',L.grades);
   const shell = buildShell(host,1);
-  for (const {y,height,windows} of HQ_UPPER_ENVELOPES) {
+  for (const {y,height,windows,entry} of [HQ_GROUND_ENVELOPE,...HQ_UPPER_ENVELOPES]) {
     const spans = windowSpansAtFloor(shell.windows,y,y+height)
-      .filter(p => p.lo > y && p.hi < y+height+0.001);
+      .filter(p => p.lo >= y-0.001 && p.hi < y+height+0.001);
     const at = (point,[x,z]) => Math.hypot(point.x-x,point.z-z) < 0.015;
     check(windows.every(([a,b]) => spans.some(({left,right}) =>
       (at(left,a) && at(right,b)) || (at(left,b) && at(right,a)))),
       `HQ exterior level ${y}: window runs must line up with the cutaway envelope`);
+    if (entry) check(spans.some(({left,right}) =>
+      (at(left,[entry.left,entry.z]) && at(right,[entry.right,entry.z])) ||
+      (at(right,[entry.left,entry.z]) && at(left,[entry.right,entry.z]))) &&
+      at(host.getObjectByName('entry-socket').getWorldPosition(new T.Vector3()),[(entry.left+entry.right)/2,entry.z]),
+      'HQ ground-floor glazing and entrance socket match the full-width entrance in the cutaway');
   }
   shell.dispose();
 }

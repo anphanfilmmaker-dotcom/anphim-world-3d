@@ -291,6 +291,7 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         return true;
       case 'storyBeats':
       case 'artDirection':
+      case 'briefMoodboard':
       case 'sceneStrips': {
         const story = kind === 'storyBeats', strips = kind === 'sceneStrips';
         box(o,w,story ? 0.88 : 1.0,d,story ? metal : walnut,0,1.61,0);
@@ -415,6 +416,7 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         rounded(o,0.245,0.18,0.245,0.04,cream,0,1.36,0);
         return true;
       case 'lookbookShelf':
+      case 'magazineShelf':
       case 'readingShelf':
         box(o,w,0.92,d,walnut,0,0.46,0);
         for (let tier=0;tier<2;tier++) {
@@ -426,26 +428,25 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         }
         return true;
       case 'receptionDesk': {
-        const front = d/2-0.14, end = w/2-0.13;
-        rounded(o,w-0.08,0.08,0.40,0.055,oak,0,0.74,-0.23);
-        rounded(o,w-0.10,0.10,0.26,0.06,metal,0,0.05,front-0.04);
-        const fascia = rounded(o,w,0.97,0.18,0.07,walnut,0,0.545,front);
+        const front = w/2-0.08;
+        rounded(o,w-0.10,0.08,d-0.10,0.035,oak,-0.035,0.74,0);
+        rounded(o,0.26,0.10,d-0.10,0.04,metal,front-0.07,0.05,0);
+        const fascia = rounded(o,0.16,0.97,d,0.05,walnut,front,0.545,0);
         fascia.name = 'reception-fascia';
-        rounded(o,0.18,0.97,d-0.18,0.07,walnut,end,0.545,-0.07);
-        rounded(o,w+0.03,0.08,0.31,0.07,stone,0,1.06,front);
-        rounded(o,0.29,0.08,d-0.26,0.07,stone,end,1.06,-0.13);
-        seat(x-0.13,z-d/2-0.29,Math.PI,focus).name = 'receptionDesk-staff-chair';
-        seat(x-w/2-0.51,z+0.42,-Math.PI/2,focus).name = 'receptionDesk-visitor-chair';
-        items.slice(0,3).forEach((item,i) =>
-          box(o,0.18,0.021,0.11,tone(item.tone),-0.54+i*0.23,0.79,-0.22,item.focus));
+        for (const side of [-1,1]) {
+          rounded(o,w-0.04,0.70,0.045,0.015,walnut,0,0.36,side*(d/2-0.04));
+          seat(x-w/2-0.30,z+side*0.43,-Math.PI/2,focus).name = 'reception-staff-chair';
+          box(o,0.23,0.018,0.30,metal,-0.12,0.789,side*0.43);
+        }
+        rounded(o,0.24,0.08,d,0.03,stone,front-0.04,1.06,0);
         return true;
       }
-      case 'producerTable':
+      case 'guestWorkTable':
       case 'briefTable': {
-        const producer = kind === 'producerTable';
+        const guest = kind === 'guestWorkTable';
         table(0.75,oak);
         for (const side of [-1,1]) {
-          const count = producer ? 3 : 5;
+          const count = guest ? 3 : 5;
           for (let i=0;i<count;i++) {
             const across = ((i+0.5)/count-0.5)*(kind === 'briefTable' ? w : d);
             const chair = kind === 'briefTable'
@@ -454,12 +455,11 @@ export function buildAuthoredStorey(layout, next, view, kit) {
             chair.name = kind+'-chair';
           }
         }
-        if (producer) {
-          rounded(o,0.39,0.028,0.28,0.025,metal,0,0.805,-0.33);
-          box(o,0.38,0.235,0.024,metal,0,0.91,-0.47).rotation.x = -0.16;
-          box(o,0.333,0.179,0.009,M.screenOn,0,0.919,-0.451).rotation.x = -0.16;
-          box(o,0.28,0.018,0.39,cream,0,0.80,0.36);
-          for (let i=0;i<3;i++) box(o,0.205,0.003,0.085,i === 1 ? fabric : walnut,0,0.811,0.245+i*0.107);
+        if (guest) {
+          for (const at of [-d*0.24,d*0.24]) {
+            box(o,0.27,0.024,0.17,metal,0,0.80,at).name = 'guest-work-power';
+            for (const side of [-1,1]) box(o,0.046,0.005,0.027,stone,side*0.058,0.814,at);
+          }
         }
         return true;
       }
@@ -467,23 +467,35 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         const background = mat(0x454746), posterColors = [0xb7784b,0x59766e,0x7d91a0];
         box(o,w,1.22,d,background,0,1.55,0);
         for (const [i,color] of posterColors.entries()) {
-          const px = -w/2+0.55+i*0.92;
-          box(o,0.78,0.98,0.014,mat(color),px,1.55,d/2+0.008);
-          box(o,0.42,0.68,0.008,i === 1 ? cream : metal,px+0.08,1.62,d/2+0.019).rotation.z = -0.24;
-          box(o,0.62,0.16,0.008,i === 1 ? metal : oak,px-0.02,1.24,d/2+0.020);
+          const px = (i-1)*w/3;
+          box(o,1.10,1.07,0.028,metal,px,1.55,d/2).name = 'showcase-poster-frame';
+          box(o,1.00,0.97,0.014,mat(color),px,1.55,d/2+0.023);
+          box(o,0.47,0.65,0.008,i === 1 ? cream : metal,px+0.08,1.62,d/2+0.033).rotation.z = -0.24;
+          box(o,0.76,0.16,0.008,i === 1 ? metal : oak,px-0.02,1.24,d/2+0.034);
         }
-        box(o,1.28,0.85,0.05,metal,w/2-0.80,1.56,d/2+0.025);
-        box(o,1.18,0.73,0.009,M.screenOn,w/2-0.80,1.56,d/2+0.054);
         return true;
       }
-      case 'equipment':
-        rounded(o,w,0.47,d,0.043,metal,0,0.29,0);
-        for (const side of [-1,1]) {
-          box(o,0.036,0.40,0.013,stone,side*(w/2-0.10),0.29,d/2);
-          box(o,0.12,0.04,0.04,stone,side*w/4,0.32,d/2+0.014);
-        }
-        box(o,w,0.035,d,stone,0,0.47,0);
+      case 'awardPlinth':
+        rounded(o,w,0.77,d,0.035,walnut,0,0.39,0);
+        box(o,0.17,0.045,0.15,metal,0,0.804,0);
+        cyl(o,0.028,0.17,oak,0,0.896,0,12);
+        rounded(o,0.18,0.14,0.075,0.026,mat(0xd4b16e,{metalness:0.5}),0,1.01,0);
         return true;
+      case 'guestLockers':
+      case 'briefCabinet': {
+        const locker = kind === 'guestLockers', count = locker ? 5 : 3;
+        rounded(o,w,0.65,d,0.04,walnut,0,0.35,0);
+        for (let i=0;i<count;i++) {
+          const cx = (i-(count-1)/2)*w/count;
+          box(o,w/count-0.032,0.52,0.018,oak,cx,0.35,d/2);
+          box(o,0.064,0.024,0.018,metal,cx,0.49,d/2+0.016);
+        }
+        if (!locker) {
+          box(o,0.42,0.045,0.22,cream,-w*0.26,0.70,0);
+          for (let i=0;i<3;i++) cyl(o,0.051,0.17,M.screenOn,w*0.16+i*0.13,0.77,0,12);
+        }
+        return true;
+      }
       case 'briefTv':
         box(o,w,1.05,d,metal,0,1.70,0);
         box(o,w-0.09,0.96,0.008,M.screenOff,0,1.70,d/2+0.004);
@@ -513,6 +525,13 @@ export function buildAuthoredStorey(layout, next, view, kit) {
           cyl(o,0.060,0.18,mat(0x92bcc5),0.10,1.07,dz,12);
           cyl(o,0.033,0.036,i === 1 ? cream : metal,0.10,1.18,dz,12);
         }
+        for (const dz of [-0.72,0,0.72]) {
+          const stool = group(x-w/2-0.44,z+dz,0,focus);
+          stool.name = 'self-serve-stool';
+          cyl(stool,0.14,0.045,metal,0,0.04,0,16);
+          cyl(stool,0.035,0.62,metal,0,0.34,0,12);
+          cyl(stool,0.15,0.066,oak,0,0.66,0,16);
+        }
         return true;
       }
       default: return false;
@@ -524,10 +543,10 @@ export function buildAuthoredStorey(layout, next, view, kit) {
     const focus = kind === 'vault' ? {section:'kpi'}
       : key === 'missions' ? {section:'missions'} : {section:'room',id:key};
     const deskBack = kind === 'deskBack', plantKind = kind === 'plant' || kind === 'upperPlant';
-    const turn = ['lounge','sceneStrips','cinemaSofa','chillSofa'].includes(kind) ? -Math.PI/2
+    const turn = ['lounge','sceneStrips','cinemaSofa','chillSofa','briefMoodboard','guestChairWest'].includes(kind) ? -Math.PI/2
       : ['guestChairSide','chillChair','reviewScreen','cinemaTv','cueRack'].includes(kind) ? Math.PI/2
       : kind === 'lookbookShelf' ? (x > 0 ? -Math.PI/2 : Math.PI/2)
-      : deskBack || kind === 'guestChairFront' ? Math.PI : 0;
+      : deskBack || ['guestChairFront','guestLockers','briefCabinet','magazineShelf'].includes(kind) ? Math.PI : 0;
     if (Math.abs(turn) === Math.PI/2 && kind !== 'lounge' && kind !== 'guestChairSide') [w,d] = [d,w];
     const o = group(x,z,turn,plantKind ? null : focus);
     if (view.type === 'hq') o.name = kind;
@@ -564,7 +583,7 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       continue;
     }
     const guestSofa = ['guestSofa','cinemaSofa','chillSofa'].includes(kind);
-    const armchair = ['lounge','guestChairSide','guestChairFront','chillChair','readingChair'].includes(kind);
+    const armchair = ['lounge','guestChairSide','guestChairWest','guestChairFront','chillChair','readingChair'].includes(kind);
     if (kind === 'sofa' || guestSofa || armchair) {
       const cover = armchair ? linen : fabric;
       if (!armchair && !guestSofa) rug(o,0.42,w+0.69,d+1.52,rugFinish);
