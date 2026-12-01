@@ -336,38 +336,40 @@ notes.push(`roads: ${roads.length} access roads dry and outside the districts, $
 
 const hq = await createHQGardens(new T.Scene(), terrain, {paths}, L, {});
 const hqFloors = approvedFloorsFor('bld:facility:hq');
+const groundLift = hqFloors[0].lift;
 const overlaps = ([ax0,az0,ax1,az1], [bx0,bz0,bx1,bz1]) =>
   ax0 < bx1 && ax1 > bx0 && az0 < bz1 && az1 > bz0;
 for (const [i, layout] of hqFloors.entries()) {
   const label = `HQ floor ${i+1}`;
   const lift = layout.lift;
-  check(!layout.stair && lift?.core && (i === 0 || lift.x === hqFloors[1].lift?.x) && (lift.core[3] - lift.core[1]) <= 0.45,
-    `${label}: lift must use a wall-flush core instead of stairs, aligned on the upper floors`);
+  check(!layout.stair && lift?.core && lift.x === groundLift.x &&
+    lift.core.every((coordinate, index) => coordinate === groundLift.core[index]),
+    `${label}: lift cores must occupy the same x/z footprint on all floors instead of stairs`);
   if (!lift?.core) continue;
   const [x0,z0,x1,z1] = lift.core, approach = [lift.x-0.84,z1,lift.x+0.84,z1+1.5];
   const fits = ([left,back,right,front]) =>
     [left,right].every(x => [back,front].every(z => insideFloor([x,z],layout.outline)));
   check(fits(lift.core) && fits(approach) &&
+    (!layout.deskWall || !overlaps(layout.deskWall,approach)) &&
     layout.fixtures.every(([, , ...fixture]) => !overlaps(fixture,lift.core) && !overlaps(fixture,approach)),
     `${label}: lift and landing must fit the floor and clear all fixtures`);
   const interior = buildInterior({type:'hq'}, {layout, nextLayout:hqFloors[i+1], hx:0, hz:0});
   interior.updateMatrixWorld(true);
   const elevator = interior.getObjectByName('elevator-door');
   const core = elevator?.getObjectByName('elevator-core');
-  const anchoredWest = [z0,z1].every(z => !insideFloor([x0-0.025,z],layout.outline));
   const anchoredNorth = [x0,x1].every(x => !insideFloor([x,z0-0.025],layout.outline));
-  check(core && (anchoredWest || anchoredNorth) &&
+  check(core && anchoredNorth && Math.abs(lift.x) < 1 &&
     new T.Box3().setFromObject(core).getSize(new T.Vector3()).z >= 0.25,
-    `${label}: elevator must sit in a wall-flush solid core anchored to the perimeter`);
-  check(elevator && Math.abs(elevator.position.z-z1) < 1e-6 &&
+    `${label}: elevator must sit in a wall-flush solid core anchored to the rear-centre perimeter`);
+  check(elevator && Math.abs(elevator.position.x-groundLift.x) < 1e-6 && Math.abs(elevator.position.z-groundLift.core[3]) < 1e-6 &&
     elevator.children.some(mesh => mesh.material.emissiveIntensity > 1 && mesh.material.emissive.getHex()),
     `${label}: render a flush elevator door with an illuminated indicator`);
   if (i === 0) {
     const {runner,briefGlass} = layout;
     const route = interior.getObjectByName('hq-circulation-runner');
-    check(anchoredNorth && Math.abs(lift.x) < 1 && route && runner.every(p => insideFloor(p,layout.outline)) &&
+    check(route && runner.every(p => insideFloor(p,layout.outline)) &&
       [z1+0.1,0,5.3].every(z => insideFloor([lift.x,z],[runner])),
-      'HQ ground floor: centre the lift on the rear wall and connect its landing to the front entrance');
+      'HQ ground floor: connect the lift landing to the front entrance');
     const {x,opening:[start,end]} = briefGlass;
     const door = interior.getObjectByName('brief-sliding-door');
     check(Math.abs(end-start-1.35) < 1e-6 && door &&
@@ -389,12 +391,15 @@ for (const [i, layout] of hqFloors.entries()) {
     const [, , left,back,right,front] = owner;
     const desk = interior.children.find(o => Math.abs(o.position.x-(left+right)/2) < 1e-6 &&
       Math.abs(o.position.z-(back+front)/2) < 1e-6);
-    const [wallLeft,,wallRight,wallFront] = layout.deskWall ?? [];
+    const [wallLeft,wallBack,wallRight,wallFront] = layout.deskWall ?? [];
     check(desk && Math.cos(desk.rotation.y) < -0.99 && wallLeft < left && wallRight > right &&
-      back-wallFront > 1.25 && left-x1 >= 2.5 &&
-      Math.hypot(desk.position.x-lift.x,desk.position.z-z1) >= 4.5 &&
+      back-wallFront > 1.25 &&
       desk.children.some(o => o.isPointLight && o.userData.nightIntensity > 0),
       `${label}: executive desk must face the front with a solid backing wall and blue room lighting`);
+    const sightX = desk && T.MathUtils.lerp(lift.x, desk.position.x, (wallFront-z1)/(desk.position.z-z1));
+    check(desk && wallBack > approach[3] && sightX > wallLeft && sightX < wallRight &&
+      Math.hypot(desk.position.x-lift.x,desk.position.z-z1) >= 4.5,
+      `${label}: the backing wall must separate the executive desk from the lift landing`);
   }
   if (i === 0) continue;
   const floor = new T.Mesh(floorFromRings(layout.outline));
@@ -428,10 +433,8 @@ notes.push('Google Cloud interiors: rear bridge seam covered on both lower floor
 for (const [id, floors] of Object.entries(APPROVED_FLOORS)) {
   check(floors[0].y <= 0.5, `${id}: ground floor y=${floors[0].y} m sits too high above plinth`);
   if (floors.length > 1) {
-    const stackStart = id === 'bld:facility:hq' ? 1 : 0;
     for (const [fi, f] of floors.entries()) {
-      check(!f.stair && f.lift?.core && (fi < stackStart || f.lift.x === floors[stackStart].lift.x) &&
-        (f.lift.core[3] - f.lift.core[1]) <= 2.0,
+      check(!f.stair && f.lift?.core && f.lift.x === floors[0].lift.x && (f.lift.core[3] - f.lift.core[1]) <= 2.0,
         `${id} floor ${fi+1}: must use stacked wall-flush lift core instead of stairs`);
     }
   }

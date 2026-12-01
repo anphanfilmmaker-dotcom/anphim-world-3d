@@ -1023,6 +1023,9 @@ export function createArchitecture(P) {
     box(g, 11.9, 0.4, 14.3, 6.9, 3.65, 3.9, M.stone);
     box(g, 11.9, 0.4, 7.3, 6.9, 5.55, -6.6, M.stone);
 
+    // Solid rear lift bay continues the podium up to the executive storey.
+    box(g, 5.08, 13.45, 2.55, -1.03, 5.55, -8.83, M.cream);
+
     // 3. Right Wing Stepped Terraces (Tầng thượng giật cấp cánh phải)
     box(g, 10, 3.15, 10, 6.8, 3.75, 2, M.cream);
     windows(g, 9.2, 2.7, 0.12, 6.8, 4, 7.05, 1, 5);
