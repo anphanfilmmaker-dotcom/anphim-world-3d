@@ -473,6 +473,9 @@ for (const [i, layout] of hqFloors.entries()) {
       agent && Math.abs(agent.position.x-named('production-seat')[0].position.x) < 0.001 &&
       agent.userData.arms[0].rotation.x < -0.5 && pickFromAbove(agent)?.id === 'fixture-agent',
       `${label}: the live AI agent works at the production desk and opens its agent panel`);
+    const monitorFocus = screens?.[0] && pickFromAbove(screens[0]);
+    check(monitorFocus?.section === 'agent' && monitorFocus.id === 'fixture-agent',
+      `${label}: the green monitor targets the agent seated at the production desk`);
     check(rollingFile && pickFromAbove(rollingFile)?.id === 'fixture-project' &&
       lookbookFile && pickFromAbove(lookbookFile)?.id === 'fixture-lookbook-project',
       `${label}: documents in both the rolling cabinet and lookbook jump to their project rows`);
