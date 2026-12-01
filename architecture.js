@@ -1030,6 +1030,7 @@ export function createArchitecture(P) {
     box(g, 10.35, 0.4, 10.35, 6.8, 6.9, 2, M.stone);
 
     // Rooftop lantern
+    const lanternStart = g.children.length;
     box(g, 4.4, 0.18, 3.2, 7, 7.3, 2, M.moss);
     windows(g, 4.1, 1.15, 0.1, 7, 7.48, 3.55, 1, 3);
     windows(g, 0.1, 1.15, 2.9, 9.05, 7.48, 2, 1, 2);
@@ -1037,6 +1038,7 @@ export function createArchitecture(P) {
     windows(g, 0.1, 1.15, 2.9, 4.95, 7.48, 2, 1, 2);
     box(g, 4.55, 0.22, 3.35, 7, 8.63, 2, M.cream);
     box(g, 1.9, 0.55, 1.5, 7.1, 8.85, 1.8, M.stone);
+    for (const part of g.children.slice(lanternStart)) part.userData.toggleKey = 'lantern';
 
     // 4. Iconic Slanted Glass Tower Wedge
     const shape = new T.Shape();
@@ -1150,6 +1152,38 @@ export function createArchitecture(P) {
 
     // Solid rear lift bay continues the podium up to the executive storey.
     box(g, 5.08, 13.45, 2.55, -1.03, 5.55, -8.83, M.cream);
+
+    for (const part of g.children) {
+      if (part.userData.toggleKey) continue;
+      const {x,y,z} = part.position;
+      if (z >= 9 && y <= 5) part.userData.toggleKey = 'canopy';
+      if (y >= 25) part.userData.toggleKey = 'solar';
+      if ((x >= 9.5 && z >= 10.5) || (x <= -1 && z >= 7.8 && z <= 8.5)) part.userData.toggleKey = 'fins';
+      if (part === shoulder) part.userData.toggleKey = 'shoulder';
+    }
+
+    const rearStart = g.children.length;
+    const rear = -10.10;
+    const rearWing = (left, right, front, base, top, columns) => {
+      const w = right - left, d = front - rear, x = (left + right) / 2, z = (front + rear) / 2;
+      box(g,w,0.22,d,x,base,z,M.stone);
+      box(g,w,0.45,0.15,x,base+0.22,rear+0.075);
+      windows(g,w-0.30,top-base-1.15,0.10,x,base+0.67,rear+0.02,2,columns);
+      box(g,w,0.48,0.15,x,top-0.48,rear+0.075);
+      box(g,w-0.035,0.08,0.16,x,top-0.44,rear+0.065,M.orange);
+      box(g,w,0.24,d,x,top,z,M.stone);
+      box(g,w,top-base-0.22,0.15,x,base+0.22,front-0.075);
+      for (const side of [left,right]) {
+        box(g,0.15,top-base-0.22,d,side+(side === left ? 0.075 : -0.075),base+0.22,z);
+      }
+    };
+    // The existing solid lift bay separates the two glazed runs on each rear level.
+    rearWing(-8.95,-3.57,-7.65,5.78,12.87,3);
+    rearWing(1.51,6.34,-4.52,5.78,12.87,3);
+    rearWing(6.34,11.67,-3.04,5.78,12.87,3);
+    rearWing(-7.57,-3.57,-7.65,12.88,19.0,3);
+    rearWing(1.51,4.08,-4.52,12.88,19.0,2);
+    for (const part of g.children.slice(rearStart)) part.userData.toggleKey = 'rear';
 
     const socket = new T.Object3D();
     socket.name = 'entry-socket';

@@ -32,7 +32,7 @@ const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./fl
 const {floorFromRings, insideFloor} = await import('./floor-geometry.js');
 const {buildInterior} = await import('./interior-builder.js');
 const {CutawayAnimator} = await import('./cutaway-animator.js');
-const {addWindowDaylight} = await import('./interior-lighting.js');
+const {addWindowDaylight, windowSpansAtFloor} = await import('./interior-lighting.js');
 const {createArchitecture} = await import('./architecture.js');
 const {createClientDistricts} = await import('./client-districts.js');
 const {buildShell, sectionOf, planOf} = await import('./building-section.js');
@@ -352,10 +352,15 @@ for (const [i, layout] of hqFloors.entries()) {
   const fits = ([left,back,right,front]) =>
     [left,right].every(x => [back,front].every(z => insideFloor([x,z],layout.outline)));
   check(fits(lift.core) && fits(approach) &&
-    (!layout.deskWall || !overlaps(layout.deskWall,approach)) &&
     layout.fixtures.every(([, , ...fixture]) => !overlaps(fixture,lift.core) && !overlaps(fixture,approach)),
     `${label}: lift and landing must fit the floor and clear all fixtures`);
-  const interior = buildInterior({type:'hq'}, {layout, nextLayout:hqFloors[i+1], hx:0, hz:0});
+  const view = {type:'hq',
+    aiAgents: [{id:'fixture-agent',active:true}],
+    board: {rows:[{project:{id:'fixture-project'},slots:Array(6).fill(true)},
+      {project:{id:'fixture-lookbook-project'},slots:[true]}]},
+    allMissions: {open:[{id:'fixture-input',tag:'Cần Input'}]}};
+  const interior = buildInterior(view, {layout, nextLayout:hqFloors[i+1], hx:0, hz:0});
+  interior.userData.update(0.5);
   interior.updateMatrixWorld(true);
   const elevator = interior.getObjectByName('elevator-door');
   const core = elevator?.getObjectByName('elevator-core');
@@ -368,33 +373,49 @@ for (const [i, layout] of hqFloors.entries()) {
     `${label}: render a flush elevator door with an illuminated indicator`);
   if (i === 0) {
     const {briefGlass} = layout;
-    const route = [approach[0],approach[1],approach[2],5.30];
+    const entry = {left:-2.70,right:0.785,z:5.39};
+    const route = [approach[0],approach[1],approach[2],entry.z-0.02];
+    const named = name => interior.children.filter(o => o.name === name);
+    const fitsChair = chair => fits([chair.position.x-0.245,chair.position.z-0.245,chair.position.x+0.245,chair.position.z+0.245]);
     check(!interior.getObjectByName('hq-circulation-runner') && fits(route) &&
-      layout.fixtures.every(([, , ...fixture]) => !overlaps(fixture,route)),
+      layout.fixtures.every(([, , ...fixture]) => fits(fixture) && !overlaps(fixture,route)) &&
+      lift.x > entry.left && lift.x < entry.right &&
+      insideFloor([entry.left+0.02,entry.z-0.02],layout.outline) &&
+      insideFloor([entry.right-0.02,entry.z-0.02],layout.outline) &&
+      !insideFloor([lift.x,entry.z+0.05],layout.outline) && insideFloor([entry.right+0.05,entry.z+0.05],layout.outline),
       'HQ ground floor: preserve a clear parquet path from the lift to the entrance with no runner');
     const {x,opening:[start,end]} = briefGlass;
     const door = interior.getObjectByName('brief-sliding-door');
     check(Math.abs(end-start-1.35) < 1e-6 && door &&
       new T.Box3().setFromObject(door).getSize(new T.Vector3()).z >= 1.349 &&
-      layout.fixtures.every(([, , ...fixture]) => !overlaps(fixture,[route[2],start,x+0.65,end])),
+      layout.fixtures.every(([, , ...fixture]) => !overlaps(fixture,[route[2],start,x+0.55,end])),
       'HQ ground floor: keep access to the 1.35 m glass sliding door clear');
     const fascia = interior.getObjectByName('reception-fascia');
-    const staff = interior.getObjectByName('receptionDesk-staff-chair');
-    const visitor = interior.getObjectByName('receptionDesk-visitor-chair');
-    check(fascia && staff && visitor && staff.position.z < fascia.parent.position.z &&
-      new T.Box3().setFromObject(fascia).getSize(new T.Vector3()).y >= 0.9,
-      'HQ ground floor: reception faces the entrance with a solid counter and seating behind and beside it');
+    const staff = named('reception-staff-chair'), counter = fascia && new T.Box3().setFromObject(fascia);
+    check(counter && counter.max.x < entry.left && staff.length === 2 &&
+      staff.every(chair => chair.position.x < fascia.parent.position.x && fitsChair(chair)) &&
+      counter.getSize(new T.Vector3()).y >= 0.9 && Math.abs(counter.getSize(new T.Vector3()).z-1.6) < 0.01 &&
+      named('guestLockers').length === 1,
+      'HQ ground floor: a 1.6 m reception counter outside the entrance width serves two staff beside the guest lockers');
     const plants = layout.fixtures.filter(([kind]) => kind === 'plant');
     check(plants.length >= 5 && plants.every(([, , ...bounds]) => fits(bounds) && !overlaps(bounds,route)),
       'HQ ground floor: add greenery without obstructing the entrance or lift');
     const sofaBack = layout.fixtures.find(([kind]) => kind === 'guestSofa')[3];
     check(briefGlass.z - briefGlass.rear >= 4.6 && sofaBack - briefGlass.z >= 1.2,
       'HQ ground floor: expand the brief room while leaving space by the sofa');
-    for (const [kind,count] of [['producerTable',6],['briefTable',10]]) {
+    for (const [kind,count] of [['guestWorkTable',6],['briefTable',10]]) {
       const chairs = interior.children.filter(o => o.name === kind+'-chair');
-      const fitsChair = chair => fits([chair.position.x-0.245,chair.position.z-0.245,chair.position.x+0.245,chair.position.z+0.245]);
       check(chairs.length === count && chairs.every(fitsChair), `HQ ground floor: ${kind} must have ${count} seats inside the room`);
     }
+    const countFixtures = (name,count) => {
+      let shown = 0;
+      interior.traverse(o => { if (o.name === name) shown++; });
+      return shown === count;
+    };
+    check([['showcase-poster-frame',3],['awardPlinth',2],['gardenBench',1],['guest-work-power',2],['briefTv',1],
+      ['briefMoodboard',1],['briefCabinet',1],['guestRug',1],['guestSofa',1],['guestChairSide',1],['guestChairWest',1],
+      ['guestChairFront',1],['coffeeTable',1],['magazineShelf',1],['self-serve-stool',3]]
+      .every(([name,count]) => countFixtures(name,count)), 'HQ ground floor: the showcase, work table, brief and waiting rooms have their plan furniture');
     const briefChair = interior.children.filter(o => o.name === 'briefTable-chair').at(7);
     const pick = briefChair && CutawayAnimator.prototype.pick.call({staged:true, currentInterior:interior},
       new T.Raycaster(new T.Vector3(briefChair.position.x,briefChair.position.y+0.46,briefGlass.z+0.4),new T.Vector3(0,0,-1)));
@@ -405,22 +426,87 @@ for (const [i, layout] of hqFloors.entries()) {
     check(top && Math.abs(top.x-0.65) < 0.001 && Math.abs(top.z-2.20) < 0.001,
       'HQ ground floor: model the 2.20 m by 0.65 m café counter');
   }
-  const owner = layout.fixtures.find(([kind]) => kind === 'ownerDesk');
-  if (owner) {
-    const [, , left,back,right,front] = owner;
-    const desk = interior.children.find(o => Math.abs(o.position.x-(left+right)/2) < 1e-6 &&
-      Math.abs(o.position.z-(back+front)/2) < 1e-6);
-    const [wallLeft,wallBack,wallRight,wallFront] = layout.deskWall ?? [];
-    check(desk && Math.cos(desk.rotation.y) < -0.99 && wallLeft < left && wallRight > right &&
-      back-wallFront > 1.25 &&
-      desk.children.some(o => o.isPointLight && o.userData.nightIntensity > 0),
-      `${label}: executive desk must face the front with a solid backing wall and blue room lighting`);
-    const sightX = desk && T.MathUtils.lerp(lift.x, desk.position.x, (wallFront-z1)/(desk.position.z-z1));
-    check(desk && wallBack > approach[3] && sightX > wallLeft && sightX < wallRight &&
-      Math.hypot(desk.position.x-lift.x,desk.position.z-z1) >= 4.5,
-      `${label}: the backing wall must separate the executive desk from the lift landing`);
-  }
   if (i === 0) continue;
+  const named = name => interior.children.filter(o => o.name === name);
+  const bounds = object => {
+    const {min,max} = new T.Box3().setFromObject(object);
+    return [min.x,min.z,max.x,max.z];
+  };
+  const near = (actual, expected) => Math.abs(actual - expected) < 0.015;
+  const pickFromAbove = object => {
+    const box = new T.Box3().setFromObject(object), center = box.getCenter(new T.Vector3());
+    center.y = box.max.y + 0.01;
+    return CutawayAnimator.prototype.pick.call({staged:true,currentInterior:interior},
+      new T.Raycaster(center,new T.Vector3(0,-1,0)));
+  };
+  check(layout.outline.length === 1 && fits(i === 1 ? [-5.30,-4.49,1.40,0.95] : [-4.13,-4.49,1.40,1.09]) &&
+    layout.fixtures.every(([, , ...fixture]) => fits(fixture)) &&
+    !interior.getObjectByName('hq-circulation-runner'),
+    `${label}: all furniture footprints fit in the original floor outline without a painted strip`);
+  if (i === 1) {
+    const table = interior.getObjectByName('breakdownTable'), modules = table?.children ?? [];
+    check(modules.length === 3 && modules.every(m => {
+      const [a,b,c,d] = bounds(m);
+      return m.name === 'breakdown-module' && near(c-a,2) && near(d-b,1.2);
+    }), `${label}: Breakdown table is three 2.0 × 1.2 m modules`);
+    const sides = named('breakdown-side-chair'), ends = named('breakdown-head-chair');
+    check(sides.length === 18 && ends.length === 2 &&
+      sides.filter(chair => chair.position.z < table?.position.z).length === 9 &&
+      ends[0]?.position.x < table?.position.x && ends[1]?.position.x > table?.position.x &&
+      [...sides,...ends].every(chair => fits(bounds(chair)) && !overlaps(bounds(chair),approach)),
+      `${label}: nine chairs on each side and two head chairs fit clear of the lift`);
+    check([['reviewScreen',1],['review-curtain',3],['production-seat',2],['huddle-seat',4],
+      ['materialTable',1],['standupTable',1],['printCabinet',1],['rollingCabinet',1],['breakdownCafe',1],
+      ['guestChairFront',2],['breakdownRug',1],['breakdownPlant',2]].every(([name,count]) => named(name).length === count) &&
+      [['storyBeats',3],['artDirectionSide',5.59]].every(([name,width]) => {
+        const board = named(name)[0];
+        return board && near(new T.Box3().setFromObject(board).getSize(new T.Vector3()).z,width)
+          && new Set(board.children.slice(1).map(card => card.material.color.getHex())).size >= 5;
+      }), `${label}: review, art direction, production and refreshment stations are furnished`);
+    check(new Set(sides.map(chair => chair.children.at(-1).material.color.getHex())).size >= 5,
+      `${label}: use varied chair upholstery, not one uniform color`);
+    const workstation = named('productionDesk')[0], screens = workstation?.children.filter(o => o.name === 'production-screen');
+    const agent = interior.children.find(o => o.userData.focus?.id === 'fixture-agent' && o.userData.arms);
+    const rollingFile = named('rollingCabinet')[0]?.getObjectByName('project-document');
+    const lookbookFile = named('lookbookShelf')[0]?.getObjectByName('project-document');
+    check(screens?.length === 2 && screens[0].material.emissiveIntensity > screens[1].material.emissiveIntensity &&
+      agent && Math.abs(agent.position.x-named('production-seat')[0].position.x) < 0.001 &&
+      agent.userData.arms[0].rotation.x < -0.5 && pickFromAbove(agent)?.id === 'fixture-agent',
+      `${label}: the live AI agent works at the production desk and opens its agent panel`);
+    check(rollingFile && pickFromAbove(rollingFile)?.id === 'fixture-project' &&
+      lookbookFile && pickFromAbove(lookbookFile)?.id === 'fixture-lookbook-project',
+      `${label}: documents in both the rolling cabinet and lookbook jump to their project rows`);
+  } else {
+    const desk = interior.getObjectByName('privateDesk'), chair = interior.getObjectByName('private-desk-chair');
+    const bar = interior.getObjectByName('ceoBar'), stools = named('bar-stool');
+    check(!insideFloor([-0.3,1.75],layout.outline) && bar && bounds(bar)[1] > 1.55 && stools.length === 3 &&
+      [bar,...stools].every(piece => fits(bounds(piece)) && bounds(piece)[0] > -0.09) &&
+      stools.every(stool => stool.position.z < bar.position.z),
+      `${label}: the café bar and three stools sit inside the stepped-out front-right bay`);
+    check(desk && chair && desk.getObjectByName('private-desk-return') && chair.position.z > desk.position.z &&
+      Math.cos(chair.rotation.y) > 0.99 && fits(bounds(chair)) &&
+      desk.position.x > -2.4 && named('lookbookShelf').length === 0 &&
+      Math.hypot(desk.position.x-lift.x,desk.position.z-z1) >= 4.5 &&
+      desk.children.some(o => o.isPointLight && o.color.b > o.color.r && o.userData.nightIntensity > 0),
+      `${label}: L-shaped private work corner sits away from the lift and retains the desk's blue night accent`);
+    const input = desk?.children.find(o => o.userData.focus?.section === 'mission');
+    check(input && pickFromAbove(input)?.id === 'fixture-input',
+      `${label}: the private desk retains clickable input missions from the old executive desk`);
+    const pool = named('billiards')[0], tv = named('gameTv')[0], sofa = named('chillSofa')[0];
+    check(pool && fits(bounds(pool)) && near(new T.Box3().setFromObject(pool).getSize(new T.Vector3()).x,2.24) &&
+      pool.children.filter(piece => piece.name === 'billiards-pocket').length === 6 &&
+      named('cueRack').length === 1 && named('foosball').length === 0 &&
+      [['gardenBench',1],['upperPlant',5],['gameTv',1],['gameConsole',1],['guestRug',1],
+        ['chillSofa',1],['guestChairFront',2],['beanbag',2],
+        ['musicConsole',1],['readingShelf',1],['readingChair',2],['readingLamp',1]].every(([name,count]) =>
+        named(name).length === count) &&
+      ['readingShelf','readingChair','readingLamp'].flatMap(named).every(piece => bounds(piece)[2] < -2) &&
+      ['gameTv','gameConsole','chillSofa','guestChairFront','guestRug'].flatMap(named)
+        .every(piece => bounds(piece)[0] > 0 && fits(bounds(piece))) &&
+      tv.position.x > sofa.position.x && Math.abs(tv.position.z - sofa.position.z) < 0.45 &&
+      Math.sin(sofa.rotation.y) > 0.99 && Math.sin(tv.rotation.y) < -0.99,
+      `${label}: reading and six-pocket billiards are on the left; the right-hand lounge sofa faces the shared gaming screen`);
+  }
   const floor = new T.Mesh(floorFromRings(layout.outline));
   const hasFloor = [1.43,1.71,2.01].every(x => [1.09,1.32,1.56].every(z => {
     const ray = new T.Raycaster(new T.Vector3(x,1,z),new T.Vector3(0,-1,0));
@@ -430,7 +516,56 @@ for (const [i, layout] of hqFloors.entries()) {
   floor.geometry.dispose();
   floor.material.dispose();
 }
-notes.push('HQ interiors: stacked perimeter core, clear landings, separate executive desk, and repaired parquet');
+notes.push('HQ interiors: stacked core, clear landings, continuous parquet, furnished Breakdown and CEO plans');
+
+{
+  const exterior = createArchitecture(json('./campus-palette.json'));
+  const host = exterior.HQ();
+  const meshes = host.children.filter(c => c.isMesh);
+  const rear = meshes.filter(c => c.userData.toggleKey === 'rear');
+  const lantern = meshes.filter(c => c.userData.toggleKey === 'lantern');
+  check(meshes[218]?.position.z === -8.83 && rear.length > 0 && meshes.slice(219).every(c =>
+    c.userData.toggleKey === 'rear' && new T.Box3().setFromObject(c).max.z < -2.9) && lantern.length > 0 &&
+    lantern.every(c => c.position.y >= 7 && c.position.x >= 4 && c.position.z <= 4),
+    'HQ exterior: retain all 219 original Studio slots and append only tagged rear geometry');
+  lantern.forEach(c => c.removeFromParent());
+  host.traverse(o => {
+    if (!o.isMesh) return;
+    // The campus compresses vertices above the podium before fitting the building to its lot.
+    o.updateMatrix();
+    o.geometry = o.geometry.clone().applyMatrix4(o.matrix);
+    if (o.userData.windowPane) {
+      const alongX = o.userData.windowPane.alongX;
+      o.userData.windowPane.axis = new T.Vector3(alongX ? 1 : 0,0,alongX ? 0 : 1)
+        .transformDirection(o.matrix).toArray();
+    }
+    o.position.set(0,0,0);
+    o.rotation.set(0,0,0);
+    o.scale.set(1,1,1);
+    const p = o.geometry.getAttribute('position');
+    for (let v=0;v<p.count;v++) if (p.getY(v)>5.55) p.setY(v,5.55+(p.getY(v)-5.55)*0.86);
+  });
+  exterior.fit(host,'E',L.grades);
+  const shell = buildShell(host,1);
+  for (const [i,{y,height,outline}] of hqFloors.entries()) {
+    const spans = windowSpansAtFloor(shell.windows,y,y+height);
+    check(spans.some(({left,right}) => Math.abs(left.z-right.z) < 0.025 && left.z > 0.8),
+      `HQ exterior level ${y}: original front glazing is still present with the lantern disabled`);
+    if (i > 0) {
+      const [left,right] = i === 1 ? [-5.35,6.98] : [-4.53,2.441];
+      const nearRear = spans.filter(p => Math.abs(p.left.z+6.04) < 0.15 &&
+        Math.abs(p.right.z+6.04) < 0.15 && p.lo > y && p.hi <= y+height);
+      check(nearRear.some(p => Math.max(p.left.x,p.right.x) < -1.78) &&
+        nearRear.some(p => Math.min(p.left.x,p.right.x) > 0.54) &&
+        nearRear.every(p => Math.max(p.left.x,p.right.x) < -1.78 || Math.min(p.left.x,p.right.x) > 0.54),
+        `HQ exterior level ${y}: glazed rear spans align with the new edge and leave the lift core solid`);
+      check(Array.from({length:21},(_,sample) => left+0.05+(right-left-0.10)*sample/20).every(x =>
+        insideFloor([x,-6.02],outline) && insideFloor([x,-2.75],outline) && !insideFloor([x,-6.07],outline)),
+        `HQ floor ${i+1}: continuous rectangular rear plate to the podium edge`);
+    }
+  }
+  shell.dispose();
+}
 
 {
   const outline = [[[-2,-2],[2,-2],[2,2],[-2,2]]], geometry = floorFromRings(outline);

@@ -497,16 +497,6 @@ async function main() {
 
     // 1. Phân loại và lọc toggles (Hỗ trợ tất cả các tòa nhà theo dynamic toggleKey)
     if (config.toggles) {
-      if (type === 'hq') {
-        group.traverse(c => {
-          if (c.position.z >= 9.0 && (c.position.y <= 5.0)) c.userData.toggleKey = 'canopy';
-          if (c.position.y >= 25.0) c.userData.toggleKey = 'solar';
-          if ((c.position.x >= 9.5 && c.position.z >= 10.5) || (c.position.x <= -1.0 && c.position.z >= 7.8 && c.position.z <= 8.5)) c.userData.toggleKey = 'fins';
-          if (c.position.y >= 7.0 && c.position.x >= 4.0 && c.position.z <= 4.0) c.userData.toggleKey = 'lantern';
-          if (c.geometry && c.geometry.type === 'ExtrudeGeometry' && c.position.z === 2.1) c.userData.toggleKey = 'shoulder';
-        });
-      }
-
       const toRemove = [];
       group.traverse(c => {
         if (c.userData.toggleKey && config.toggles[c.userData.toggleKey] === false) {
