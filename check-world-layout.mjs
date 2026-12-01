@@ -460,7 +460,7 @@ for (const [i, layout] of hqFloors.entries()) {
       ['guestChairFront',2],['breakdownRug',1],['breakdownPlant',2]].every(([name,count]) => named(name).length === count) &&
       [['storyBeats',3],['artDirectionSide',5.59]].every(([name,width]) => {
         const board = named(name)[0];
-        return board && near(new T.Box3().setFromObject(board).getSize(new T.Vector3())[name === 'storyBeats' ? 'x' : 'z'],width)
+        return board && near(new T.Box3().setFromObject(board).getSize(new T.Vector3()).z,width)
           && new Set(board.children.slice(1).map(card => card.material.color.getHex())).size >= 5;
       }), `${label}: review, art direction, production and refreshment stations are furnished`);
     check(new Set(sides.map(chair => chair.children.at(-1).material.color.getHex())).size >= 5,
@@ -492,9 +492,10 @@ for (const [i, layout] of hqFloors.entries()) {
     const input = desk?.children.find(o => o.userData.focus?.section === 'mission');
     check(input && pickFromAbove(input)?.id === 'fixture-input',
       `${label}: the private desk retains clickable input missions from the old executive desk`);
-    const foosball = named('foosball')[0], tv = named('gameTv')[0], sofa = named('chillSofa')[0];
-    check(foosball && fits(bounds(foosball)) && near(new T.Box3().setFromObject(foosball).getSize(new T.Vector3()).x,1.45) &&
-      named('billiards').length === 0 &&
+    const pool = named('billiards')[0], tv = named('gameTv')[0], sofa = named('chillSofa')[0];
+    check(pool && fits(bounds(pool)) && near(new T.Box3().setFromObject(pool).getSize(new T.Vector3()).x,2.24) &&
+      pool.children.filter(piece => piece.name === 'billiards-pocket').length === 6 &&
+      named('cueRack').length === 1 && named('foosball').length === 0 &&
       [['gardenBench',1],['upperPlant',5],['gameTv',1],['gameConsole',1],['guestRug',1],
         ['chillSofa',1],['guestChairFront',2],['beanbag',2],
         ['musicConsole',1],['readingShelf',1],['readingChair',2],['readingLamp',1]].every(([name,count]) =>
@@ -504,7 +505,7 @@ for (const [i, layout] of hqFloors.entries()) {
         .every(piece => bounds(piece)[0] > 0 && fits(bounds(piece))) &&
       tv.position.x > sofa.position.x && Math.abs(tv.position.z - sofa.position.z) < 0.45 &&
       Math.sin(sofa.rotation.y) > 0.99 && Math.sin(tv.rotation.y) < -0.99,
-      `${label}: reading and compact foosball are on the left; the right-hand lounge sofa faces the shared gaming screen`);
+      `${label}: reading and six-pocket billiards are on the left; the right-hand lounge sofa faces the shared gaming screen`);
   }
   const floor = new T.Mesh(floorFromRings(layout.outline));
   const hasFloor = [1.43,1.71,2.01].every(x => [1.09,1.32,1.56].every(z => {
@@ -521,10 +522,12 @@ notes.push('HQ interiors: stacked core, clear landings, continuous parquet, furn
   const exterior = createArchitecture(json('./campus-palette.json'));
   const host = exterior.HQ();
   const meshes = host.children.filter(c => c.isMesh);
+  const rear = meshes.filter(c => c.userData.toggleKey === 'rear');
   const lantern = meshes.filter(c => c.userData.toggleKey === 'lantern');
-  check(meshes.length === 219 && meshes.at(-1).position.z === -8.83 && lantern.length > 0 &&
+  check(meshes[218]?.position.z === -8.83 && rear.length > 0 && meshes.slice(219).every(c =>
+    c.userData.toggleKey === 'rear' && new T.Box3().setFromObject(c).max.z < -2.9) && lantern.length > 0 &&
     lantern.every(c => c.position.y >= 7 && c.position.x >= 4 && c.position.z <= 4),
-    'HQ exterior: preserve main’s 219 Studio mesh slots, with the lift bay last and only rooftop lantern parts tagged');
+    'HQ exterior: retain all 219 original Studio slots and append only tagged rear geometry');
   lantern.forEach(c => c.removeFromParent());
   host.traverse(o => {
     if (!o.isMesh) return;
@@ -544,10 +547,22 @@ notes.push('HQ interiors: stacked core, clear landings, continuous parquet, furn
   });
   exterior.fit(host,'E',L.grades);
   const shell = buildShell(host,1);
-  for (const {y,height} of hqFloors) {
+  for (const [i,{y,height,outline}] of hqFloors.entries()) {
     const spans = windowSpansAtFloor(shell.windows,y,y+height);
     check(spans.some(({left,right}) => Math.abs(left.z-right.z) < 0.025 && left.z > 0.8),
       `HQ exterior level ${y}: original front glazing is still present with the lantern disabled`);
+    if (i > 0) {
+      const [left,right] = i === 1 ? [-5.35,6.98] : [-4.53,2.441];
+      const nearRear = spans.filter(p => Math.abs(p.left.z+6.04) < 0.15 &&
+        Math.abs(p.right.z+6.04) < 0.15 && p.lo > y && p.hi <= y+height);
+      check(nearRear.some(p => Math.max(p.left.x,p.right.x) < -1.78) &&
+        nearRear.some(p => Math.min(p.left.x,p.right.x) > 0.54) &&
+        nearRear.every(p => Math.max(p.left.x,p.right.x) < -1.78 || Math.min(p.left.x,p.right.x) > 0.54),
+        `HQ exterior level ${y}: glazed rear spans align with the new edge and leave the lift core solid`);
+      check(Array.from({length:21},(_,sample) => left+0.05+(right-left-0.10)*sample/20).every(x =>
+        insideFloor([x,-6.02],outline) && insideFloor([x,-2.75],outline) && !insideFloor([x,-6.07],outline)),
+        `HQ floor ${i+1}: continuous rectangular rear plate to the podium edge`);
+    }
   }
   shell.dispose();
 }

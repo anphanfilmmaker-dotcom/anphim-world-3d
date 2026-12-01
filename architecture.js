@@ -1162,6 +1162,29 @@ export function createArchitecture(P) {
       if (part === shoulder) part.userData.toggleKey = 'shoulder';
     }
 
+    const rearStart = g.children.length;
+    const rear = -10.10;
+    const rearWing = (left, right, front, base, top, columns) => {
+      const w = right - left, d = front - rear, x = (left + right) / 2, z = (front + rear) / 2;
+      box(g,w,0.22,d,x,base,z,M.stone);
+      box(g,w,0.45,0.15,x,base+0.22,rear+0.075);
+      windows(g,w-0.30,top-base-1.15,0.10,x,base+0.67,rear+0.02,2,columns);
+      box(g,w,0.48,0.15,x,top-0.48,rear+0.075);
+      box(g,w-0.035,0.08,0.16,x,top-0.44,rear+0.065,M.orange);
+      box(g,w,0.24,d,x,top,z,M.stone);
+      box(g,w,top-base-0.22,0.15,x,base+0.22,front-0.075);
+      for (const side of [left,right]) {
+        box(g,0.15,top-base-0.22,d,side+(side === left ? 0.075 : -0.075),base+0.22,z);
+      }
+    };
+    // The existing solid lift bay separates the two glazed runs on each rear level.
+    rearWing(-8.95,-3.57,-7.65,5.78,12.87,3);
+    rearWing(1.51,6.34,-4.52,5.78,12.87,3);
+    rearWing(6.34,11.67,-3.04,5.78,12.87,3);
+    rearWing(-7.57,-3.57,-7.65,12.88,19.0,3);
+    rearWing(1.51,4.08,-4.52,12.88,19.0,2);
+    for (const part of g.children.slice(rearStart)) part.userData.toggleKey = 'rear';
+
     const socket = new T.Object3D();
     socket.name = 'entry-socket';
     socket.position.set(-0.65, 0, 12.3);

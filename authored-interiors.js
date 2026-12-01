@@ -396,33 +396,24 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         legs(o,w,d,0.40,metal);
         rounded(o,w,0.068,d,0.04,oak,0,0.43,0);
         return true;
-      case 'foosball': {
-        const pitch = mat(0x396758), teams = [mat(0xc56350),mat(0x5a8cb1)];
-        legs(o,w,d,0.70,metal);
-        rounded(o,w,0.12,d,0.06,walnut,0,0.74,0);
-        box(o,w-0.10,0.016,d-0.10,pitch,0,0.805,0);
-        box(o,0.013,0.003,d-0.12,cream,0,0.815,0);
-        for (const side of [-1,1]) {
-          box(o,w,0.15,0.05,walnut,0,0.87,side*(d/2-0.026));
-          for (const flank of [-1,1])
-            box(o,0.05,0.15,d*0.31,walnut,side*(w/2-0.026),0.87,flank*d*0.34);
+      case 'billiards': {
+        const felt = mat(0x35645d), ballColors = [cream,M.block,oak,M.ok];
+        legs(o,w,d,0.68,walnut);
+        rounded(o,w,0.21,d,0.09,walnut,0,0.735,0);
+        rounded(o,w-0.14,0.024,d-0.15,0.046,felt,0,0.85,0);
+        for (const px of [-1,0,1]) for (const pz of [-1,1])
+          cyl(o,0.056,0.018,metal,px*(w/2-0.087),0.861,pz*(d/2-0.086),12).name = 'billiards-pocket';
+        for (let i=0;i<10;i++) {
+          const ball = new T.Mesh(new T.SphereGeometry(0.025,8,6),ballColors[i%4]);
+          ball.position.set((i%4-1.5)*0.058+0.36,0.884,(Math.floor(i/4)-1)*0.058);
+          o.add(ball);
         }
-        for (let i=0;i<8;i++) {
-          const px = (i-3.5)*w/8, side = i%2 ? -1 : 1;
-          box(o,0.016,0.016,d+0.11,stone,px,0.88,side*0.045);
-          rounded(o,0.035,0.035,0.082,0.014,metal,px,0.88,side*(d/2+0.065));
-          const players = [1,2,3,5,5,3,2,1][i];
-          for (let j=0;j<players;j++) {
-            const pz = (j-(players-1)/2)*0.108;
-            box(o,0.035,0.082,0.039,teams[i%2],px,0.872,pz);
-            cyl(o,0.023,0.037,teams[i%2],px,0.929,pz,8);
-          }
-        }
-        const ball = new T.Mesh(new T.SphereGeometry(0.017,8,6),cream);
-        ball.position.set(0.07,0.83,0.14);
-        o.add(ball);
         return true;
       }
+      case 'cueRack':
+        box(o,w,0.67,d,walnut,0,1.50,0);
+        for (let i=0;i<5;i++) cyl(o,0.013,0.86,oak,(i-2)*0.17,1.42,d/2,8).rotation.z = (i-2)*0.035;
+        return true;
       case 'privateDesk':
         privateDesk(o,w,d,items,focus);
         return true;
@@ -581,8 +572,8 @@ export function buildAuthoredStorey(layout, next, view, kit) {
     const focus = kind === 'vault' ? {section:'kpi'}
       : key === 'missions' ? {section:'missions'} : {section:'room',id:key};
     const deskBack = kind === 'deskBack', plantKind = ['plant','upperPlant','breakdownPlant'].includes(kind);
-    const turn = ['lounge','artDirectionSide','gameTv','gameConsole','briefMoodboard','guestChairWest'].includes(kind) ? -Math.PI/2
-      : ['guestChairSide','chillSofa','reviewScreen','sceneStrips'].includes(kind) ? Math.PI/2
+    const turn = ['lounge','artDirectionSide','gameTv','gameConsole','briefMoodboard','guestChairWest','sceneStrips'].includes(kind) ? -Math.PI/2
+      : ['guestChairSide','chillSofa','reviewScreen','storyBeats','cueRack'].includes(kind) ? Math.PI/2
       : kind === 'lookbookShelf' ? (x > 0 ? -Math.PI/2 : Math.PI/2)
       : deskBack || ['guestChairFront','guestLockers','briefCabinet','magazineShelf','ceoBar'].includes(kind) ? Math.PI : 0;
     if (Math.abs(turn) === Math.PI/2 && kind !== 'lounge' && kind !== 'guestChairSide') [w,d] = [d,w];
