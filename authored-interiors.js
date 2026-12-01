@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { floorFromRings, insideFloor } from './floor-geometry.js';
+import { insideFloor } from './floor-geometry.js';
 
 const accents = {hq: 0x829070, bank: 0x728d9b, documents: 0x8a9581, ai: 0x728d9d, project: 0x847f9a};
 const rect = ([x0, z0, x1, z1]) => ({x: (x0+x1)/2, z: (z0+z1)/2, w: x1-x0, d: z1-z0});
@@ -170,18 +170,11 @@ function roomActivity(key, view) {
 export function buildAuthoredStorey(layout, next, view, kit) {
   const {g, mat, M, box, cyl, group, walker} = kit;
   drawCore(layout, next, kit);
-  if (layout.runner) {
-    const runner = new T.Mesh(floorFromRings([layout.runner]),mat(0xe6d4b6,{roughness:0.95}));
-    runner.name = 'hq-circulation-runner';
-    runner.position.y = 0.003;
-    runner.receiveShadow = true;
-    g.add(runner);
-    for (const [x,z] of [[-4.91,-4.72],[4.84,1.49]]) {
-      const light = new T.PointLight(0xffdbad,0,6);
-      light.position.set(x,2.32,z);
-      light.userData.nightIntensity = 28;
-      g.add(light);
-    }
+  for (const [x,z] of layout.zoneLights ?? []) {
+    const light = new T.PointLight(0xffdbad,0,6);
+    light.position.set(x,2.32,z);
+    light.userData.nightIntensity = 28;
+    g.add(light);
   }
   if (layout.briefGlass) drawBriefGlass(layout.briefGlass,kit);
   const palette = view.type === 'marketing' ? 'ai' : view.type;
@@ -287,13 +280,27 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       rounded(o,w,0.08,d,0.07,finish,0,height,0);
     };
     switch (kind) {
-      case 'receptionDesk':
+      case 'receptionDesk': {
+        const front = d/2-0.14, end = w/2-0.13;
+        rounded(o,w-0.08,0.08,0.40,0.055,oak,0,0.74,-0.23);
+        rounded(o,w-0.10,0.10,0.26,0.06,metal,0,0.05,front-0.04);
+        const fascia = rounded(o,w,0.97,0.18,0.07,walnut,0,0.545,front);
+        fascia.name = 'reception-fascia';
+        rounded(o,0.18,0.97,d-0.18,0.07,walnut,end,0.545,-0.07);
+        rounded(o,w+0.03,0.08,0.31,0.07,stone,0,1.06,front);
+        rounded(o,0.29,0.08,d-0.26,0.07,stone,end,1.06,-0.13);
+        seat(x-0.13,z-d/2-0.29,Math.PI,focus).name = 'receptionDesk-staff-chair';
+        seat(x-w/2-0.51,z+0.42,-Math.PI/2,focus).name = 'receptionDesk-visitor-chair';
+        items.slice(0,3).forEach((item,i) =>
+          box(o,0.18,0.021,0.11,tone(item.tone),-0.54+i*0.23,0.79,-0.22,item.focus));
+        return true;
+      }
       case 'producerTable':
       case 'briefTable': {
-        const reception = kind === 'receptionDesk', producer = kind === 'producerTable';
-        table(reception ? 0.86 : 0.75,oak);
-        for (const side of reception ? [-1] : [-1,1]) {
-          const count = reception ? 2 : producer ? 3 : 5;
+        const producer = kind === 'producerTable';
+        table(0.75,oak);
+        for (const side of [-1,1]) {
+          const count = producer ? 3 : 5;
           for (let i=0;i<count;i++) {
             const across = ((i+0.5)/count-0.5)*(kind === 'briefTable' ? w : d);
             const chair = kind === 'briefTable'
@@ -309,8 +316,6 @@ export function buildAuthoredStorey(layout, next, view, kit) {
           box(o,0.28,0.018,0.39,cream,0,0.80,0.36);
           for (let i=0;i<3;i++) box(o,0.205,0.003,0.085,i === 1 ? fabric : walnut,0,0.811,0.245+i*0.107);
         }
-        if (reception) items.slice(0,3).forEach((item,i) =>
-          box(o,0.21,0.021,0.13,tone(item.tone),0,0.912,-0.28+i*0.22,item.focus));
         return true;
       }
       case 'showcase': {
@@ -339,7 +344,8 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         box(o,w-0.09,0.96,0.008,M.screenOff,0,1.70,d/2+0.004);
         return true;
       case 'guestRug':
-        rug(o,0,w,d,mat(0xc1c5b3));
+        rounded(o,w,0.022,d,0.14,mat(0x9b826a),0,0.013,0).castShadow = false;
+        rounded(o,w-0.13,0.013,d-0.13,0.09,mat(0xc5af94),0,0.027,0).castShadow = false;
         return true;
       case 'coffeeTable':
         table(0.38,walnut);
@@ -374,11 +380,15 @@ export function buildAuthoredStorey(layout, next, view, kit) {
     const turn = kind === 'lounge' ? -Math.PI/2 : kind === 'guestChairSide' ? Math.PI/2
       : deskBack || executive || kind === 'guestChairFront' ? Math.PI : 0;
     const o = group(x,z,turn,kind === 'plant' ? null : focus);
-    if (layout.runner) o.name = kind;
+    if (layout.briefGlass) o.name = kind;
     const items = roomActivity(key, view);
-    if (kind === 'plant') { plant(o); continue; }
+    if (kind === 'plant') {
+      plant(o);
+      if (layout.briefGlass) o.scale.setScalar(Math.min(w,d)/0.40);
+      continue;
+    }
     if (executive) { ownerDesk(o,w,d,kind,items); continue; }
-    if (layout.runner && drawHqFixture(kind,o,w,d,items,focus)) continue;
+    if (drawHqFixture(kind,o,w,d,items,focus)) continue;
     if (kind === 'vault') {
       rounded(o,w,1.2,d,0.065,metal,0,0.60,0);
       for (const side of [-1,1]) {
