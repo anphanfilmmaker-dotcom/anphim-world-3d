@@ -89,22 +89,39 @@ test('measured circular floor keeps one far arc without a window-sized opening',
   shell.dispose();
 });
 
-test('Hermes Tầng 2 parquet spans the footprint of the exterior robot arm', () => {
+function fittedHermes(edit = () => {}) {
   const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
   const {buildings, grades} = read('./physical-topology.json');
   const binding = buildings.find(b => b.id === 'bld:facility:hermes');
   const architecture = createArchitecture(read('./campus-palette.json'));
-  const {group: host} = architecture.fit(architecture.hermesLab(), binding.grade, grades);
+  const lab = architecture.hermesLab();
+  edit(lab);
+  const {group: host} = architecture.fit(lab, binding.grade, grades);
   host.position.fromArray(binding.position);
   host.userData.binding = binding;
+  return host;
+}
 
-  const section = approveSection(sectionOf(host), binding.id);
+test('Hermes Tầng 2 parquet spans the footprint of the exterior robot arm', () => {
+  const host = fittedHermes();
+  const section = approveSection(sectionOf(host), host.userData.binding.id);
   const plan = planOf(section, 1);
   const floor = new T.Mesh(holedFloor(plan.geometry, floorHoles(section.approved[1], true)));
   const down = new T.Vector3(0, -1, 0);
   for (const [x, z] of [[-1.8, 2.2], [-1.5, 1.9]]) {
     const ray = new T.Raycaster(new T.Vector3(x, 1, z), down);
     assert.equal(ray.intersectObject(floor).length, 1, `missing or overlapping parquet at ${x}, ${z}`);
+  }
+
+  const upperShell = host.children.find(m => m.geometry?.parameters?.radiusTop === 3.4);
+  const center = upperShell.getWorldPosition(new T.Vector3()).sub(section.pos);
+  const radius = upperShell.geometry.parameters.radiusTop * upperShell.getWorldScale(new T.Vector3()).x;
+  for (let i = 0; i < 64; i++) {
+    const angle = (i + 0.5) * Math.PI / 32;
+    const x = center.x + (radius + 0.12) * Math.sin(angle);
+    const z = center.z + (radius + 0.12) * Math.cos(angle);
+    const ray = new T.Raycaster(new T.Vector3(x, 1, z), down);
+    assert.equal(ray.intersectObject(floor).length, 1, `parquet does not cover the shell rim at ${x}, ${z}`);
   }
   floor.geometry.dispose();
   floor.material.dispose();
@@ -116,6 +133,39 @@ test('Hermes Tầng 2 parquet spans the footprint of the exterior robot arm', ()
   const [slab, underside] = edge.intersectObject(shell.group).filter(h => h.point.y <= section.floors[1].y);
   assert.ok(slab.point.y - underside.point.y > 0.001, 'exposed slab edge and shell underside must not be coplanar');
   shell.dispose();
+});
+
+test('Hermes Tầng 2 parquet and perimeter follow Studio moves and scaling of the shell and glass', () => {
+  const host = fittedHermes(lab => {
+    for (const mesh of lab.children.filter(m => [3.4, 3.45].includes(m.geometry?.parameters?.radiusTop))) {
+      mesh.position.x += 0.8;
+      mesh.scale.x = 1.12;
+      mesh.scale.z = 0.85;
+    }
+  });
+  const section = approveSection(sectionOf(host), host.userData.binding.id);
+  const plan = planOf(section, 1);
+  const floor = new T.Mesh(holedFloor(plan.geometry, floorHoles(section.approved[1], true)));
+  const shell = host.children.find(m => m.geometry?.parameters?.radiusTop === 3.4);
+  const center = shell.getWorldPosition(new T.Vector3()).sub(section.pos);
+  const scale = shell.getWorldScale(new T.Vector3());
+  const edgeX = center.x + shell.geometry.parameters.radiusTop * scale.x;
+  const outerX = Math.max(...plan.outline[0].map(([x]) => x));
+  assert.ok(outerX > edgeX + 0.15 && outerX < edgeX + 0.17, 'wall follows the translated and widened shell');
+  const ray = new T.Raycaster(new T.Vector3(edgeX, 1, center.z), new T.Vector3(0, -1, 0));
+  assert.equal(ray.intersectObject(floor).length, 1, 'parquet covers the moved shell rim');
+  floor.geometry.dispose();
+  floor.material.dispose();
+});
+
+test('Hermes Tầng 2 parquet and perimeter do not widen with raised glass alone', () => {
+  const normal = fittedHermes();
+  const widened = fittedHermes(lab => {
+    const glass = lab.children.find(m => m.userData.glazedShell && m.geometry?.parameters?.radiusTop === 3.45);
+    glass.scale.x = 1.3;
+  });
+  const outline = host => planOf(approveSection(sectionOf(host), host.userData.binding.id), 1).outline;
+  assert.deepEqual(outline(widened), outline(normal));
 });
 
 test('far wall keeps its glazing, but the same pane disappears on the camera side', () => {
@@ -213,5 +263,41 @@ test('a merged circular glazing band survives in the measured far perimeter', ()
   const glass = positions(wall).slice(glazing.start * 3);
   assert.ok(glass.filter((_, i) => i % 3 === 2).every(z => z <= 0));
   assert.deepEqual(new Set(glass.filter((_, i) => i % 3 === 1)), new Set([1, 2]));
+  shell.dispose();
+});
+
+test('HQ upper floors slant both the left wall and the rear wall left edge to match the tower', () => {
+  const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
+  const {buildings, grades} = read('./physical-topology.json');
+  const binding = buildings.find(b => b.id === 'bld:facility:hq');
+  const architecture = createArchitecture(read('./campus-palette.json'));
+  const raw = architecture.HQ();
+  for (const m of raw.children) {
+    if (m.isMesh && m.geometry?.attributes?.position) {
+      const p = m.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) if (p.getY(i) > 5.55) p.setY(i, 5.55 + (p.getY(i) - 5.55) * 0.86);
+      m.geometry.computeVertexNormals();
+    }
+  }
+  const {group: host} = architecture.fit(raw, binding.grade, grades);
+  host.userData.binding = binding;
+  const section = sectionOf(host), shell = buildShell(host, 1), wall = perimeter(shell);
+  for (const floorIdx of [1, 2]) {
+    const layout = section.floors[floorIdx].layout;
+    assert.ok(layout.leftSlope, `HQ floor ${floorIdx + 1} must define leftSlope`);
+    shell.showPerimeter(section, floorIdx, new T.Vector3(-0.35, 0, -1));
+    const verts = positions(wall);
+    let minBotX = Infinity, minTopX = Infinity, maxY = 0;
+    for (let i = 0; i < verts.length; i += 3) maxY = Math.max(maxY, verts[i + 1]);
+    for (let i = 0; i < verts.length; i += 3) {
+      const x = verts[i], y = verts[i + 1];
+      if (y < 0.05) minBotX = Math.min(minBotX, x);
+      if (y > maxY - 0.05) minTopX = Math.min(minTopX, x);
+      const expectedMin = layout.leftSlope.x + layout.leftSlope.dxDy * y;
+      assert.ok(x >= expectedMin - 0.02, `floor ${floorIdx + 1} vertex (${x.toFixed(3)}, ${y.toFixed(3)}) juts outside left slope ${expectedMin.toFixed(3)}`);
+    }
+    assert.ok(Math.abs(minBotX - layout.leftSlope.x) < 0.02, `floor ${floorIdx + 1} bottom-left aligns with outline`);
+    assert.ok(minTopX - minBotX > 0.7, `floor ${floorIdx + 1} top-left leans inward along the tower slope`);
+  }
   shell.dispose();
 });

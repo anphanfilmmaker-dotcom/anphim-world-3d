@@ -173,6 +173,127 @@ export function buildAuthoredStorey(layout, next, view, kit) {
     g.add(light);
   }
   if (layout.briefGlass) drawBriefGlass(layout.briefGlass,kit);
+  if (layout.balconyDoor) {
+    // Cửa kính trượt mở ra ban công bên phải — khung đồng bộ màu trắng/kem với hệ thanh kính & tường xung quanh!
+    const {x, z0, z1, frameColor = 0xdad3c4} = layout.balconyDoor;
+    const span = z1 - z0, cz = (z0 + z1) / 2, h = Math.min(2.38, layout.height - 0.25);
+    const doorG = group(x, cz, 0);
+    doorG.name = 'balcony-sliding-door';
+    const frameMat = mat(frameColor), trackMat = mat(0x98a29d), handleMat = mat(0x4b5854);
+    const glassMat = new T.MeshStandardMaterial({
+      color: 0x6ecac1, roughness: 0.14, metalness: 0.12, transparent: true, opacity: 0.38, depthWrite: false
+    });
+    // Khung bao đồng màu (trên, 2 trụ biên, ray trượt sát sàn)
+    box(doorG, 0.10, 0.08, span + 0.12, frameMat, 0, h, 0);
+    box(doorG, 0.11, 0.03, span + 0.10, trackMat, 0, 0.015, 0);
+    for (const side of [-1, 1]) box(doorG, 0.10, h, 0.07, frameMat, 0, h / 2, side * (span / 2 + 0.025));
+    // Cánh cố định phía bắc (-Z) & cánh trượt kéo mở rộng về phía bắc để chừa lối ra ban công
+    const leafW = span * 0.50;
+    const fixedZ = -span / 2 + leafW / 2;
+    const slidZ = -span / 2 + leafW * 0.62;
+    for (const [lx, lz] of [[-0.022, fixedZ], [0.022, slidZ]]) {
+      box(doorG, 0.02, h - 0.10, leafW - 0.04, glassMat, lx, h / 2, lz).castShadow = false;
+      box(doorG, 0.036, 0.045, leafW, frameMat, lx, 0.055, lz);
+      box(doorG, 0.036, 0.045, leafW, frameMat, lx, h - 0.055, lz);
+      for (const s of [-1, 1]) box(doorG, 0.036, h - 0.08, 0.04, frameMat, lx, h / 2, lz + s * (leafW / 2 - 0.02));
+    }
+    // Tay nắm mảnh gọn gàng
+    cyl(doorG, 0.011, 0.36, handleMat, -0.02, 1.05, slidZ + leafW / 2 - 0.08, 8);
+  }
+  if (layout.outdoorTerrace) {
+    // Hiển thị nguyên khu Sân Thượng Tầng 2 / Ban Công Tầng 3 ngay ngoài cửa trượt trong chế độ cutaway!
+    const {x0, x1, z0, z1, hasPergola} = layout.outdoorTerrace;
+    const w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    const tG = group(0, 0, 0);
+    tG.name = 'hq-outdoor-terrace';
+    const deckMat = mat(0xb98856), deckDark = mat(0x8c633b), slabMat = mat(0xd8d2c5);
+    const railMetal = mat(0x505a57), cushionMat = mat(0xefe7d6), whiteTop = mat(0xf6f3ec);
+    const leafA = mat(0x4c8b47), leafB = mat(0x6ba353), potMat = mat(0xb97658);
+    const railGlass = new T.MeshStandardMaterial({
+      color: 0x7ed4cc, transparent: true, opacity: 0.38, roughness: 0.14, metalness: 0.12, depthWrite: false
+    });
+    // Sàn bê tông viền ngoài + sàn gỗ deck ngoài trời
+    box(tG, w + 0.08, 0.05, d + 0.08, slabMat, cx, -0.025, cz).receiveShadow = true;
+    box(tG, w - 0.22, 0.04, d - 0.32, deckMat, cx, 0.02, cz).receiveShadow = true;
+
+    const addRail = (ax, az, bx, bz, h = 0.72) => {
+      const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+      const alongX = Math.abs(dx) >= Math.abs(dz);
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+      box(tG, alongX ? len : 0.04, h - 0.08, alongX ? 0.04 : len, railGlass, mx, h / 2 + 0.03, mz).castShadow = false;
+      box(tG, alongX ? len : 0.06, 0.05, alongX ? 0.06 : len, railMetal, mx, 0.025, mz);
+      box(tG, alongX ? len + 0.03 : 0.07, 0.04, alongX ? 0.07 : len + 0.03, railMetal, mx, h, mz);
+      const n = Math.max(2, Math.round(len / 1.45) + 1);
+      for (let i = 0; i < n; i++) {
+        const t = i / (n - 1);
+        box(tG, 0.045, h, 0.045, railMetal, ax + dx * t, h / 2, az + dz * t);
+      }
+    };
+    const addPlanter = (px, pz, pw, pd) => {
+      box(tG, pw, 0.30, pd, slabMat, px, 0.17, pz);
+      const n = Math.max(1, Math.round(Math.max(pw, pd) / 0.58));
+      for (let i = 0; i < n; i++) {
+        const t = n === 1 ? 0 : (i / (n - 1) - 0.5);
+        const bx = pw >= pd ? px + t * (pw - 0.42) : px;
+        const bz = pd > pw ? pz + t * (pd - 0.42) : pz;
+        const bush = new T.Mesh(new T.DodecahedronGeometry(0.22 + (i % 2) * 0.04, 0), i % 2 ? leafA : leafB);
+        bush.position.set(bx, 0.42, bz);
+        bush.castShadow = bush.receiveShadow = true;
+        tG.add(bush);
+      }
+    };
+    const addTree = (px, pz, s = 1) => {
+      cyl(tG, 0.19 * s, 0.28 * s, potMat, px, 0.16 * s, pz, 10);
+      cyl(tG, 0.045 * s, 0.42 * s, deckDark, px, 0.40 * s, pz, 8);
+      const crown = new T.Mesh(new T.DodecahedronGeometry(0.34 * s, 0), leafA);
+      crown.position.set(px, 0.78 * s, pz);
+      crown.castShadow = crown.receiveShadow = true;
+      tG.add(crown);
+    };
+    const addOutdoorLounge = (lx, lz) => {
+      // Sofa ngoài trời hướng ra lan can kính + bàn trà mặt đá trắng (tách hẳn khỏi lối cửa!)
+      box(tG, 0.62, 0.24, 1.55, deckDark, lx - 0.45, 0.16, lz);
+      box(tG, 0.56, 0.11, 1.46, cushionMat, lx - 0.43, 0.33, lz);
+      box(tG, 0.12, 0.38, 1.55, deckDark, lx - 0.72, 0.42, lz);
+      box(tG, 0.10, 0.30, 1.44, cushionMat, lx - 0.64, 0.45, lz);
+      box(tG, 0.54, 0.24, 0.90, deckDark, lx + 0.28, 0.16, lz);
+      box(tG, 0.50, 0.04, 0.86, whiteTop, lx + 0.28, 0.30, lz);
+    };
+
+    // Lan can kính chu vi ban công / sân thượng
+    addRail(x1 - 0.04, z0 + 0.04, x1 - 0.04, z1 - 0.04); // mặt phải
+    addRail(x0 + 0.04, z0 + 0.04, x1 - 0.04, z0 + 0.04); // mặt sau
+    if (hasPergola) {
+      addRail(x0 + 0.04, z1 - 0.04, x1 - 0.04, z1 - 0.04); // mặt trước sân thượng tầng 2
+      // Giàn lam gỗ Pergola đặt gọn ở KHU BẮC (z: [-5.0, -1.65]) -> chừa nguyên sảnh cửa (z: [-1.2, +1.2]) 100% thông thoáng!
+      const pX0 = x0 + 0.45, pX1 = x1 - 0.45, pZ0 = -4.95, pZ1 = -1.65, pH = 1.72;
+      for (const px of [pX0, pX1]) for (const pz of [pZ0, pZ1]) box(tG, 0.10, pH, 0.10, railMetal, px, pH / 2 + 0.04, pz);
+      for (const px of [pX0, pX1]) box(tG, 0.10, 0.10, pZ1 - pZ0 + 0.2, railMetal, px, pH + 0.04, (pZ0 + pZ1) / 2);
+      for (let i = 0; i <= 7; i++) {
+        const pz = pZ0 + i * (pZ1 - pZ0) / 7;
+        box(tG, pX1 - pX0 + 0.24, 0.06, 0.09, deckMat, (pX0 + pX1) / 2, pH + 0.10, pz);
+      }
+      addOutdoorLounge(cx - 0.05, -3.30);
+      // Khu bàn café tròn mặt đá trắng ở KHU NAM (z = +2.55)
+      cyl(tG, 0.045, 0.48, railMetal, cx, 0.28, 2.55, 8);
+      cyl(tG, 0.40, 0.045, whiteTop, cx, 0.54, 2.55, 14);
+      for (const [dx, dz] of [[-0.58, 0], [0.58, 0], [0, -0.58], [0, 0.58]]) {
+        box(tG, 0.30, 0.30, 0.30, deckDark, cx + dx, 0.19, 2.55 + dz);
+        box(tG, 0.27, 0.06, 0.27, cushionMat, cx + dx, 0.36, 2.55 + dz);
+      }
+      addPlanter(x1 - 0.42, -3.30, 0.45, 2.8);
+      addPlanter(x1 - 0.42, 2.60, 0.45, 2.1);
+      addPlanter(cx, z0 + 0.40, 2.4, 0.45);
+      addTree(x0 + 0.55, z1 - 0.55, 1.0);
+      addTree(x1 - 0.50, z1 - 0.55, 0.95);
+    } else {
+      // Ban công Sky Loggia Tầng 3: sofa đặt lùi khu bắc (z = -3.4), lối ra cửa (z = [-1.0, +1.0]) hoàn toàn thông thoáng!
+      addOutdoorLounge(cx + 0.08, -3.45);
+      addPlanter(cx, z0 + 0.38, 1.0, 0.42);
+      addPlanter(x1 - 0.34, -4.85, 0.38, 1.5);
+      addTree(x1 - 0.42, z1 - 0.45, 0.88);
+    }
+  }
   const palette = view.type === 'marketing' ? 'ai' : view.type;
   const oak = mat(0xc7a07e), walnut = mat(0x926b52), cream = mat(0xffeed7);
   const metal = mat(0x3e4645), stone = mat(0xc8c2b6), lining = mat(0xcfb08c);
@@ -216,6 +337,20 @@ export function buildAuthoredStorey(layout, next, view, kit) {
     for (const side of [-1,1]) cyl(o,0.018,0.32,metal,side*0.17,0.61,0.18,8);
     rounded(o,0.44,0.23,0.10,0.04,upholstery,0,0.73,0.195);
     occupied.push([x-0.245,z-0.245,x+0.245,z+0.245]);
+    return o;
+  };
+  const highSeat = (x,z,turn = 0,focus,upholstery = fabric) => {
+    // Ghế bar cao studio cho khu bàn làm việc nhóm cao bên phải (có gác chân & tựa lưng thấp đồng bộ 1 màu)
+    const o = group(x,z,turn,focus);
+    legs(o,0.40,0.40,0.66,metal);
+    box(o,0.34,0.025,0.025,metal,0,0.24,-0.15);
+    box(o,0.34,0.025,0.025,metal,0,0.24,0.15);
+    box(o,0.025,0.025,0.34,metal,-0.15,0.24,0);
+    box(o,0.025,0.025,0.34,metal,0.15,0.24,0);
+    rounded(o,0.40,0.08,0.40,0.08,upholstery,0,0.69,0);
+    for (const side of [-1,1]) cyl(o,0.016,0.22,metal,side*0.14,0.79,0.16,8);
+    rounded(o,0.38,0.14,0.08,0.035,upholstery,0,0.88,0.17);
+    occupied.push([x-0.225,z-0.225,x+0.225,z+0.225]);
     return o;
   };
   const plant = (o,pot = mat(0xb97658)) => {
@@ -265,31 +400,52 @@ export function buildAuthoredStorey(layout, next, view, kit) {
     const papers = (count,width,height,spacing) => {
       for (let i=0;i<count;i++) {
         const px = ((i+0.5)/count-0.5)*width;
-        box(o,Math.min(width/count-0.035,0.26),0.018,0.15,breakdownSwatches[i%breakdownSwatches.length],
+        box(o,Math.min(width/count-0.035,0.26),0.016,0.15,i%2 ? cream : linen,
           px,height,spacing*((i%3)-1));
       }
     };
     switch (kind) {
-      case 'breakdownTable':
-        for (let m=-1;m<=1;m++) {
+      case 'breakdownTable': {
+        // 1 bàn dài studio 3 module xếp dọc (nếu d > w) có ghế dọc 2 bên + 2 ghế ở 2 đầu bàn, đồng bộ 1 màu (`fabric`)
+        const vertical = d > w;
+        const modCount = 3;
+        for (let i = 0; i < modCount; i++) {
           const module = new T.Group();
           module.name = 'breakdown-module';
-          module.position.x = m*w/3;
+          const offset = (i - (modCount - 1) / 2) * (vertical ? d / modCount : w / modCount);
+          const mw = vertical ? w : w / modCount, md = vertical ? d / modCount : d;
+          if (vertical) module.position.z = offset;
+          else module.position.x = offset;
           o.add(module);
-          legs(module,w/3,d,0.71,metal);
-          rounded(module,w/3,0.078,d,0.06,oak,0,0.75,0);
-          box(module,0.25,0.02,0.15,metal,0,0.798,0);
-          box(module,0.18,0.006,0.012,stone,0,0.81,0);
-          for (const side of [-1,1])
-            box(module,0.18,0.018,0.13,breakdownSwatches[m+2+(side+1)/2],side*0.61,0.797,side*0.24);
+          legs(module, mw, md, 0.71, metal);
+          rounded(module, mw, 0.078, md, 0.06, oak, 0, 0.75, 0);
+          box(module, vertical ? 0.15 : 0.25, 0.02, vertical ? 0.25 : 0.15, metal, 0, 0.798, 0);
+          box(module, vertical ? 0.012 : 0.18, 0.006, vertical ? 0.18 : 0.012, stone, 0, 0.81, 0);
+          for (const side of [-1, 1]) {
+            const px = vertical ? side * (mw * 0.26) : side * 0.61;
+            const pz = vertical ? side * (md * 0.28) : side * 0.24;
+            box(module, vertical ? 0.13 : 0.18, 0.016, vertical ? 0.18 : 0.13, side > 0 ? cream : linen, px, 0.797, pz);
+          }
         }
-        for (const side of [-1,1]) {
-          for (let i=0;i<9;i++)
-            seat(x+((i+0.5)/9-0.5)*w,z+side*(d/2+0.30),side>0 ? 0 : Math.PI,focus,
-              breakdownSwatches[(Math.floor(i/3)+((side+1)/2)*3)%breakdownSwatches.length]).name = 'breakdown-side-chair';
-          seat(x+side*(w/2+0.32),z,side*Math.PI/2,focus,breakdownSwatches[2]).name = 'breakdown-head-chair';
+        if (vertical) {
+          const perSide = 6;
+          for (const side of [-1, 1]) {
+            for (let i = 0; i < perSide; i++) {
+              const cz = z + ((i + 0.5) / perSide - 0.5) * d;
+              seat(x + side * (w / 2 + 0.30), cz, side * Math.PI / 2, focus, fabric).name = 'breakdown-side-chair';
+            }
+            // Ghế ở 2 đầu bàn (bắc z - d/2 - 0.32 quay hướng nam Math.PI; nam z + d/2 + 0.32 quay hướng bắc 0)
+            seat(x, z + side * (d / 2 + 0.32), side > 0 ? 0 : Math.PI, focus, fabric).name = 'breakdown-head-chair';
+          }
+        } else {
+          for (const side of [-1, 1]) {
+            for (let i = 0; i < 9; i++)
+              seat(x + ((i + 0.5) / 9 - 0.5) * w, z + side * (d / 2 + 0.30), side > 0 ? 0 : Math.PI, focus, fabric).name = 'breakdown-side-chair';
+            seat(x + side * (w / 2 + 0.32), z, side * Math.PI / 2, focus, fabric).name = 'breakdown-head-chair';
+          }
         }
         return true;
+      }
       case 'reviewScreen':
       case 'gameTv':
         screen(w,kind === 'reviewScreen' ? 1.21 : 0.68,d,0,1.36,0);
@@ -323,12 +479,15 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         return true;
       }
       case 'materialTable':
-      case 'standupTable':
-        table(kind === 'standupTable' ? 1.01 : 0.76,oak);
-        papers(6,w-0.08,kind === 'standupTable' ? 1.06 : 0.81,0.13);
-        for (let i=0;i<4;i++)
-          seat(x+(i-1.5)*0.48,z+d/2+0.27,0,focus).name = kind+'-seat';
+      case 'standupTable': {
+        // Khu làm việc nhóm bên phải: bàn cao studio + ghế bar cao (`highSeat`) đồng bộ 1 màu
+        const h = kind === 'standupTable' ? 1.01 : 0.98;
+        table(h, oak);
+        papers(6, w - 0.08, h + 0.05, 0.13);
+        for (let i = 0; i < 4; i++)
+          highSeat(x + (i - 1.5) * 0.48, z + d / 2 + 0.27, 0, focus, fabric).name = kind + '-seat';
         return true;
+      }
       case 'productionDesk':
         table(0.75,oak);
         for (const side of [-1,1]) {
@@ -357,8 +516,12 @@ export function buildAuthoredStorey(layout, next, view, kit) {
           box(o,w*0.47,0.035,0.018,metal,0,0.72,d*0.135);
           box(o,w*0.38,0.015,0.24,cream,0,0.70,d*0.22);
         } else {
-          items.slice(0,6).forEach((item,i) =>
-            box(o,0.24,0.027,0.15,tone(item.tone),(i-2.5)*0.33,0.628,0.045,item.focus).name = 'project-document');
+          const docCount = Math.min(6, Math.max(2, Math.floor((w - 0.14) / 0.28)));
+          const span = Math.max(0, w - 0.38);
+          items.slice(0, docCount).forEach((item, i) => {
+            const dx = docCount === 1 ? 0 : (i / (docCount - 1) - 0.5) * span;
+            box(o, 0.22, 0.027, 0.15, tone(item.tone), dx, 0.628, 0.045, item.focus).name = 'project-document';
+          });
         }
         return true;
       }
@@ -527,8 +690,8 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         box(o,w-0.09,0.96,0.008,M.screenOff,0,1.70,d/2+0.004);
         return true;
       case 'breakdownRug':
-        rounded(o,w,0.022,d,0.14,breakdownSwatches[1],0,0.013,0).castShadow = false;
-        rounded(o,w-0.13,0.013,d-0.13,0.09,breakdownSwatches[5],0,0.027,0).castShadow = false;
+        rounded(o,w,0.022,d,0.14,mat(0xb0a18c),0,0.013,0).castShadow = false;
+        rounded(o,w-0.13,0.013,d-0.13,0.09,mat(0xcdc0ac),0,0.027,0).castShadow = false;
         return true;
       case 'guestRug':
         rounded(o,w,0.022,d,0.14,mat(0x9b826a),0,0.013,0).castShadow = false;
@@ -572,12 +735,18 @@ export function buildAuthoredStorey(layout, next, view, kit) {
     const focus = kind === 'vault' ? {section:'kpi'}
       : key === 'missions' ? {section:'missions'} : {section:'room',id:key};
     const deskBack = kind === 'deskBack', plantKind = ['plant','upperPlant','breakdownPlant'].includes(kind);
-    const turn = ['lounge','artDirectionSide','gameTv','gameConsole','briefMoodboard','guestChairWest','sceneStrips'].includes(kind) ? -Math.PI/2
+    const turn = ['lounge','artDirectionSide','gameTv','gameConsole','briefMoodboard','guestChairWest','sceneStrips','breakdownCafe'].includes(kind) ? -Math.PI/2
       : ['guestChairSide','chillSofa','reviewScreen','storyBeats','cueRack'].includes(kind) ? Math.PI/2
       : kind === 'lookbookShelf' ? (x > 0 ? -Math.PI/2 : Math.PI/2)
       : deskBack || ['guestChairFront','guestLockers','briefCabinet','magazineShelf','ceoBar'].includes(kind) ? Math.PI : 0;
     if (Math.abs(turn) === Math.PI/2 && kind !== 'lounge' && kind !== 'guestChairSide') [w,d] = [d,w];
     const o = group(x,z,turn,plantKind ? null : focus);
+    if (layout.leftSlope && ['reviewScreen','storyBeats','cueRack'].includes(kind)) {
+      // Lean left-wall mounted fixtures parallel to the slanted glass facade so they hug the wall cleanly.
+      o.position.x = layout.leftSlope.x + d / 2 + 0.05;
+      o.rotation.order = 'YXZ';
+      o.rotation.x = Math.atan(layout.leftSlope.dxDy);
+    }
     if (view.type === 'hq') o.name = kind;
     const items = roomActivity(key, view);
     if (plantKind) {
