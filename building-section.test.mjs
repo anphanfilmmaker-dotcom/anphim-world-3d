@@ -74,16 +74,22 @@ test('measured circular floor keeps one far arc without a window-sized opening',
   shell.dispose();
 });
 
-test('Hermes Tầng 2 parquet spans the footprint of the exterior robot arm', () => {
+function fittedHermes(edit = () => {}) {
   const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
   const {buildings, grades} = read('./physical-topology.json');
   const binding = buildings.find(b => b.id === 'bld:facility:hermes');
   const architecture = createArchitecture(read('./campus-palette.json'));
-  const {group: host} = architecture.fit(architecture.hermesLab(), binding.grade, grades);
+  const lab = architecture.hermesLab();
+  edit(lab);
+  const {group: host} = architecture.fit(lab, binding.grade, grades);
   host.position.fromArray(binding.position);
   host.userData.binding = binding;
+  return host;
+}
 
-  const section = approveSection(sectionOf(host), binding.id);
+test('Hermes Tầng 2 parquet spans the footprint of the exterior robot arm', () => {
+  const host = fittedHermes();
+  const section = approveSection(sectionOf(host), host.userData.binding.id);
   const plan = planOf(section, 1);
   const floor = new T.Mesh(holedFloor(plan.geometry, floorHoles(section.approved[1], true)));
   const down = new T.Vector3(0, -1, 0);
@@ -112,6 +118,30 @@ test('Hermes Tầng 2 parquet spans the footprint of the exterior robot arm', ()
   const [slab, underside] = edge.intersectObject(shell.group).filter(h => h.point.y <= section.floors[1].y);
   assert.ok(slab.point.y - underside.point.y > 0.001, 'exposed slab edge and shell underside must not be coplanar');
   shell.dispose();
+});
+
+test('Hermes Tầng 2 parquet and perimeter follow Studio moves and scaling of the shell and glass', () => {
+  const host = fittedHermes(lab => {
+    for (const mesh of lab.children.filter(m => m.userData.slabRim === 1)) {
+      mesh.position.x += 0.8;
+      mesh.scale.x = 1.12;
+      mesh.scale.z = 0.85;
+    }
+  });
+  const section = approveSection(sectionOf(host), host.userData.binding.id);
+  const plan = planOf(section, 1);
+  const floor = new T.Mesh(holedFloor(plan.geometry, floorHoles(section.approved[1], true)));
+  const glass = host.children.find(m => m.userData.slabRim === 1 && m.userData.glazedShell);
+  const center = glass.getWorldPosition(new T.Vector3()).sub(section.pos);
+  const scale = glass.getWorldScale(new T.Vector3());
+  const radius = glass.geometry.parameters.radiusTop;
+  const edgeX = center.x + radius * scale.x;
+  const outerX = Math.max(...plan.outline[0].map(([x]) => x));
+  assert.ok(outerX > edgeX + 0.11 && outerX < edgeX + 0.13, 'wall follows the translated and widened shell');
+  const ray = new T.Raycaster(new T.Vector3(edgeX, 1, center.z), new T.Vector3(0, -1, 0));
+  assert.equal(ray.intersectObject(floor).length, 1, 'parquet covers the moved glass rim');
+  floor.geometry.dispose();
+  floor.material.dispose();
 });
 
 test('far wall keeps its glazing, but the same pane disappears on the camera side', () => {
