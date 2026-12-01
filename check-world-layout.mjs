@@ -640,6 +640,13 @@ notes.push('all building interiors: ground floors flush with plinth (<= 0.5 m), 
 
 const telegram = L.buildings.find(b => b.id === 'bld:facility:telegram');
 const architecture = createArchitecture(json('./campus-palette.json'));
+const database = L.buildings.find(b => b.id === 'bld:facility:supabase');
+const databaseHost = architecture.fit(architecture.databaseBuilding(), database.grade, L.grades).group;
+const databaseSection = approveSection(sectionOf(databaseHost), database.id);
+const databaseUpper = planOf(databaseSection, 3);
+check(databaseUpper && [0.7, 2.3, 3.8].every(x => insideFloor([x, 2.54], databaseUpper.outline)),
+  'Database Tầng 4: parquet must cover the front-right window band at the cut');
+
 const telegramHost = architecture.fit(architecture.telegramTower(), telegram.grade, L.grades).group;
 const telegramSection = approveSection(sectionOf(telegramHost), telegram.id);
 const telegramUpper = planOf(telegramSection, 1);
