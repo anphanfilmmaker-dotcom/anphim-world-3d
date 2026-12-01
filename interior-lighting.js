@@ -25,7 +25,7 @@ function paneBounds({mesh, alongX, axis, start = 0, count = mesh.geometry.attrib
   return {left,right,lo:height(y0),hi:height(y1)};
 }
 
-function shellPanesAtFloor({mesh,start,count}, y, top) {
+function shellPanesAtFloor({mesh,start,count,skipRear}, y, top) {
   const pos = mesh.geometry.attributes.position, faces = new Map();
   const planeY = y+Math.min(1.4,(top-y)*0.5);
   const xyz = [new T.Vector3(),new T.Vector3(),new T.Vector3()];
@@ -34,6 +34,7 @@ function shellPanesAtFloor({mesh,start,count}, y, top) {
     xyz.forEach((p,k) => p.fromBufferAttribute(pos,i+k).applyMatrix4(mesh.matrixWorld));
     n.crossVectors(ab.subVectors(xyz[1],xyz[0]),ac.subVectors(xyz[2],xyz[0])).normalize();
     if (Math.abs(n.y)>0.8 || n.lengthSq()<0.5) continue;
+    if (skipRear && n.z < -0.8) continue;
     const key = Math.round(Math.atan2(n.z,n.x)*8/Math.PI) & 15;
     if (!faces.has(key)) faces.set(key, {points:[],lo:Infinity,hi:-Infinity,tangent:new T.Vector3(-n.z,0,n.x).normalize()});
     const face = faces.get(key);

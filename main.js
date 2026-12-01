@@ -385,7 +385,7 @@ async function main() {
         const axis = new T.Vector3(alongX ? 1 : 0,0,alongX ? 0 : 1).transformDirection(o.matrix);
         bucket.panes.push({start:bucket.count,count,axis:axis.toArray(),rows,cols});
       }
-      if (o.userData.glazedShell) bucket.panes.push({start:bucket.count,count,shell:true});
+      if (o.userData.glazedShell) bucket.panes.push({start:bucket.count,count,shell:true,skipRear:!!o.userData.skipRearShell});
       if (o.userData.slabRim != null) bucket.rims.push({start:bucket.count,count,floor:o.userData.slabRim});
       bucket.geos.push(n);
       bucket.count += count;
