@@ -1042,13 +1042,20 @@ export function createArchitecture(P) {
 
     // 4. Iconic Slanted Glass Tower Wedge
     const shape = new T.Shape();
-    shape.moveTo(-9.3, 5.55);
-    shape.lineTo(2.7, 5.55);
+    const towerBase = 5.55;
+    shape.moveTo(-9.3, towerBase);
+    shape.lineTo(2.7, towerBase);
     shape.lineTo(2.7, 25.5);
     shape.lineTo(-5.6, 25.5);
     shape.closePath();
     const geo = new T.ExtrudeGeometry(shape, { depth: 10, bevelEnabled: false });
     geo.translate(0, 0, -7.8);
+    // The podium already closes the tower base.
+    const normals = geo.getAttribute('normal'), faces = [];
+    for (let i = 0; i < normals.count; i += 3) {
+      if (normals.getY(i) > -0.99) faces.push(i, i + 1, i + 2);
+    }
+    geo.setIndex(faces);
     const tower = new T.Mesh(geo, M.glass);
     tower.castShadow = tower.receiveShadow = true;
     tower.userData.glazedShell = true;
