@@ -484,6 +484,11 @@ notes.push('HQ interiors: stacked core, clear landings, continuous parquet, furn
 {
   const exterior = createArchitecture(json('./campus-palette.json'));
   const host = exterior.HQ();
+  const previouslyMisclassified = host.children.filter(c => c.userData.windowPane &&
+    c.position.y >= 7 && c.position.x >= 4 && c.position.z <= 4);
+  check(previouslyMisclassified.length > 0 && previouslyMisclassified.every(c => !c.userData.toggleKey),
+    'HQ toggles: upper-floor glazing inside the former lantern bounds must not be hidden by Studio settings');
+  host.children.filter(c => c.userData.toggleKey === 'lantern').forEach(c => c.removeFromParent());
   host.traverse(o => {
     if (!o.isMesh) return;
     // The campus compresses vertices above the podium before fitting the building to its lot.

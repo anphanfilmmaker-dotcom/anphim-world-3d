@@ -1172,6 +1172,14 @@ export function createArchitecture(P) {
     const scale = 14 / 23.192, centerZ = 0.104;
     const rawY = y => y / scale <= 5.55 ? y / scale : 5.55 + (y / scale - 5.55) / 0.86;
     const lower = rawY(HQ_UPPER_ENVELOPES[0].y), roof = rawY(HQ_UPPER_ENVELOPES[1].y + HQ_UPPER_ENVELOPES[1].height);
+    const tag = (from,to,toggleKey) => {
+      for (const m of g.children.slice(from,to)) m.userData.toggleKey = toggleKey;
+    };
+    tag(lanternStart,towerStart,'lantern');
+    tag(shoulderStart,shoulderEnd,'shoulder');
+    tag(groovesStart,groovesEnd,'shoulder');
+    tag(entryStart,solarStart,'canopy');
+    tag(solarEnd,groovesStart,'fins');
     const retire = (from,to) => {
       // Retain each old Studio index without retaining its geometry or window metadata.
       for (const m of g.children.slice(from,to)) {
