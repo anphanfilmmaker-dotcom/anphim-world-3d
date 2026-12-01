@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { insideFloor } from './floor-geometry.js';
+import { floorFromRings, insideFloor } from './floor-geometry.js';
 
 const accents = {hq: 0x829070, bank: 0x728d9b, documents: 0x8a9581, ai: 0x728d9d, project: 0x847f9a};
 const rect = ([x0, z0, x1, z1]) => ({x: (x0+x1)/2, z: (z0+z1)/2, w: x1-x0, d: z1-z0});
@@ -93,6 +93,37 @@ function drawCore(layout, next, kit) {
   }
 }
 
+function drawBriefGlass({x,z,rear,right,opening:[start,end]}, {g,box,mat}) {
+  const height = 2.48, rail = 0.034;
+  const frame = mat(0x507470, {metalness:0.24});
+  const glass = mat(0x9ecfc8, {transparent:true,opacity:0.23,depthWrite:false,roughness:0.20});
+  const partition = new T.Group();
+  partition.name = 'brief-glass';
+  g.add(partition);
+  const side = new T.Group();
+  side.position.x = x;
+  side.rotation.y = -Math.PI/2;
+  partition.add(side);
+  const front = new T.Group();
+  front.position.z = z;
+  partition.add(front);
+  const pane = (wall,a,b,track=0) => {
+    const span = b-a, mid = (a+b)/2;
+    box(wall,span-rail, height-2*rail,0.012,glass,mid,height/2,track).castShadow = false;
+    for (const edge of [a+rail/2,b-rail/2]) box(wall,rail,height,rail,frame,edge,height/2,track);
+    for (const y of [rail/2,height-rail/2]) box(wall,span,rail,rail,frame,mid,y,track);
+  };
+  pane(side,rear,start);
+  pane(side,end,z);
+  box(side,z-rear,0.048,0.11,frame,(z+rear)/2,height,-0.035);
+  const door = new T.Group();
+  door.name = 'brief-sliding-door';
+  side.add(door);
+  pane(door,start-(end-start),start,-0.068);
+  box(door,0.026,0.20,0.045,frame,start-0.10,1.04,-0.068);
+  for (let i=0; i<3; i++) pane(front,x+(right-x)*i/3,x+(right-x)*(i+1)/3);
+}
+
 function roomActivity(key, view) {
   const papers = (indices, missing = false) => (view.board?.rows || []).flatMap(row =>
     indices.flatMap(i => row.slots[i] === !missing ? [{focus: {section: 'project', id: row.project.id}}] : []));
@@ -135,8 +166,22 @@ function roomActivity(key, view) {
 }
 
 export function buildAuthoredStorey(layout, next, view, kit) {
-  const {mat, M, box, cyl, group, walker} = kit;
+  const {g, mat, M, box, cyl, group, walker} = kit;
   drawCore(layout, next, kit);
+  if (layout.runner) {
+    const runner = new T.Mesh(floorFromRings([layout.runner]),mat(0xe6d4b6,{roughness:0.95}));
+    runner.name = 'hq-circulation-runner';
+    runner.position.y = 0.003;
+    runner.receiveShadow = true;
+    g.add(runner);
+    for (const [x,z] of [[-4.91,-4.72],[4.84,1.49]]) {
+      const light = new T.PointLight(0xffdbad,0,6);
+      light.position.set(x,2.32,z);
+      light.userData.nightIntensity = 28;
+      g.add(light);
+    }
+  }
+  if (layout.briefGlass) drawBriefGlass(layout.briefGlass,kit);
   const palette = view.type === 'marketing' ? 'ai' : view.type;
   const oak = mat(0xc7a07e), walnut = mat(0x926b52), cream = mat(0xffeed7);
   const metal = mat(0x3e4645), stone = mat(0xc8c2b6), lining = mat(0xcfb08c);
@@ -160,13 +205,14 @@ export function buildAuthoredStorey(layout, next, view, kit) {
   const legs = (o,w,d,h,finish) => {
     for (const x of [-1,1]) for (const z of [-1,1]) cyl(o,0.027,h,finish,x*(w/2-0.1),h/2,z*(d/2-0.08),8);
   };
-  const seat = (x,z,turn = 0) => {
-    const o = group(x,z,turn);
+  const seat = (x,z,turn = 0,focus) => {
+    const o = group(x,z,turn,focus);
     legs(o,0.46,0.45,0.42,metal);
     rounded(o,0.46,0.10,0.45,0.08,fabric,0,0.45,0);
     for (const side of [-1,1]) cyl(o,0.018,0.32,metal,side*0.17,0.61,0.18,8);
     rounded(o,0.44,0.23,0.10,0.04,fabric,0,0.73,0.195);
     occupied.push([x-0.245,z-0.245,x+0.245,z+0.245]);
+    return o;
   };
   const plant = o => {
     cyl(o,0.18,0.29,mat(0xb97658),0,0.145,0,12);
@@ -232,15 +278,105 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       box(o,0.014,0.25,0.022,led,w/2-0.321,0.25,d/2-0.33);
     }
   };
+  const drawHqFixture = (kind,o,w,d,items,focus) => {
+    const {x,z} = o.position;
+    const table = (height,finish) => {
+      legs(o,w,d,height-0.04,metal);
+      rounded(o,w,0.08,d,0.07,finish,0,height,0);
+    };
+    switch (kind) {
+      case 'receptionDesk':
+      case 'producerTable':
+      case 'briefTable': {
+        const reception = kind === 'receptionDesk', producer = kind === 'producerTable';
+        table(reception ? 0.86 : 0.75,oak);
+        for (const side of reception ? [-1] : [-1,1]) {
+          const count = reception ? 2 : producer ? 3 : 5;
+          for (let i=0;i<count;i++) {
+            const across = ((i+0.5)/count-0.5)*(kind === 'briefTable' ? w : d);
+            const chair = kind === 'briefTable'
+              ? seat(x+across,z+side*(d/2+0.32),side > 0 ? 0 : Math.PI,focus)
+              : seat(x+side*(w/2+0.32),z+across,side*Math.PI/2,focus);
+            chair.name = kind+'-chair';
+          }
+        }
+        if (producer) {
+          rounded(o,0.39,0.028,0.28,0.025,metal,0,0.805,-0.33);
+          box(o,0.38,0.235,0.024,metal,0,0.91,-0.47).rotation.x = -0.16;
+          box(o,0.333,0.179,0.009,M.screenOn,0,0.919,-0.451).rotation.x = -0.16;
+          box(o,0.28,0.018,0.39,cream,0,0.80,0.36);
+          for (let i=0;i<3;i++) box(o,0.205,0.003,0.085,i === 1 ? fabric : walnut,0,0.811,0.245+i*0.107);
+        }
+        if (reception) items.slice(0,3).forEach((item,i) =>
+          box(o,0.21,0.021,0.13,tone(item.tone),0,0.912,-0.28+i*0.22,item.focus));
+        return true;
+      }
+      case 'showcase': {
+        const background = mat(0x454746), posterColors = [0xb7784b,0x59766e,0x7d91a0];
+        box(o,w,1.22,d,background,0,1.55,0);
+        for (const [i,color] of posterColors.entries()) {
+          const px = -w/2+0.55+i*0.92;
+          box(o,0.78,0.98,0.014,mat(color),px,1.55,d/2+0.008);
+          box(o,0.42,0.68,0.008,i === 1 ? cream : metal,px+0.08,1.62,d/2+0.019).rotation.z = -0.24;
+          box(o,0.62,0.16,0.008,i === 1 ? metal : oak,px-0.02,1.24,d/2+0.020);
+        }
+        box(o,1.28,0.85,0.05,metal,w/2-0.80,1.56,d/2+0.025);
+        box(o,1.18,0.73,0.009,M.screenOn,w/2-0.80,1.56,d/2+0.054);
+        return true;
+      }
+      case 'equipment':
+        rounded(o,w,0.47,d,0.043,metal,0,0.29,0);
+        for (const side of [-1,1]) {
+          box(o,0.036,0.40,0.013,stone,side*(w/2-0.10),0.29,d/2);
+          box(o,0.12,0.04,0.04,stone,side*w/4,0.32,d/2+0.014);
+        }
+        box(o,w,0.035,d,stone,0,0.47,0);
+        return true;
+      case 'briefTv':
+        box(o,w,1.05,d,metal,0,1.70,0);
+        box(o,w-0.09,0.96,0.008,M.screenOff,0,1.70,d/2+0.004);
+        return true;
+      case 'guestRug':
+        rug(o,0,w,d,mat(0xc1c5b3));
+        return true;
+      case 'coffeeTable':
+        table(0.38,walnut);
+        return true;
+      case 'stool':
+        cyl(o,0.125,0.36,metal,0,0.18,0,12);
+        cyl(o,Math.min(w,d)/2,0.09,oak,0,0.38,0,16);
+        return true;
+      case 'cafeCounter': {
+        rounded(o,w,0.88,d,0.06,walnut,0,0.48,0);
+        rounded(o,w,0.065,d,0.032,stone,0,0.95,0);
+        const fridge = mat(0x939fa1,{metalness:0.33});
+        box(o,0.03,0.63,0.65,fridge,-w/2,0.38,0.62);
+        box(o,0.044,0.028,0.36,metal,-w/2-0.017,0.62,0.62);
+        box(o,0.41,0.28,0.47,metal,0.045,1.12,-0.52);
+        box(o,0.15,0.10,0.42,stone,-0.18,1.20,-0.52);
+        for (const dz of [-0.61,-0.43]) cyl(o,0.065,0.09,cream,-0.18,1.085,dz,12);
+        for (const [i,dz] of [0.09,0.28,0.47].entries()) {
+          cyl(o,0.060,0.18,mat(0x92bcc5),0.10,1.07,dz,12);
+          cyl(o,0.033,0.036,i === 1 ? cream : metal,0.10,1.18,dz,12);
+        }
+        return true;
+      }
+      default: return false;
+    }
+  };
   for (const [kind, owner, ...bounds] of layout.fixtures) {
     const {x,z,w,d} = rect(bounds), {key} = layout.rooms[owner];
     const focus = kind === 'vault' ? {section:'kpi'}
       : key === 'missions' ? {section:'missions'} : {section:'room',id:key};
     const deskBack = kind === 'deskBack', executive = kind === 'ownerDesk' || kind === 'ownerReturn';
-    const o = group(x,z,kind === 'lounge' ? -Math.PI/2 : deskBack || executive ? Math.PI : 0,kind === 'plant' ? null : focus);
+    const turn = kind === 'lounge' ? -Math.PI/2 : kind === 'guestChairSide' ? Math.PI/2
+      : deskBack || executive || kind === 'guestChairFront' ? Math.PI : 0;
+    const o = group(x,z,turn,kind === 'plant' ? null : focus);
+    if (layout.runner) o.name = kind;
     const items = roomActivity(key, view);
     if (kind === 'plant') { plant(o); continue; }
     if (executive) { ownerDesk(o,w,d,kind,items); continue; }
+    if (layout.runner && drawHqFixture(kind,o,w,d,items,focus)) continue;
     if (kind === 'vault') {
       rounded(o,w,1.2,d,0.065,metal,0,0.60,0);
       for (const side of [-1,1]) {
@@ -266,17 +402,23 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       });
       continue;
     }
-    if (kind === 'sofa' || kind === 'lounge') {
-      const small = kind === 'lounge', cover = small ? linen : fabric;
-      if (!small) rug(o,0.42,w+0.69,d+1.52,rugFinish);
+    const guestSofa = kind === 'guestSofa';
+    const armchair = kind === 'lounge' || kind === 'guestChairSide' || kind === 'guestChairFront';
+    if (kind === 'sofa' || guestSofa || armchair) {
+      const cover = armchair ? linen : fabric;
+      if (!armchair && !guestSofa) rug(o,0.42,w+0.69,d+1.52,rugFinish);
       legs(o,w,d,0.16,oak);
       rounded(o,w,0.20,d,0.08,cover,0,0.26,0);
       rounded(o,w-0.11,0.49,0.22,0.09,cover,0,0.57,-d/2+0.13);
       for (const i of [-1,1]) {
         rounded(o,0.16,0.31,d-0.07,0.07,cover,i*(w/2-0.085),0.43,0);
-        if (!small) rounded(o,(w-0.35)/2,0.135,d-0.26,0.065,cover,i*(w-0.31)/4,0.405,0.07);
+        if (!armchair && !guestSofa) rounded(o,(w-0.35)/2,0.135,d-0.26,0.065,cover,i*(w-0.31)/4,0.405,0.07);
       }
-      if (small) { rounded(o,w-0.33,0.135,d-0.26,0.065,cover,0,0.405,0.07); continue; }
+      if (guestSofa) {
+        for (const i of [-1,0,1]) rounded(o,(w-0.39)/3,0.135,d-0.26,0.065,cover,i*(w-0.31)/3,0.405,0.07);
+        continue;
+      }
+      if (armchair) { rounded(o,w-0.33,0.135,d-0.26,0.065,cover,0,0.405,0.07); continue; }
       rounded(o,0.27,0.27,0.13,0.06,linen,-w*0.24,0.63,-d*0.23).rotation.z = -0.18;
       const front = z+d/2+0.63;
       if (clear(x,front,0.90,0.45)) {

@@ -341,8 +341,8 @@ const overlaps = ([ax0,az0,ax1,az1], [bx0,bz0,bx1,bz1]) =>
 for (const [i, layout] of hqFloors.entries()) {
   const label = `HQ floor ${i+1}`;
   const lift = layout.lift;
-  check(!layout.stair && lift?.core && lift.x === hqFloors[0].lift?.x && (lift.core[3] - lift.core[1]) <= 0.45,
-    `${label}: lift must use the aligned wall-flush core instead of stairs`);
+  check(!layout.stair && lift?.core && (i === 0 || lift.x === hqFloors[1].lift?.x) && (lift.core[3] - lift.core[1]) <= 0.45,
+    `${label}: lift must use a wall-flush core instead of stairs, aligned on the upper floors`);
   if (!lift?.core) continue;
   const [x0,z0,x1,z1] = lift.core, approach = [lift.x-0.84,z1,lift.x+0.84,z1+1.5];
   const fits = ([left,back,right,front]) =>
@@ -351,6 +351,7 @@ for (const [i, layout] of hqFloors.entries()) {
     layout.fixtures.every(([, , ...fixture]) => !overlaps(fixture,lift.core) && !overlaps(fixture,approach)),
     `${label}: lift and landing must fit the floor and clear all fixtures`);
   const interior = buildInterior({type:'hq'}, {layout, nextLayout:hqFloors[i+1], hx:0, hz:0});
+  interior.updateMatrixWorld(true);
   const elevator = interior.getObjectByName('elevator-door');
   const core = elevator?.getObjectByName('elevator-core');
   const anchoredWest = [z0,z1].every(z => !insideFloor([x0-0.025,z],layout.outline));
@@ -361,6 +362,28 @@ for (const [i, layout] of hqFloors.entries()) {
   check(elevator && Math.abs(elevator.position.z-z1) < 1e-6 &&
     elevator.children.some(mesh => mesh.material.emissiveIntensity > 1 && mesh.material.emissive.getHex()),
     `${label}: render a flush elevator door with an illuminated indicator`);
+  if (i === 0) {
+    const {runner,briefGlass} = layout;
+    const route = interior.getObjectByName('hq-circulation-runner');
+    check(anchoredNorth && Math.abs(lift.x) < 1 && route && runner.every(p => insideFloor(p,layout.outline)) &&
+      [z1+0.1,0,5.3].every(z => insideFloor([lift.x,z],[runner])),
+      'HQ ground floor: centre the lift on the rear wall and connect its landing to the front entrance');
+    const {x,opening:[start,end]} = briefGlass;
+    const door = interior.getObjectByName('brief-sliding-door');
+    check(Math.abs(end-start-1.35) < 1e-6 && door &&
+      new T.Box3().setFromObject(door).getSize(new T.Vector3()).z >= 1.349 &&
+      [-0.1,0.1].every(dx => insideFloor([x+dx,(start+end)/2],[runner])),
+      'HQ ground floor: branch into the brief room through its 1.35 m glass sliding door');
+    for (const [kind,count] of [['receptionDesk',2],['producerTable',6],['briefTable',10]]) {
+      const chairs = interior.children.filter(o => o.name === kind+'-chair');
+      const fitsChair = chair => fits([chair.position.x-0.245,chair.position.z-0.245,chair.position.x+0.245,chair.position.z+0.245]);
+      check(chairs.length === count && chairs.every(fitsChair), `HQ ground floor: ${kind} must have ${count} seats inside the room`);
+    }
+    const cafe = interior.getObjectByName('cafeCounter');
+    const top = cafe && new T.Box3().setFromObject(cafe.children[1]).getSize(new T.Vector3());
+    check(top && Math.abs(top.x-0.65) < 0.001 && Math.abs(top.z-2.20) < 0.001,
+      'HQ ground floor: model the 2.20 m by 0.65 m café counter');
+  }
   const owner = layout.fixtures.find(([kind]) => kind === 'ownerDesk');
   if (owner) {
     const [, , left,back,right,front] = owner;
@@ -405,8 +428,10 @@ notes.push('Google Cloud interiors: rear bridge seam covered on both lower floor
 for (const [id, floors] of Object.entries(APPROVED_FLOORS)) {
   check(floors[0].y <= 0.5, `${id}: ground floor y=${floors[0].y} m sits too high above plinth`);
   if (floors.length > 1) {
+    const stackStart = id === 'bld:facility:hq' ? 1 : 0;
     for (const [fi, f] of floors.entries()) {
-      check(!f.stair && f.lift?.core && f.lift.x === floors[0].lift.x && (f.lift.core[3] - f.lift.core[1]) <= 2.0,
+      check(!f.stair && f.lift?.core && (fi < stackStart || f.lift.x === floors[stackStart].lift.x) &&
+        (f.lift.core[3] - f.lift.core[1]) <= 2.0,
         `${id} floor ${fi+1}: must use stacked wall-flush lift core instead of stairs`);
     }
   }
