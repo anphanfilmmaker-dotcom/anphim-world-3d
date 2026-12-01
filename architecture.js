@@ -104,9 +104,15 @@ export function createArchitecture(P) {
   }
 
   function windows(g, w, h, d, x, y, z, rows = 2, cols = 4) {
-    box(g, w, h, d, x, y, z, M.glass).userData.windowPane = {alongX: w >= d, rows, cols};
-    for (let i = 0; i <= cols; i++) box(g, 0.07, h + 0.1, d + 0.04, x - w / 2 + i * w / cols, y - 0.04, z, M.cream);
-    for (let i = 1; i < rows; i++) box(g, w + 0.06, 0.065, d + 0.05, x, y + i * h / rows, z, M.cream);
+    const alongX = w >= d;
+    box(g, w, h, d, x, y, z, M.glass).userData.windowPane = {alongX, rows, cols};
+    if (alongX) {
+      for (let i = 0; i <= cols; i++) box(g, 0.07, h + 0.1, d + 0.04, x - w / 2 + i * w / cols, y - 0.04, z, M.cream);
+      for (let i = 1; i < rows; i++) box(g, w + 0.06, 0.065, d + 0.05, x, y + i * h / rows, z, M.cream);
+    } else {
+      for (let i = 0; i <= cols; i++) box(g, w + 0.04, h + 0.1, 0.07, x, y - 0.04, z - d / 2 + i * d / cols, M.cream);
+      for (let i = 1; i < rows; i++) box(g, w + 0.05, 0.065, d + 0.06, x, y + i * h / rows, z, M.cream);
+    }
   }
 
   function front(g, w, h, d, rows = 2, cols = 4) {
@@ -992,11 +998,11 @@ export function createArchitecture(P) {
     box(g, 27, 0.35, 23, 0, 0, 0, M.stone);
     box(g, 26.2, 0.08, 22.2, 0, 0.35, 0, M.stone);
 
-    // 2. Podium Base Level (Y=0.35 to 5.55) - ĐẶC KHÍCH 100%, KHÔNG LỖ LỦNG, KHÔNG LÕM SAU
+    // 2. Podium Base Level (Y=0.35 to 5.55) - ĐẶC KHÍCH 100%, KÍNH ĐỒNG BỘ 2 BÊN HÔNG & MẶT SAU
     // Cánh trái (X: [-12.6, 0.4], Z: [-10.1, 7.9])
     box(g, 13, 5.2, 18, -6.1, 0.35, -1.1, M.cream);
     windows(g, 11.8, 4.6, 0.12, -6.1, 0.65, 7.98, 1, 5);
-    windows(g, 0.12, 4.6, 16.7, -12.65, 0.65, -1.1, 1, 7);
+    windows(g, 0.12, 4.6, 17.4, -12.65, 0.65, -1.1, 1, 8);
 
     // Khối lõi trung tâm (Central Core: X: [-0.65, 1.35], Z: [-10.1, 7.9]) - Bịt kín 100% khoảng hở/lủng giữa hai cánh
     box(g, 2.0, 5.2, 18, 0.7, 0.35, -1.1, M.cream);
@@ -1004,7 +1010,7 @@ export function createArchitecture(P) {
     // Cánh phải phía trước (Right Wing Front: X: [1.1, 12.7], Z: [-3.1, 10.9])
     box(g, 11.6, 3.4, 14, 6.9, 0.35, 3.9, M.cream);
     windows(g, 10.5, 2.9, 0.12, 6.9, 0.65, 10.98, 1, 5);
-    windows(g, 0.12, 2.9, 12.8, 12.76, 0.65, 3.9, 1, 5);
+    windows(g, 0.12, 2.9, 13.4, 12.76, 0.65, 3.9, 1, 6);
 
     // Cánh phải phía sau (Right Wing Rear: X: [1.1, 12.7], Z: [-10.1, -3.1]) - Khóa phẳng mặt sau, chống lõm 100%
     box(g, 11.6, 5.2, 7.0, 6.9, 0.35, -6.6, M.cream);
@@ -1013,94 +1019,290 @@ export function createArchitecture(P) {
     // Sảnh đón thông tầng (Z: [2.2, 9.3])
     box(g, 8.6, 4.6, 7.1, -0.65, 0.35, 5.75, M.cream);
 
-    // Mặt sau đồng bộ kiến trúc: 2 dải cửa sổ teal có nan moss & dầm cam chạy dọc mặt sau
-    windows(g, 11.4, 4.3, 0.10, -6.1, 0.7, -10.15, 2, 5);
-    windows(g, 10.2, 4.3, 0.10, 6.9, 0.7, -10.15, 2, 5);
-    box(g, 25.6, 0.40, 0.40, 0.4, 5.55, -10.15, M.stone);
-    box(g, 25.8, 0.08, 0.42, 0.4, 5.92, -10.15, M.orange);
+    // Trục lõi thang máy đặc màu kem (x: [-3.05, +1.00]) chạy thông suốt 1 mạch từ nền tầng 1 lên đỉnh mái!
+    const liftL = -3.05, liftR = 1.00;
+    box(g, liftR - liftL, 24.9, 0.36, (liftL + liftR) / 2, 0.35, -10.02, M.cream);
+
+    // Mặt sau tầng 1: 2 dải cửa sổ xanh căn thẳng hàng 2 bên trục thang máy (không bị lệch khớp)
+    windows(g, 9.0, 4.3, 0.10, -7.75, 0.7, -10.15, 2, 4);
+    windows(g, 11.0, 4.3, 0.10, 6.75, 0.7, -10.15, 2, 5);
+    // Dầm gờ tầng 1 mặt sau tách gọn 2 bên trụ thang máy để trụ thang máy liền mạch từ dưới lên trên
+    box(g, 9.55, 0.40, 0.36, -7.825, 5.55, -10.12, M.stone);
+    box(g, 11.7, 0.40, 0.36, 6.85, 5.55, -10.12, M.stone);
+    box(g, 9.65, 0.08, 0.38, -7.875, 5.92, -10.14, M.orange);
+    box(g, 11.8, 0.08, 0.38, 6.9, 5.92, -10.14, M.orange);
 
     // Gờ mái và bo viền cánh phải
     box(g, 11.9, 0.4, 14.3, 6.9, 3.65, 3.9, M.stone);
     box(g, 11.9, 0.4, 7.3, 6.9, 5.55, -6.6, M.stone);
 
-    // 3. Right Wing Stepped Terraces (Tầng thượng giật cấp cánh phải)
-    box(g, 10, 3.15, 10, 6.8, 3.75, 2, M.cream);
+    // 3. Right Wing Stepped Terraces (Tầng thượng cánh phải — phẳng mái, bỏ hộp lantern thừa, kéo liền ra z = -10.10)
+    box(g, 10, 3.15, 17.1, 6.8, 3.75, -1.55, M.cream);
     windows(g, 9.2, 2.7, 0.12, 6.8, 4, 7.05, 1, 5);
-    windows(g, 0.12, 2.7, 9.3, 11.86, 4, 2, 1, 5);
-    box(g, 10.35, 0.4, 10.35, 6.8, 6.9, 2, M.stone);
+    windows(g, 0.12, 2.7, 16.5, 11.86, 4, -1.55, 1, 8);
+    windows(g, 5.0, 2.5, 0.10, 9.1, 4.1, -10.14, 1, 3);
+    box(g, 10.35, 0.4, 17.3, 6.8, 6.9, -1.45, M.stone);
 
-    // Rooftop lantern
-    const lanternStart = g.children.length;
-    box(g, 4.4, 0.18, 3.2, 7, 7.3, 2, M.moss);
-    windows(g, 4.1, 1.15, 0.1, 7, 7.48, 3.55, 1, 3);
-    windows(g, 0.1, 1.15, 2.9, 9.05, 7.48, 2, 1, 2);
-    windows(g, 4.1, 1.15, 0.1, 7, 7.48, 0.45, 1, 3);
-    windows(g, 0.1, 1.15, 2.9, 4.95, 7.48, 2, 1, 2);
-    box(g, 4.55, 0.22, 3.35, 7, 8.63, 2, M.cream);
-    box(g, 1.9, 0.55, 1.5, 7.1, 8.85, 1.8, M.stone);
-    for (const part of g.children.slice(lanternStart)) part.userData.toggleKey = 'lantern';
-
-    // 4. Iconic Slanted Glass Tower Wedge
+    // 4. Iconic Slanted Glass Tower Wedge (kéo liền khối sâu ra tận mép sau z = -10.10, depth = 12.3)
     const shape = new T.Shape();
     shape.moveTo(-9.3, 5.55);
     shape.lineTo(2.7, 5.55);
     shape.lineTo(2.7, 25.5);
     shape.lineTo(-5.6, 25.5);
     shape.closePath();
-    const geo = new T.ExtrudeGeometry(shape, { depth: 10, bevelEnabled: false });
-    geo.translate(0, 0, -7.8);
+    const geo = new T.ExtrudeGeometry(shape, { depth: 12.3, bevelEnabled: false });
+    geo.translate(0, 0, -10.10);
     const tower = new T.Mesh(geo, M.glass);
     tower.castShadow = tower.receiveShadow = true;
     tower.userData.glazedShell = true;
+    tower.userData.skipRearShell = true;
     g.add(tower);
 
-    // Structural perimeter trusses & columns
-    for (const z of [-7.85, 2.27]) beam(g, [-9.3, 5.55, z], [-5.6, 25.5, z], 1.1, 0.5, M.cream);
-    box(g, 8.9, 0.8, 10.7, -1.6, 25.15, -2.8, M.cream);
+    // Structural perimeter trusses & columns (front z = +2.27 & flush rear z = -10.05; rear-right column starts above Floor 2 shoulder y = 12.55)
+    for (const z of [-10.05, 2.27]) beam(g, [-9.3, 5.55, z], [-5.6, 25.5, z], 1.1, 0.5, M.cream);
+    box(g, 8.9, 0.8, 12.8, -1.6, 25.15, -3.9, M.cream);
     box(g, 0.65, 20.1, 0.45, 2.85, 5.55, 2.3, M.cream);
-    box(g, 0.65, 20.1, 0.45, 2.85, 5.55, -7.8, M.cream);
+    box(g, 0.65, 13.1, 0.45, 2.85, 12.55, -10.05, M.cream);
 
-    // Horizontal window mullions (Moss)
+    // Horizontal window mullions (Moss) — mặt trước chạy suốt, mặt sau tách né lõi thang máy & trên tầng 3 chạy sát mép ban công
     for (let i = 1; i < 9; i++) {
       const y = 5.55 + i * 2.2, left = -9.3 + (y - 5.55) * 3.7 / 19.95;
       box(g, 2.7 - left, 0.09, 0.12, (left + 2.7) / 2, y, 2.29, M.moss);
-      box(g, 2.7 - left, 0.09, 0.12, (left + 2.7) / 2, y, -7.86, M.moss);
+      if (liftL - left > 0.2) box(g, liftL - left, 0.09, 0.12, (left + liftL) / 2, y, -10.14, M.moss);
+      if (y > 12.6) box(g, 2.7 - liftR, 0.09, 0.12, (liftR + 2.7) / 2, y, -10.14, M.moss);
     }
     // Vertical window mullions front & back
     for (let i = 1; i < 7; i++) {
       const x = -9.3 + i * 1.7, end = x < -5.6 ? 5.55 + (x + 9.3) * 19.95 / 3.7 : 25.3;
       box(g, 0.10, end - 5.55, 0.15, x, 5.55, 2.32, M.moss);
-      box(g, 0.10, end - 5.55, 0.15, x, 5.55, -7.88, M.moss);
+      if (x < liftL - 0.1) {
+        box(g, 0.10, end - 5.55, 0.15, x, 5.55, -10.15, M.moss);
+      } else if (x > liftR + 0.1) {
+        box(g, 0.10, end - 12.55, 0.15, x, 12.55, -10.15, M.moss);
+      }
     }
 
-    // Sloping side glass grid
-    for (let i = 1; i < 6; i++) {
-      const z = -7.8 + i * 1.65;
+    // Sloping side glass grid (kéo liền lạc từ trước z = +2.2 ra tận sau z = -10.10)
+    for (let i = 1; i < 7; i++) {
+      const z = -10.10 + i * (12.3 / 7);
       beam(g, [-9.34, 5.55, z], [-5.64, 25.5, z], 0.065, 0.065, M.moss);
     }
     for (let i = 1; i < 8; i++) {
       const y = 5.55 + i * 2.5, x = -9.3 + (y - 5.55) * 3.7 / 19.95;
-      box(g, 0.09, 0.09, 10.05, x - 0.02, y, -2.8, M.moss);
+      box(g, 0.09, 0.09, 12.35, x - 0.02, y, -3.95, M.moss);
     }
 
-    // 5. Middle Stepped Shoulder Volume with Curtain Wall Windows
-    box(g, 10.6, 7, 9.2, 1.1, 5.55, 0, M.cream);
+    // 5. Middle Stepped Shoulder Volume — Tầng 2 kéo liền khối tại x = 6.4; Tầng 3 khoét lõm thành Ban Công có mái che đua!
+    // Phần thân vai tầng 2 mặt trước (trước tháp kính z: [2.1, 4.6], rộng x: [-4.2, 6.4])
+    box(g, 10.6, 7, 2.5, 1.1, 5.55, 3.35, M.cream);
     windows(g, 9.7, 6, 0.12, 1.1, 6, 4.66, 2, 5);
-    box(g, 10.9, 0.5, 9.5, 1.1, 12.55, 0, M.cream);
-    box(g, 5.3, 4.5, 6.6, 1.6, 13.05, -1.2, M.cream);
-    box(g, 5.5, 0.18, 6.8, 1.6, 17.55, -1.2, M.cream);
+    box(g, 10.9, 0.5, 2.7, 1.1, 12.55, 3.45, M.cream);
+    // Phần khối vai tầng 2 bên phải tháp kính (x: [2.7, 6.4], z: [-10.06, +4.6], y: 5.55..12.55)
+    box(g, 3.7, 7.0, 14.66, 4.55, 5.55, -2.73, M.cream);
+    box(g, 3.9, 0.5, 12.55, 4.60, 12.55, -3.82, M.cream);
+    // Vách kính hông phải tầng 2 (x = 6.44) CHIA ĐÔI NÉ HOÀN TOÀN CỬA TRƯỢT RA SÂN THƯỢNG (z: [-1.45, +1.55]) — không để thanh nan cắt ngang qua cửa!
+    // Khoảng cửa ra sân thượng: z = -1.45 .. +1.55 (rộng 3.0m, cao y = 7.34 .. 10.44); phần trên cửa (10.44..11.9) là kính lấy sáng đồng bộ
+    windows(g, 0.12, 5.8, 8.10, 6.44, 6.1, -5.55, 2, 4);   // mảng kính phía bắc cửa (z: -9.60 .. -1.50)
+    windows(g, 0.12, 5.8, 2.60, 6.44, 6.1, 2.90, 2, 2);    // mảng kính phía nam cửa (z: +1.60 .. +4.20)
+    windows(g, 0.12, 1.35, 3.00, 6.44, 10.55, 0.05, 1, 2); // ô kính trên đầu cửa (transom) đồng bộ cùng hệ nan trắng
 
-    // Stepped shoulder wedge & ORANGE DIAGONAL ACCENT BEAM
+    // Tầng 3: Mặt trước là mảng tường vai vát điêu khắc (z: [2.4, 4.7]); phía sau khoét lõm hoàn toàn thành BAN CÔNG SKY LOGGIA có mái che đua!
     const shoulderShape = new T.Shape();
     shoulderShape.moveTo(-1, 13);
     shoulderShape.lineTo(1.4, 17.6);
-    shoulderShape.lineTo(4.25, 17.6);
-    shoulderShape.lineTo(4.25, 13);
+    shoulderShape.lineTo(6.4, 17.6);
+    shoulderShape.lineTo(6.4, 13);
     shoulderShape.closePath();
-    const shoulder = new T.Mesh(new T.ExtrudeGeometry(shoulderShape, { depth: 2.7, bevelEnabled: false }), M.cream);
-    shoulder.position.z = 2.1;
+    const shoulder = new T.Mesh(new T.ExtrudeGeometry(shoulderShape, { depth: 2.3, bevelEnabled: false }), M.cream);
+    shoulder.position.z = 2.4;
     shoulder.castShadow = true;
     g.add(shoulder);
+    // Mái che đua ban công tầng 3 (chỉ bắt đầu từ mép phải tháp kính x = 2.7 ra x = 6.55, chạy sâu z: [-10.05, +4.75])
+    box(g, 3.85, 0.30, 14.8, 4.625, 17.50, -2.65, M.cream);
+    // 2 trụ mảnh thanh lịch chống đỡ góc sau mái che ban công tầng 3
+    box(g, 0.24, 4.50, 0.24, 6.28, 13.05, -9.88, M.cream);
+    box(g, 0.24, 4.50, 0.24, 6.28, 13.05, -3.80, M.cream);
+
+    // =========================================================================
+    // 5B. BAN CÔNG LÕM TẦNG 3 (y = 13.05) & SÂN THƯỢNG RỘNG TẦNG 2 (y = 7.30)
+    // =========================================================================
+    const deckWood = new T.MeshStandardMaterial({ color: '#b98856', roughness: 0.84 });
+    const deckDark = new T.MeshStandardMaterial({ color: '#8f653d', roughness: 0.88 });
+    const railGlass = new T.MeshStandardMaterial({ color: '#7ed4cc', transparent: true, opacity: 0.42, roughness: 0.14, metalness: 0.15, depthWrite: false });
+    const foliageA = new T.MeshStandardMaterial({ color: '#4c8b47', roughness: 0.85 });
+    const foliageB = new T.MeshStandardMaterial({ color: '#6ba353', roughness: 0.85 });
+    const cushionMat = new T.MeshStandardMaterial({ color: '#efe7d6', roughness: 0.90 });
+    const warmLamp = new T.MeshStandardMaterial({ color: '#fff0c8', emissive: '#ffcf70', emissiveIntensity: 0.65, roughness: 0.3 });
+
+    const addGlassRailing = (x0, z0, x1, z1, yBase, h = 1.05) => {
+      const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz);
+      if (len < 0.2) return;
+      const alongX = Math.abs(dx) >= Math.abs(dz);
+      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+      const panel = box(g, alongX ? len : 0.06, h - 0.12, alongX ? 0.06 : len, cx, yBase + 0.08, cz, railGlass);
+      panel.castShadow = false;
+      box(g, alongX ? len : 0.10, 0.08, alongX ? 0.10 : len, cx, yBase, cz, M.metal);
+      box(g, alongX ? len + 0.04 : 0.11, 0.06, alongX ? 0.11 : len + 0.04, cx, yBase + h - 0.04, cz, M.metal);
+      const posts = Math.max(2, Math.round(len / 2.2) + 1);
+      for (let i = 0; i < posts; i++) {
+        const t = i / (posts - 1);
+        box(g, 0.07, h, 0.07, x0 + dx * t, yBase, z0 + dz * t, M.metal);
+      }
+    };
+
+    const addPlanterBox = (x, y, z, w, d) => {
+      box(g, w, 0.45, d, x, y, z, M.stone);
+      box(g, w - 0.16, 0.10, d - 0.16, x, y + 0.38, z, deckDark);
+      const count = Math.max(1, Math.round(Math.max(w, d) / 0.85));
+      for (let i = 0; i < count; i++) {
+        const t = count === 1 ? 0 : (i / (count - 1) - 0.5);
+        const px = w >= d ? x + t * (w - 0.65) : x;
+        const pz = d > w ? z + t * (d - 0.65) : z;
+        const r = 0.34 + (i % 2) * 0.08;
+        const bush = new T.Mesh(new T.DodecahedronGeometry(r, 0), i % 2 ? foliageA : foliageB);
+        bush.position.set(px, y + 0.58 + (i % 2) * 0.06, pz);
+        bush.castShadow = bush.receiveShadow = true;
+        g.add(bush);
+      }
+    };
+
+    const addPottedTree = (x, y, z, scale = 1.0) => {
+      cylinder(g, 0.32 * scale, 0.46 * scale, x, y, z, M.terracotta, 10);
+      cylinder(g, 0.07 * scale, 0.70 * scale, x, y + 0.40 * scale, z, deckDark, 8);
+      const crown = new T.Mesh(new T.DodecahedronGeometry(0.55 * scale, 0), foliageA);
+      crown.position.set(x, y + 1.25 * scale, z);
+      crown.castShadow = crown.receiveShadow = true;
+      g.add(crown);
+    };
+
+    const addLoungeSet = (x, y, z, facingX = 1) => {
+      // Ghế sofa ngoài trời khung gỗ + nệm kem
+      box(g, 0.95, 0.36, 2.35, x - 0.75 * facingX, y, z, deckDark);
+      box(g, 0.86, 0.16, 2.22, x - 0.72 * facingX, y + 0.36, z, cushionMat);
+      box(g, 0.18, 0.56, 2.35, x - 1.16 * facingX, y + 0.36, z, deckDark);
+      box(g, 0.14, 0.46, 2.18, x - 1.04 * facingX, y + 0.44, z, cushionMat);
+      // Bàn trà gỗ + mặt đá sáng rõ
+      box(g, 0.85, 0.34, 1.35, x + 0.38 * facingX, y, z, deckDark);
+      box(g, 0.78, 0.06, 1.28, x + 0.38 * facingX, y + 0.34, z, M.white);
+    };
+
+    const addCafeTable = (x, y, z) => {
+      cylinder(g, 0.07, 0.72, x, y, z, M.metal, 8);
+      cylinder(g, 0.62, 0.07, x, y + 0.72, z, M.white, 14);
+      for (const [dx, dz] of [[-0.90, 0], [0.90, 0], [0, -0.90], [0, 0.90]]) {
+        box(g, 0.46, 0.44, 0.46, x + dx, y, z + dz, deckDark);
+        box(g, 0.42, 0.09, 0.42, x + dx, y + 0.44, z + dz, cushionMat);
+      }
+    };
+
+    const addBollardLight = (x, y, z) => {
+      cylinder(g, 0.08, 0.58, x, y, z, M.metal, 8);
+      cylinder(g, 0.07, 0.16, x, y + 0.58, z, warmLamp, 8);
+    };
+
+    const addExteriorBalconyDoor = (x, yBase, zCenter, width = 3.0, height = 3.1, frameMat = M.cream) => {
+      // Khung cửa kính trượt ĐỒNG BỘ MÀU với hệ nan kính xung quanh (Tầng 2 = trắng/kem, Tầng 3 = xanh rêu đậm moss)
+      box(g, 0.16, 0.12, width + 0.16, x, yBase + height, zCenter, frameMat);
+      box(g, 0.18, 0.08, width + 0.16, x, yBase, zCenter, frameMat);
+      for (const s of [-1, 1]) box(g, 0.16, height, 0.12, x, yBase, zCenter + s * (width / 2 + 0.04), frameMat);
+      // Cánh cố định (phía bắc -Z) & cánh trượt mở lùa về phía bắc chừa lối bước ra rõ ràng
+      const leafW = width * 0.50;
+      const fixedZ = zCenter - width / 2 + leafW / 2;
+      const slidZ = zCenter - width / 2 + leafW * 0.68;
+      for (const [ox, lz] of [[0.01, fixedZ], [0.06, slidZ]]) {
+        const pane = box(g, 0.04, height - 0.14, leafW - 0.06, x + ox, yBase + 0.07, lz, railGlass);
+        pane.castShadow = false;
+        box(g, 0.07, 0.07, leafW, x + ox, yBase + 0.05, lz, frameMat);
+        box(g, 0.07, 0.07, leafW, x + ox, yBase + height - 0.09, lz, frameMat);
+        for (const s of [-1, 1]) box(g, 0.07, height - 0.10, 0.07, x + ox, yBase + 0.05, lz + s * (leafW / 2 - 0.03), frameMat);
+      }
+      // Tay nắm cửa dọc mảnh
+      box(g, 0.05, 0.48, 0.04, x + 0.11, yBase + 1.25, slidZ + leafW / 2 - 0.12, M.metal);
+      // Bậc bước gỗ nối liền cửa ra sàn gỗ sân thượng
+      box(g, 0.55, 0.08, width + 0.16, x + 0.34, yBase, zCenter, deckDark);
+    };
+
+    // --- 5B.1 BAN CÔNG LÕM TẦNG 3 (y = 13.05, x: [2.75, 6.40], z: [-10.0, +2.35]) ---
+    const bY = 13.05;
+    // Tường bên phải Tầng 3 tiếp giáp ban công là TƯỜNG ĐẶC MÀU KEM (khớp 100% nội thất phòng CEO, chừa đúng ô cửa trượt z: [-1.45, +1.45])!
+    box(g, 0.24, 4.50, 8.60, 2.78, bY, -5.75, M.cream);      // mảng tường kem bắc cửa (z: -10.05 .. -1.45)
+    box(g, 0.24, 4.50, 1.00, 2.78, bY, 1.95, M.cream);       // mảng tường kem nam cửa (z: +1.45 .. +2.45)
+    box(g, 0.24, 1.35, 2.90, 2.78, bY + 3.15, 0.0, M.cream); // mảng tường lanh tô kem trên đầu cửa (y: 16.20 .. 17.55)
+    // Sàn gỗ ngoài trời trải kín ban công tầng 3
+    box(g, 3.55, 0.08, 12.2, 4.58, bY, -3.85, deckWood);
+    // Cửa kính trượt tầng 3 KHUNG TRẮNG/KEM (M.cream) đồng bộ với tường đặc bên phải!
+    addExteriorBalconyDoor(2.86, bY + 0.04, 0.0, 2.9, 3.1, M.cream);
+    // Lan can kính chạy dọc mép phải và mép sau ban công tầng 3
+    addGlassRailing(6.38, -9.96, 6.38, 2.36, bY + 0.04, 1.05);
+    addGlassRailing(2.85, -9.96, 6.38, -9.96, bY + 0.04, 1.05);
+    // Nội thất & cây xanh trang trí ban công CEO tầng 3 (đặt lùi hẳn về phía sau z = -4.8, lối trước cửa z = [-1.5, +1.5] 100% thông thoáng!)
+    addLoungeSet(4.55, bY + 0.08, -4.8, 1);
+    addPlanterBox(5.78, bY + 0.08, -7.6, 0.72, 2.4);
+    addPlanterBox(4.35, bY + 0.08, -9.38, 2.4, 0.68);
+    addPottedTree(5.60, bY + 0.08, 1.55, 0.90);
+    addBollardLight(5.92, bY + 0.08, 0.0);
+    addBollardLight(5.92, bY + 0.08, -3.0);
+
+    // --- 5B.2 SÂN THƯỢNG RỘNG TẦNG 2 (y = 7.30, x: [1.72..11.95], z: [-10.05..+7.15]) ---
+    const tY = 7.30;
+    // Cửa kính trượt tầng 2 (khung M.cream ĐỒNG MÀU với nan kính trắng xung quanh, mở ra khoảng sảnh trống trung tâm z: [-1.45, +1.55]!)
+    addExteriorBalconyDoor(6.46, tY + 0.04, 0.05, 3.0, 3.1, M.cream);
+    // Lan can kính chạy trọn chu vi 3 mặt mở của sân thượng tầng 2 — KÉO DÀI HẾT MÉP TRƯỚC sang tận góc trái x = 1.72 & bẻ góc vào tường (chừa khe thang sắt z: 5.40..6.10)!
+    addGlassRailing(1.72, 7.08, 11.88, 7.08, tY, 1.12);      // mặt trước kéo dài trọn mép
+    addGlassRailing(1.72, 6.10, 1.72, 7.08, tY, 1.12);       // hông trái đoạn nam thang sắt
+    addGlassRailing(1.72, 4.70, 1.72, 5.40, tY, 1.12);       // hông trái đoạn bắc thang sắt
+    addGlassRailing(11.88, -10.00, 11.88, 7.08, tY, 1.12);   // mặt hông phải
+    addGlassRailing(6.48, -10.00, 11.88, -10.00, tY, 1.12);  // mặt sau
+    // Khu sàn gỗ deck rộng ở trung tâm sân thượng
+    box(g, 4.6, 0.08, 15.2, 9.15, tY, -1.45, deckWood);
+    // Giàn lam gỗ Pergola + Sofa Lounge dời gọn về KHU BẮC (z: [-8.4, -2.4]) -> chừa nguyên sảnh cửa (z: [-1.8, +1.8]) 100% THÔNG THOÁNG!
+    const pX0 = 7.1, pX1 = 11.1, pZ0 = -8.2, pZ1 = -2.6, pH = 2.65;
+    for (const px of [pX0, pX1]) for (const pz of [pZ0, pZ1]) {
+      box(g, 0.16, pH, 0.16, px, tY + 0.08, pz, M.metal);
+    }
+    for (const px of [pX0, pX1]) box(g, 0.16, 0.16, pZ1 - pZ0 + 0.3, px, tY + 0.08 + pH, (pZ0 + pZ1) / 2, M.metal);
+    for (let i = 0; i <= 8; i++) {
+      const pz = pZ0 + i * (pZ1 - pZ0) / 8;
+      box(g, pX1 - pX0 + 0.4, 0.10, 0.14, (pX0 + pX1) / 2, tY + 0.16 + pH, pz, deckWood);
+    }
+    // Sofa lounge + bàn trà dưới giàn Pergola (hoàn toàn tách khỏi cửa ra ban công!)
+    addLoungeSet(8.95, tY + 0.08, -5.4, 1);
+    // Khu Café ngoài trời ở KHU NAM (z: +2.6 .. +5.8, mặt bàn đá trắng sáng nổi bật!)
+    addCafeTable(9.15, tY + 0.08, 4.2);
+    // Bồn cây xanh dọc lan can kính (né khoảng view sảnh cửa ở giữa!)
+    addPlanterBox(11.25, tY + 0.08, 4.5, 0.72, 3.2);
+    addPlanterBox(11.25, tY + 0.08, -5.4, 0.72, 4.6);
+    addPlanterBox(9.15, tY + 0.08, -9.32, 4.2, 0.72);
+    addPottedTree(7.30, tY + 0.08, 6.20, 1.05);
+    addPottedTree(11.15, tY + 0.08, 6.20, 1.0);
+    addPottedTree(7.30, tY + 0.08, -9.10, 0.95);
+    // Đèn trụ sân vườn dọc lối đi & 2 bên sảnh cửa sân thượng
+    for (const lz of [-8.8, -2.0, 1.9, 6.3]) addBollardLight(11.45, tY + 0.08, lz);
+
+    // --- 5B.3 BAN CÔNG KÍNH MÁI TẦNG 1 (y = 5.55) ĐÓNG KÍN SANG PHẢI & THANG SẮT DỌC BÁM TƯỜNG NỐI 2 TẦNG ---
+    addGlassRailing(-12.55, 7.88, 1.62, 7.88, 5.55, 1.0);    // đóng kín suốt mép trước từ -12.55 sang tận x = +1.62!
+    addGlassRailing(1.62, 7.12, 1.62, 7.88, 5.55, 1.0);      // khóa kín góc phải đụng vào tường tầng 2
+    addGlassRailing(-12.55, -9.95, -12.55, 7.88, 5.55, 1.0); // mặt hông trái
+    addPlanterBox(-11.4, 5.55, 6.9, 1.8, 0.72);
+    addPottedTree(-11.6, 5.55, 2.2, 1.05);
+    addPottedTree(-11.6, 5.55, -3.5, 1.05);
+
+    // Thang sắt dọc bám tường leo lên xuống giữa Ban Công Tầng 1 (y = 5.55) & Ban Công Tầng 2 (y = 7.30) tại x = 1.62, z = 5.75
+    const ladX = 1.56, ladZ0 = 5.48, ladZ1 = 6.02;
+    for (const lz of [ladZ0, ladZ1]) {
+      // Thanh trụ dọc vươn cao lên làm tay vịn bước qua lan can tầng 2
+      box(g, 0.07, 2.75, 0.07, ladX, 5.55, lz, M.metal);
+      // Tay vịn gập ngang neo vào mép sàn tầng 2
+      box(g, 0.36, 0.07, 0.07, ladX + 0.16, 8.26, lz, M.metal);
+      box(g, 0.07, 1.00, 0.07, ladX + 0.32, 7.30, lz, M.metal);
+      // Ngàm sắt bắt dính vào tường kem (x = 1.56 .. 1.82)
+      for (const by of [5.85, 6.45, 7.05]) box(g, 0.26, 0.06, 0.06, ladX + 0.13, by, lz, M.metal);
+    }
+    // 6 bậc thang sắt ngang đều nhau
+    for (let i = 0; i < 6; i++) {
+      const ry = 5.78 + i * 0.29;
+      box(g, 0.055, 0.055, ladZ1 - ladZ0, ladX, ry, (ladZ0 + ladZ1) / 2, M.metal);
+    }
 
     // Thanh cam trang trí ở đỉnh tháp: Độ dài 8.4m ôm khít đỉnh tháp [-5.6, 2.7], không bị lòi sang phải
     box(g, 8.4, 0.28, 0.22, -1.45, 25.15, 2.38, M.orange);
@@ -1109,13 +1311,24 @@ export function createArchitecture(P) {
     box(g, 12.2, 0.22, 0.25, -3.3, 5.60, 2.38, M.orange);
 
 
-    // Vertical glazing ribs
+    // Vertical glazing ribs mặt trước tháp
     for (const x of [-4.2, -2.5, -0.8, 0.9]) box(g, 0.115, 19.5, 0.22, x, 5.65, 2.38, M.moss);
-    for (const z of [-6.3, -4.4, -2.5, -0.6, 1.3]) box(g, 0.22, 18.8, 0.1, 2.9, 5.7, z, M.moss);
 
-    // Rear upper spandrels
-    for (const y of [10, 14.4, 18.8, 23.2]) box(g, 8.5, 0.16, 0.32, -1.45, y, -7.94, M.moss);
-    for (const z of [-7, -4.5, -2, 0.5, 3, 5.5]) box(g, 0.20, 4.4, 0.12, -12.72, 0.65, z, M.cream);
+    // Lưới khung kính mặt hông phải PHÍA TRÊN TẦNG 3 (y: 17.80 .. 25.15, z: -9.85 .. +2.08) — chia ô đều khít từ mái che lên đỉnh tháp!
+    for (let i = 1; i <= 5; i++) {
+      const rz = -9.85 + i * (11.93 / 6);
+      box(g, 0.14, 7.35, 0.11, 2.76, 17.80, rz, M.moss);
+    }
+    for (const ry of [17.82, 18.75, 20.95, 23.15]) {
+      box(g, 0.14, 0.10, 12.15, 2.76, ry, -3.92, M.moss);
+    }
+
+    // Rear upper spandrels (trên mặt sau y > 17.6 bên phải, không cắt ngang cửa sổ tầng 2-3)
+    for (const y of [10, 14.4, 18.8, 23.2]) {
+      const left = -9.3 + (y - 5.55) * 3.7 / 19.95;
+      if (liftL - left > 0.2) box(g, liftL - left, 0.16, 0.22, (left + liftL) / 2, y, -10.16, M.moss);
+      if (y > 17.6) box(g, 2.7 - liftR, 0.16, 0.22, (liftR + 2.7) / 2, y, -10.16, M.moss);
+    }
     box(g, 11.8, 0.17, 0.35, -6.1, 2.8, 8.04, M.cream);
     box(g, 10.5, 0.17, 0.35, 6.9, 2.1, 11.04, M.cream);
 
@@ -1133,9 +1346,9 @@ export function createArchitecture(P) {
       box(g, 8.6 - i * 0.25, 0.12, 1.2, -0.65, 0.12 * i, 11.1 - i * 0.65, M.stone);
     }
 
-    // 8. 3 Realistic Solar Panels on Roof
+    // 8. 3 Realistic Solar Panels on Roof (centered on deeper roof)
     for (const [x, w] of [[-3.8, 1.6], [-1.7, 2.4], [1, 1.3]]) {
-      box(g, w, 0.85, 2.1, x, 25.95, -2.4, M.metal).userData.toggleKey = 'solar';
+      box(g, w, 0.85, 2.1, x, 25.95, -3.8, M.metal).userData.toggleKey = 'solar';
     }
 
     // 9. Vertical Orange Accent Fins
@@ -1146,12 +1359,108 @@ export function createArchitecture(P) {
       box(g, 0.12, 4.5, 0.22, x, 0.65, 8.08, M.orange);
     }
 
-    // Shoulder panel grooves
-    for (const x of [1.3, 2.8, 4.1]) box(g, 0.025, 3.7, 0.025, x, 13.25, 4.82, M.stone);
-    box(g, 3.8, 0.025, 0.025, 2.3, 15.3, 4.82, M.stone);
+    // 10. LOGO CHỮ NỔI 3D "AN PHIM" MÀU XANH THƯƠNG HIỆU trên mảng tường phẳng mặt trước Tầng 3 (bỏ các sọc cũ)
+    {
+      const logoMat = new T.MeshStandardMaterial({
+        color: '#1E6B4F',
+        roughness: 0.30,
+        metalness: 0.14,
+        emissive: '#0c2f22',
+        emissiveIntensity: 0.18
+      });
+      const ext = { depth: 0.16, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.014, bevelSegments: 2 };
+      const H = 0.88, t = 0.14;
+      const makeA = (w = 0.60) => {
+        const s = new T.Shape();
+        s.moveTo(0, 0); s.lineTo(t * 1.05, 0); s.lineTo(w * 0.26, H * 0.28); s.lineTo(w * 0.74, H * 0.28);
+        s.lineTo(w - t * 1.05, 0); s.lineTo(w, 0); s.lineTo(w * 0.5 + 0.08, H); s.lineTo(w * 0.5 - 0.08, H);
+        s.closePath();
+        const hole = new T.Path();
+        hole.moveTo(w * 0.31, H * 0.42); hole.lineTo(w * 0.69, H * 0.42); hole.lineTo(w * 0.5, H - t * 1.15);
+        hole.closePath();
+        s.holes.push(hole);
+        return { geo: new T.ExtrudeGeometry(s, ext), w };
+      };
+      const makeN = (w = 0.58) => {
+        const s = new T.Shape();
+        s.moveTo(0, 0); s.lineTo(t, 0); s.lineTo(t, H - t * 1.7); s.lineTo(w - t, 0);
+        s.lineTo(w, 0); s.lineTo(w, H); s.lineTo(w - t, H); s.lineTo(w - t, t * 1.7);
+        s.lineTo(t, H); s.lineTo(0, H); s.closePath();
+        return { geo: new T.ExtrudeGeometry(s, ext), w };
+      };
+      const makeP = (w = 0.56) => {
+        const s = new T.Shape(), midY = H * 0.44, r = 0.17;
+        s.moveTo(0, 0); s.lineTo(t, 0); s.lineTo(t, midY); s.lineTo(w - r, midY);
+        s.quadraticCurveTo(w, midY, w, midY + r); s.lineTo(w, H - r); s.quadraticCurveTo(w, H, w - r, H);
+        s.lineTo(0, H); s.closePath();
+        const hole = new T.Path();
+        hole.moveTo(t, midY + t * 0.85); hole.lineTo(w - t - 0.04, midY + t * 0.85);
+        hole.quadraticCurveTo(w - t, midY + t * 0.85, w - t, midY + t * 0.85 + 0.06);
+        hole.lineTo(w - t, H - t * 0.85 - 0.06);
+        hole.quadraticCurveTo(w - t, H - t * 0.85, w - t - 0.04, H - t * 0.85);
+        hole.lineTo(t, H - t * 0.85); hole.closePath();
+        s.holes.push(hole);
+        return { geo: new T.ExtrudeGeometry(s, ext), w };
+      };
+      const makeH = (w = 0.58) => {
+        const s = new T.Shape(), y0 = H * 0.43, y1 = H * 0.57;
+        s.moveTo(0, 0); s.lineTo(t, 0); s.lineTo(t, y0); s.lineTo(w - t, y0);
+        s.lineTo(w - t, 0); s.lineTo(w, 0); s.lineTo(w, H); s.lineTo(w - t, H);
+        s.lineTo(w - t, y1); s.lineTo(t, y1); s.lineTo(t, H); s.lineTo(0, H); s.closePath();
+        return { geo: new T.ExtrudeGeometry(s, ext), w };
+      };
+      const makeI = (w = 0.16) => {
+        const s = new T.Shape();
+        s.moveTo(0, 0); s.lineTo(w, 0); s.lineTo(w, H); s.lineTo(0, H); s.closePath();
+        return { geo: new T.ExtrudeGeometry(s, ext), w };
+      };
+      const makeM = (w = 0.72) => {
+        const s = new T.Shape(), mt = 0.13;
+        s.moveTo(0, 0); s.lineTo(mt, 0); s.lineTo(mt, H * 0.68);
+        s.lineTo(w * 0.5 - mt * 0.38, H * 0.24); s.lineTo(w * 0.5 + mt * 0.38, H * 0.24);
+        s.lineTo(w - mt, H * 0.68); s.lineTo(w - mt, 0); s.lineTo(w, 0);
+        s.lineTo(w, H); s.lineTo(w - mt * 1.1, H); s.lineTo(w * 0.5, H * 0.44);
+        s.lineTo(mt * 1.1, H); s.lineTo(0, H); s.closePath();
+        return { geo: new T.ExtrudeGeometry(s, ext), w };
+      };
+      const seq = [makeA(), { gap: 0.14 }, makeN(), { gap: 0.40 }, makeP(), { gap: 0.14 }, makeH(), { gap: 0.14 }, makeI(), { gap: 0.14 }, makeM()];
+      const totalW = seq.reduce((sum, it) => sum + (it.w ?? it.gap), 0);
+      const logoG = new T.Group();
+      logoG.name = 'hq-anphim-3d-logo';
+      let cx = -totalW / 2;
+      for (const it of seq) {
+        if (it.gap) { cx += it.gap; continue; }
+        const m = new T.Mesh(it.geo, logoMat);
+        m.position.set(cx, 0, 0);
+        m.castShadow = m.receiveShadow = true;
+        logoG.add(m);
+        cx += it.w;
+      }
+      logoG.position.set(3.55, 14.95, 4.71);
+      g.add(logoG);
+    }
 
-    // Solid rear lift bay continues the podium up to the executive storey.
-    box(g, 5.08, 13.45, 2.55, -1.03, 5.55, -8.83, M.cream);
+    // Flush rear curtain glazing on extended upper volumes, aligned cleanly left & right of solid elevator core [-3.05, +1.00].
+    const towerLeftAt = y => -9.3 + (y - 5.55) * 3.7 / 19.95;
+    const addSlantedRearPane = (y0, y1, rightX, cols) => {
+      const s = new T.Shape();
+      s.moveTo(towerLeftAt(y0) + 0.35, y0);
+      s.lineTo(rightX, y0);
+      s.lineTo(rightX, y1);
+      s.lineTo(towerLeftAt(y1) + 0.35, y1);
+      s.closePath();
+      const paneGeo = new T.ExtrudeGeometry(s, { depth: 0.06, bevelEnabled: false });
+      paneGeo.translate(0, 0, -10.14);
+      const m = new T.Mesh(paneGeo, M.glass);
+      m.userData.windowPane = { alongX: true, rows: 2, cols };
+      g.add(m);
+    };
+    // Floor 2 rear glazing (left of lift core & unified right bay x = [1.15, 6.20])
+    addSlantedRearPane(6.2, 12.2, liftL - 0.15, 3);
+    windows(g, 5.05, 5.8, 0.10, 3.675, 6.2, -10.12, 2, 3);
+    // Floor 3 rear glazing (left of lift core & tower right bay x = [1.15, 2.55] — bên phải x = 2.7..6.4 là ban công mở!)
+    addSlantedRearPane(13.5, 17.2, liftL - 0.15, 3);
+    windows(g, 1.40, 3.8, 0.10, 1.85, 13.4, -10.12, 1, 1);
 
     for (const part of g.children) {
       if (part.userData.toggleKey) continue;
@@ -1160,29 +1469,6 @@ export function createArchitecture(P) {
       if ((x >= 9.5 && z >= 10.5) || (x <= -1 && z >= 7.8 && z <= 8.5)) part.userData.toggleKey = 'fins';
       if (part === shoulder) part.userData.toggleKey = 'shoulder';
     }
-
-    const rearStart = g.children.length;
-    const rear = -10.10;
-    const rearWing = (left, right, front, base, top, columns) => {
-      const w = right - left, d = front - rear, x = (left + right) / 2, z = (front + rear) / 2;
-      box(g,w,0.22,d,x,base,z,M.stone);
-      box(g,w,0.45,0.15,x,base+0.22,rear+0.075);
-      windows(g,w-0.30,top-base-1.15,0.10,x,base+0.67,rear+0.02,2,columns);
-      box(g,w,0.48,0.15,x,top-0.48,rear+0.075);
-      box(g,w-0.035,0.08,0.16,x,top-0.44,rear+0.065,M.orange);
-      box(g,w,0.24,d,x,top,z,M.stone);
-      box(g,w,top-base-0.22,0.15,x,base+0.22,front-0.075);
-      for (const side of [left,right]) {
-        box(g,0.15,top-base-0.22,d,side+(side === left ? 0.075 : -0.075),base+0.22,z);
-      }
-    };
-    // The existing solid lift bay separates the two glazed runs on each rear level.
-    rearWing(-8.95,-3.57,-7.65,5.78,12.87,3);
-    rearWing(1.51,6.34,-4.52,5.78,12.87,3);
-    rearWing(6.34,11.67,-3.04,5.78,12.87,3);
-    rearWing(-7.57,-3.57,-7.65,12.88,19.0,3);
-    rearWing(1.51,4.08,-4.52,12.88,19.0,2);
-    for (const part of g.children.slice(rearStart)) part.userData.toggleKey = 'rear';
 
     const socket = new T.Object3D();
     socket.name = 'entry-socket';
@@ -1461,7 +1747,7 @@ export function createArchitecture(P) {
     cylinder(g, 4.25, 1.6, 0, 1.8, 0, M.glass, ROUND).userData.glazedShell = true;
     cylinder(g, 4.45, 0.25, 0, 4.2, 0, M.orange, ROUND);
     const upperBase = 4.44; // Sink the underside into the slab rather than sharing its top face.
-    cylinder(g, 3.4, 7.05 - upperBase, 0, upperBase, 0, M.cream, ROUND);
+    cylinder(g, 3.4, 7.05 - upperBase, 0, upperBase, 0, M.cream, ROUND).userData.slabRim = 1;
     cylinder(g, 3.45, 1.2, 0, 5.2, 0, M.glass, ROUND).userData.glazedShell = true;
 
     const domeG = new T.Group();

@@ -164,6 +164,15 @@ export class CutawayAnimator {
       xmin = Math.min(xmin,sx); xmax = Math.max(xmax,sx);
       ymin = Math.min(ymin,sy); ymax = Math.max(ymax,sy);
     }
+    if (layout?.outdoorTerrace) {
+      const {x0, x1, z0, z1} = layout.outdoorTerrace;
+      for (const [px, pz] of [[x0,z0],[x1,z0],[x1,z1],[x0,z1]]) {
+        const x = px - cx, z = pz - cz;
+        const sx = x*right.x+z*right.z, sy = x*up.x+z*up.z;
+        xmin = Math.min(xmin,sx); xmax = Math.max(xmax,sx);
+        ymin = Math.min(ymin,sy); ymax = Math.max(ymax,sy);
+      }
+    }
     ymax += Math.min(top-y, 2.5)*up.y;
     const side = (xmin+xmax)/2;
     const lift = up.y > 0.1 ? T.MathUtils.clamp((ymin+ymax)/(2*up.y),0.45,1.4) : 0.8;
