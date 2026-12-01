@@ -91,6 +91,17 @@ test('Hermes Tầng 2 parquet spans the footprint of the exterior robot arm', ()
     const ray = new T.Raycaster(new T.Vector3(x, 1, z), down);
     assert.equal(ray.intersectObject(floor).length, 1, `missing or overlapping parquet at ${x}, ${z}`);
   }
+
+  const upperShell = host.children.find(m => m.geometry?.parameters?.radiusTop === 3.4);
+  const center = upperShell.getWorldPosition(new T.Vector3()).sub(section.pos);
+  const radius = upperShell.geometry.parameters.radiusTop * upperShell.getWorldScale(new T.Vector3()).x;
+  for (let i = 0; i < 64; i++) {
+    const angle = (i + 0.5) * Math.PI / 32;
+    const x = center.x + (radius + 0.12) * Math.sin(angle);
+    const z = center.z + (radius + 0.12) * Math.cos(angle);
+    const ray = new T.Raycaster(new T.Vector3(x, 1, z), down);
+    assert.equal(ray.intersectObject(floor).length, 1, `parquet does not cover the shell rim at ${x}, ${z}`);
+  }
   floor.geometry.dispose();
   floor.material.dispose();
 

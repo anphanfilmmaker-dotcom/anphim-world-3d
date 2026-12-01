@@ -7,6 +7,12 @@
 import * as T from 'three';
 import { planOf } from './building-section.js';
 
+// Follow the fitted 64-sided lab shell, with an overhang to hide its clipped rim.
+const hermesUpperSlab = [Array.from({length: 64}, (_, i) => {
+  const angle = i * Math.PI / 32;
+  return [3.20 * Math.sin(angle), -0.0893 + 3.20 * Math.cos(angle)];
+})];
+
 // Fit the 24-sided relay pedestal with a small overhang to cover the shell at the cut.
 const telegramUpperSlab = [Array.from({length: 24}, (_, i) => {
   const angle = i * Math.PI / 12;
@@ -20,7 +26,7 @@ export const FLOOR_PLANS = {
   ],
   'bld:facility:hermes': [
     {level: 0.4, rooms: [{name: "Xưởng quét mail và tiếp nhận chi phí", use: 'room', box: [-3.62, 3.62, -3.71, 3.23], zones: [[-2.4, 2.4, -1.5, 2.4]]}], lift: {x: 0, core: [-0.85, -3.55, 0.85, -3.25]}},
-    {level: 4.0, rooms: [{name: "Soạn bài và duyệt bài chờ", use: 'room', box: [-2.91, 2.91, -3.0, 2.82], zones: [[-1.9, 1.9, -1.5, 1.85]]}], lift: {x: 0, core: [-0.85, -2.90, 0.85, -2.60]}}
+    {level: 4.0, slabOutline: hermesUpperSlab, rooms: [{name: "Soạn bài và duyệt bài chờ", use: 'room', box: [-2.91, 2.91, -3.0, 2.82], zones: [[-1.9, 1.9, -1.5, 1.85]]}], lift: {x: 0, core: [-0.85, -2.90, 0.85, -2.60]}}
   ],
   'bld:facility:supabase': [
     {level: 0.32, rooms: [{name: "Sảnh vận hành, thông tầng", use: 'room', box: [0.64, 3.85, -3.36, 2.26], zones: [[0.69, 1.9, -3.31, 2.19], [1.95, 3.79, -1.5, 2.19]]}, {name: "Kho máy sao lưu", use: 'storage', box: [-3.79, -0.12, -3.36, 1.1], zones: [[-3.74, -0.19, -3.31, 1.04]]}], lift: {x: 2.85, core: [1.95, -3.35, 3.75, -3.00]}},
