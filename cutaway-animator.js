@@ -220,7 +220,7 @@ export class CutawayAnimator {
       ground.position.y = level + 0.07;   // above the shell's own slab, which can stand a few cm over the storey level
       house.add(ground);
       house.userData.daylight = addWindowDaylight(ground, this.shell.windows, section, floor, this.sunLight,
-        {directOnly: view.type === 'hq' && floor === 0});
+        {directOnly: view.type === 'hq'});
       const clearance = section.floors[floor].top - level;
       if (plan.layout || plan.rect) {
         const fit = plan.layout ? {hx:0,hz:0,turn:0,layout:plan.layout,nextLayout:section.floors[floor+1]?.layout} : fitRoom(plan.rect, section.gate);
@@ -235,13 +235,14 @@ export class CutawayAnimator {
         house.add(things);
         house.userData.update = things.userData.update;
       }
-      const points = plan.layout?.fixtures.filter(([kind]) => kind !== 'plant' && kind !== 'ownerReturn') || [];
+      const points = (view.type === 'hq' && floor === 2 ? [] : plan.layout?.fixtures)
+        ?.filter(([kind]) => kind !== 'plant') || [];
       const main = points[0], far = main && points.find(([, , a,b,c,d]) =>
         Math.hypot((a+c-main[2]-main[4])/2,(b+d-main[3]-main[5])/2) > 5.5);
       for (const [, , a,b,c,d] of [main,far].filter(Boolean)) {
         const lamp = new T.PointLight(0xffd9aa,0,8);
         lamp.position.set((a+c)/2,level+Math.min(clearance-0.15,2.38),(b+d)/2);
-        lamp.userData.nightIntensity = main[0] === 'ownerDesk' ? 15 : 42;
+        lamp.userData.nightIntensity = 42;
         house.add(lamp);
       }
     }

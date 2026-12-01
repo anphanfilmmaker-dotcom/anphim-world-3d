@@ -27,12 +27,12 @@ const {analyseRoadNetwork} = await import('./road-markings.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 const {approachGeometry} = await import('./district-approach.js');
 const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
-const {APPROVED_FLOORS, approvedFloorsFor} = await import('./approved-floor-plans.js');
+const {APPROVED_FLOORS, HQ_UPPER_ENVELOPES, approvedFloorsFor} = await import('./approved-floor-plans.js');
 const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
 const {floorFromRings, insideFloor} = await import('./floor-geometry.js');
 const {buildInterior} = await import('./interior-builder.js');
 const {CutawayAnimator} = await import('./cutaway-animator.js');
-const {addWindowDaylight} = await import('./interior-lighting.js');
+const {addWindowDaylight, windowSpansAtFloor} = await import('./interior-lighting.js');
 const {createArchitecture} = await import('./architecture.js');
 const {createClientDistricts} = await import('./client-districts.js');
 const {buildShell, sectionOf, planOf} = await import('./building-section.js');
@@ -352,7 +352,6 @@ for (const [i, layout] of hqFloors.entries()) {
   const fits = ([left,back,right,front]) =>
     [left,right].every(x => [back,front].every(z => insideFloor([x,z],layout.outline)));
   check(fits(lift.core) && fits(approach) &&
-    (!layout.deskWall || !overlaps(layout.deskWall,approach)) &&
     layout.fixtures.every(([, , ...fixture]) => !overlaps(fixture,lift.core) && !overlaps(fixture,approach)),
     `${label}: lift and landing must fit the floor and clear all fixtures`);
   const interior = buildInterior({type:'hq'}, {layout, nextLayout:hqFloors[i+1], hx:0, hz:0});
@@ -405,22 +404,56 @@ for (const [i, layout] of hqFloors.entries()) {
     check(top && Math.abs(top.x-0.65) < 0.001 && Math.abs(top.z-2.20) < 0.001,
       'HQ ground floor: model the 2.20 m by 0.65 m café counter');
   }
-  const owner = layout.fixtures.find(([kind]) => kind === 'ownerDesk');
-  if (owner) {
-    const [, , left,back,right,front] = owner;
-    const desk = interior.children.find(o => Math.abs(o.position.x-(left+right)/2) < 1e-6 &&
-      Math.abs(o.position.z-(back+front)/2) < 1e-6);
-    const [wallLeft,wallBack,wallRight,wallFront] = layout.deskWall ?? [];
-    check(desk && Math.cos(desk.rotation.y) < -0.99 && wallLeft < left && wallRight > right &&
-      back-wallFront > 1.25 &&
-      desk.children.some(o => o.isPointLight && o.userData.nightIntensity > 0),
-      `${label}: executive desk must face the front with a solid backing wall and blue room lighting`);
-    const sightX = desk && T.MathUtils.lerp(lift.x, desk.position.x, (wallFront-z1)/(desk.position.z-z1));
-    check(desk && wallBack > approach[3] && sightX > wallLeft && sightX < wallRight &&
-      Math.hypot(desk.position.x-lift.x,desk.position.z-z1) >= 4.5,
-      `${label}: the backing wall must separate the executive desk from the lift landing`);
-  }
   if (i === 0) continue;
+  const named = name => interior.children.filter(o => o.name === name);
+  const bounds = object => {
+    const {min,max} = new T.Box3().setFromObject(object);
+    return [min.x,min.z,max.x,max.z];
+  };
+  const near = (actual, expected) => Math.abs(actual - expected) < 0.015;
+  check(layout.outline.length === 1 && fits(i === 1 ? [-5.30,-6.03,6.80,-0.34] : [-4.30,-6.03,2.48,-0.05]) &&
+    layout.fixtures.every(([, , ...fixture]) => fits(fixture)) &&
+    !interior.getObjectByName('hq-circulation-runner'),
+    `${label}: the squared-off main room is continuous parquet and all fixtures are inside the outline`);
+  if (i === 1) {
+    const table = interior.getObjectByName('breakdownTable'), modules = table?.children ?? [];
+    check(modules.length === 3 && modules.every(m => {
+      const [a,b,c,d] = bounds(m);
+      return m.name === 'breakdown-module' && near(c-a,2) && near(d-b,1.2);
+    }), `${label}: Breakdown table is three 2.0 × 1.2 m modules`);
+    const sides = named('breakdown-side-chair'), ends = named('breakdown-head-chair');
+    check(sides.length === 18 && ends.length === 2 &&
+      sides.filter(chair => chair.position.z < table?.position.z).length === 9 &&
+      ends[0]?.position.x < table?.position.x && ends[1]?.position.x > table?.position.x &&
+      [...sides,...ends].every(chair => fits(bounds(chair)) && !overlaps(bounds(chair),approach)),
+      `${label}: nine chairs on each side and two head chairs fit clear of the lift`);
+    check([['reviewScreen',1],['review-curtain',3],['production-seat',2],['huddle-seat',4],
+      ['materialTable',1],['standupTable',1],['printCabinet',1],['rollingCabinet',1],['breakdownCafe',1],
+      ['guestChairFront',2]].every(([name,count]) => named(name).length === count) &&
+      [['storyBeats',3],['artDirection',5.8]].every(([name,width]) => {
+        const board = named(name)[0];
+        return board && near(new T.Box3().setFromObject(board).getSize(new T.Vector3()).x,width);
+      }), `${label}: review, art direction, production and refreshment stations are furnished`);
+  } else {
+    const desk = interior.getObjectByName('privateDesk'), chair = interior.getObjectByName('private-desk-chair');
+    const bar = interior.getObjectByName('ceoBar'), stools = named('bar-stool');
+    check(fits([0.04,0.10,2.46,1.54]) && !insideFloor([-0.3,0.5],layout.outline) &&
+      bar && bounds(bar)[1] > 0 && stools.length === 3 &&
+      [bar,...stools].every(piece => fits(bounds(piece)) && bounds(piece)[0] > -0.09) &&
+      stools.every(stool => stool.position.z > bar.position.z),
+      `${label}: the café bar and three stools sit inside the stepped-out front-right bay`);
+    check(desk && chair && desk.getObjectByName('private-desk-return') && chair.position.z > desk.position.z &&
+      Math.cos(chair.rotation.y) > 0.99 && fits(bounds(chair)) &&
+      Math.hypot(desk.position.x-lift.x,desk.position.z-z1) >= 4.5 &&
+      desk.children.some(o => o.isPointLight && o.color.b > o.color.r && o.userData.nightIntensity > 0),
+      `${label}: L-shaped private work corner sits away from the lift and retains the desk's blue night accent`);
+    const pool = named('billiards')[0];
+    check(pool && near(new T.Box3().setFromObject(pool).getSize(new T.Vector3()).x,2.24) &&
+      [['gardenBench',1],['upperPlant',5],['cinemaTv',1],['cinemaSofa',1],['cinemaRug',1],
+        ['cueRack',1],['stool',3],['lookbookShelf',1],['chillSofa',1],['chillChair',2],['beanbag',3],
+        ['musicConsole',1],['readingShelf',1],['readingChair',2],['readingLamp',1]].every(([name,count]) =>
+        named(name).length === count), `${label}: garden, cinema, billiards, work, chill and reading zones are furnished`);
+  }
   const floor = new T.Mesh(floorFromRings(layout.outline));
   const hasFloor = [1.43,1.71,2.01].every(x => [1.09,1.32,1.56].every(z => {
     const ray = new T.Raycaster(new T.Vector3(x,1,z),new T.Vector3(0,-1,0));
@@ -430,7 +463,39 @@ for (const [i, layout] of hqFloors.entries()) {
   floor.geometry.dispose();
   floor.material.dispose();
 }
-notes.push('HQ interiors: stacked perimeter core, clear landings, separate executive desk, and repaired parquet');
+notes.push('HQ interiors: stacked core, clear landings, continuous parquet, furnished Breakdown and CEO plans');
+
+{
+  const exterior = createArchitecture(json('./campus-palette.json'));
+  const host = exterior.HQ();
+  host.traverse(o => {
+    if (!o.isMesh) return;
+    // The campus compresses vertices above the podium before fitting the building to its lot.
+    o.updateMatrix();
+    o.geometry = o.geometry.clone().applyMatrix4(o.matrix);
+    if (o.userData.windowPane) {
+      const alongX = o.userData.windowPane.alongX;
+      o.userData.windowPane.axis = new T.Vector3(alongX ? 1 : 0,0,alongX ? 0 : 1)
+        .transformDirection(o.matrix).toArray();
+    }
+    o.position.set(0,0,0);
+    o.rotation.set(0,0,0);
+    o.scale.set(1,1,1);
+    const p = o.geometry.getAttribute('position');
+    for (let v=0;v<p.count;v++) if (p.getY(v)>5.55) p.setY(v,5.55+(p.getY(v)-5.55)*0.86);
+  });
+  exterior.fit(host,'E',L.grades);
+  const shell = buildShell(host,1);
+  for (const {y,height,windows} of HQ_UPPER_ENVELOPES) {
+    const spans = windowSpansAtFloor(shell.windows,y,y+height)
+      .filter(p => p.lo > y && p.hi < y+height+0.001);
+    const at = (point,[x,z]) => Math.hypot(point.x-x,point.z-z) < 0.015;
+    check(windows.every(([a,b]) => spans.some(({left,right}) =>
+      (at(left,a) && at(right,b)) || (at(left,b) && at(right,a)))),
+      `HQ exterior level ${y}: window runs must line up with the cutaway envelope`);
+  }
+  shell.dispose();
+}
 
 {
   const outline = [[[-2,-2],[2,-2],[2,2],[-2,2]]], geometry = floorFromRings(outline);
