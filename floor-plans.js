@@ -7,6 +7,11 @@
 import * as T from 'three';
 import { planOf } from './building-section.js';
 
+const googleLowerSlab = [[
+  [-1.70,-5.25], [1.90,-5.05], [1.90,-3.00], [7.30,-3.00],
+  [7.70,-2.25], [7.50,1.95], [-1.70,2.15]
+]];
+
 // Fit the 24-sided relay pedestal with a small overhang to cover the shell at the cut.
 const telegramUpperSlab = [Array.from({length: 24}, (_, i) => {
   const angle = i * Math.PI / 12;
@@ -36,8 +41,8 @@ export const FLOOR_PLANS = {
     {level: 4.4, rooms: [{name: "Máy chủ Hermes", use: 'room', box: [-5.73, -1.12, -4.2, 2.54], zones: [[-5.68, -1.18, -4.15, 2.5]]}, {name: "Máy chủ Telegram Bot", use: 'room', box: [1.3, 5.72, -4.2, 2.54], zones: [[1.35, 5.65, -4.15, 2.5]]}], lift: {x: 0.09, core: [-0.91, -4.20, 1.09, -3.84]}}
   ],
   'bld:facility:google': [
-    {level: 0.35, measureLevel: 0.9, rooms: [{name: "Máy Google & tủ phục vụ campus", use: 'room', box: [-1.68, 1.55, -5.01, 1.85], zones: [[0.15, 1.4, -4.9, 1.79], [-1.6, 0.1, -3.1, 1.79]]}, {name: "Máy Drive", use: 'room', box: [1.99, 7.25, -2.62, 1.86], zones: [[2.19, 7.19, -2.57, 1.78]]}], lift: {x: -0.78, core: [-1.66, -4.98, 0.10, -4.62]}, bridges: [[1.40, 2.30, -3.00, 1.88]]},
-    {level: 3.5, rooms: [{name: "Máy Google", use: 'room', box: [-1.68, 1.55, -5.01, 1.85], zones: [[0.15, 1.4, -4.9, 1.79], [-1.6, 0.1, -3.1, 1.79]]}, {name: "Máy Gmail", use: 'room', box: [1.99, 7.25, -2.62, 1.86], zones: [[2.19, 7.19, -2.57, 1.78]]}], lift: {x: -0.78, core: [-1.66, -4.98, 0.10, -4.62]}, bridges: [[1.40, 2.30, -3.00, 1.88]]},
+    {level: 0.35, measureLevel: 0.9, slabOutline: googleLowerSlab, rooms: [{name: "Máy Google & tủ phục vụ campus", use: 'room', box: [-1.68, 1.55, -5.01, 1.85], zones: [[0.15, 1.4, -4.9, 1.79], [-1.6, 0.1, -3.1, 1.79]]}, {name: "Máy Drive", use: 'room', box: [1.99, 7.25, -2.62, 1.86], zones: [[2.19, 7.19, -2.57, 1.78]]}], lift: {x: -0.78, core: [-1.66, -4.98, 0.10, -4.62]}},
+    {level: 3.5, slabOutline: googleLowerSlab, rooms: [{name: "Máy Google", use: 'room', box: [-1.68, 1.55, -5.01, 1.85], zones: [[0.15, 1.4, -4.9, 1.79], [-1.6, 0.1, -3.1, 1.79]]}, {name: "Máy Gmail", use: 'room', box: [1.99, 7.25, -2.62, 1.86], zones: [[2.19, 7.19, -2.57, 1.78]]}], lift: {x: -0.78, core: [-1.66, -4.98, 0.10, -4.62]}},
     {level: 6.1, rooms: [{name: "Máy Google", use: 'room', box: [-1.76, 1.76, -5.11, 1.93], zones: [[0.15, 1.64, -4.9, 1.74], [-1.6, 0.1, -3.1, 1.74]]}], lift: {x: -0.78, core: [-1.66, -4.98, 0.10, -4.62]}}
   ],
   'bld:facility:telegram': [
@@ -64,7 +69,7 @@ export function approveSection(section, id) {
   const floors = plans.map((p, i) => {
     const y = base + p.level, next = plans[i + 1] ? base + plans[i + 1].level : Infinity;
     const same = measured.find(f => Math.abs(f.y - y) < 0.15), over = measured.findLast(f => f.y <= y + 0.15) || measured[0];
-    return {y: same ? same.y : y, top: Math.min(same ? same.top : over.top, next), slabOutline: p.slabOutline};
+    return {y: same ? same.y : y, top: Math.min(same ? same.top : over.top, next), slabOutline: p.slabOutline ?? section.slabOutlines[i]};
   });
   section.floors = floors;
   section.plans = [];

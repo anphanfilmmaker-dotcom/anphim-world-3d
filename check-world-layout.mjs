@@ -599,21 +599,36 @@ notes.push('HQ interiors: stacked core, clear landings, continuous parquet, furn
   geometry.dispose();
 }
 
-// The measured Google floor steps in at the bridge; the exterior recess starts behind that join.
-const googleMeasuredFloor = floorFromRings([[
-  [0,-5], [1.9,-5], [1.9,-2.85], [1.5,-2.45], [1.5,1.55], [1.9,1.55],
-  [1.9,-2.65], [2.3,-3.05], [4,-3.05], [4,2], [0,2]
-]]);
-for (const [i, {bridges}] of FLOOR_PLANS['bld:facility:google'].slice(0, 2).entries()) {
-  const floor = new T.Mesh(holedFloor(googleMeasuredFloor, [], bridges));
-  const covered = ([x,z]) => new T.Raycaster(new T.Vector3(x,1,z),new T.Vector3(0,-1,0)).intersectObject(floor).length > 0;
-  check([[1.9,-2.8], [2,-2.84], [2.1,-2.88], [2.21,-2.98]].every(covered) && !covered([2,-3.02]),
-    `Google Cloud floor ${i + 1}: bridge must close the rear parquet wedge without filling the exterior recess`);
+const architecture = createArchitecture(json('./campus-palette.json'));
+const google = L.buildings.find(b => b.id === 'bld:facility:google');
+const googleModel = architecture.smallCampusBuilding(google.legacyId);
+const googlePlot = architecture.smallBuildingPlot(google.legacyId);
+const googleCenter = new T.Box3().setFromObject(googleModel).getCenter(new T.Vector3());
+const {group: googleHost, scale: googleScale, bbox: googleBounds} =
+  architecture.fit(googleModel, google.grade, {[google.grade]: googlePlot.size});
+for (const child of googleHost.children) {
+  child.position.x += googleCenter.x;
+  child.position.z += (googlePlot.front - googleBounds[2] / 2) / googleScale;
+}
+const [googleX,,googleZ] = google.position;
+googleHost.position.set(googleX, terrain.height(googleX, googleZ), googleZ);
+googleHost.rotation.y = Math.PI;
+const googleSection = approveSection(sectionOf(googleHost), google.id);
+for (const [i, approved] of googleSection.approved.slice(0, 2).entries()) {
+  const plan = planOf(googleSection, i);
+  check(plan, `Google Cloud floor ${i + 1}: must have an interior plan`);
+  if (!plan) continue;
+  const floor = new T.Mesh(holedFloor(plan.geometry, floorHoles(approved, i > 0), approved.bridges));
+  const hits = ([x,z]) => new T.Raycaster(new T.Vector3(x,1,z),new T.Vector3(0,-1,0)).intersectObject(floor).length;
+  const seam = [[1.53,-2.78], [2,-2.84], [2.1,-2.88], [2.21,-2.98], [2.32,-2.99], [4.64,-2.95]];
+  const recess = [[2,-3.02], [2.30,-3.035], [3.5,-3.06]];
+  check(seam.every(p => hits(p) === 1 && insideFloor(p, plan.outline)) &&
+    recess.every(p => hits(p) === 0 && !insideFloor(p, plan.outline)),
+    `Google Cloud floor ${i + 1}: the rear join must be a single floor surface with a matching perimeter and open recess`);
   floor.geometry.dispose();
   floor.material.dispose();
 }
-googleMeasuredFloor.dispose();
-notes.push('Google Cloud interiors: rear bridge seam covered on both lower floors');
+notes.push('Google Cloud interiors: continuous rear join and matching perimeter on both lower floors');
 
 // All campus multi-storey interiors: ground floors sit flush with plinth (<= 0.5 m), stacked flush lifts replace stairs, no interior seam holes on Documents
 for (const [id, floors] of Object.entries(APPROVED_FLOORS)) {
@@ -638,8 +653,6 @@ for (const [id, floors] of Object.entries(FLOOR_PLANS)) {
 }
 notes.push('all building interiors: ground floors flush with plinth (<= 0.5 m), stacked flush lifts across all multi-storey buildings, continuous slabs');
 
-const telegram = L.buildings.find(b => b.id === 'bld:facility:telegram');
-const architecture = createArchitecture(json('./campus-palette.json'));
 const database = L.buildings.find(b => b.id === 'bld:facility:supabase');
 const databaseHost = architecture.fit(architecture.databaseBuilding(), database.grade, L.grades).group;
 const databaseSection = approveSection(sectionOf(databaseHost), database.id);
@@ -647,6 +660,7 @@ const databaseUpper = planOf(databaseSection, 3);
 check(databaseUpper && [0.7, 2.3, 3.8].every(x => insideFloor([x, 2.54], databaseUpper.outline)),
   'Database Tầng 4: parquet must cover the front-right window band at the cut');
 
+const telegram = L.buildings.find(b => b.id === 'bld:facility:telegram');
 const telegramHost = architecture.fit(architecture.telegramTower(), telegram.grade, L.grades).group;
 const telegramSection = approveSection(sectionOf(telegramHost), telegram.id);
 const telegramUpper = planOf(telegramSection, 1);
