@@ -2,6 +2,7 @@
 // Fixture bounds are full-size footprints. Room entries describe HUD zones, not extra walls.
 const hqLift = {x:-0.62, core:[-1.78,-6.03,0.54,-5.65]};
 const hqRear = -6.04;
+const hqLeftSlope = 0.215653; // matches HQ exterior slanted glass tower (dx/dy after 0.86 upper compression)
 
 export const APPROVED_FLOORS = {
   'bld:facility:hq': [
@@ -38,26 +39,38 @@ export const APPROVED_FLOORS = {
       briefGlass: {x:1.20, z:-1.42, rear:-6.028, right:7.48, opening:[-3.25,-1.90]},
     },
     {y: 3.4, height: 3.8,
-      outline: [[[-5.35,hqRear],[-5.35,1.04],[-5.01,1.04],[-5.01,1.15],[-2.415,1.15],[-2.385,1.195],[-2.385,1.555],[-2.415,1.555],[-2.412,2.471],[-2.298,2.588],[1.205,2.595],[1.211,3.922],[1.326,4.038],[6.882,4.039],[6.999,3.922],[6.98,hqRear]]],
+      // Right wall aligns with exterior Floor 2 volume (raw x = 6.40 -> fitted x = 3.84); exterior x > 3.84 is the wide Floor 2 Rooftop Terrace.
+      outline: [[[-5.35,hqRear],[-5.35,1.04],[-5.01,1.04],[-5.01,1.15],[-2.415,1.15],[-2.385,1.195],[-2.385,1.555],[-2.415,1.555],[-2.412,2.471],[-2.298,2.588],[3.72,2.588],[3.84,2.471],[3.84,hqRear]]],
       rooms: [
         {"key":"ai","title":"Khu theo dõi AI"},
         {"key":"papers","title":"Khu rà soát giấy tờ"},
       ],
       fixtures: [
-        ["breakdownTable",0,-4.38,-1.21,1.62,-0.01],
-        ["reviewScreen",0,-5.29,-1.72,-5.16,0.50],
-        ["storyBeats",0,-5.22,-5.24,-5.10,-2.24],
-        ["artDirectionSide",1,6.80,-5.76,6.92,-0.17],
-        ["materialTable",1,4.01,-3.71,6.07,-3.14],["lookbookShelf",1,6.31,-2.69,6.64,-1.45],
-        ["standupTable",0,4.05,-1.13,6.13,-0.53],["sceneStrips",0,6.80,-0.03,6.89,1.39],
-        ["productionDesk",0,2.35,-5.36,4.00,-4.86],["printCabinet",1,4.30,-5.38,4.95,-4.35],
-        ["huddleTable",0,2.14,2.78,2.90,3.54],["rollingCabinet",1,-1.92,1.95,0.67,2.39],
-        ["breakdownCafe",1,4.79,3.39,6.59,3.83],["guestChairFront",1,3.71,2.62,4.35,3.26],
-        ["guestChairFront",1,4.49,2.62,5.13,3.26],["stool",1,5.45,2.68,5.80,3.03],
-        ["breakdownRug",1,3.42,2.49,6.68,3.85],
-        ["breakdownPlant",1,5.95,-5.54,6.36,-5.12],["breakdownPlant",1,6.35,2.62,6.76,3.05],
+        // 1. Tường media vát bên trái & 1 BÀN DÀI DUY NHẤT xếp dọc (dài 4.65m, có ghế ở 2 đầu bàn) — bỏ hẳn bàn đối diện thang máy!
+        ["storyBeats",0,-5.22,-5.20,-5.10,-2.20],
+        ["reviewScreen",0,-5.29,-1.70,-5.16,0.50],
+        ["breakdownTable",0,-4.10,-4.65,-3.00,0.00],
+        // 2. Khu Làm Việc Nhóm Riêng bên phải (bàn cao + ghế bar cao đồng bộ 1 màu)
+        ["productionDesk",0,0.85,-5.72,2.50,-5.22],
+        ["printCabinet",1,2.76,-5.72,3.41,-4.69],
+        ["materialTable",1,0.85,-4.18,2.91,-3.61],
+        ["standupTable",0,0.85,-2.72,2.93,-2.12],
+        ["lookbookShelf",1,3.26,-4.20,3.59,-2.96],
+        ["artDirectionSide",1,3.68,-5.75,3.80,-1.25],
+        ["breakdownPlant",1,-2.35,-5.70,-1.94,-5.28],
+        ["breakdownPlant",1,3.22,-1.68,3.63,-1.26],
+        // 3. Góc Nghỉ Ngơi (kệ tài liệu ngắn lại, 2 ghế nệm đối diện nhau + bàn trà nhỏ) & Quầy Cà Phê xoay dọc sát tường phải
+        ["rollingCabinet",1,-1.95,2.06,-0.60,2.48],
+        ["breakdownRug",1,0.45,1.32,2.75,2.46],
+        ["guestChairSide",1,0.58,1.56,1.22,2.20],
+        ["coffeeTable",1,1.36,1.62,1.84,2.14],
+        ["guestChairWest",1,1.98,1.56,2.62,2.20],
+        ["breakdownCafe",1,3.36,1.15,3.80,2.40],
+        ["sceneStrips",0,3.69,1.18,3.78,2.38],
       ],
-      reviewCurtains: [[[-5.01,1.04],[-2.49,1.04]], [[-2.25,2.58],[1.13,2.58]], [[1.39,3.98],[6.78,3.98]]],
+      balconyDoor: {x: 3.84, z0: -0.95, z1: 0.95, frameColor: 0xdad3c4},
+      outdoorTerrace: {x0: 3.86, x1: 7.06, z0: -6.00, z1: 4.18, hasPergola: true},
+      leftSlope: {x: -5.35, dxDy: hqLeftSlope},
       lift: hqLift,
     },
     {y: 7.2, height: 6.7,
@@ -69,8 +82,8 @@ export const APPROVED_FLOORS = {
         ["gardenBench",0,-1.94,-3.97,-0.35,-3.68],
         ["upperPlant",0,-2.08,-5.35,-1.59,-4.93],["upperPlant",0,0.30,-5.52,0.69,-5.10],
         ["upperPlant",0,-2.10,-4.83,-1.59,-4.40],["upperPlant",0,0.28,-4.90,0.70,-4.49],
-        ["readingShelf",0,-4.36,-5.79,-2.72,-5.53],["readingChair",0,-4.35,-5.11,-3.73,-4.47],
-        ["readingChair",0,-3.58,-5.11,-2.96,-4.47],["readingLamp",0,-2.68,-4.95,-2.43,-4.70],
+        ["readingShelf",0,-4.26,-5.79,-2.66,-5.53],["readingChair",0,-4.24,-5.11,-3.62,-4.47],
+        ["readingChair",0,-3.52,-5.11,-2.90,-4.47],["readingLamp",0,-2.68,-4.95,-2.43,-4.70],
         ["billiards",0,-3.60,-3.34,-1.36,-2.22],["cueRack",0,-4.39,-3.24,-4.29,-2.30],
         ["privateDesk",0,-3.37,-0.52,-0.99,0.37],["upperPlant",0,-0.89,0.22,-0.50,0.61],
         ["gameTv",0,2.15,-4.08,2.30,-2.80],["gameConsole",0,1.91,-4.04,2.26,-2.84],
@@ -82,6 +95,9 @@ export const APPROVED_FLOORS = {
         ["ceoBar",0,0.48,1.79,2.17,2.20],
       ],
       zoneLights: [[-3.10,-4.04],[1.48,-3.39],[1.36,1.85]],
+      balconyDoor: {x: 2.441, z0: -0.95, z1: 1.05, frameColor: 0xdad3c4},
+      outdoorTerrace: {x0: 2.46, x1: 3.86, z0: -6.00, z1: 1.45, hasPergola: false},
+      leftSlope: {x: -4.53, dxDy: hqLeftSlope},
       lift: hqLift,
     },
   ],

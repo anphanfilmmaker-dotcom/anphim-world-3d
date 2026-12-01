@@ -250,3 +250,39 @@ test('a merged circular glazing band survives in the measured far perimeter', ()
   assert.deepEqual(new Set(glass.filter((_, i) => i % 3 === 1)), new Set([1, 2]));
   shell.dispose();
 });
+
+test('HQ upper floors slant both the left wall and the rear wall left edge to match the tower', () => {
+  const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
+  const {buildings, grades} = read('./physical-topology.json');
+  const binding = buildings.find(b => b.id === 'bld:facility:hq');
+  const architecture = createArchitecture(read('./campus-palette.json'));
+  const raw = architecture.HQ();
+  for (const m of raw.children) {
+    if (m.isMesh && m.geometry?.attributes?.position) {
+      const p = m.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) if (p.getY(i) > 5.55) p.setY(i, 5.55 + (p.getY(i) - 5.55) * 0.86);
+      m.geometry.computeVertexNormals();
+    }
+  }
+  const {group: host} = architecture.fit(raw, binding.grade, grades);
+  host.userData.binding = binding;
+  const section = sectionOf(host), shell = buildShell(host, 1), wall = perimeter(shell);
+  for (const floorIdx of [1, 2]) {
+    const layout = section.floors[floorIdx].layout;
+    assert.ok(layout.leftSlope, `HQ floor ${floorIdx + 1} must define leftSlope`);
+    shell.showPerimeter(section, floorIdx, new T.Vector3(-0.35, 0, -1));
+    const verts = positions(wall);
+    let minBotX = Infinity, minTopX = Infinity, maxY = 0;
+    for (let i = 0; i < verts.length; i += 3) maxY = Math.max(maxY, verts[i + 1]);
+    for (let i = 0; i < verts.length; i += 3) {
+      const x = verts[i], y = verts[i + 1];
+      if (y < 0.05) minBotX = Math.min(minBotX, x);
+      if (y > maxY - 0.05) minTopX = Math.min(minTopX, x);
+      const expectedMin = layout.leftSlope.x + layout.leftSlope.dxDy * y;
+      assert.ok(x >= expectedMin - 0.02, `floor ${floorIdx + 1} vertex (${x.toFixed(3)}, ${y.toFixed(3)}) juts outside left slope ${expectedMin.toFixed(3)}`);
+    }
+    assert.ok(Math.abs(minBotX - layout.leftSlope.x) < 0.02, `floor ${floorIdx + 1} bottom-left aligns with outline`);
+    assert.ok(minTopX - minBotX > 0.7, `floor ${floorIdx + 1} top-left leans inward along the tower slope`);
+  }
+  shell.dispose();
+});
