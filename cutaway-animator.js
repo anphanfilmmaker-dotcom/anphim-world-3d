@@ -219,7 +219,8 @@ export class CutawayAnimator {
       const ground = buildFloor(holedFloor(plan.geometry, holes, section.approved?.[floor]?.bridges), view.type, !!plan.layout);
       ground.position.y = level + 0.07;   // above the shell's own slab, which can stand a few cm over the storey level
       house.add(ground);
-      house.userData.daylight = addWindowDaylight(ground, this.shell.windows, section, floor, this.sunLight);
+      house.userData.daylight = addWindowDaylight(ground, this.shell.windows, section, floor, this.sunLight,
+        {directOnly: view.type === 'hq' && floor === 0});
       const clearance = section.floors[floor].top - level;
       if (plan.layout || plan.rect) {
         const fit = plan.layout ? {hx:0,hz:0,turn:0,layout:plan.layout,nextLayout:section.floors[floor+1]?.layout} : fitRoom(plan.rect, section.gate);

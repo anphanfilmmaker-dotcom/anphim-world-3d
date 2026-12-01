@@ -57,7 +57,7 @@ export function windowSpansAtFloor(windows, y, top) {
 
 // The campus models can have solid shells behind their glazing. Project the real panes onto the floor
 // for the cutaway instead of changing the exterior geometry to make the glass physically transmissive.
-export function addWindowDaylight(ground, windows, section, floor, sun) {
+export function addWindowDaylight(ground, windows, section, floor, sun, {directOnly = false} = {}) {
   const {inner, outline} = section.plans[floor], {y, top} = section.floors[floor];
   if (!outline.length || !windows.length) return;
   const canvas = document.createElement('canvas');
@@ -70,6 +70,7 @@ export function addWindowDaylight(ground, windows, section, floor, sun) {
   ctx.filter = 'blur(2px)';
   const local = point => point.sub(section.pos).applyAxisAngle(UP, -section.rot);
   const solar = sun ? sun.target.position.clone().sub(sun.position).applyAxisAngle(UP,-section.rot) : new T.Vector3(-1,-1,-1);
+  if (directOnly && solar.y >= 0) return;
   const sunPlan = new T.Vector2(solar.x,solar.z).normalize();
   const draw = (x,z,first) => ctx[first ? 'moveTo' : 'lineTo']((x-inner.x0)*36,(z-inner.z0)*36);
   let count = 0;
@@ -90,10 +91,12 @@ export function addWindowDaylight(ground, windows, section, floor, sun) {
     const y0 = lo-y, y1 = hi-y;
     const limit = Math.min(top-y-0.06,3.6);
     if (Math.min(y1,limit)-Math.max(0.12,y0) < 0.23) continue;
-    const direct = Math.max(0, inward.dot(sunPlan));
-    const ray = inward.multiplyScalar(0.94 + 0.25*direct)
-      .addScaledVector(tangent, sunPlan.dot(tangent)*direct*0.50);
-    ctx.fillStyle = `rgba(255,245,222,${0.24+0.32*direct})`;
+    const direct = inward.dot(sunPlan);
+    if (directOnly && direct <= 0) continue;
+    const strength = Math.max(0,direct);
+    const ray = directOnly ? new T.Vector2(solar.x,solar.z).divideScalar(-solar.y)
+      : inward.multiplyScalar(0.94 + 0.25*strength).addScaledVector(tangent, sunPlan.dot(tangent)*strength*0.50);
+    ctx.fillStyle = `rgba(255,245,222,${0.24+0.32*strength})`;
     const cell = (a,h,first) => draw(center.x+tangent.x*a+ray.x*h, center.y+tangent.y*a+ray.y*h, first);
     for (let r=0; r<rows; r++) {
       const low = Math.max(0.16,T.MathUtils.lerp(y0,y1,r/rows)+0.035);

@@ -31,6 +31,8 @@ const {APPROVED_FLOORS, approvedFloorsFor} = await import('./approved-floor-plan
 const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
 const {floorFromRings, insideFloor} = await import('./floor-geometry.js');
 const {buildInterior} = await import('./interior-builder.js');
+const {CutawayAnimator} = await import('./cutaway-animator.js');
+const {addWindowDaylight} = await import('./interior-lighting.js');
 const {createArchitecture} = await import('./architecture.js');
 const {createClientDistricts} = await import('./client-districts.js');
 const {buildShell, sectionOf, planOf} = await import('./building-section.js');
@@ -336,42 +338,87 @@ notes.push(`roads: ${roads.length} access roads dry and outside the districts, $
 
 const hq = await createHQGardens(new T.Scene(), terrain, {paths}, L, {});
 const hqFloors = approvedFloorsFor('bld:facility:hq');
+const groundLift = hqFloors[0].lift;
 const overlaps = ([ax0,az0,ax1,az1], [bx0,bz0,bx1,bz1]) =>
   ax0 < bx1 && ax1 > bx0 && az0 < bz1 && az1 > bz0;
 for (const [i, layout] of hqFloors.entries()) {
   const label = `HQ floor ${i+1}`;
   const lift = layout.lift;
-  check(!layout.stair && lift?.core && lift.x === hqFloors[0].lift?.x && (lift.core[3] - lift.core[1]) <= 0.45,
-    `${label}: lift must use the aligned wall-flush core instead of stairs`);
+  check(!layout.stair && lift?.core && lift.x === groundLift.x &&
+    lift.core.every((coordinate, index) => coordinate === groundLift.core[index]),
+    `${label}: lift cores must occupy the same x/z footprint on all floors instead of stairs`);
   if (!lift?.core) continue;
   const [x0,z0,x1,z1] = lift.core, approach = [lift.x-0.84,z1,lift.x+0.84,z1+1.5];
   const fits = ([left,back,right,front]) =>
     [left,right].every(x => [back,front].every(z => insideFloor([x,z],layout.outline)));
   check(fits(lift.core) && fits(approach) &&
+    (!layout.deskWall || !overlaps(layout.deskWall,approach)) &&
     layout.fixtures.every(([, , ...fixture]) => !overlaps(fixture,lift.core) && !overlaps(fixture,approach)),
     `${label}: lift and landing must fit the floor and clear all fixtures`);
   const interior = buildInterior({type:'hq'}, {layout, nextLayout:hqFloors[i+1], hx:0, hz:0});
+  interior.updateMatrixWorld(true);
   const elevator = interior.getObjectByName('elevator-door');
   const core = elevator?.getObjectByName('elevator-core');
-  const anchoredWest = [z0,z1].every(z => !insideFloor([x0-0.025,z],layout.outline));
   const anchoredNorth = [x0,x1].every(x => !insideFloor([x,z0-0.025],layout.outline));
-  check(core && (anchoredWest || anchoredNorth) &&
+  check(core && anchoredNorth && Math.abs(lift.x) < 1 &&
     new T.Box3().setFromObject(core).getSize(new T.Vector3()).z >= 0.25,
-    `${label}: elevator must sit in a wall-flush solid core anchored to the perimeter`);
-  check(elevator && Math.abs(elevator.position.z-z1) < 1e-6 &&
+    `${label}: elevator must sit in a wall-flush solid core anchored to the rear-centre perimeter`);
+  check(elevator && Math.abs(elevator.position.x-groundLift.x) < 1e-6 && Math.abs(elevator.position.z-groundLift.core[3]) < 1e-6 &&
     elevator.children.some(mesh => mesh.material.emissiveIntensity > 1 && mesh.material.emissive.getHex()),
     `${label}: render a flush elevator door with an illuminated indicator`);
+  if (i === 0) {
+    const {briefGlass} = layout;
+    const route = [approach[0],approach[1],approach[2],5.30];
+    check(!interior.getObjectByName('hq-circulation-runner') && fits(route) &&
+      layout.fixtures.every(([, , ...fixture]) => !overlaps(fixture,route)),
+      'HQ ground floor: preserve a clear parquet path from the lift to the entrance with no runner');
+    const {x,opening:[start,end]} = briefGlass;
+    const door = interior.getObjectByName('brief-sliding-door');
+    check(Math.abs(end-start-1.35) < 1e-6 && door &&
+      new T.Box3().setFromObject(door).getSize(new T.Vector3()).z >= 1.349 &&
+      layout.fixtures.every(([, , ...fixture]) => !overlaps(fixture,[route[2],start,x+0.65,end])),
+      'HQ ground floor: keep access to the 1.35 m glass sliding door clear');
+    const fascia = interior.getObjectByName('reception-fascia');
+    const staff = interior.getObjectByName('receptionDesk-staff-chair');
+    const visitor = interior.getObjectByName('receptionDesk-visitor-chair');
+    check(fascia && staff && visitor && staff.position.z < fascia.parent.position.z &&
+      new T.Box3().setFromObject(fascia).getSize(new T.Vector3()).y >= 0.9,
+      'HQ ground floor: reception faces the entrance with a solid counter and seating behind and beside it');
+    const plants = layout.fixtures.filter(([kind]) => kind === 'plant');
+    check(plants.length >= 5 && plants.every(([, , ...bounds]) => fits(bounds) && !overlaps(bounds,route)),
+      'HQ ground floor: add greenery without obstructing the entrance or lift');
+    const sofaBack = layout.fixtures.find(([kind]) => kind === 'guestSofa')[3];
+    check(briefGlass.z - briefGlass.rear >= 4.6 && sofaBack - briefGlass.z >= 1.2,
+      'HQ ground floor: expand the brief room while leaving space by the sofa');
+    for (const [kind,count] of [['producerTable',6],['briefTable',10]]) {
+      const chairs = interior.children.filter(o => o.name === kind+'-chair');
+      const fitsChair = chair => fits([chair.position.x-0.245,chair.position.z-0.245,chair.position.x+0.245,chair.position.z+0.245]);
+      check(chairs.length === count && chairs.every(fitsChair), `HQ ground floor: ${kind} must have ${count} seats inside the room`);
+    }
+    const briefChair = interior.children.filter(o => o.name === 'briefTable-chair').at(7);
+    const pick = briefChair && CutawayAnimator.prototype.pick.call({staged:true, currentInterior:interior},
+      new T.Raycaster(new T.Vector3(briefChair.position.x,briefChair.position.y+0.46,briefGlass.z+0.4),new T.Vector3(0,0,-1)));
+    check(pick?.section === 'room' && pick.id === 'handover',
+      'HQ ground floor: picking a chair through the brief-room glass must focus the handover room');
+    const cafe = interior.getObjectByName('cafeCounter');
+    const top = cafe && new T.Box3().setFromObject(cafe.children[1]).getSize(new T.Vector3());
+    check(top && Math.abs(top.x-0.65) < 0.001 && Math.abs(top.z-2.20) < 0.001,
+      'HQ ground floor: model the 2.20 m by 0.65 m café counter');
+  }
   const owner = layout.fixtures.find(([kind]) => kind === 'ownerDesk');
   if (owner) {
     const [, , left,back,right,front] = owner;
     const desk = interior.children.find(o => Math.abs(o.position.x-(left+right)/2) < 1e-6 &&
       Math.abs(o.position.z-(back+front)/2) < 1e-6);
-    const [wallLeft,,wallRight,wallFront] = layout.deskWall ?? [];
+    const [wallLeft,wallBack,wallRight,wallFront] = layout.deskWall ?? [];
     check(desk && Math.cos(desk.rotation.y) < -0.99 && wallLeft < left && wallRight > right &&
-      back-wallFront > 1.25 && left-x1 >= 2.5 &&
-      Math.hypot(desk.position.x-lift.x,desk.position.z-z1) >= 4.5 &&
+      back-wallFront > 1.25 &&
       desk.children.some(o => o.isPointLight && o.userData.nightIntensity > 0),
       `${label}: executive desk must face the front with a solid backing wall and blue room lighting`);
+    const sightX = desk && T.MathUtils.lerp(lift.x, desk.position.x, (wallFront-z1)/(desk.position.z-z1));
+    check(desk && wallBack > approach[3] && sightX > wallLeft && sightX < wallRight &&
+      Math.hypot(desk.position.x-lift.x,desk.position.z-z1) >= 4.5,
+      `${label}: the backing wall must separate the executive desk from the lift landing`);
   }
   if (i === 0) continue;
   const floor = new T.Mesh(floorFromRings(layout.outline));
@@ -384,6 +431,38 @@ for (const [i, layout] of hqFloors.entries()) {
   floor.material.dispose();
 }
 notes.push('HQ interiors: stacked perimeter core, clear landings, separate executive desk, and repaired parquet');
+
+{
+  const outline = [[[-2,-2],[2,-2],[2,2],[-2,2]]], geometry = floorFromRings(outline);
+  const ground = new T.Mesh(geometry,new T.MeshStandardMaterial());
+  const section = {pos:new T.Vector3(),rot:0,floors:[{y:0,top:3}],
+    plans:[{outline,inner:{x0:-2,x1:2,z0:-2,z1:2}}]};
+  const windows = [-2.1,2.1].map(z => {
+    const mesh = new T.Mesh(new T.BoxGeometry(2,1,0.04));
+    mesh.position.set(0,0.9,z);
+    mesh.updateMatrixWorld(true);
+    return {mesh,alongX:true,rows:1,cols:1};
+  });
+  const sun = new T.DirectionalLight();
+  sun.position.set(-3,10,5);
+  const paths = [];
+  globalThis.document = {createElement: () => ({getContext: () => ({
+    fillRect() {}, beginPath() {}, closePath() {}, fill() {}, moveTo(x,y) { paths.push([[x,y]]); },
+    lineTo(x,y) { paths.at(-1).push([x,y]); }
+  })})};
+  try {
+    addWindowDaylight(ground,windows,section,0,sun,{directOnly:true});
+  } finally {
+    delete globalThis.document;
+  }
+  const [[from,,,to] = []] = paths;
+  check(paths.length === 1 && from && to && from[1] > 120 &&
+    Math.abs((to[0]-from[0])/(to[1]-from[1]) + 3/5) < 1e-6,
+    'HQ ground floor daylight: only the sun-facing pane projects, aligned with the exterior sun');
+  ground.material.emissiveMap?.dispose();
+  ground.material.dispose();
+  geometry.dispose();
+}
 
 // The measured Google floor steps in at the bridge; the exterior recess starts behind that join.
 const googleMeasuredFloor = floorFromRings([[

@@ -1148,6 +1148,9 @@ export function createArchitecture(P) {
     for (const x of [1.3, 2.8, 4.1]) box(g, 0.025, 3.7, 0.025, x, 13.25, 4.82, M.stone);
     box(g, 3.8, 0.025, 0.025, 2.3, 15.3, 4.82, M.stone);
 
+    // Solid rear lift bay continues the podium up to the executive storey.
+    box(g, 5.08, 13.45, 2.55, -1.03, 5.55, -8.83, M.cream);
+
     const socket = new T.Object3D();
     socket.name = 'entry-socket';
     socket.position.set(-0.65, 0, 12.3);
