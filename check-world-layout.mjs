@@ -445,26 +445,27 @@ for (const [i, layout] of hqFloors.entries()) {
     `${label}: all furniture footprints fit in the original floor outline without a painted strip`);
   if (i === 1) {
     const table = interior.getObjectByName('breakdownTable'), modules = table?.children ?? [];
-    check(modules.length === 3 && modules.every(m => {
+    check(named('breakdownTable').length === 1 && modules.length === 3 && modules.every(m => {
       const [a,b,c,d] = bounds(m);
-      return m.name === 'breakdown-module' && near(c-a,2) && near(d-b,1.2);
-    }), `${label}: Breakdown table is three 2.0 × 1.2 m modules`);
+      return m.name === 'breakdown-module' && near(c-a,1.1) && near(d-b,1.55);
+    }), `${label}: one long vertical 3-module Breakdown table sits cleanly on the left`);
     const sides = named('breakdown-side-chair'), ends = named('breakdown-head-chair');
-    check(sides.length === 18 && ends.length === 2 &&
-      sides.filter(chair => chair.position.z < table?.position.z).length === 9 &&
-      ends[0]?.position.x < table?.position.x && ends[1]?.position.x > table?.position.x &&
-      [...sides,...ends].every(chair => fits(bounds(chair)) && !overlaps(bounds(chair),approach)),
-      `${label}: nine chairs on each side and two head chairs fit clear of the lift`);
-    check([['reviewScreen',1],['review-curtain',3],['production-seat',2],['huddle-seat',4],
-      ['materialTable',1],['standupTable',1],['printCabinet',1],['rollingCabinet',1],['breakdownCafe',1],
-      ['guestChairFront',2],['breakdownRug',1],['breakdownPlant',2]].every(([name,count]) => named(name).length === count) &&
-      [['storyBeats',3],['artDirectionSide',5.59]].every(([name,width]) => {
+    const matSeats = named('materialTable-seat'), standSeats = named('standupTable-seat');
+    check(sides.length === 12 && ends.length === 2 && matSeats.length === 4 && standSeats.length === 4 &&
+      sides.filter(chair => chair.position.x < table?.position.x).length === 6 &&
+      ends[0]?.position.z < table?.position.z && ends[1]?.position.z > table?.position.z &&
+      [...sides,...ends,...matSeats,...standSeats].every(chair => fits(bounds(chair)) && !overlaps(bounds(chair),approach)),
+      `${label}: single long left table (6/side + 2 head chairs) and right-hand bar-stool group tables clear of lift`);
+    check([['reviewScreen',1],['review-curtain',0],['production-seat',2],
+      ['materialTable',1],['standupTable',1],['huddleTable',0],['printCabinet',1],['rollingCabinet',1],['breakdownCafe',1],
+      ['guestChairSide',1],['guestChairWest',1],['coffeeTable',1],['breakdownRug',1],['breakdownPlant',2]].every(([name,count]) => named(name).length === count) &&
+      [['storyBeats',3],['artDirectionSide',4.5]].every(([name,width]) => {
         const board = named(name)[0];
         return board && near(new T.Box3().setFromObject(board).getSize(new T.Vector3()).z,width)
           && new Set(board.children.slice(1).map(card => card.material.color.getHex())).size >= 5;
-      }), `${label}: review, art direction, production and refreshment stations are furnished`);
-    check(new Set(sides.map(chair => chair.children.at(-1).material.color.getHex())).size >= 5,
-      `${label}: use varied chair upholstery, not one uniform color`);
+      }) && interior.getObjectByName('balcony-sliding-door'), `${label}: long left table, high-stool right group zone, facing armchairs + coffee table, vertical right-wall café counter, and balcony door furnished`);
+    check(new Set([...sides,...ends,...matSeats,...standSeats,...named('production-seat')].map(chair => chair.children.at(-1).material.color.getHex())).size === 1,
+      `${label}: use one cohesive studio chair upholstery color`);
     const workstation = named('productionDesk')[0], screens = workstation?.children.filter(o => o.name === 'production-screen');
     const agent = interior.children.find(o => o.userData.focus?.id === 'fixture-agent' && o.userData.arms);
     const rollingFile = named('rollingCabinet')[0]?.getObjectByName('project-document');
@@ -525,13 +526,10 @@ notes.push('HQ interiors: stacked core, clear landings, continuous parquet, furn
   const exterior = createArchitecture(json('./campus-palette.json'));
   const host = exterior.HQ();
   const meshes = host.children.filter(c => c.isMesh);
-  const rear = meshes.filter(c => c.userData.toggleKey === 'rear');
-  const lantern = meshes.filter(c => c.userData.toggleKey === 'lantern');
-  check(meshes[218]?.position.z === -8.83 && rear.length > 0 && meshes.slice(219).every(c =>
-    c.userData.toggleKey === 'rear' && new T.Box3().setFromObject(c).max.z < -2.9) && lantern.length > 0 &&
-    lantern.every(c => c.position.y >= 7 && c.position.x >= 4 && c.position.z <= 4),
-    'HQ exterior: retain all 219 original Studio slots and append only tagged rear geometry');
-  lantern.forEach(c => c.removeFromParent());
+  const towerMesh = meshes.find(c => c.userData.glazedShell);
+  const towerBox = towerMesh ? new T.Box3().setFromObject(towerMesh) : null;
+  check(towerBox && Math.abs(towerBox.min.z + 10.10) < 0.05,
+    'HQ exterior: main slanted tower extends seamlessly back to the podium rear edge (z = -10.10)');
   host.traverse(o => {
     if (!o.isMesh) return;
     // The campus compresses vertices above the podium before fitting the building to its lot.
@@ -555,7 +553,7 @@ notes.push('HQ interiors: stacked core, clear landings, continuous parquet, furn
     check(spans.some(({left,right}) => Math.abs(left.z-right.z) < 0.025 && left.z > 0.8),
       `HQ exterior level ${y}: original front glazing is still present with the lantern disabled`);
     if (i > 0) {
-      const [left,right] = i === 1 ? [-5.35,6.98] : [-4.53,2.441];
+      const [left,right] = i === 1 ? [-5.35,3.84] : [-4.53,2.441];
       const nearRear = spans.filter(p => Math.abs(p.left.z+6.04) < 0.15 &&
         Math.abs(p.right.z+6.04) < 0.15 && p.lo > y && p.hi <= y+height);
       check(nearRear.some(p => Math.max(p.left.x,p.right.x) < -1.78) &&
@@ -602,21 +600,36 @@ notes.push('HQ interiors: stacked core, clear landings, continuous parquet, furn
   geometry.dispose();
 }
 
-// The measured Google floor steps in at the bridge; the exterior recess starts behind that join.
-const googleMeasuredFloor = floorFromRings([[
-  [0,-5], [1.9,-5], [1.9,-2.85], [1.5,-2.45], [1.5,1.55], [1.9,1.55],
-  [1.9,-2.65], [2.3,-3.05], [4,-3.05], [4,2], [0,2]
-]]);
-for (const [i, {bridges}] of FLOOR_PLANS['bld:facility:google'].slice(0, 2).entries()) {
-  const floor = new T.Mesh(holedFloor(googleMeasuredFloor, [], bridges));
-  const covered = ([x,z]) => new T.Raycaster(new T.Vector3(x,1,z),new T.Vector3(0,-1,0)).intersectObject(floor).length > 0;
-  check([[1.9,-2.8], [2,-2.84], [2.1,-2.88], [2.21,-2.98]].every(covered) && !covered([2,-3.02]),
-    `Google Cloud floor ${i + 1}: bridge must close the rear parquet wedge without filling the exterior recess`);
+const architecture = createArchitecture(json('./campus-palette.json'));
+const google = L.buildings.find(b => b.id === 'bld:facility:google');
+const googleModel = architecture.smallCampusBuilding(google.legacyId);
+const googlePlot = architecture.smallBuildingPlot(google.legacyId);
+const googleCenter = new T.Box3().setFromObject(googleModel).getCenter(new T.Vector3());
+const {group: googleHost, scale: googleScale, bbox: googleBounds} =
+  architecture.fit(googleModel, google.grade, {[google.grade]: googlePlot.size});
+for (const child of googleHost.children) {
+  child.position.x += googleCenter.x;
+  child.position.z += (googlePlot.front - googleBounds[2] / 2) / googleScale;
+}
+const [googleX,,googleZ] = google.position;
+googleHost.position.set(googleX, terrain.height(googleX, googleZ), googleZ);
+googleHost.rotation.y = Math.PI;
+const googleSection = approveSection(sectionOf(googleHost), google.id);
+for (const [i, approved] of googleSection.approved.slice(0, 2).entries()) {
+  const plan = planOf(googleSection, i);
+  check(plan, `Google Cloud floor ${i + 1}: must have an interior plan`);
+  if (!plan) continue;
+  const floor = new T.Mesh(holedFloor(plan.geometry, floorHoles(approved, i > 0), approved.bridges));
+  const hits = ([x,z]) => new T.Raycaster(new T.Vector3(x,1,z),new T.Vector3(0,-1,0)).intersectObject(floor).length;
+  const seam = [[1.53,-2.78], [2,-2.84], [2.1,-2.88], [2.21,-2.98], [2.32,-2.99], [4.64,-2.95]];
+  const recess = [[2,-3.02], [2.30,-3.035], [3.5,-3.06]];
+  check(seam.every(p => hits(p) === 1 && insideFloor(p, plan.outline)) &&
+    recess.every(p => hits(p) === 0 && !insideFloor(p, plan.outline)),
+    `Google Cloud floor ${i + 1}: the rear join must be a single floor surface with a matching perimeter and open recess`);
   floor.geometry.dispose();
   floor.material.dispose();
 }
-googleMeasuredFloor.dispose();
-notes.push('Google Cloud interiors: rear bridge seam covered on both lower floors');
+notes.push('Google Cloud interiors: continuous rear join and matching perimeter on both lower floors');
 
 // All campus multi-storey interiors: ground floors sit flush with plinth (<= 0.5 m), stacked flush lifts replace stairs, no interior seam holes on Documents
 for (const [id, floors] of Object.entries(APPROVED_FLOORS)) {
@@ -642,7 +655,6 @@ for (const [id, floors] of Object.entries(FLOOR_PLANS)) {
 notes.push('all building interiors: ground floors flush with plinth (<= 0.5 m), stacked flush lifts across all multi-storey buildings, continuous slabs');
 
 const telegram = L.buildings.find(b => b.id === 'bld:facility:telegram');
-const architecture = createArchitecture(json('./campus-palette.json'));
 const telegramHost = architecture.fit(architecture.telegramTower(), telegram.grade, L.grades).group;
 const telegramSection = approveSection(sectionOf(telegramHost), telegram.id);
 const telegramUpper = planOf(telegramSection, 1);

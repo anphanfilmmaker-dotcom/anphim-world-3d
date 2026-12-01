@@ -378,19 +378,20 @@ async function main() {
       const geo = o.geometry.clone().applyMatrix4(o.matrix);
       const n = geo.index ? geo.toNonIndexed() : geo;
       if (n !== geo) geo.dispose();
-      if (!buckets.has(o.material)) buckets.set(o.material, {geos:[], panes:[], count:0});
+      if (!buckets.has(o.material)) buckets.set(o.material, {geos:[], panes:[], rims:[], count:0});
       const bucket = buckets.get(o.material), count = n.attributes.position.count;
       if (o.userData.windowPane) {
         const {alongX, rows, cols} = o.userData.windowPane;
         const axis = new T.Vector3(alongX ? 1 : 0,0,alongX ? 0 : 1).transformDirection(o.matrix);
         bucket.panes.push({start:bucket.count,count,axis:axis.toArray(),rows,cols});
       }
-      if (o.userData.glazedShell) bucket.panes.push({start:bucket.count,count,shell:true});
+      if (o.userData.glazedShell) bucket.panes.push({start:bucket.count,count,shell:true,skipRear:!!o.userData.skipRearShell});
+      if (o.userData.slabRim != null) bucket.rims.push({start:bucket.count,count,floor:o.userData.slabRim});
       bucket.geos.push(n);
       bucket.count += count;
       group.remove(o);
     }
-    for (const [mat, {geos,panes}] of buckets) {
+    for (const [mat, {geos,panes,rims}] of buckets) {
       const g = mergeGeometries(geos, false);
       // P4: Dispose all intermediate non-indexed geometries after merge
       for (const geom of geos) {
@@ -401,6 +402,7 @@ async function main() {
       if (shaded) paintFaceGradient(g, bounds.min.y, boundsH);
       const m = new T.Mesh(g, shaded || mat);
       if (panes.length) m.userData.windowPanes = panes;
+      if (rims.length) m.userData.slabRims = rims;
       m.castShadow = m.receiveShadow = true;
       group.add(m);
     }
