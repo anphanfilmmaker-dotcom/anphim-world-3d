@@ -109,7 +109,9 @@ function drawBriefGlass({x,z,rear,right,opening:[start,end]}, {g,box,mat}) {
   partition.add(front);
   const pane = (wall,a,b,track=0) => {
     const span = b-a, mid = (a+b)/2;
-    box(wall,span-rail, height-2*rail,0.012,glass,mid,height/2,track).castShadow = false;
+    const glazing = box(wall,span-rail,height-2*rail,0.012,glass,mid,height/2,track);
+    glazing.castShadow = false;
+    glazing.raycast = () => {};
     for (const edge of [a+rail/2,b-rail/2]) box(wall,rail,height,rail,frame,edge,height/2,track);
     for (const y of [rail/2,height-rail/2]) box(wall,span,rail,rail,frame,mid,y,track);
   };

@@ -31,6 +31,7 @@ const {APPROVED_FLOORS, approvedFloorsFor} = await import('./approved-floor-plan
 const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
 const {floorFromRings, insideFloor} = await import('./floor-geometry.js');
 const {buildInterior} = await import('./interior-builder.js');
+const {CutawayAnimator} = await import('./cutaway-animator.js');
 const {createArchitecture} = await import('./architecture.js');
 const {createClientDistricts} = await import('./client-districts.js');
 const {buildShell, sectionOf, planOf} = await import('./building-section.js');
@@ -381,6 +382,11 @@ for (const [i, layout] of hqFloors.entries()) {
       const fitsChair = chair => fits([chair.position.x-0.245,chair.position.z-0.245,chair.position.x+0.245,chair.position.z+0.245]);
       check(chairs.length === count && chairs.every(fitsChair), `HQ ground floor: ${kind} must have ${count} seats inside the room`);
     }
+    const briefChair = interior.children.filter(o => o.name === 'briefTable-chair').at(7);
+    const pick = briefChair && CutawayAnimator.prototype.pick.call({staged:true, currentInterior:interior},
+      new T.Raycaster(new T.Vector3(briefChair.position.x,briefChair.position.y+0.46,briefGlass.z+0.4),new T.Vector3(0,0,-1)));
+    check(pick?.section === 'room' && pick.id === 'handover',
+      'HQ ground floor: picking a chair through the brief-room glass must focus the handover room');
     const cafe = interior.getObjectByName('cafeCounter');
     const top = cafe && new T.Box3().setFromObject(cafe.children[1]).getSize(new T.Vector3());
     check(top && Math.abs(top.x-0.65) < 0.001 && Math.abs(top.z-2.20) < 0.001,
