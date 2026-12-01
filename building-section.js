@@ -508,7 +508,8 @@ export function buildShell(host, layer, open = true) {
     copy.matrix.copy(m.matrixWorld);
     // Glass lets the sun through onto the floor inside
     const clear = [source].flat().every(s => s.transparent && s.opacity < 0.8);
-    copy.castShadow = m.castShadow && !clear; copy.receiveShadow = true;
+    copy.castShadow = m.castShadow && !clear;
+    copy.receiveShadow = !open || [source].flat().some(s => s.userData.cutawayReceiveShadow !== false);
     copy.layers.set(layer);
     copy.userData.clip = clip;
     copy.userData.interior = true;

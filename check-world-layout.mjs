@@ -717,6 +717,37 @@ for (const [id, floor] of [['proj_11', 2], ['proj_14', 2], ['proj_18', 3]]) {
 }
 notes.push('project terraces: stable exposed roof tops below the upper tier');
 
+for (const [legacyId, floor, terraceX, parapetX] of [['proj_24', 2, -2.0, -3.30], ['proj_25', 1, -2.3, -2.85]]) {
+  const {size} = architecture.smallBuildingPlot(legacyId);
+  const host = architecture.fit(architecture.smallCampusBuilding(legacyId), 'B', {B: size}).group;
+  const id = `bld:project:${legacyId}`;
+  host.userData.binding = {id};
+  const level = sectionOf(host).floors[floor].y;
+  const shell = buildShell(host, 1);
+  shell.group.updateMatrixWorld(true);
+  shell.planes.stub.constant = level;
+  const ray = new T.Raycaster();
+  ray.layers.set(1);
+  const facesAt = (x, z) => {
+    ray.set(new T.Vector3(x, level + 0.01, z), new T.Vector3(0, -1, 0));
+    return ray.intersectObject(shell.group).filter(hit => shell.planes.stub.distanceToPoint(hit.point) >= 0);
+  };
+  const paving = facesAt(terraceX, 0.12);
+  const [parapet] = facesAt(parapetX, 0.12);
+  check(paving[0]?.object.material.color.equals(architecture.M.walk.color) &&
+    paving[0].face.normal.y > 0 && !paving[0].object.receiveShadow && paving[0].object.castShadow &&
+    paving[1]?.point.y > paving[2]?.point.y + 0.005 && parapet && !parapet.object.receiveShadow,
+    `${id} floor ${floor + 1}: the exposed podium roof must avoid coplanar surfaces and self-shadowing`);
+  if (legacyId === 'proj_24') {
+    const [foliage, stone] = facesAt(-1.9, -2.50);
+    check(foliage?.object.material.color.equals(architecture.M.moss.color) && foliage.face.normal.y < 0 &&
+      stone?.object.material.color.equals(architecture.M.stone.color) && foliage.point.y > stone.point.y + 0.01,
+      `${id} floor ${floor + 1}: the cut planter must expose foliage without overlapping the stone base`);
+  }
+  shell.dispose();
+}
+notes.push('authored project terraces: exposed podium surfaces and recessed planters');
+
 const arrivalSurfaces = hq.getObjectByName('hq-smooth-road-and-curbs').children;
 const stairLawns = hq.getObjectByName('hq-stair-lawns').children;
 const circulationSamples = paths.flatMap(p => p.curve.getSpacedPoints(Math.ceil(p.curve.getLength() / .2))
