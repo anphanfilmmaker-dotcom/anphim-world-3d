@@ -177,12 +177,14 @@ export function buildAuthoredStorey(layout, next, view, kit) {
   const oak = mat(0xc7a07e), walnut = mat(0x926b52), cream = mat(0xffeed7);
   const metal = mat(0x3e4645), stone = mat(0xc8c2b6), lining = mat(0xcfb08c);
   const fabric = mat(accents[palette] || accents.project), linen = mat(0xe3c9a7);
+  const breakdownColors = [0xc56350,0x378b87,0xd6a349,0x717eaa,0x8e647d,0x79966b];
+  const breakdownSwatches = breakdownColors.map(color => mat(color));
   const rugFinish = mat(0xc6b89d), studioRug = mat(view.type === 'marketing' ? 0xb77d66 : 0xcdb19f);
   for (const [[ax,az],[bx,bz]] of layout.reviewCurtains ?? []) {
     const rail = group((ax+bx)/2,(az+bz)/2-0.08);
     rail.name = 'review-curtain';
     const span = bx-ax;
-    const curtain = mat(0xaf9786);
+    const curtain = mat(0x527b80);
     box(rail,span,0.026,0.042,metal,0,layout.height-0.34,0);
     for (const side of [-1,1]) for (let i=0;i<7;i++) {
       rounded(rail,0.042,layout.height-0.64,0.066,0.013,curtain,
@@ -207,17 +209,17 @@ export function buildAuthoredStorey(layout, next, view, kit) {
   const legs = (o,w,d,h,finish) => {
     for (const x of [-1,1]) for (const z of [-1,1]) cyl(o,0.027,h,finish,x*(w/2-0.1),h/2,z*(d/2-0.08),8);
   };
-  const seat = (x,z,turn = 0,focus) => {
+  const seat = (x,z,turn = 0,focus,upholstery = fabric) => {
     const o = group(x,z,turn,focus);
     legs(o,0.46,0.45,0.42,metal);
-    rounded(o,0.46,0.10,0.45,0.08,fabric,0,0.45,0);
+    rounded(o,0.46,0.10,0.45,0.08,upholstery,0,0.45,0);
     for (const side of [-1,1]) cyl(o,0.018,0.32,metal,side*0.17,0.61,0.18,8);
-    rounded(o,0.44,0.23,0.10,0.04,fabric,0,0.73,0.195);
+    rounded(o,0.44,0.23,0.10,0.04,upholstery,0,0.73,0.195);
     occupied.push([x-0.245,z-0.245,x+0.245,z+0.245]);
     return o;
   };
-  const plant = o => {
-    cyl(o,0.18,0.29,mat(0xb97658),0,0.145,0,12);
+  const plant = (o,pot = mat(0xb97658)) => {
+    cyl(o,0.18,0.29,pot,0,0.145,0,12);
     cyl(o,0.155,0.03,walnut,0,0.295,0,12);
     for (let i=0; i<6; i++) {
       const a = i*Math.PI/3, leaf = rounded(o,0.11,0.07,0.29,0.038,
@@ -263,7 +265,8 @@ export function buildAuthoredStorey(layout, next, view, kit) {
     const papers = (count,width,height,spacing) => {
       for (let i=0;i<count;i++) {
         const px = ((i+0.5)/count-0.5)*width;
-        box(o,Math.min(width/count-0.035,0.26),0.018,0.15,i%2 ? cream : stone,px,height,spacing*((i%3)-1));
+        box(o,Math.min(width/count-0.035,0.26),0.018,0.15,breakdownSwatches[i%breakdownSwatches.length],
+          px,height,spacing*((i%3)-1));
       }
     };
     switch (kind) {
@@ -277,25 +280,37 @@ export function buildAuthoredStorey(layout, next, view, kit) {
           rounded(module,w/3,0.078,d,0.06,oak,0,0.75,0);
           box(module,0.25,0.02,0.15,metal,0,0.798,0);
           box(module,0.18,0.006,0.012,stone,0,0.81,0);
+          for (const side of [-1,1])
+            box(module,0.18,0.018,0.13,breakdownSwatches[m+2+(side+1)/2],side*0.61,0.797,side*0.24);
         }
         for (const side of [-1,1]) {
           for (let i=0;i<9;i++)
-            seat(x+((i+0.5)/9-0.5)*w,z+side*(d/2+0.30),side>0 ? 0 : Math.PI,focus).name = 'breakdown-side-chair';
-          seat(x+side*(w/2+0.32),z,side*Math.PI/2,focus).name = 'breakdown-head-chair';
+            seat(x+((i+0.5)/9-0.5)*w,z+side*(d/2+0.30),side>0 ? 0 : Math.PI,focus,
+              breakdownSwatches[(Math.floor(i/3)+((side+1)/2)*3)%breakdownSwatches.length]).name = 'breakdown-side-chair';
+          seat(x+side*(w/2+0.32),z,side*Math.PI/2,focus,breakdownSwatches[2]).name = 'breakdown-head-chair';
         }
         return true;
       case 'reviewScreen':
-      case 'cinemaTv':
-        screen(w,kind === 'reviewScreen' ? 1.21 : 0.65,d,0,1.45,0);
-        if (kind === 'cinemaTv') rounded(o,w*0.62,0.055,0.055,0.02,metal,0,1.06,0);
+      case 'gameTv':
+        screen(w,kind === 'reviewScreen' ? 1.21 : 0.68,d,0,1.36,0);
+        return true;
+      case 'gameConsole':
+        rounded(o,w,0.32,d,0.04,walnut,0,0.25,0);
+        rounded(o,0.30,0.065,d*0.65,0.024,metal,-w*0.23,0.45,0);
+        box(o,0.10,0.012,0.014,M.screenOn,-w*0.23,0.45,d*0.33);
+        for (const offset of [0.10,0.29]) {
+          rounded(o,0.13,0.033,0.10,0.014,metal,w*offset,0.43,0.01);
+          cyl(o,0.013,0.012,M.ok,w*offset+0.033,0.45,0.01,8);
+        }
         return true;
       case 'storyBeats':
-      case 'artDirection':
+      case 'artDirectionSide':
       case 'briefMoodboard':
       case 'sceneStrips': {
         const story = kind === 'storyBeats', strips = kind === 'sceneStrips';
         box(o,w,story ? 0.88 : 1.0,d,story ? metal : walnut,0,1.61,0);
-        const colors = [0xc89568,0x688b80,0xdac5a4,0x879fab,0x986762,0xd4b16e];
+        const colors = kind === 'briefMoodboard' ? [0xc89568,0x688b80,0xdac5a4,0x879fab,0x986762,0xd4b16e]
+          : breakdownColors;
         const columns = strips ? 4 : story ? 8 : 12;
         for (let i=0;i<columns;i++) {
           const pitch = w/columns, cx = (i-(columns-1)/2)*pitch;
@@ -353,7 +368,7 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         cyl(o,w/2,0.075,oak,0,0.74,0,28);
         for (let i=0;i<4;i++) {
           const turn = i*Math.PI/2, r = w/2+0.26;
-          seat(x+r*Math.sin(turn),z+r*Math.cos(turn),turn,focus).name = 'huddle-seat';
+          seat(x+r*Math.sin(turn),z+r*Math.cos(turn),turn,focus,breakdownSwatches[i]).name = 'huddle-seat';
         }
         return true;
       case 'breakdownCafe':
@@ -369,7 +384,7 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         box(o,0.13,0.028,0.023,metal,w*0.30,0.66,d/2+0.025);
         for (const end of [-1,0,1]) cyl(o,0.039,0.16,M.screenOn,end*0.12,1.04,0,12);
         if (bar) for (const i of [-1,0,1]) {
-          const stool = group(x+i*0.46,z+d/2+0.30,0,focus);
+          const stool = group(x+i*0.46,z-d/2-0.34,0,focus);
           stool.name = 'bar-stool';
           cyl(stool,0.14,0.045,metal,0,0.040,0,16);
           cyl(stool,0.035,0.61,metal,0,0.33,0,12);
@@ -381,25 +396,33 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         legs(o,w,d,0.40,metal);
         rounded(o,w,0.068,d,0.04,oak,0,0.43,0);
         return true;
-      case 'billiards': {
-        const felt = mat(0x35645d);
-        legs(o,w,d,0.68,walnut);
-        rounded(o,w,0.21,d,0.09,walnut,0,0.735,0);
-        rounded(o,w-0.14,0.024,d-0.15,0.046,felt,0,0.85,0);
-        for (const px of [-1,0,1]) for (const pz of [-1,1])
-          cyl(o,0.056,0.018,metal,px*(w/2-0.087),0.861,pz*(d/2-0.086),12);
-        for (let i=0;i<10;i++) {
-          const ball = new T.Mesh(new T.SphereGeometry(0.025,8,6), [cream,M.block,oak,M.ok][i%4]);
-          ball.position.set((i%4-1.5)*0.058+0.36,0.884,(Math.floor(i/4)-1)*0.058);
-          o.add(ball);
+      case 'foosball': {
+        const pitch = mat(0x396758), teams = [mat(0xc56350),mat(0x5a8cb1)];
+        legs(o,w,d,0.70,metal);
+        rounded(o,w,0.12,d,0.06,walnut,0,0.74,0);
+        box(o,w-0.10,0.016,d-0.10,pitch,0,0.805,0);
+        box(o,0.013,0.003,d-0.12,cream,0,0.815,0);
+        for (const side of [-1,1]) {
+          box(o,w,0.15,0.05,walnut,0,0.87,side*(d/2-0.026));
+          for (const flank of [-1,1])
+            box(o,0.05,0.15,d*0.31,walnut,side*(w/2-0.026),0.87,flank*d*0.34);
         }
+        for (let i=0;i<8;i++) {
+          const px = (i-3.5)*w/8, side = i%2 ? -1 : 1;
+          box(o,0.016,0.016,d+0.11,stone,px,0.88,side*0.045);
+          rounded(o,0.035,0.035,0.082,0.014,metal,px,0.88,side*(d/2+0.065));
+          const players = [1,2,3,5,5,3,2,1][i];
+          for (let j=0;j<players;j++) {
+            const pz = (j-(players-1)/2)*0.108;
+            box(o,0.035,0.082,0.039,teams[i%2],px,0.872,pz);
+            cyl(o,0.023,0.037,teams[i%2],px,0.929,pz,8);
+          }
+        }
+        const ball = new T.Mesh(new T.SphereGeometry(0.017,8,6),cream);
+        ball.position.set(0.07,0.83,0.14);
+        o.add(ball);
         return true;
       }
-      case 'cueRack':
-        box(o,w,0.67,d,walnut,0,1.50,0);
-        for (let i=0;i<5;i++) cyl(o,0.013,0.86,oak,(i-2)*0.17,1.42,d/2,8).rotation.z = (i-2)*0.035;
-        for (const i of [-1,0,1]) box(o,0.064,0.055,0.025,cream,i*0.10,1.94,d/2);
-        return true;
       case 'privateDesk':
         privateDesk(o,w,d,items,focus);
         return true;
@@ -512,8 +535,11 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         box(o,w,1.05,d,metal,0,1.70,0);
         box(o,w-0.09,0.96,0.008,M.screenOff,0,1.70,d/2+0.004);
         return true;
+      case 'breakdownRug':
+        rounded(o,w,0.022,d,0.14,breakdownSwatches[1],0,0.013,0).castShadow = false;
+        rounded(o,w-0.13,0.013,d-0.13,0.09,breakdownSwatches[5],0,0.027,0).castShadow = false;
+        return true;
       case 'guestRug':
-      case 'cinemaRug':
         rounded(o,w,0.022,d,0.14,mat(0x9b826a),0,0.013,0).castShadow = false;
         rounded(o,w-0.13,0.013,d-0.13,0.09,mat(0xc5af94),0,0.027,0).castShadow = false;
         return true;
@@ -554,18 +580,18 @@ export function buildAuthoredStorey(layout, next, view, kit) {
     const {key} = layout.rooms[owner];
     const focus = kind === 'vault' ? {section:'kpi'}
       : key === 'missions' ? {section:'missions'} : {section:'room',id:key};
-    const deskBack = kind === 'deskBack', plantKind = kind === 'plant' || kind === 'upperPlant';
-    const turn = ['lounge','sceneStrips','cinemaSofa','chillSofa','briefMoodboard','guestChairWest'].includes(kind) ? -Math.PI/2
-      : ['guestChairSide','chillChair','reviewScreen','cinemaTv','cueRack'].includes(kind) ? Math.PI/2
+    const deskBack = kind === 'deskBack', plantKind = ['plant','upperPlant','breakdownPlant'].includes(kind);
+    const turn = ['lounge','artDirectionSide','gameTv','gameConsole','briefMoodboard','guestChairWest'].includes(kind) ? -Math.PI/2
+      : ['guestChairSide','chillSofa','reviewScreen','sceneStrips'].includes(kind) ? Math.PI/2
       : kind === 'lookbookShelf' ? (x > 0 ? -Math.PI/2 : Math.PI/2)
-      : deskBack || ['guestChairFront','guestLockers','briefCabinet','magazineShelf'].includes(kind) ? Math.PI : 0;
+      : deskBack || ['guestChairFront','guestLockers','briefCabinet','magazineShelf','ceoBar'].includes(kind) ? Math.PI : 0;
     if (Math.abs(turn) === Math.PI/2 && kind !== 'lounge' && kind !== 'guestChairSide') [w,d] = [d,w];
     const o = group(x,z,turn,plantKind ? null : focus);
     if (view.type === 'hq') o.name = kind;
     const items = roomActivity(key, view);
     if (plantKind) {
-      plant(o);
-      if (layout.briefGlass || kind === 'upperPlant') o.scale.setScalar(Math.min(w,d)/0.40);
+      plant(o,kind === 'breakdownPlant' ? breakdownSwatches[z < 0 ? 2 : 0] : undefined);
+      if (layout.briefGlass || kind !== 'plant') o.scale.setScalar(Math.min(w,d)/0.40);
       continue;
     }
     if (drawHqFixture(kind,o,w,d,items,focus,key)) continue;
@@ -594,8 +620,8 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       });
       continue;
     }
-    const guestSofa = ['guestSofa','cinemaSofa','chillSofa'].includes(kind);
-    const armchair = ['lounge','guestChairSide','guestChairWest','guestChairFront','chillChair','readingChair'].includes(kind);
+    const guestSofa = ['guestSofa','chillSofa'].includes(kind);
+    const armchair = ['lounge','guestChairSide','guestChairWest','guestChairFront','readingChair'].includes(kind);
     if (kind === 'sofa' || guestSofa || armchair) {
       const cover = armchair ? linen : fabric;
       if (!armchair && !guestSofa) rug(o,0.42,w+0.69,d+1.52,rugFinish);

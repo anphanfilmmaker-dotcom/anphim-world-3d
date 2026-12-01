@@ -1,5 +1,4 @@
 import * as T from 'three';
-import { HQ_GROUND_ENVELOPE, HQ_UPPER_ENVELOPES } from './approved-floor-plans.js';
 
 export function createArchitecture(P) {
   const mat = (key, rough = 0.8) => new T.MeshStandardMaterial({
@@ -988,14 +987,12 @@ export function createArchitecture(P) {
   function HQ() {
     const g = new T.Group();
     g.name = 'approved-slanted-HQ';
-    const slot = () => g.children.length;
 
     // 1. Tầng 1: Ground Plinth & Apron Pad (27m x 23m)
     box(g, 27, 0.35, 23, 0, 0, 0, M.stone);
     box(g, 26.2, 0.08, 22.2, 0, 0.35, 0, M.stone);
 
     // 2. Podium Base Level (Y=0.35 to 5.55) - ĐẶC KHÍCH 100%, KHÔNG LỖ LỦNG, KHÔNG LÕM SAU
-    const podiumStart = slot();
     // Cánh trái (X: [-12.6, 0.4], Z: [-10.1, 7.9])
     box(g, 13, 5.2, 18, -6.1, 0.35, -1.1, M.cream);
     windows(g, 11.8, 4.6, 0.12, -6.1, 0.65, 7.98, 1, 5);
@@ -1027,14 +1024,13 @@ export function createArchitecture(P) {
     box(g, 11.9, 0.4, 7.3, 6.9, 5.55, -6.6, M.stone);
 
     // 3. Right Wing Stepped Terraces (Tầng thượng giật cấp cánh phải)
-    const terraceStart = slot();
     box(g, 10, 3.15, 10, 6.8, 3.75, 2, M.cream);
     windows(g, 9.2, 2.7, 0.12, 6.8, 4, 7.05, 1, 5);
     windows(g, 0.12, 2.7, 9.3, 11.86, 4, 2, 1, 5);
     box(g, 10.35, 0.4, 10.35, 6.8, 6.9, 2, M.stone);
 
     // Rooftop lantern
-    const lanternStart = slot();
+    const lanternStart = g.children.length;
     box(g, 4.4, 0.18, 3.2, 7, 7.3, 2, M.moss);
     windows(g, 4.1, 1.15, 0.1, 7, 7.48, 3.55, 1, 3);
     windows(g, 0.1, 1.15, 2.9, 9.05, 7.48, 2, 1, 2);
@@ -1042,9 +1038,9 @@ export function createArchitecture(P) {
     windows(g, 0.1, 1.15, 2.9, 4.95, 7.48, 2, 1, 2);
     box(g, 4.55, 0.22, 3.35, 7, 8.63, 2, M.cream);
     box(g, 1.9, 0.55, 1.5, 7.1, 8.85, 1.8, M.stone);
+    for (const part of g.children.slice(lanternStart)) part.userData.toggleKey = 'lantern';
 
     // 4. Iconic Slanted Glass Tower Wedge
-    const towerStart = slot();
     const shape = new T.Shape();
     shape.moveTo(-9.3, 5.55);
     shape.lineTo(2.7, 5.55);
@@ -1088,7 +1084,6 @@ export function createArchitecture(P) {
     }
 
     // 5. Middle Stepped Shoulder Volume with Curtain Wall Windows
-    const shoulderStart = slot();
     box(g, 10.6, 7, 9.2, 1.1, 5.55, 0, M.cream);
     windows(g, 9.7, 6, 0.12, 1.1, 6, 4.66, 2, 5);
     box(g, 10.9, 0.5, 9.5, 1.1, 12.55, 0, M.cream);
@@ -1106,7 +1101,6 @@ export function createArchitecture(P) {
     shoulder.position.z = 2.1;
     shoulder.castShadow = true;
     g.add(shoulder);
-    const shoulderEnd = slot();
 
     // Thanh cam trang trí ở đỉnh tháp: Độ dài 8.4m ôm khít đỉnh tháp [-5.6, 2.7], không bị lòi sang phải
     box(g, 8.4, 0.28, 0.22, -1.45, 25.15, 2.38, M.orange);
@@ -1121,15 +1115,12 @@ export function createArchitecture(P) {
 
     // Rear upper spandrels
     for (const y of [10, 14.4, 18.8, 23.2]) box(g, 8.5, 0.16, 0.32, -1.45, y, -7.94, M.moss);
-    const crownEnd = slot();
     for (const z of [-7, -4.5, -2, 0.5, 3, 5.5]) box(g, 0.20, 4.4, 0.12, -12.72, 0.65, z, M.cream);
     box(g, 11.8, 0.17, 0.35, -6.1, 2.8, 8.04, M.cream);
     box(g, 10.5, 0.17, 0.35, 6.9, 2.1, 11.04, M.cream);
 
     // 7. Entrance Canopy & Signature Steps
-    const entryStart = slot();
     windows(g, 7.2, 3.6, 0.15, -0.65, 0.7, 9.3, 1, 3);
-    const canopyStart = slot();
     box(g, 8.6, 0.45, 3.1, -0.65, 4.4, 9.7, M.orange);
     for (const x of [-4.5, 3.2]) box(g, 0.5, 4.25, 0.55, x, 0.35, 10.7, M.orange);
     box(g, 7.8, 0.055, 0.08, -0.65, 4.55, 11.29, M.white);
@@ -1143,134 +1134,37 @@ export function createArchitecture(P) {
     }
 
     // 8. 3 Realistic Solar Panels on Roof
-    const solarStart = slot();
     for (const [x, w] of [[-3.8, 1.6], [-1.7, 2.4], [1, 1.3]]) {
       box(g, w, 0.85, 2.1, x, 25.95, -2.4, M.metal);
     }
 
     // 9. Vertical Orange Accent Fins
-    const solarEnd = slot();
     for (const x of [10.1, 10.55, 11, 11.45, 11.9, 12.35]) {
       box(g, 0.19, 5.9, 0.3, x, 0.6, 11.04, M.orange);
     }
-    const wingFinsEnd = slot();
     for (const x of [-1.7, -1.4, -1.1]) {
       box(g, 0.12, 4.5, 0.22, x, 0.65, 8.08, M.orange);
     }
 
     // Shoulder panel grooves
-    const groovesStart = slot();
     for (const x of [1.3, 2.8, 4.1]) box(g, 0.025, 3.7, 0.025, x, 13.25, 4.82, M.stone);
     box(g, 3.8, 0.025, 0.025, 2.3, 15.3, 4.82, M.stone);
-    const groovesEnd = slot();
 
     // Solid rear lift bay continues the podium up to the executive storey.
-    const liftBayStart = slot();
     box(g, 5.08, 13.45, 2.55, -1.03, 5.55, -8.83, M.cream);
 
-    // Convert approved campus metres back to the unfitted Studio model's frame.
-    const scale = 14 / 23.192, centerZ = 0.104;
-    const rawY = y => y / scale <= 5.55 ? y / scale : 5.55 + (y / scale - 5.55) / 0.86;
-    const lower = rawY(HQ_UPPER_ENVELOPES[0].y), roof = rawY(HQ_UPPER_ENVELOPES[1].y + HQ_UPPER_ENVELOPES[1].height);
-    const tag = (from,to,toggleKey) => {
-      for (const m of g.children.slice(from,to)) m.userData.toggleKey = toggleKey;
-    };
-    tag(lanternStart,towerStart,'lantern');
-    tag(shoulderStart,shoulderEnd,'shoulder');
-    tag(groovesStart,groovesEnd,'shoulder');
-    tag(entryStart,solarStart,'canopy');
-    tag(solarEnd,groovesStart,'fins');
-    const retire = (from,to) => {
-      // Retain each old Studio index without retaining its geometry or window metadata.
-      for (const m of g.children.slice(from,to)) {
-        m.geometry = new T.BoxGeometry(0,0,0);
-        delete m.userData.windowPane;
-      }
-    };
-    retire(podiumStart,terraceStart);
-    retire(crownEnd,entryStart);
-    retire(entryStart,canopyStart);
-    retire(groovesStart,groovesEnd);
-    retire(wingFinsEnd,groovesStart);
-    retire(liftBayStart,slot());
-    const {entry} = HQ_GROUND_ENVELOPE;
-    const entryX = (entry.left+entry.right)/(2*scale);
-    const entryZ = entry.z/scale+centerZ;
-    for (const m of g.children.slice(canopyStart,solarStart)) m.position.x += entryX+0.65;
-    retire(lanternStart,towerStart);
-    retire(shoulderStart,shoulderEnd);
-    for (const m of g.children.slice(terraceStart,lanternStart)) {
-      m.scale.y *= (lower - 3.75) / (7.30 - 3.75);
-      m.position.y = 3.75 + (m.position.y - 3.75) * (lower - 3.75) / (7.30 - 3.75);
-    }
-    // Keep the slanted crown and its trim (including solar panels) on the roof of the new storeys.
-    const crownY = (25.95 - roof) / (25.95 - 5.55);
-    const crownTransform = new T.Matrix4().makeScale(0.70,crownY,0.79);
-    crownTransform.setPosition(0.1,roof - 5.55*crownY,-1.92);
-    for (const m of [...g.children.slice(towerStart,shoulderStart),
-      ...g.children.slice(shoulderEnd,crownEnd), ...g.children.slice(solarStart,solarEnd)]) {
-      if (m.position.y >= 25) m.userData.toggleKey = 'solar';
-      m.updateMatrix();
-      m.position.applyMatrix4(crownTransform);
-      m.geometry = m.geometry.clone().applyMatrix4(m.matrix).applyMatrix4(crownTransform);
-      m.geometry.translate(-m.position.x,-m.position.y,-m.position.z);
-      m.rotation.set(0,0,0);
-      m.scale.set(1,1,1);
-    }
-    const envelopes = [...HQ_UPPER_ENVELOPES,HQ_GROUND_ENVELOPE];
-    for (const [index,{y,height,outline,windows: glazing,entry}] of envelopes.entries()) {
-      const slab = (bottom,top,finish) => {
-        const shape = new T.Shape(outline.map(([x,z]) => new T.Vector2(x/scale,-(z/scale + centerZ))));
-        const geo = new T.ExtrudeGeometry(shape,{depth:top-bottom,bevelEnabled:false}).rotateX(-Math.PI/2);
-        const mesh = new T.Mesh(geo,finish);
-        mesh.position.y = bottom;
-        mesh.castShadow = mesh.receiveShadow = true;
-        g.add(mesh);
-      };
-      const start = rawY(y), sill = rawY(y+0.36), head = rawY(y+height-0.32);
-      slab(start-0.22,start-0.018,M.stone);
-      slab(head,rawY(y+height)-(entry ? 0.22 : index === 0 ? 0.05 : 0),M.stone);
-      const run = ([ax,az],[bx,bz],bottom,finishTop,glass = false) => {
-        const w = Math.hypot(bx-ax,bz-az)/scale;
-        if (w < 0.01) return;
-        const h = finishTop-bottom, x = (ax+bx)/(2*scale), z = (az+bz)/(2*scale) + centerZ;
-        const angle = -Math.atan2(bz-az,bx-ax);
-        const columns = Math.max(1,Math.round(w * scale / 1.25));
-        const wall = box(g,w,h,glass ? 0.10 : 0.24,x,bottom,z,glass ? M.glass : M.cream);
-        wall.rotation.y = angle;
-        if (!glass) return;
-        wall.userData.windowPane = {alongX:true,rows:2,cols:columns};
-        for (let i=0;i<=columns;i++) {
-          const t = (i/columns-0.5)*w;
-          box(g,0.07,h,0.17,x+t*Math.cos(angle),bottom,z-t*Math.sin(angle),M.moss).rotation.y = angle;
-        }
-        box(g,w,0.075,0.16,x,bottom+h/2,z,M.moss).rotation.y = angle;
-      };
-      outline.forEach((a,i) => {
-        const b = outline[(i+1)%outline.length], [ax,az] = a, [bx,bz] = b;
-        if (entry && az === entry.z && bz === entry.z) {
-          run(a,b,start,head,true);
-          for (const side of [-1,1]) {
-            box(g,0.055,0.42,0.08,entryX+side*0.15,rawY(y+0.85),entryZ+0.08,M.cream);
-          }
-          return;
-        }
-        const onEdge = ([x,z]) => Math.abs((x-ax)*(bz-az)-(z-az)*(bx-ax)) < 0.0001 &&
-          x >= Math.min(ax,bx) && x <= Math.max(ax,bx) && z >= Math.min(az,bz) && z <= Math.max(az,bz);
-        const pane = glazing.find(([c,d]) => onEdge(c) && onEdge(d));
-        if (!pane) { run(a,b,start,head); return; }
-        const [c,d] = (pane[0][0]-pane[1][0])*(bx-ax) + (pane[0][1]-pane[1][1])*(bz-az) > 0
-          ? [pane[1],pane[0]] : pane;
-        run(a,c,start,head);
-        run(c,d,start,sill);
-        run(c,d,sill,head,true);
-        run(d,b,start,head);
-      });
+    for (const part of g.children) {
+      if (part.userData.toggleKey) continue;
+      const {x,y,z} = part.position;
+      if (z >= 9 && y <= 5) part.userData.toggleKey = 'canopy';
+      if (y >= 25) part.userData.toggleKey = 'solar';
+      if ((x >= 9.5 && z >= 10.5) || (x <= -1 && z >= 7.8 && z <= 8.5)) part.userData.toggleKey = 'fins';
+      if (part === shoulder) part.userData.toggleKey = 'shoulder';
     }
 
     const socket = new T.Object3D();
     socket.name = 'entry-socket';
-    socket.position.set(entryX,0,entryZ);
+    socket.position.set(-0.65, 0, 12.3);
     g.add(socket);
 
     return g;
