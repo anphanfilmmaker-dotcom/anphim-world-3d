@@ -36,11 +36,20 @@ export function sectionOf(host) {
   const toPlan = (x, z) => [(x - pos.x) * cos - (z - pos.z) * sin, (x - pos.x) * sin + (z - pos.z) * cos];
 
   // Every triangle of the building as [x, y, z] * 3 in plan coordinates (y stays the world height)
-  const chunks = [];
+  const chunks = [], rimPoints = [];
   let count = 0;
   const v = new T.Vector3();
   for (const m of meshesOf(host)) {
     const p = m.geometry.attributes.position, index = m.geometry.index;
+    const {slabRim, slabRims} = m.userData;
+    const rims = slabRims ?? (slabRim == null ? [] : [{start:0, count:p.count, floor:slabRim}]);
+    for (const {start, count, floor} of rims) {
+      const points = rimPoints[floor] ??= [];
+      for (let i = start; i < start + count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
+        points.push(toPlan(v.x, v.z));
+      }
+    }
     const n = index ? index.count : p.count, out = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       v.fromBufferAttribute(p, index ? index.getX(i) : i).applyMatrix4(m.matrixWorld);
@@ -98,9 +107,34 @@ export function sectionOf(host) {
   }
 
   host.userData.section?.plans.forEach(plan => plan?.geometry.dispose());
-  const section = {key, pos, rot, box, floors, gate, tris, plans: []};
+  const slabOutlines = rimPoints.map(points => rimOutline(points));
+  const section = {key, pos, rot, box, floors, gate, tris, plans: [], slabOutlines};
   host.userData.section = section;
   return section;
+}
+
+function rimOutline(points) {
+  const cross = ([ax, az], [bx, bz], [cx, cz]) => (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+  const half = ordered => {
+    const ring = [];
+    for (const p of ordered) {
+      while (ring.length >= 2 && cross(ring.at(-2), ring.at(-1), p) <= 1e-7) ring.pop();
+      ring.push(p);
+    }
+    return ring.slice(0, -1);
+  };
+  points.sort(([ax, az], [bx, bz]) => ax - bx || az - bz);
+  const ring = [...half(points), ...half(points.reverse())];
+  if (ring.length < 3) return;
+  const normals = ringSegments(ring).map(([[ax, az], [bx, bz]]) => {
+    const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+    return [dz / len, -dx / len];
+  });
+  return [ring.map(([x, z], i) => {
+    const [ax, az] = normals[(i + ring.length - 1) % ring.length], [bx, bz] = normals[i];
+    const overhang = 0.16 / (1 + ax * bx + az * bz);
+    return [x + overhang * (ax + bx), z + overhang * (az + bz)];
+  })];
 }
 
 function blockStoreys(host, toPlan) {
