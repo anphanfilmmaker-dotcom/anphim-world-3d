@@ -122,7 +122,7 @@ test('Hermes Tầng 2 parquet spans the footprint of the exterior robot arm', ()
 
 test('Hermes Tầng 2 parquet and perimeter follow Studio moves and scaling of the shell and glass', () => {
   const host = fittedHermes(lab => {
-    for (const mesh of lab.children.filter(m => m.userData.slabRim === 1)) {
+    for (const mesh of lab.children.filter(m => [3.4, 3.45].includes(m.geometry?.parameters?.radiusTop))) {
       mesh.position.x += 0.8;
       mesh.scale.x = 1.12;
       mesh.scale.z = 0.85;
@@ -131,17 +131,26 @@ test('Hermes Tầng 2 parquet and perimeter follow Studio moves and scaling of t
   const section = approveSection(sectionOf(host), host.userData.binding.id);
   const plan = planOf(section, 1);
   const floor = new T.Mesh(holedFloor(plan.geometry, floorHoles(section.approved[1], true)));
-  const glass = host.children.find(m => m.userData.slabRim === 1 && m.userData.glazedShell);
-  const center = glass.getWorldPosition(new T.Vector3()).sub(section.pos);
-  const scale = glass.getWorldScale(new T.Vector3());
-  const radius = glass.geometry.parameters.radiusTop;
-  const edgeX = center.x + radius * scale.x;
+  const shell = host.children.find(m => m.geometry?.parameters?.radiusTop === 3.4);
+  const center = shell.getWorldPosition(new T.Vector3()).sub(section.pos);
+  const scale = shell.getWorldScale(new T.Vector3());
+  const edgeX = center.x + shell.geometry.parameters.radiusTop * scale.x;
   const outerX = Math.max(...plan.outline[0].map(([x]) => x));
-  assert.ok(outerX > edgeX + 0.11 && outerX < edgeX + 0.13, 'wall follows the translated and widened shell');
+  assert.ok(outerX > edgeX + 0.15 && outerX < edgeX + 0.17, 'wall follows the translated and widened shell');
   const ray = new T.Raycaster(new T.Vector3(edgeX, 1, center.z), new T.Vector3(0, -1, 0));
-  assert.equal(ray.intersectObject(floor).length, 1, 'parquet covers the moved glass rim');
+  assert.equal(ray.intersectObject(floor).length, 1, 'parquet covers the moved shell rim');
   floor.geometry.dispose();
   floor.material.dispose();
+});
+
+test('Hermes Tầng 2 parquet and perimeter do not widen with raised glass alone', () => {
+  const normal = fittedHermes();
+  const widened = fittedHermes(lab => {
+    const glass = lab.children.find(m => m.userData.glazedShell && m.geometry?.parameters?.radiusTop === 3.45);
+    glass.scale.x = 1.3;
+  });
+  const outline = host => planOf(approveSection(sectionOf(host), host.userData.binding.id), 1).outline;
+  assert.deepEqual(outline(widened), outline(normal));
 });
 
 test('far wall keeps its glazing, but the same pane disappears on the camera side', () => {

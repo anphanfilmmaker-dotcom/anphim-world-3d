@@ -132,7 +132,7 @@ function rimOutline(points) {
   });
   return [ring.map(([x, z], i) => {
     const [ax, az] = normals[(i + ring.length - 1) % ring.length], [bx, bz] = normals[i];
-    const overhang = 0.12 / (1 + ax * bx + az * bz);
+    const overhang = 0.16 / (1 + ax * bx + az * bz);
     return [x + overhang * (ax + bx), z + overhang * (az + bz)];
   })];
 }

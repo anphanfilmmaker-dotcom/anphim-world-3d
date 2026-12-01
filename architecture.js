@@ -1463,9 +1463,7 @@ export function createArchitecture(P) {
     cylinder(g, 4.45, 0.25, 0, 4.2, 0, M.orange, ROUND);
     const upperBase = 4.44; // Sink the underside into the slab rather than sharing its top face.
     cylinder(g, 3.4, 7.05 - upperBase, 0, upperBase, 0, M.cream, ROUND).userData.slabRim = 1;
-    const upperGlass = cylinder(g, 3.45, 1.2, 0, 5.2, 0, M.glass, ROUND);
-    upperGlass.userData.glazedShell = true;
-    upperGlass.userData.slabRim = 1;
+    cylinder(g, 3.45, 1.2, 0, 5.2, 0, M.glass, ROUND).userData.glazedShell = true;
 
     const domeG = new T.Group();
     domeG.userData.toggleKey = 'glassDome';
