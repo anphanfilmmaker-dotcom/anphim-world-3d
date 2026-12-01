@@ -36,11 +36,20 @@ export function sectionOf(host) {
   const toPlan = (x, z) => [(x - pos.x) * cos - (z - pos.z) * sin, (x - pos.x) * sin + (z - pos.z) * cos];
 
   // Every triangle of the building as [x, y, z] * 3 in plan coordinates (y stays the world height)
-  const chunks = [];
+  const chunks = [], rimPoints = [];
   let count = 0;
   const v = new T.Vector3();
   for (const m of meshesOf(host)) {
     const p = m.geometry.attributes.position, index = m.geometry.index;
+    const {slabRim, slabRims} = m.userData;
+    const rims = slabRims ?? (slabRim == null ? [] : [{start:0, count:p.count, floor:slabRim}]);
+    for (const {start, count, floor} of rims) {
+      const points = rimPoints[floor] ??= [];
+      for (let i = start; i < start + count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
+        points.push(toPlan(v.x, v.z));
+      }
+    }
     const n = index ? index.count : p.count, out = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       v.fromBufferAttribute(p, index ? index.getX(i) : i).applyMatrix4(m.matrixWorld);
@@ -98,9 +107,34 @@ export function sectionOf(host) {
   }
 
   host.userData.section?.plans.forEach(plan => plan?.geometry.dispose());
-  const section = {key, pos, rot, box, floors, gate, tris, plans: []};
+  const slabOutlines = rimPoints.map(points => rimOutline(points));
+  const section = {key, pos, rot, box, floors, gate, tris, plans: [], slabOutlines};
   host.userData.section = section;
   return section;
+}
+
+function rimOutline(points) {
+  const cross = ([ax, az], [bx, bz], [cx, cz]) => (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+  const half = ordered => {
+    const ring = [];
+    for (const p of ordered) {
+      while (ring.length >= 2 && cross(ring.at(-2), ring.at(-1), p) <= 1e-7) ring.pop();
+      ring.push(p);
+    }
+    return ring.slice(0, -1);
+  };
+  points.sort(([ax, az], [bx, bz]) => ax - bx || az - bz);
+  const ring = [...half(points), ...half(points.reverse())];
+  if (ring.length < 3) return;
+  const normals = ringSegments(ring).map(([[ax, az], [bx, bz]]) => {
+    const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+    return [dz / len, -dx / len];
+  });
+  return [ring.map(([x, z], i) => {
+    const [ax, az] = normals[(i + ring.length - 1) % ring.length], [bx, bz] = normals[i];
+    const overhang = 0.16 / (1 + ax * bx + az * bz);
+    return [x + overhang * (ax + bx), z + overhang * (az + bz)];
+  })];
 }
 
 function blockStoreys(host, toPlan) {
@@ -404,7 +438,35 @@ function frameBands(from, to, bays, clipFrom = from, clipTo = to) {
   }).filter(([lo, hi]) => hi > lo);
 }
 
-function wallFaces(edges, height, glazing) {
+function clipHalfPlane(poly, slopeX, dxDy, keepRight = true) {
+  const sign = keepRight ? 1 : -1;
+  const dist = v => sign * (v[0] - (slopeX + dxDy * v[1]));
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    const da = dist(a), db = dist(b);
+    if (da >= -1e-5) out.push(a);
+    if ((da >= -1e-5) !== (db >= -1e-5)) {
+      const t = da / (da - db);
+      out.push([
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+      ]);
+    }
+  }
+  return out;
+}
+
+function pushPoly(dest, poly) {
+  for (let k = 1; k + 1 < poly.length; k++) {
+    dest.push(...poly[0], ...poly[k], ...poly[k + 1]);
+  }
+}
+
+const SLANT_JAMB_MARGIN = 0.16;
+
+function wallFaces(edges, height, glazing, leftSlope = null, balconyDoor = null) {
   const plaster = [], glass = [], framing = [];
   // Share floor-relative transom heights so adjoining panes meet even with different sills and heads.
   const floorTransoms = frameBands(0, height, Math.max(2, Math.round(height / MULLION_SPACING)));
@@ -412,9 +474,16 @@ function wallFaces(edges, height, glazing) {
   const inBand = (bands, at) => bands.some(([lo, hi]) => at > lo && at < hi);
   for (const {endpoints: [[ax, az], [bx, bz]], jambs} of edges) {
     const len = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / len, tz = (bz - az) / len;
+    const isSlantedLeft = !!(leftSlope && Math.abs(ax - leftSlope.x) < 0.05 && Math.abs(bx - leftSlope.x) < 0.05);
     const project = ([x, z]) => (x - ax) * tx + (z - az) * tz;
     const offset = ([x, z]) => (x - ax) * tz - (z - az) * tx;
     const corners = jambs.map(project);
+    let doorCut = null;
+    if (balconyDoor && Math.abs(ax - balconyDoor.x) < 0.05 && Math.abs(bx - balconyDoor.x) < 0.05) {
+      const da = project([balconyDoor.x, balconyDoor.z0]), db = project([balconyDoor.x, balconyDoor.z1]);
+      const d0 = Math.max(0, Math.min(da, db)), d1 = Math.min(len, Math.max(da, db));
+      if (d1 - d0 > 0.2) doorCut = { x0: d0, x1: d1, hi: Math.min(2.38, height - 0.25) };
+    }
     const panes = glazing.flatMap(({left, right, lo, hi}) => {
       if (Math.max(Math.abs(offset(left)), Math.abs(offset(right))) > 0.42) return [];
       const a = project(left), b = project(right);
@@ -431,18 +500,44 @@ function wallFaces(edges, height, glazing) {
       }
       return [{x0, x1, lo, hi, mullions, transoms}];
     });
-    const xs = sorted([0, len, ...panes.flatMap(p => [p.x0, p.x1, ...p.mullions.flat()])]);
+    const xs = sorted([0, len, ...(doorCut ? [doorCut.x0, doorCut.x1] : []), ...panes.flatMap(p => [p.x0, p.x1, ...p.mullions.flat()])]);
     for (let i = 1; i < xs.length; i++) {
       const x0 = xs[i - 1], x1 = xs[i], mx = (x0 + x1) / 2;
+      const inDoorX = !!(doorCut && mx > doorCut.x0 && mx < doorCut.x1);
       const strip = panes.filter(p => mx > p.x0 && mx < p.x1);
-      const ys = sorted([0, height, ...strip.flatMap(p => [p.lo, p.hi, ...p.transoms.flat()])]);
+      const ys = sorted([0, height, ...(inDoorX ? [doorCut.hi] : []), ...strip.flatMap(p => [p.lo, p.hi, ...p.transoms.flat()])]);
       for (let j = 1; j < ys.length; j++) {
         const y0 = ys[j - 1], y1 = ys[j], my = (y0 + y1) / 2;
+        if (inDoorX && my < doorCut.hi) continue;
         const glazed = strip.filter(p => my > p.lo && my < p.hi);
         const framed = glazed.some(p => inBand(p.mullions, mx) || inBand(p.transoms, my));
         const dest = framed ? framing : glazed.length ? glass : plaster;
-        for (const [t, y] of [[x0,y0], [x1,y0], [x1,y1], [x0,y0], [x1,y1], [x0,y1]]) {
-          dest.push(ax + t * tx, y, az + t * tz);
+        if (isSlantedLeft) {
+          for (const [t, y] of [[x0,y0], [x1,y0], [x1,y1], [x0,y0], [x1,y1], [x0,y1]]) {
+            dest.push(ax + t * tx + leftSlope.dxDy * y, y, az + t * tz);
+          }
+        } else if (leftSlope) {
+          const quad = [
+            [ax + x0 * tx, y0, az + x0 * tz],
+            [ax + x1 * tx, y0, az + x1 * tz],
+            [ax + x1 * tx, y1, az + x1 * tz],
+            [ax + x0 * tx, y1, az + x0 * tz],
+          ];
+          const inside = clipHalfPlane(quad, leftSlope.x, leftSlope.dxDy, true);
+          if (inside.length < 3) continue;
+          if (dest === plaster) {
+            pushPoly(plaster, inside);
+          } else {
+            const innerX = leftSlope.x + SLANT_JAMB_MARGIN;
+            const trim = clipHalfPlane(inside, innerX, leftSlope.dxDy, false);
+            const openPane = clipHalfPlane(inside, innerX, leftSlope.dxDy, true);
+            if (trim.length >= 3) pushPoly(plaster, trim);
+            if (openPane.length >= 3) pushPoly(dest, openPane);
+          }
+        } else {
+          for (const [t, y] of [[x0,y0], [x1,y0], [x1,y1], [x0,y0], [x1,y1], [x0,y1]]) {
+            dest.push(ax + t * tx, y, az + t * tz);
+          }
         }
       }
     }
@@ -530,15 +625,17 @@ export function buildShell(host, layer, open = true) {
     wall.userData.interior = true;
     group.add(wall);
   }
-  let activeFloor, edges, glazing, prevX, prevZ;
+  let activeFloor, edges, glazing, leftSlope, balconyDoor, prevX, prevZ;
   const showPerimeter = (section, floor, forward) => {
     reveal.constant = -planes.stub.constant;
-    const {pos, rot} = section, {y, top} = section.floors[floor];
+    const {pos, rot} = section, {y, top, layout} = section.floors[floor];
     const cos = Math.cos(rot), sin = Math.sin(rot);
     const reach = Math.hypot(forward.x, forward.z) || 1;
     const dx = (forward.x * cos - forward.z * sin) / reach, dz = (forward.x * sin + forward.z * cos) / reach;
     if (activeFloor !== floor) {
       edges = outsideRings(planOf(section, floor)?.outline ?? []).flatMap(perimeterEdges);
+      leftSlope = layout?.leftSlope || null;
+      balconyDoor = layout?.balconyDoor || null;
       const local = p => {
         const x = p.x - pos.x, z = p.z - pos.z;
         return [x * cos - z * sin, x * sin + z * cos];
@@ -554,7 +651,7 @@ export function buildShell(host, layer, open = true) {
     }
     if (Math.hypot(dx - prevX, dz - prevZ) < 0.005) return;
     prevX = dx; prevZ = dz;
-    const faces = wallFaces(farEdges(edges, dx, dz), top - y, glazing);
+    const faces = wallFaces(farEdges(edges, dx, dz), top - y, glazing, leftSlope, balconyDoor);
     const size = faces.reduce((total, vertices) => total + vertices.length, 0);
     let {geometry} = wall, position = geometry.getAttribute('position');
     if (!position || position.array.length < size) {
