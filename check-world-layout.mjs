@@ -354,7 +354,13 @@ for (const [i, layout] of hqFloors.entries()) {
   check(fits(lift.core) && fits(approach) &&
     layout.fixtures.every(([, , ...fixture]) => !overlaps(fixture,lift.core) && !overlaps(fixture,approach)),
     `${label}: lift and landing must fit the floor and clear all fixtures`);
-  const interior = buildInterior({type:'hq'}, {layout, nextLayout:hqFloors[i+1], hx:0, hz:0});
+  const view = {type:'hq',
+    aiAgents: [{id:'fixture-agent',active:true}],
+    board: {rows:[{project:{id:'fixture-project'},slots:Array(6).fill(true)},
+      {project:{id:'fixture-lookbook-project'},slots:[true]}]},
+    allMissions: {open:[{id:'fixture-input',tag:'Cần Input'}]}};
+  const interior = buildInterior(view, {layout, nextLayout:hqFloors[i+1], hx:0, hz:0});
+  interior.userData.update(0.5);
   interior.updateMatrixWorld(true);
   const elevator = interior.getObjectByName('elevator-door');
   const core = elevator?.getObjectByName('elevator-core');
@@ -427,6 +433,12 @@ for (const [i, layout] of hqFloors.entries()) {
     return [min.x,min.z,max.x,max.z];
   };
   const near = (actual, expected) => Math.abs(actual - expected) < 0.015;
+  const pickFromAbove = object => {
+    const box = new T.Box3().setFromObject(object), center = box.getCenter(new T.Vector3());
+    center.y = box.max.y + 0.01;
+    return CutawayAnimator.prototype.pick.call({staged:true,currentInterior:interior},
+      new T.Raycaster(center,new T.Vector3(0,-1,0)));
+  };
   check(layout.outline.length === 1 && fits(i === 1 ? [-5.30,-6.03,6.80,-0.34] : [-4.30,-6.03,2.48,-0.05]) &&
     layout.fixtures.every(([, , ...fixture]) => fits(fixture)) &&
     !interior.getObjectByName('hq-circulation-runner'),
@@ -450,6 +462,17 @@ for (const [i, layout] of hqFloors.entries()) {
         const board = named(name)[0];
         return board && near(new T.Box3().setFromObject(board).getSize(new T.Vector3()).x,width);
       }), `${label}: review, art direction, production and refreshment stations are furnished`);
+    const workstation = named('productionDesk')[0], screens = workstation?.children.filter(o => o.name === 'production-screen');
+    const agent = interior.children.find(o => o.userData.focus?.id === 'fixture-agent' && o.userData.arms);
+    const rollingFile = named('rollingCabinet')[0]?.getObjectByName('project-document');
+    const lookbookFile = named('lookbookShelf')[0]?.getObjectByName('project-document');
+    check(screens?.length === 2 && screens[0].material.emissiveIntensity > screens[1].material.emissiveIntensity &&
+      agent && Math.abs(agent.position.x-named('production-seat')[0].position.x) < 0.001 &&
+      agent.userData.arms[0].rotation.x < -0.5 && pickFromAbove(agent)?.id === 'fixture-agent',
+      `${label}: the live AI agent works at the production desk and opens its agent panel`);
+    check(rollingFile && pickFromAbove(rollingFile)?.id === 'fixture-project' &&
+      lookbookFile && pickFromAbove(lookbookFile)?.id === 'fixture-lookbook-project',
+      `${label}: documents in both the rolling cabinet and lookbook jump to their project rows`);
   } else {
     const desk = interior.getObjectByName('privateDesk'), chair = interior.getObjectByName('private-desk-chair');
     const bar = interior.getObjectByName('ceoBar'), stools = named('bar-stool');
@@ -463,6 +486,9 @@ for (const [i, layout] of hqFloors.entries()) {
       Math.hypot(desk.position.x-lift.x,desk.position.z-z1) >= 4.5 &&
       desk.children.some(o => o.isPointLight && o.color.b > o.color.r && o.userData.nightIntensity > 0),
       `${label}: L-shaped private work corner sits away from the lift and retains the desk's blue night accent`);
+    const input = desk?.children.find(o => o.userData.focus?.section === 'mission');
+    check(input && pickFromAbove(input)?.id === 'fixture-input',
+      `${label}: the private desk retains clickable input missions from the old executive desk`);
     const pool = named('billiards')[0];
     check(pool && near(new T.Box3().setFromObject(pool).getSize(new T.Vector3()).x,2.24) &&
       [['gardenBench',1],['upperPlant',5],['cinemaTv',1],['cinemaSofa',1],['cinemaRug',1],

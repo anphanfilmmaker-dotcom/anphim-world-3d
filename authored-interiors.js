@@ -250,15 +250,15 @@ export function buildAuthoredStorey(layout, next, view, kit) {
     accent.userData.nightIntensity = 17;
     o.add(accent);
   };
-  const drawHqFixture = (kind,o,w,d,items,focus) => {
+  const drawHqFixture = (kind,o,w,d,items,focus,key) => {
     const {x,z} = o.position;
     const table = (height,finish) => {
       legs(o,w,d,height-0.04,metal);
       rounded(o,w,0.08,d,0.07,finish,0,height,0);
     };
-    const screen = (width,height,depth,cx,cy,cz) => {
+    const screen = (width,height,depth,cx,cy,cz,finish = M.screenOff,link) => {
       rounded(o,width,height,depth,0.022,metal,cx,cy,cz);
-      box(o,width-0.06,height-0.06,0.008,M.screenOff,cx,cy,cz+depth/2);
+      return box(o,width-0.06,height-0.06,0.008,finish,cx,cy,cz+depth/2,link);
     };
     const papers = (count,width,height,spacing) => {
       for (let i=0;i<count;i++) {
@@ -317,10 +317,14 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       case 'productionDesk':
         table(0.75,oak);
         for (const side of [-1,1]) {
-          const cx = side*w/4;
-          screen(0.40,0.26,0.04,cx,0.99,-0.14);
-          box(o,0.31,0.016,0.11,metal,cx,0.798,0.09);
-          seat(x+cx,z+d/2+0.28,0,focus).name = 'production-seat';
+          const cx = side*w/4, at = [x+cx,z+d/2+0.28];
+          const agent = side === -1 ? (view.aiAgents || view.agents)?.[desks[key]] : null;
+          const active = !!agent?.active, link = agent ? {section:'agent',id:agent.id} : null;
+          screen(0.40,0.26,0.04,cx,0.99,-0.14,active ? M.screenOn : M.screenOff,link).name = 'production-screen';
+          box(o,0.31,0.016,0.11,metal,cx,0.798,0.09,link);
+          seat(...at,0,link || focus).name = 'production-seat';
+          if (agent) walker(active ? M.active : M.idle,
+            [{at,look:[at[0],z],sit:true,work:active,wait:10}],{focus:link});
         }
         return true;
       case 'printCabinet':
@@ -337,6 +341,9 @@ export function buildAuthoredStorey(layout, next, view, kit) {
           rounded(o,w*0.76,0.22,d*0.53,0.045,stone,0,0.72,-d*0.14);
           box(o,w*0.47,0.035,0.018,metal,0,0.72,d*0.135);
           box(o,w*0.38,0.015,0.24,cream,0,0.70,d*0.22);
+        } else {
+          items.slice(0,6).forEach((item,i) =>
+            box(o,0.24,0.027,0.15,tone(item.tone),(i-2.5)*0.33,0.628,0.045,item.focus).name = 'project-document');
         }
         return true;
       }
@@ -422,9 +429,12 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         for (let tier=0;tier<2;tier++) {
           box(o,w-0.06,0.30,0.025,metal,0,0.30+tier*0.37,d/2);
           const count = Math.floor(w/0.10)-1;
-          for (let i=0;i<count;i++)
-            box(o,0.064,0.19+(i%3)*0.028,0.056,i%3 ? oak : fabric,(i-(count-1)/2)*0.10,
-              0.26+tier*0.37+(i%3)*0.014,d/2+0.039);
+          for (let i=0;i<count;i++) {
+            const item = kind === 'lookbookShelf' ? items[6+tier*count+i] : null;
+            const book = box(o,0.064,0.19+(i%3)*0.028,0.056,item ? tone(item.tone) : i%3 ? oak : fabric,
+              (i-(count-1)/2)*0.10,0.26+tier*0.37+(i%3)*0.014,d/2+0.039,item?.focus);
+            if (item) book.name = 'project-document';
+          }
         }
         return true;
       case 'receptionDesk': {
@@ -439,6 +449,8 @@ export function buildAuthoredStorey(layout, next, view, kit) {
           box(o,0.23,0.018,0.30,metal,-0.12,0.789,side*0.43);
         }
         rounded(o,0.24,0.08,d,0.03,stone,front-0.04,1.06,0);
+        items.slice(0,3).forEach((item,i) =>
+          box(o,0.15,0.02,0.12,tone(item.tone),front-0.04,1.11,(i-1)*0.24,item.focus));
         return true;
       }
       case 'guestWorkTable':
@@ -556,7 +568,7 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       if (layout.briefGlass || kind === 'upperPlant') o.scale.setScalar(Math.min(w,d)/0.40);
       continue;
     }
-    if (drawHqFixture(kind,o,w,d,items,focus)) continue;
+    if (drawHqFixture(kind,o,w,d,items,focus,key)) continue;
     if (kind === 'vault') {
       rounded(o,w,1.2,d,0.065,metal,0,0.60,0);
       for (const side of [-1,1]) {
