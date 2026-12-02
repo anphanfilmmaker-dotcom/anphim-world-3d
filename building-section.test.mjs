@@ -21,6 +21,21 @@ test('HQ ground floor spans the former seam between the two wings', () => {
   assert.ok(!insideFloor([0.85, -6.2], outline));
 });
 
+test('HQ second-floor terrace has one podium surface beneath the slanted glazing', () => {
+  const palette = JSON.parse(readFileSync(new URL('./campus-palette.json', import.meta.url)));
+  const host = createArchitecture(palette).HQ();
+  const shell = buildShell(host, 1);
+  shell.group.updateMatrixWorld(true);
+  const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+  ray.layers.set(1);
+  for (const [x,z] of [[-8.90,1.20],[-7.10,2.00]]) {
+    ray.ray.origin.set(x,5.58,z);
+    const deck = ray.intersectObject(shell.group, true).filter(({point}) => Math.abs(point.y-5.55) < 0.001);
+    assert.equal(deck.length, 1, 'only the podium closes the tower base');
+  }
+  shell.dispose();
+});
+
 test('cutaway stops original massing at the floor and draws only the far exterior', () => {
   const host = new T.Group(), material = new T.MeshStandardMaterial();
   for (const x of [-1.1, 1.1]) {

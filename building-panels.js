@@ -102,7 +102,7 @@ body.bp-open #cockpit-hud-root{display:none!important}
 `;
 
 // A clicked object whose own entry is not listed (filtered out, past the cap) focuses the list it belongs to.
-const FOCUS_LIST = {agent: 'agents', project: 'projects', mission: 'missions', entry: 'ledger', post: 'posts', event: 'month'};
+const FOCUS_LIST = {project: 'projects', mission: 'missions', entry: 'ledger', post: 'posts', event: 'month'};
 
 export class BuildingPanels {
   /**
@@ -159,6 +159,7 @@ export class BuildingPanels {
 
   /** The storeys the open building offers, and the one on screen; more than one shows the storey buttons. */
   setStoreys(indices, current) {
+    if (current !== this.currentFloor) delete this.state.workstationAgent;
     this.currentFloor = current;
     const focused = this.storeys.contains(document.activeElement);
     this.storeys.innerHTML = indices.length > 1 ? indices.map(i =>
@@ -202,13 +203,14 @@ export class BuildingPanels {
     ).join('') : '';
     const typing = document.activeElement?.matches?.('.bp-side [data-filter]') && document.activeElement;
     const head = `<h2 class="bp-title">${esc(v.title)}</h2><div class="bp-subtitle">${esc(v.subtitle)}</div>`;
+    const workstation = this.workstationAgent(v);
     if (!v.connected && v.type !== 'schedule' && !v.facility) {
-      this.left.innerHTML = head + `<div class="cf-empty">Chưa kết nối.</div>` + floorRooms;
+      this.left.innerHTML = head + workstation + `<div class="cf-empty">Chưa kết nối.</div>` + floorRooms;
       this.right.innerHTML = this.sec('Chi tiết') + `<div class="cf-empty">Chưa kết nối.</div>` + this.actions(this.open(v.page, 'Mở dashboard'));
       return true;
     }
     const [l, r] = this[v.type](v);
-    this.left.innerHTML = head + l + floorRooms;
+    this.left.innerHTML = head + workstation + l + floorRooms;
     this.right.innerHTML = `<div class="cf-h"><span>Chi tiết</span><small>bấm một dòng để mở đúng chỗ</small></div>` + r;
     this.left.scrollTop = keep[0];
     this.right.scrollTop = keep[1];
@@ -230,6 +232,16 @@ export class BuildingPanels {
       // the row is filtered out of the list: drop the filter so the click still lands on it
       this.state.q = this.state.only = null;
       this.render();
+    }
+    if (f.section === 'agent' && f.id != null) {
+      const id = String(f.id);
+      if (this.state.workstationAgent !== id) {
+        const selected = findItem() ? undefined : id;
+        if (selected !== this.state.workstationAgent) {
+          this.state.workstationAgent = selected;
+          this.render();
+        }
+      }
     }
     const find = () => findItem()
       || root.querySelector(`.bp-side [data-focus="${f.section}"]`)
@@ -308,6 +320,15 @@ export class BuildingPanels {
 
   agents(list, empty) {
     return this.sec('Đang làm việc tại đây', null, 'agents') + (list.map(a => this.agent(a)).join('') || `<div class="cf-empty">${empty}</div>`);
+  }
+
+  workstationAgent(v) {
+    const id = this.state.workstationAgent;
+    if (id == null) return '';
+    const matches = a => String(a.id) === id;
+    const agent = v.aiAgents?.find(matches) ?? v.agents?.find(matches);
+    return this.sec('Agent tại bàn làm việc') + (agent ? this.agent(agent) :
+      `<div class="cf-empty" data-focus="agent:${esc(id)}">Chưa có thông tin chi tiết về agent này.</div>`);
   }
 
   agent(a) {
