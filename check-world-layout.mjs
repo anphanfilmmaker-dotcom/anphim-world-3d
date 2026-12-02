@@ -95,7 +95,7 @@ for(const [a,b,z] of [[-180,-178,-99.875],[-142.5,-140.5,-161.93],[-107,-105,-11
     previous=h;
   }
 }
-check(terrain.grid.land === 11 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
+check(terrain.grid.land === 12 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
 notes.push('shoreline: Studio land mask preserves inland edits and replaces the re-painted river bed');
 check(terrain.grid.kept(5, 0, terrain.riverZ(0), 'height'), 'shoreline: the revision-5 river sculpt must survive the colour-only revision');
 notes.push('shoreline: revision-5 river sculpt kept independently of paint');
@@ -938,6 +938,14 @@ notes.push('hillside neighborhoods: six rising levels, continuous road grades, f
   const atHeight=y=>new T.Raycaster(new T.Vector3(x,f.frame.y+y,z),direction,0,10).intersectObject(districtScene.getObjectByName('district:N1'),true);
   check(atHeight(3).length===0&&atHeight(9).length>0,
     'Film Studio portal must span the entry above unobstructed vehicle headroom');
+  // Live UI regression: two conflicting flat pads used to punch an 8.5 m
+  // fold into this unopened meadow over just three metres.
+  let step=0;
+  for(let x=-2;x<16;x+=.25)step=Math.max(step,Math.abs(terrain.height(x+.25,-156.78)-terrain.height(x,-156.78)));
+  check(step<.25,`Film Studio reserve: gentle shared shoulder, not a hard pad bisector (${step.toFixed(2)} m / 25 cm)`);
+  const reserve=frames.find(f=>f.slot.id==='district:E2').frame;
+  check(reserve.height(33,-64)===1.5&&reserve.height(33,-154)===10,
+    'Unopened reserve: keep its low campus gate and rise to the shared studio shelf');
 }
 
 for (const [number, index] of [[2, 1], [3, 1], [6, 1], [8, 1], [10, 1], [15, 2], [17, 3], [27, 2]]) {

@@ -131,12 +131,14 @@ export function slotFrame(slot, template) {
   // One grade field drives the road mesh, level house pads and landscaping.
   // A rising road is not a tilted building: each lot gets a horizontal shelf.
   let levels, lots, homes;
-  const lift=slot.road?.tierRise||0;
+  const lift=slot.road?.tierRise||0,profile=slot.road?.heightProfile;
   road.elevation=s=>{
-    if(!lift)return 0;
+    if(!lift&&!profile)return 0;
     if(!levels) {
       const rows=[...new Set(slotLots(slot,template).map(l=>l.s))];
-      levels=[[0,0],[Math.min(10,rows[0]),0],...rows.map((at,i)=>[at,i*lift])];
+      // Reserve land can climb continuously from its unchanged low gate to
+      // the adjoining hill, instead of forcing two flat pads to meet in a wall.
+      levels=profile||[[0,0],[Math.min(10,rows[0]),0],...rows.map((at,i)=>[at,i*lift])];
     }
     for(let i=1;i<levels.length;i++)if(s<levels[i][0]) {
       const [a,h]=levels[i-1],[b,k]=levels[i],t=Math.max(0,Math.min(1,(s-a)/(b-a)));
@@ -185,7 +187,7 @@ export function slotFrame(slot, template) {
     return homes;
   };
   frame.localHeight=(u,v)=>{
-    if(!lift)return 0;
+    if(!lift&&!profile)return 0;
     const h=road.elevation(station(u,v));
     let best=Infinity,target=h,weight=0;
     lots ||= slotLots(slot,template);
@@ -205,7 +207,7 @@ export function slotFrame(slot, template) {
     }
     return h+(target-h)*weight;
   };
-  road.grade=lift?frame.localHeight:null;
+  road.grade=lift||profile?frame.localHeight:null;
   frame.height=(x,z)=>frame.y+frame.localHeight(...toLocal(x,z));
   return frame;
 }

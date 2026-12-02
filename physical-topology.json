@@ -586,6 +586,9 @@
           ],
           "depth": 90,
           "groundY": 1.5,
+          "road": {
+            "heightProfile": [[0,0],[16,0],[84,8.5],[90,8.5]]
+          },
           "lots": 14,
           "ringXZ": [
             33,
