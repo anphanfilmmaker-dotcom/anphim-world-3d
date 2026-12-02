@@ -404,6 +404,9 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         c.copy(snowAt(t));
         cover = 1;
       } else if (geology && face > 0) {
+        // Coastal geology may have no paintable biome beneath it. Blend its
+        // exposed strata from the base lawn, never the black accumulator.
+        if (!cover) c.copy(b);
         c.lerp(s1.copy(cliff).lerp(sandstone,.12),face*.92);
         cover = 1;
       }
