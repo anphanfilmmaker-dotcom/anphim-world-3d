@@ -16,6 +16,12 @@ import { windowSpansAtFloor } from './interior-lighting.js';
 const CELL = 0.2;
 export const STUB_H = 0;   // the camera side opens all the way to the floor
 const MAX_FLOORS = 6;
+const SLAB_CLEARANCE = 0.001;
+
+export function aboveSlabCutAt(section, floor) {
+  const {y, shellSlabY} = section.floors[floor];
+  return shellSlabY == null ? y + STUB_H : shellSlabY - SLAB_CLEARANCE;
+}
 
 const meshesOf = host => {
   const list = [];
@@ -36,11 +42,12 @@ export function sectionOf(host) {
   const toPlan = (x, z) => [(x - pos.x) * cos - (z - pos.z) * sin, (x - pos.x) * sin + (z - pos.z) * cos];
 
   // Every triangle of the building as [x, y, z] * 3 in plan coordinates (y stays the world height)
-  const chunks = [], rimPoints = [];
+  const chunks = [], rimPoints = [], shellSlabs = [];
   let count = 0;
   const v = new T.Vector3();
   for (const m of meshesOf(host)) {
     const p = m.geometry.attributes.position, index = m.geometry.index;
+    const shellSlabFloor = m.material?.userData?.cutawaySlabFloor;
     const {slabRim, slabRims} = m.userData;
     const rims = slabRims ?? (slabRim == null ? [] : [{start:0, count:p.count, floor:slabRim}]);
     for (const {start, count, floor} of rims) {
@@ -55,6 +62,7 @@ export function sectionOf(host) {
       v.fromBufferAttribute(p, index ? index.getX(i) : i).applyMatrix4(m.matrixWorld);
       const [x, z] = toPlan(v.x, v.z);
       out[i * 3] = x; out[i * 3 + 1] = v.y; out[i * 3 + 2] = z;
+      if (shellSlabFloor != null) shellSlabs[shellSlabFloor] = Math.max(shellSlabs[shellSlabFloor] ?? -Infinity, v.y);
     }
     chunks.push(out);
     count += n;
@@ -99,7 +107,7 @@ export function sectionOf(host) {
   const socket = host.getObjectByName('entry-socket');
   const gate = socket ? toPlan(...socket.getWorldPosition(v).toArray().filter((_, i) => i !== 1)) : [0, box.z1];
   const approved = approvedFloorsFor(host.userData.binding?.id);
-  const floors = approved?.map(layout => ({y: pos.y + layout.y, top: pos.y + layout.y + layout.height, layout})) || [];
+  const floors = approved?.map((layout, i) => ({y: pos.y + layout.y, top: pos.y + layout.y + layout.height, layout, shellSlabY: shellSlabs[i]})) || [];
   if (!floors.length && host.userData.storeyBlocks) floors.push(...blockStoreys(host, toPlan));
   if (!floors.length) {
     for (let i = 0; i + 1 < levels.length && floors.length < MAX_FLOORS; i++) floors.push({y: levels[i], top: levels[i + 1]});
@@ -553,6 +561,7 @@ export function buildShell(host, layer, open = true) {
   const down = () => new T.Plane(new T.Vector3(0, -1, 0), 0);
   const planes = {stub: down(), cut: down()};
   const clip = open ? [planes.stub] : [];
+  const aboveSlabClip = open ? [down()] : [];
   const group = new T.Group();
   group.name = 'interior-shell';
   group.layers.set(layer);
@@ -584,7 +593,7 @@ export function buildShell(host, layer, open = true) {
       m.customProgramCacheKey = () => source.customProgramCacheKey() + '|holes';
       m.side = T.DoubleSide;
       if (open) m.shadowSide = source.userData.cutawayShadowSide ?? m.shadowSide;
-      m.clippingPlanes = clip;
+      m.clippingPlanes = source.userData.cutawayAboveSlab ? aboveSlabClip : clip;
       m.clipShadows = true;
       made.set(source, m);
     }
@@ -606,7 +615,7 @@ export function buildShell(host, layer, open = true) {
     copy.castShadow = m.castShadow && !clear;
     copy.receiveShadow = !open || [source].flat().some(s => s.userData.cutawayReceiveShadow !== false);
     copy.layers.set(layer);
-    copy.userData.clip = clip;
+    copy.userData.clip = Array.isArray(material) ? clip : material.clippingPlanes;
     copy.userData.interior = true;
     group.add(copy);
   });
@@ -682,7 +691,11 @@ export function buildShell(host, layer, open = true) {
       .multiply(new T.Matrix4().makeScale((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2)).invert());
     holes.uHoleN.value = list4.length;
   };
-  return {group, planes, windows, setHoles, showPerimeter, dispose() {
+  const setStub = (height, aboveSlabHeight = height) => {
+    planes.stub.constant = height;
+    if (open) aboveSlabClip[0].constant = aboveSlabHeight;
+  };
+  return {group, planes, windows, setHoles, setStub, showPerimeter, dispose() {
     group.removeFromParent();
     wall?.geometry.dispose();
     wallMats.forEach(material => material.dispose());
