@@ -18,6 +18,9 @@ const telegramUpperSlab = [Array.from({length: 24}, (_, i) => {
   return [2.247 + 1.62 * Math.sin(angle), -0.458 + 1.62 * Math.cos(angle)];
 })];
 
+// Keep the fourth-floor front edge straight over both the curtain wall and the recessed window band.
+const databaseUpperSlab = [[[-3.975, -3.63], [3.825, -3.63], [4.225, -3.23], [4.025, 2.57], [-3.775, 2.57], [-4.175, 2.17]]];
+
 export const FLOOR_PLANS = {
   'bld:facility:drive': [
     {level: 0.35, measureLevel: 0.9, rooms: [{name: "Tiếp nhận – kho dự án đang chạy", use: 'room', box: [-2.9, 2.88, -4.7, 0.98], zones: [[-0.8, 2.55, -4.65, 0.9], [-2.85, -0.9, -3.3, 0.85]]}, {name: "Tra cứu thư mục", use: 'room', box: [3.31, 8.28, -4.68, -0.54], zones: [[3.46, 8.21, -4.63, -0.58]]}], lift: {x: -1.95, core: [-2.90, -4.70, -1.00, -4.34]}, bridges: [[2.75, 3.45, -4.72, -0.52]]},
@@ -31,7 +34,7 @@ export const FLOOR_PLANS = {
     {level: 0.32, rooms: [{name: "Sảnh vận hành, thông tầng", use: 'room', box: [0.64, 3.85, -3.36, 2.26], zones: [[0.69, 1.9, -3.31, 2.19], [1.95, 3.79, -1.5, 2.19]]}, {name: "Kho máy sao lưu", use: 'storage', box: [-3.79, -0.12, -3.36, 1.1], zones: [[-3.74, -0.19, -3.31, 1.04]]}], lift: {x: 2.85, core: [1.95, -3.35, 3.75, -3.00]}},
     {level: 1.88, rooms: [{name: "Tủ dữ liệu phục vụ campus · A", use: 'room', box: [-3.79, 0.52, -3.36, 2.25], zones: [[-3.74, 0.46, -3.31, 2.19]]}], lift: {x: 2.85, core: [1.95, -3.35, 3.75, -3.00]}},
     {level: 3.46, rooms: [{name: "Tủ dữ liệu phục vụ campus · B", use: 'room', box: [-3.79, 0.52, -3.36, 2.25], zones: [[-3.74, 0.46, -3.31, 2.19]]}], lift: {x: 2.85, core: [1.95, -3.35, 3.75, -3.00]}},
-    {level: 5.04, rooms: [{name: "Tủ dữ liệu phục vụ campus · C", use: 'room', box: [-3.9, 3.92, -3.5, 2.32], zones: [[-3.75, 0.51, -3.4, 2.25]]}], lift: {x: 2.85, core: [1.95, -3.35, 3.75, -3.00]}}
+    {level: 5.04, slabOutline: databaseUpperSlab, rooms: [{name: "Tủ dữ liệu phục vụ campus · C", use: 'room', box: [-3.9, 3.92, -3.5, 2.32], zones: [[-3.75, 0.51, -3.4, 2.25]]}], lift: {x: 2.85, core: [1.95, -3.35, 3.75, -3.00]}}
   ],
   'bld:facility:oracle': [
     {level: 0.4, rooms: [{name: "Sảnh cột và tủ kết nối campus", use: 'room', box: [-5.99, 5.99, -4.45, 3.52], zones: [[-5.89, -1.04, -4.25, 3.3], [1.21, 5.87, -4.25, 3.3], [-0.93, 1.12, -2.4, 3.3]]}], lift: {x: 0.09, core: [-0.91, -4.20, 1.09, -3.84]}},
