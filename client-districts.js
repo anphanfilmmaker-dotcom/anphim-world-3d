@@ -606,7 +606,37 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         lampHeads.push([...road.map(u, v - s * 0.85), road.heading(u)]);
       }
 
-      // Gate: two pillars, a beam and the client's name on both faces.
+      if(slot.landscape==='film-set') {
+        // A real studio portal: sandstone pylons, an arched lintel, two
+        // guardhouses and a name on both faces. Keep the 10 m road/walk
+        // corridor unobstructed, with over 6 m of vehicle headroom.
+        const stone=mat(0xd5c7ac),cap=mat(0xf1eadb),green=mat(0x244438);
+        for(const side of [-1,1]) {
+          b.box(stone,3.2,8.3,2.6,2,0,side*9.4);
+          b.box(cap,3.6,.38,3.0,2,8.3,side*9.4);
+          b.box(green,3.25,.5,2.65,2,1.0,side*9.4);
+          b.box(stone,4.8,3.1,4.2,3.8,.12,side*14);
+          b.box(M.glass,4.9,1.0,4.3,3.8,1.55,side*14);
+          b.box(cap,5.3,.3,4.7,3.8,3.22,side*14);
+        }
+        const arch=new T.Shape();
+        arch.moveTo(-10.7,6.2);arch.lineTo(-10.7,10.0);
+        arch.lineTo(10.7,10.0);arch.lineTo(10.7,6.2);
+        arch.lineTo(8.1,6.2);arch.quadraticCurveTo(0,9.5,-8.1,6.2);arch.closePath();
+        b.solid(stone,new T.ExtrudeGeometry(arch,{depth:1.6,bevelEnabled:false,curveSegments:16}).rotateY(Math.PI/2).translate(-.8,0,0),2,0,0);
+        b.box(cap,2.0,.3,22.0,2,10.0,0);
+        for(const side of [-1,1]) {
+          const sign=board('gate:film-studio-portal',18.2,1.3,76,(ctx,w,h)=>{
+            ctx.fillStyle='#244438';ctx.fillRect(0,0,w,h);
+            ctx.strokeStyle='#c7b58a';ctx.lineWidth=3;ctx.strokeRect(12,9,w-24,h-18);
+            ctx.fillStyle='#f5eee0';ctx.textAlign='center';ctx.textBaseline='middle';
+            fitText(ctx,'FILM STUDIO',w-80,56);ctx.fillText('FILM STUDIO',w/2,h/2);
+          });
+          sign.position.set(2+side*.83,9.1,0);sign.rotation.y=side*Math.PI/2;
+          group.add(sign);
+        }
+      } else {
+      // Other districts retain their own light gate architecture.
       const pillar = [6, 6.8, 7.6].find(v => [-1, 1].every(s => footprint(0.4, s * v, 0.92)));
       if (pillar != null) for (const s of [-1, 1]) {
         b.box(accent, 1.0, 5.6, 1.0, 0.4, 0, s * pillar);
@@ -629,6 +659,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         sign.position.set(0.4 + s * 0.36, 5.95, 0);
         sign.rotation.y = s * Math.PI / 2;
         group.add(sign);
+      }
       }
 
       // Lots: a paved pad with its number when the road reaches it, a pegged outline when it is kept for later.

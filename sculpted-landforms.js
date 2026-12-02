@@ -22,8 +22,8 @@ const MASSIFS = [
   ['red-canyon',110,-183,26,26,27,-.1,'mesa'],
   ['red-canyon',282,-109,23,27,24,.5,'mesa'],
   ['red-canyon',91,-88,20,14,16,-.3,'mesa'],
-  ['film-set',-28,-255,70,40,44,.1,'ridge'],
-  ['film-set',30,-201,30,23,18,-.3,'ridge'],
+  ['film-set',-28,-351,70,40,44,.1,'ridge'],
+  ['film-set',30,-297,30,23,18,-.3,'ridge'],
   ['pine-forest',-215,77,36,34,27,-.4,'ridge'],
   ['pine-forest',-105,36,28,19,14,.6,'ridge'],
   ['grassland',192,13,21,12,4.8,.2,'ridge'],
@@ -48,7 +48,8 @@ export function createSculptedLandforms() {
   const forms=[...SHELVES,...MASSIFS];
   for(const f of forms) {
     const reach=f.points?null:Math.max(f.rx,f.rz)*1.2;
-    const box=f.points?[Math.min(...f.points.map(p=>p[0]))-9,Math.min(...f.points.map(p=>p[1]))-9,Math.max(...f.points.map(p=>p[0]))+9,Math.max(...f.points.map(p=>p[1]))+9]:[f.x-reach,f.z-reach,f.x+reach,f.z+reach];
+    const margin=f.kind==='meadow'?22:9;
+    const box=f.points?[Math.min(...f.points.map(p=>p[0]))-margin,Math.min(...f.points.map(p=>p[1]))-margin,Math.max(...f.points.map(p=>p[0]))+margin,Math.max(...f.points.map(p=>p[1]))+margin]:[f.x-reach,f.z-reach,f.x+reach,f.z+reach];
     for(let i=Math.floor(box[0]/cell);i<=Math.floor(box[2]/cell);i++)for(let j=Math.floor(box[1]/cell);j<=Math.floor(box[3]/cell);j++) {
       const key=i+','+j;
       if(!bins.has(key))bins.set(key,[]);
@@ -59,6 +60,9 @@ export function createSculptedLandforms() {
   function sample(f,x,z) {
     if(f.points) {
       const d=polygonDistance(x,z,f.points)+1.1*Math.sin(x*.13+z*.07)+.65*Math.sin(z*.23-x*.09);
+      // The reserve meadow is a broad rolling shoulder, not a stack of
+      // polygonal green walls. Keep the rock/snow shelves deliberately tiered.
+      if(f.kind==='meadow')return d< -20?null:{height:f.foot+(f.top-f.foot)*smooth((d+20)/42),weight:smooth((d+20)/20)};
       if(d< -5)return null;
       // Three planted benches with short, legible rock faces between them.
       const step=.25*smooth((d+.4)/1.8)+.3*smooth((d-4.4)/1.7)+.45*smooth((d-8.5)/2.2);

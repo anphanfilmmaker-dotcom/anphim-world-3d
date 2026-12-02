@@ -95,7 +95,7 @@ for(const [a,b,z] of [[-180,-178,-99.875],[-142.5,-140.5,-161.93],[-107,-105,-11
     previous=h;
   }
 }
-check(terrain.grid.land === 10 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
+check(terrain.grid.land === 11 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
 notes.push('shoreline: Studio land mask preserves inland edits and replaces the re-painted river bed');
 check(terrain.grid.kept(5, 0, terrain.riverZ(0), 'height'), 'shoreline: the revision-5 river sculpt must survive the colour-only revision');
 notes.push('shoreline: revision-5 river sculpt kept independently of paint');
@@ -147,7 +147,9 @@ const coast = createWorldBackdrop({scene: new T.Scene(), terrain}).getObjectByNa
       if(i)check(edges.has(key(chain[i-1],id)),'terrain seam: unstitched border segment');
     });
   }
-  check(index.length/3<250000,`backdrop: local hills must not refine the entire far world (${index.length/3} triangles)`);
+  // The relocated studio is now outside the fixed Studio mesh as well as
+  // Winterland; allow its occupied terraces, not blanket far-world refinement.
+  check(index.length/3<290000,`backdrop: local hills must not refine the entire far world (${index.length/3} triangles)`);
   notes.push(`rendered terrain: every Studio border edge stitched; ${index.length/3} backdrop triangles`);
 }
 for (let z = -40; z <= 26; z += 0.5) {
@@ -168,7 +170,7 @@ const fixedAnchors=(plan0.accessRoads||[]).flatMap(r=>[r.points[0],r.points.at(-
 for(const old of plan0.accessRoads||[]) {
   const road=roads.find(r=>r.id===old.id);
   for(const p of old.points.filter(p=>fixedAnchors.some(a=>a[0]===p[0]&&a[1]===p[1])))
-    check(road?.points.some(q=>q[0]===p[0]&&q[1]===p[1]&&q[2]===p[2]),`${old.id}: authored gate / junction anchor moved`);
+    check(road?.points.some(q=>q[0]===p[0]&&q[1]===p[1]&&q[2]===(p[0]===130&&p[1]===15?3.8:p[2])),`${old.id}: authored gate / junction anchor moved`);
 }
 const ring = L.roadPlan?.ringCorners, ringBox = ring && [Math.min(...ring.map(p => p[0])), Math.min(...ring.map(p => p[1])), Math.max(...ring.map(p => p[0])), Math.max(...ring.map(p => p[1]))];
 const frames = plan.slots.map(s => ({slot: s, frame: slotFrame(s, tpl)}));
@@ -358,6 +360,8 @@ check(curves.length >= 2 * L.roadPlan.ringCorners.length && curves.every((a, i) 
   return a.getPoint(1).distanceTo(b.getPoint(0)) < 1e-6 &&
     a.getTangent(1).dot(b.getTangent(0)) > 0.99999;
 }), 'ring road arcs must meet the straights with no gap or kink');
+check(curves.length===8&&curves.filter(c=>c.isLineCurve3).length===4,
+  'HQ boulevard must use four broad corners, not decorative short S-bends');
 for(const road of [paths.find(p=>p.id==='road:campus-ring'),arrival]) {
   let radius=Infinity;
   for(const curve of road.curve.curves)for(let t=.005;t<.995;t+=.005) {
@@ -901,26 +905,39 @@ for(const [pid,lotId] of Object.entries(now.out)) {
 }
 notes.push('hillside neighborhoods: six rising levels, continuous road grades, flat home foundations and unchanged project-to-lot bindings');
 {
-  const roundabout = plan.roundabouts.find(r => r.id === 'roundabout:island-arrival');
-  const [x, z] = roundabout.center;
-  const meshes = districtScene.getObjectByName('client-district-access').children.filter(o => o.isMesh);
+  const bridge = roads.find(r => r.id === 'road:district-bridge-east');
+  check(!(plan.roundabouts || []).some(r => Math.hypot(r.center[0]-122,r.center[1]-15)<25),
+    'VistaX bridge: no roundabout squeezed against its east abutment');
+  const alignment=accessRoadAlignment(bridge);
+  check(alignment.points.every(p=>Math.abs(p[1]-15)<1e-6),
+    'VistaX bridge and its two approaches must share one straight centreline');
+  check(alignment.segments.filter(s=>s.a[2]!=null&&s.b[2]!=null).every(s=>
+    Math.abs(s.b[2]-s.a[2])/Math.hypot(s.b[0]-s.a[0],s.b[1]-s.a[1])<.10),
+    'VistaX bridge: approach ramps must stay below a 10 percent grade');
+  const access=districtScene.getObjectByName('client-district-access');
+  access.updateMatrixWorld(true);
   const surfaceAt = (x, z, material) => {
     const ray = new T.Raycaster(new T.Vector3(x, 50, z), new T.Vector3(0, -1, 0));
-    return ray.intersectObjects(meshes, false).some(hit =>
-      hit.object.material.color.equals(terrain.materials[material].color) && hit.point.y > terrain.height(x, z));
+    return ray.intersectObject(access,true).some(hit => {
+      const m=Array.isArray(hit.object.material)?hit.object.material[hit.face.materialIndex]:hit.object.material;
+      return m.color?.equals(terrain.materials[material].color)&&hit.point.y>terrain.height(x,z);
+    });
   };
-  const sidewalkRadius = roundabout.radius + tpl.sidewalkWidth / 2;
-  for (const dz of [-0.15, 0, 0.15]) {
-    check(surfaceAt(x + roundabout.radius - 0.4, z + dz, 1),
-      'East bridge roundabout: asphalt must cover the east seam');
-    check(surfaceAt(x + sidewalkRadius, z + dz, 2),
-      'East bridge roundabout: the east curb must be continuous');
-  }
-  for (const [dx, dz] of [[-sidewalkRadius, 0], [0, -sidewalkRadius], [0, sidewalkRadius]]) {
-    check(!surfaceAt(x + dx, z + dz, 2),
-      'East bridge roundabout: the curb must leave each road exit open');
-  }
-  notes.push('East bridge roundabout: continuous asphalt and curb on the east edge, three exits left open');
+  for(const x of [123,125,127,129])for(const dz of [-2.8,0,2.8])
+    check(surfaceAt(x,15+dz,1),'VistaX landing: asphalt must be unbroken across the full lane width');
+  notes.push('VistaX bridge: straight alignment, gentle ramps and an uninterrupted landing without a roundabout');
+}
+{
+  const f=frames.find(f=>f.slot.id==='district:N1'),gate=f.slot.gateXZ;
+  const ascent=roads.find(r=>r.id==='road:district-studio-ascent');
+  check(Math.hypot(...gate)>150&&f.frame.y>=10&&accessRoadAlignment(ascent).curve.getLength()>110,
+    'Film Studio must sit away from HQ beyond a long uphill approach');
+  districtScene.updateMatrixWorld(true);
+  const [x,z]=f.frame.toWorld(-3,0),[tx,tz]=f.frame.toWorld(7,0);
+  const direction=new T.Vector3(tx-x,0,tz-z).normalize();
+  const atHeight=y=>new T.Raycaster(new T.Vector3(x,f.frame.y+y,z),direction,0,10).intersectObject(districtScene.getObjectByName('district:N1'),true);
+  check(atHeight(3).length===0&&atHeight(9).length>0,
+    'Film Studio portal must span the entry above unobstructed vehicle headroom');
 }
 
 for (const [number, index] of [[2, 1], [3, 1], [6, 1], [8, 1], [10, 1], [15, 2], [17, 3], [27, 2]]) {

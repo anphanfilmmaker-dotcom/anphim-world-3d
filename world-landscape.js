@@ -261,7 +261,9 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         // The nearer a district, the more its level counts: on its own ground it is the only one, whatever lies next door.
         const w = (1 - near[i]) / (d * d + 1e-4);
         wild *= near[i];
-        const drops=tier*(smooth((d-5)/4)+smooth((d-17)/4)+smooth((d-29)/5)+smooth((d-41)/5));
+        const drops=slots[i].land==='film-set'
+          ? 4*tier*smooth(d/58)
+          : tier*(smooth((d-5)/4)+smooth((d-17)/4)+smooth((d-29)/5)+smooth((d-41)/5));
         level += w * Math.max(tier?slots[i].y:-Infinity,slots[i].height(x,z)-drops);
         share += w;
       }
