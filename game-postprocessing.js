@@ -66,65 +66,67 @@ export function createGamePostProcessing(renderer, scene, camera) {
   let vignetteEnabled = false;
   let colorGradeEnabled = false;
 
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  let w = window.innerWidth;
+  let h = window.innerHeight;
 
-  // 1. Composer Setup
-  const renderTarget = new T.WebGLRenderTarget(w, h, {
-    type: T.HalfFloatType,
-    format: T.RGBAFormat,
-    colorSpace: T.SRGBColorSpace,
-    samples: 4 // Multi-sampling anti-aliasing
-  });
+  // Lazy-initialize EffectComposer + HalfFloat MSAA RenderTarget only when Post-Processing is enabled.
+  let composer = null;
+  let bloomPass = null;
+  let vTiltShiftPass = null;
+  let hTiltShiftPass = null;
+  let colorGradingPass = null;
+  let vignettePass = null;
+  let outputPass = null;
 
-  const composer = new EffectComposer(renderer, renderTarget);
-  composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  composer.setSize(w, h);
+  function ensureComposer() {
+    if (composer) return;
+    const renderTarget = new T.WebGLRenderTarget(w, h, {
+      type: T.HalfFloatType,
+      format: T.RGBAFormat,
+      colorSpace: T.SRGBColorSpace,
+      samples: 4
+    });
 
-  // 2. Base Scene Pass
-  const renderPass = new RenderPass(scene, camera);
-  composer.addPass(renderPass);
+    composer = new EffectComposer(renderer, renderTarget);
+    composer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    composer.setSize(w, h);
 
-  // 3. Unreal Bloom Pass (Glowing neon, emissive windows, Data Highway lights)
-  const bloomPass = new UnrealBloomPass(
-    new T.Vector2(w, h),
-    0.48,  // Strength (subtle, beautiful glow)
-    0.35,  // Radius
-    0.78   // Threshold (only bright highlights & emissives glow)
-  );
-  bloomPass.enabled = bloomEnabled;
-  composer.addPass(bloomPass);
+    composer.addPass(new RenderPass(scene, camera));
 
-  // 4. Tilt-Shift Passes (Miniature diorama / toy-world blur)
-  const vTiltShiftPass = new ShaderPass(VerticalTiltShiftShader);
-  vTiltShiftPass.uniforms['v'].value = 1.8 / h;
-  vTiltShiftPass.uniforms['r'].value = 0.50; // Focus on center horizon
-  vTiltShiftPass.enabled = tiltShiftEnabled;
-  composer.addPass(vTiltShiftPass);
+    bloomPass = new UnrealBloomPass(new T.Vector2(w, h), 0.48, 0.35, 0.78);
+    bloomPass.enabled = bloomEnabled;
+    composer.addPass(bloomPass);
 
-  const hTiltShiftPass = new ShaderPass(HorizontalTiltShiftShader);
-  hTiltShiftPass.uniforms['h'].value = 1.0 / w;
-  hTiltShiftPass.uniforms['r'].value = 0.50;
-  hTiltShiftPass.enabled = tiltShiftEnabled;
-  composer.addPass(hTiltShiftPass);
+    vTiltShiftPass = new ShaderPass(VerticalTiltShiftShader);
+    vTiltShiftPass.uniforms['v'].value = 1.8 / h;
+    vTiltShiftPass.uniforms['r'].value = 0.50;
+    vTiltShiftPass.enabled = tiltShiftEnabled;
+    composer.addPass(vTiltShiftPass);
 
-  // 5. Stylized Color Grading & Vibrance
-  const colorGradingPass = new ShaderPass(StylizedColorGradingShader);
-  colorGradingPass.enabled = colorGradeEnabled;
-  composer.addPass(colorGradingPass);
+    hTiltShiftPass = new ShaderPass(HorizontalTiltShiftShader);
+    hTiltShiftPass.uniforms['h'].value = 1.0 / w;
+    hTiltShiftPass.uniforms['r'].value = 0.50;
+    hTiltShiftPass.enabled = tiltShiftEnabled;
+    composer.addPass(hTiltShiftPass);
 
-  // 6. Vignette Pass (Cinematic framing)
-  const vignettePass = new ShaderPass(VignetteShader);
-  vignettePass.uniforms['offset'].value = 1.15;
-  vignettePass.uniforms['darkness'].value = 1.10;
-  vignettePass.enabled = vignetteEnabled;
-  composer.addPass(vignettePass);
+    colorGradingPass = new ShaderPass(StylizedColorGradingShader);
+    colorGradingPass.enabled = colorGradeEnabled;
+    composer.addPass(colorGradingPass);
 
-  // 7. Output Pass (Tone Mapping + Color Space conversion)
-  const outputPass = new OutputPass();
-  composer.addPass(outputPass);
+    vignettePass = new ShaderPass(VignetteShader);
+    vignettePass.uniforms['offset'].value = 1.15;
+    vignettePass.uniforms['darkness'].value = 1.10;
+    vignettePass.enabled = vignetteEnabled;
+    composer.addPass(vignettePass);
+
+    outputPass = new OutputPass();
+    composer.addPass(outputPass);
+  }
 
   function resize(newW, newH) {
+    w = newW;
+    h = newH;
+    if (!composer) return;
     composer.setSize(newW, newH);
     bloomPass.resolution.set(newW, newH);
     vTiltShiftPass.uniforms['v'].value = 1.8 / newH;
@@ -133,6 +135,7 @@ export function createGamePostProcessing(renderer, scene, camera) {
 
   function render() {
     if (enabled) {
+      ensureComposer();
       composer.render();
     } else {
       renderer.render(scene, camera);
@@ -141,27 +144,28 @@ export function createGamePostProcessing(renderer, scene, camera) {
 
   function setEnabled(val) {
     enabled = Boolean(val);
+    if (enabled) ensureComposer();
   }
 
   function setBloom(val) {
     bloomEnabled = Boolean(val);
-    bloomPass.enabled = bloomEnabled;
+    if (bloomPass) bloomPass.enabled = bloomEnabled;
   }
 
   function setTiltShift(val) {
     tiltShiftEnabled = Boolean(val);
-    vTiltShiftPass.enabled = tiltShiftEnabled;
-    hTiltShiftPass.enabled = tiltShiftEnabled;
+    if (vTiltShiftPass) vTiltShiftPass.enabled = tiltShiftEnabled;
+    if (hTiltShiftPass) hTiltShiftPass.enabled = tiltShiftEnabled;
   }
 
   function setVignette(val) {
     vignetteEnabled = Boolean(val);
-    vignettePass.enabled = vignetteEnabled;
+    if (vignettePass) vignettePass.enabled = vignetteEnabled;
   }
 
   function setColorGrade(val) {
     colorGradeEnabled = Boolean(val);
-    colorGradingPass.enabled = colorGradeEnabled;
+    if (colorGradingPass) colorGradingPass.enabled = colorGradeEnabled;
   }
 
   // Create an on-screen HUD controller pill
@@ -252,13 +256,13 @@ export function createGamePostProcessing(renderer, scene, camera) {
   }
 
   return {
-    composer,
-    bloomPass,
-    vTiltShiftPass,
-    hTiltShiftPass,
-    colorGradingPass,
-    vignettePass,
-    outputPass,
+    get composer() { return composer; },
+    get bloomPass() { return bloomPass; },
+    get vTiltShiftPass() { return vTiltShiftPass; },
+    get hTiltShiftPass() { return hTiltShiftPass; },
+    get colorGradingPass() { return colorGradingPass; },
+    get vignettePass() { return vignettePass; },
+    get outputPass() { return outputPass; },
     resize,
     render,
     setEnabled,

@@ -10,7 +10,7 @@ import * as T from 'three';
 const STORE_KEY = 'anphim.world.dayNight';
 const MODES = ['day', 'night', 'auto'];
 const TRANSITION_MS = 2600;
-const RESCAN_MS = 1200;        // the editor and the districts add and rebuild objects while the page runs
+const RESCAN_MS = 8000;        // rescan only when night starts or scene children change (avoids 1.2s scene-traverse stutters)
 const AUTO_CHECK_MS = 30000;
 const NIGHT_FROM = 18, NIGHT_TO = 6; // auto mode: night from 18:00 to 06:00 local time
 
@@ -69,7 +69,7 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
   const clockNight = () => { const h = new Date().getHours(); return h >= NIGHT_FROM || h < NIGHT_TO; };
   const wantNight = () => mode === 'auto' ? clockNight() : mode === 'night';
 
-  let k = wantNight() ? 1 : 0, from = k, to = k, startedAt = 0, lastScan = -Infinity, lastAuto = 0, lampKey = '';
+  let k = wantNight() ? 1 : 0, from = k, to = k, startedAt = 0, lastScan = -Infinity, lastAuto = 0, lampKey = '', lastSceneChildren = -1;
   const lit = new Map(); // material -> {kind: 'lamp' | 'window', emissive, intensity} as it was by day
 
   const texture = glowTexture();
@@ -236,8 +236,9 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
       }
       const moving = k !== to;
       if (moving) k = T.MathUtils.lerp(from, to, T.MathUtils.clamp((now - startedAt) / TRANSITION_MS, 0, 1));
-      const rescan = (k > 0 || to > 0) && now - lastScan > RESCAN_MS;
-      if (rescan) { lastScan = now; scan(); }
+      const sceneChanged = scene.children.length !== lastSceneChildren;
+      const rescan = (k > 0 || to > 0) && (lastScan === -Infinity || sceneChanged || now - lastScan > RESCAN_MS);
+      if (rescan) { lastScan = now; lastSceneChildren = scene.children.length; scan(); }
       if (moving || rescan) apply();
       return moving;
     }

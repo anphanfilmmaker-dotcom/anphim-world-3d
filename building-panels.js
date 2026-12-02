@@ -59,7 +59,7 @@ button.bp-rowbtn:hover,.bp-rowbtn[aria-pressed=true]{border-color:rgba(247,148,2
 .bp-chip,.bp-chips select{height:25px;padding:0 9px;border-radius:99px;background:var(--cf-bg2);border:1px solid var(--cf-line);font:inherit;font-size:11px;color:var(--cf-text);max-width:100%}
 .bp-chips select option{color:#111}
 .bp-storeys{position:absolute;z-index:5;top:74px;left:50%;transform:translateX(-50%);justify-content:center;max-width:calc(100% - 32px)}
-.bp-storeys button{pointer-events:auto;background:#132e39}
+.bp-storeys button{pointer-events:auto;background:rgba(19,46,57,.82);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 16px rgba(0,0,0,.24)}
 #cockpit-frame-root.cf-building .bp-storeys{display:none}
 .bp-chip[aria-pressed=true]{background:var(--cf-accent);color:#1b2428;border-color:transparent}
 .bp-table{width:100%;border-collapse:collapse;font-size:11px}

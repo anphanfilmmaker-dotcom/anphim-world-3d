@@ -130,6 +130,7 @@ export function createCampusGreenery(scene, L, terrain, roads, landscape, layers
       if (Math.abs(lx) < q.hx + r && Math.abs(lz) < q.hz + r) return false;
     }
     if (urban.isInsideUTurnCorridor(x, z, r + 1) || urban.isInsideHQForecourt(x, z, r + 1)) return false;
+    if (Math.hypot((x - 8) / (12.0 + r), (z - 57) / (8.4 + r)) < 1) return false;
     if (Math.abs(z - terrain.riverZ(x)) < terrain.riverR(x) + 3.5 + r) return false;
     return true;
   }
@@ -144,6 +145,25 @@ export function createCampusGreenery(scene, L, terrain, roads, landscape, layers
   // Mỗi cây / đèn là MỘT instance (thân + tán gộp chung geometry, màu theo vertex color),
   // nên công cụ ủi trong editor xoá trọn cả cây chứ không để lại tán lơ lửng.
   const material = new T.MeshStandardMaterial({vertexColors: true, roughness: .9, flatShading: true});
+  const windUniforms = {uTime: {value: 0}};
+  const canopyMaterial = new T.MeshStandardMaterial({vertexColors: true, roughness: .88, flatShading: true});
+  canopyMaterial.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = windUniforms.uTime;
+    shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+       #ifdef USE_INSTANCING
+       vec4 instW = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+       float bend = smoothstep(0.65, 2.8, position.y);
+       float gust = sin(uTime * 1.45 + instW.x * 0.14 + instW.z * 0.12) * 0.095
+                  + cos(uTime * 0.9 - instW.z * 0.17) * 0.045;
+       transformed.x += gust * bend;
+       transformed.z += gust * 0.55 * bend;
+       #endif`
+    );
+  };
+  const SWAY_KINDS = new Set(['round', 'pine', 'bloom', 'sakura', 'autumn', 'bush']);
   function jitter(geo, amount) {
     const p = geo.attributes.position, seen = new Map();
     for (let i = 0; i < p.count; i++) {
@@ -162,23 +182,55 @@ export function createCampusGreenery(scene, L, terrain, roads, landscape, layers
     g.computeVertexNormals();
     return g;
   }
-  const TRUNK = '#8a5a38', trunk = (h, top = .12, bottom = .18) => part(new T.CylinderGeometry(top, bottom, h, 6).translate(0, h / 2, 0), TRUNK);
+  const TRUNK = '#7d5336', trunk = (h, top = .12, bottom = .19) => part(new T.CylinderGeometry(top, bottom, h, 6).translate(0, h / 2, 0), TRUNK);
+  const puff = (r, x, y, z, hex, j = .14) => part(jitter(new T.IcosahedronGeometry(r, 1), j).translate(x, y, z), hex);
   const petals = [];
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 16; i++) {
     const a = rand() * 6.28, e = .15 + rand() * 1.2;
-    petals.push(part(new T.IcosahedronGeometry(.07, 0).translate(Math.cos(a) * Math.sin(e), 1.75 + Math.cos(e) * .96, Math.sin(a) * Math.sin(e)), '#fff8ec'));
+    petals.push(part(new T.IcosahedronGeometry(.085, 0).translate(Math.cos(a) * Math.sin(e) * 1.05, 1.85 + Math.cos(e) * .95, Math.sin(a) * Math.sin(e) * 1.05), '#fff6e5'));
   }
   const G = {
-    hedge: part(new T.BoxGeometry(1, 1, 1).translate(0, .5, 0), '#3f8a3d'),
-    bush: part(jitter(new T.IcosahedronGeometry(1, 1), .1), '#3f8a3d'),
-    round: mergeGeometries([trunk(1.3), part(jitter(new T.IcosahedronGeometry(1, 1), .22).translate(0, 1.75, 0), '#84c14c')]),
-    pine: mergeGeometries([
-      trunk(.6, .1, .15),
-      part(new T.ConeGeometry(1, 1.5, 7).translate(0, 1.15, 0), '#2f7a48'),
-      part(new T.ConeGeometry(.78, 1.3, 7).translate(0, 2, 0), '#2f7a48'),
-      part(new T.ConeGeometry(.52, 1.15, 7).translate(0, 2.8, 0), '#2f7a48')
+    hedge: part(new T.BoxGeometry(1, 1, 1).translate(0, .5, 0), '#3f8a42'),
+    bush: mergeGeometries([
+      puff(.78, 0, .05, 0, '#449144', .1),
+      puff(.52, .45, -.1, .22, '#54a44d', .1),
+      puff(.48, -.42, -.12, -.18, '#3b803d', .1)
     ]),
-    bloom: mergeGeometries([trunk(1.3), part(jitter(new T.IcosahedronGeometry(1, 2), .08).translate(0, 1.75, 0), '#4c9a3f'), ...petals]),
+    round: mergeGeometries([
+      trunk(1.35),
+      puff(.86, 0, 1.92, 0, '#7cc04e', .16),
+      puff(.64, .56, 1.62, .22, '#92cf5a', .14),
+      puff(.62, -.54, 1.58, -.20, '#64ab43', .14),
+      puff(.56, .08, 1.64, -.52, '#73b84a', .14)
+    ]),
+    sakura: mergeGeometries([
+      trunk(1.35),
+      puff(.90, 0, 1.98, 0, '#f6b3cf', .15),
+      puff(.68, .62, 1.68, .25, '#fbd4e5', .14),
+      puff(.65, -.58, 1.64, -.22, '#ec93b8', .14),
+      puff(.58, .12, 1.68, -.55, '#f8c0d8', .14),
+      puff(.52, -.14, 2.38, .14, '#fde3ee', .12)
+    ]),
+    autumn: mergeGeometries([
+      trunk(1.35),
+      puff(.88, 0, 1.95, 0, '#f0b14b', .16),
+      puff(.66, .58, 1.64, .22, '#f7cb6d', .14),
+      puff(.62, -.55, 1.60, -.20, '#df883a', .14),
+      puff(.54, .06, 1.66, -.52, '#eaa042', .14)
+    ]),
+    pine: mergeGeometries([
+      trunk(.65, .1, .16),
+      part(new T.ConeGeometry(1.02, 1.5, 7).translate(0, 1.15, 0), '#2d7a4a'),
+      part(new T.ConeGeometry(.80, 1.32, 7).translate(0, 2.02, 0), '#358852'),
+      part(new T.ConeGeometry(.54, 1.18, 7).translate(0, 2.84, 0), '#41975c')
+    ]),
+    bloom: mergeGeometries([
+      trunk(1.32),
+      puff(.86, 0, 1.88, 0, '#55a346', .1),
+      puff(.60, .48, 1.62, .22, '#69b451', .1),
+      puff(.58, -.46, 1.60, -.22, '#49933e', .1),
+      ...petals
+    ]),
     rock: part(jitter(new T.IcosahedronGeometry(1, 0), .5).translate(0, .45, 0), '#a3a9ae'),
     lamp: mergeGeometries([
       part(new T.CylinderGeometry(.045, .06, 1.55, 6).translate(0, .775, 0), '#46515e'),
@@ -205,7 +257,7 @@ export function createCampusGreenery(scene, L, terrain, roads, landscape, layers
     part(jitter(new T.IcosahedronGeometry(.5, 1), .12).scale(1, .5, 1).translate(0, .16, 0), '#4c9a3f'),
     ...dots(8, .4, .6, .6, FLOWERS)
   ]);
-  const GROUP_OF = {gate: root, round: canopyGroup, pine: canopyGroup, bloom: canopyGroup, hedge: shrubGroup, bush: shrubGroup, rock: root, lamp: root, planter: root, flower: shrubGroup};
+  const GROUP_OF = {gate: root, round: canopyGroup, sakura: canopyGroup, autumn: canopyGroup, pine: canopyGroup, bloom: canopyGroup, hedge: shrubGroup, bush: shrubGroup, rock: root, lamp: root, planter: root, flower: shrubGroup};
 
   const batches = new Map();
   function put(kind, x, y, z, sx, sy, sz, yaw = 0, color = null, shadow = true) {
@@ -501,7 +553,8 @@ export function createCampusGreenery(scene, L, terrain, roads, landscape, layers
   // ---- Dựng InstancedMesh ---------------------------------------------------------------------
   const o = new T.Object3D();
   for (const [key, b] of batches) {
-    const mesh = new T.InstancedMesh(G[b.kind], material, b.items.length);
+    const mat = SWAY_KINDS.has(b.kind) ? canopyMaterial : material;
+    const mesh = new T.InstancedMesh(G[b.kind], mat, b.items.length);
     mesh.name = 'greenery:' + key;
     b.items.forEach((it, i) => {
       o.position.set(it.x, it.y, it.z);
@@ -519,6 +572,10 @@ export function createCampusGreenery(scene, L, terrain, roads, landscape, layers
     GROUP_OF[b.kind].add(mesh);
   }
 
+  function tick(t) {
+    windUniforms.uTime.value = t;
+  }
+
   if (report) report.greenery = {parterres: parterres.length, roundTrees: roundCount, pines: pineCount, rocks: rockCount, pathShrubs: shrubCount, pathLamps: lampCount, footingPlants: footingCount, infillProps: infillCount, gatePillars: gateCount, drawCalls: batches.size, placement: 'auto: free-space map of pads, courts, stairs, roads, walks, existing landscape; fixed seed'};
-  return {root, parterres, free};
+  return {root, parterres, free, tick};
 }

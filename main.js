@@ -4,6 +4,8 @@ import {createGamePostProcessing} from './game-postprocessing.js?rev=2';
 import {createCampusEditor} from './campus-editor.js?rev=131';
 import {createLandscapePolish} from './landscape-polish.js?rev=121';
 import {createCampusGreenery} from './campus-greenery.js?rev=13';
+import {createCozyNature} from './cozy-nature.js?rev=1';
+import {createCampusAudio} from './campus-audio.js?rev=1';
 import {createGroundDebug} from './ground-debug.js?rev=20';
 import {createPedestrianRouter} from './pedestrian-router.js?rev=20';
 import {runSpatialLint} from './spatial-lint.js?rev=1';
@@ -86,17 +88,24 @@ async function main() {
     localStorage.removeItem('anphim_studio_config_' + b);
   });
 
-  // Nạp cấu hình riêng biệt của từng tòa nhà từ thư mục buildings_config/ (Mỗi tòa 1 file JSON độc lập)
+  // Nạp song song toàn bộ JSON (buildings, topology, palette, graphs, live data) ngay từ đầu để bỏ waterfall chờ mạng
   const staticBuildingConfigs = {};
-  await Promise.all(['hq', 'telegram', 'bank', 'vault', 'hermes', 'database', 'oracle'].map(async b => {
-    try {
-      const res = await fetch(`./buildings_config/${b}.json?t=${Date.now()}`, { cache: 'no-store' });
-      if (res.ok) staticBuildingConfigs[b] = await res.json();
-    } catch (_) {}
-  }));
-
-  const [L, P] = await Promise.all([fetchJSON('./physical-topology.json?rev=sep_master_plan_v14'), fetchJSON('./campus-palette.json?rev=finalPaletteV10')]);
-  console.log('[STEP 2] topology loaded');
+  const [, [L, P, opGraph, sysGraph]] = await Promise.all([
+    Promise.all(['hq', 'telegram', 'bank', 'vault', 'hermes', 'database', 'oracle'].map(async b => {
+      try {
+        const res = await fetch(`./buildings_config/${b}.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (res.ok) staticBuildingConfigs[b] = await res.json();
+      } catch (_) {}
+    })),
+    Promise.all([
+      fetchJSON('./physical-topology.json?rev=sep_master_plan_v14'),
+      fetchJSON('./campus-palette.json?rev=finalPaletteV10'),
+      fetchJSON('./operational-graph.json'),
+      fetchJSON('./system-graph.json')
+    ]),
+    dataConnector.load()
+  ]);
+  console.log('[STEP 2] topology + graphs + live data loaded in parallel');
   report.lightRig = P.lighting;
   report.paletteVersion = P.schemaVersion;
   report.aliasMapping = L.aliasMapping;
@@ -105,9 +114,14 @@ async function main() {
   scene.background = new T.Color(P.colors.sky);
   scene.fog = new T.Fog(P.colors.sky, 420, 950);
 
-  const renderer = new T.WebGLRenderer({antialias: true, preserveDrawingBuffer: true});
+  const renderer = new T.WebGLRenderer({antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance'});
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.shadowMap.enabled = true;
+  // Smart Shadow Caching: mặt trời tĩnh nên không cần render lại shadow map mỗi khung hình (giảm ~50-70% tải GPU).
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+  const markShadowsDirty = () => { renderer.shadowMap.needsUpdate = true; };
+  window.markShadowsDirty = markShadowsDirty;
   // Bóng đổ mềm kiểu diorama: PCF + shadow.radius (PCFSoft bỏ qua radius). ?shadow=soft|vsm để so sánh A/B.
   const urlShadow = new URLSearchParams(window.location.search).get('shadow') || 'pcf';
   renderer.shadowMap.type = urlShadow === 'vsm' ? T.VSMShadowMap : (urlShadow === 'soft' ? T.PCFSoftShadowMap : T.PCFShadowMap);
@@ -1078,8 +1092,9 @@ async function main() {
   await createLandscapePolish(scene, P, L, terrain, roads, registry, layers, report, A);
   await createHQGardens(scene,terrain,roads,L,report);
   await createModularRoadSystem(scene, terrain, roads);
-  createCampusGreenery(scene, L, terrain, roads, landscape, layers, report, circulation);
-  console.log('[STEP 6.5] HQ gardens created');
+  const campusGreenery = createCampusGreenery(scene, L, terrain, roads, landscape, layers, report, circulation);
+  const cozyNature = createCozyNature(scene, terrain, L, circulation);
+  console.log('[STEP 6.5] HQ gardens & cozy nature created');
   scene.traverse(o => {
     if (o.name === 'hq-arrival-stair-terrace' || o.parent?.name === 'hq-arrival-stair-terrace') {
       o.visible = false;
@@ -1089,7 +1104,6 @@ async function main() {
 
   // Khu nhà mẫu (District Showcase) đã được gỡ bỏ theo yêu cầu sếp
 
-  const [opGraph, sysGraph] = await Promise.all([fetchJSON("./operational-graph.json"), fetchJSON("./system-graph.json")]);
   dataConnector.setSystemGraph(sysGraph);
   const groundDebug = createGroundDebug(scene,terrain,roads,buildingObjects,report);
   const router = createPedestrianRouter(roads.paths, L.buildings, terrain.surfaceHeight);
@@ -1097,24 +1111,6 @@ async function main() {
   report.pedestrianRoutes = [...opGraph.edges, ...sysGraph.edges].map(e => ({...router.route(e.source, e.target), relationId: e.id, type: e.type}));
   network = createNetwork(scene, P, L, buildingObjects, opGraph, sysGraph, report, sync, router);
   console.log('[STEP 8] network created');
-  // Decorative benches & rich urban props from the 146 Standardized Studio Models
-  const studioCampusDecor = [];
-
-  for (const item of studioCampusDecor) {
-    const model = await getStudioModelById(item.id, { scale: item.scale || 1.0, addEntrySocket: false });
-    if (!model) continue;
-    const y = terrain.height(item.x, item.z);
-    model.name = `campus_studio_${item.id.replace('#', '')}_${item.x}_${item.z}`;
-    model.position.set(item.x, y, item.z);
-    model.rotation.y = item.rotY || 0;
-    model.userData.isProp = true;
-    model.userData.isCustomAsset = true;
-    model.userData.assetType = item.id;
-    scene.add(model);
-    model.updateMatrixWorld(true);
-    clickable.push(model);
-  }
-
   const editor = createCampusEditor({ scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks });
   console.log('[STEP 9] campus editor created');
 
@@ -1122,22 +1118,17 @@ async function main() {
   const spatialLintResult = runSpatialLint(report.buildings, roads, terrain, buildingObjects, scene);
   report.spatialLint = spatialLintResult;
 
-  // --- AAA URBAN PLANNING ENFORCEMENT ---
-  // Triệt tiêu 100% mọi cây cối, bụi rậm, hoặc prop thừa xâm lấn lòng đường và trước sảnh
+  // --- AAA URBAN PLANNING ENFORCEMENT (1 lần dựng xong + 1 lần chốt sau backdrop, bỏ 4 lần setTimeout gây giật) ---
   const urbanEngine = createUrbanPlanningEngine(L, terrain);
   urbanEngine.enforceUrbanSpatialClearance(scene);
-  setTimeout(() => urbanEngine.enforceUrbanSpatialClearance(scene), 400);
-  setTimeout(() => urbanEngine.enforceUrbanSpatialClearance(scene), 1200);
-  setTimeout(() => urbanEngine.enforceUrbanSpatialClearance(scene), 2500);
-  setTimeout(() => urbanEngine.enforceUrbanSpatialClearance(scene), 4500);
   window.__urbanEngine = urbanEngine;
 
-  // Cockpit Command Engine (Spec Kit Integration)
-  await dataConnector.load();
-  // Client districts around the ring road: land from the topology, clients and projects from the data.
+  // Client districts around the ring road: land from the topology, clients and projects from the data (đã nạp song song).
   const clientDistricts = createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, circulation});
   createWorldBackdrop({scene, terrain, camera, controls, circulation});
   clientDistricts.clearLand();
+  urbanEngine.enforceUrbanSpatialClearance(scene);
+  markShadowsDirty();
   window.__clientDistricts = clientDistricts;
   // Where a district's gate road or a branch road leaves the ring, the ring opens its curb and sidewalk and gets
   // its junction markings; the district draws its own road, so its lines are left to it.
@@ -1206,6 +1197,9 @@ async function main() {
   report.dayNight = dayNight.mode;
   window.__dayNight = dayNight;
 
+  const campusAudio = createCampusAudio();
+  window.__campusAudio = campusAudio;
+
   // Campus-view frame: resource bar, missions, hovered building, quick jump
   const frameBuildings = () => [...L.buildings, {...L.schedule, kind: 'facility'}, ...marketingRoom, ...clientDistricts.buildings];
   clientDistricts.onChange = () => { cockpitFrame.setBuildings(frameBuildings()); syncDistrictRoads(); };
@@ -1214,9 +1208,11 @@ async function main() {
     buildings: frameBuildings(),
     onMoneyToggle: () => refreshInside(),
     dayNight,
-    onEnterBuilding: b => inspector(buildingObjects.get(b.id)?.userData.binding || b),
+    audio: campusAudio,
+    onEnterBuilding: b => { campusAudio.playCutaway(true); inspector(buildingObjects.get(b.id)?.userData.binding || b); },
     getDistricts: () => clientDistricts.districts,
     onEnterDistrict: d => {
+      campusAudio.playChime();
       if (cutawayAnimator.isInspecting) exitInspect();
       const [x, y, z] = d.center;
       // A higher view keeps the snow valley's summit lodge from hiding its road and lots.
@@ -1224,15 +1220,15 @@ async function main() {
       director.flyTo({target: [x, y + 1, z], position: [x + dx, y + dy, z + dz], span: Math.max(d.depth, 60) * 1.05});
     },
     onOverview: () => {
-      if (cutawayAnimator.isInspecting) exitInspect();
-      else view('overview');
+      if (cutawayAnimator.isInspecting) { campusAudio.playCutaway(false); exitInspect(); }
+      else { campusAudio.playClick(); view('overview'); }
     }
   });
   window.__cockpitFrame = cockpitFrame;
   if (cutawayAnimator) cutawayAnimator.dayNight = dayNight;
   buildingPanels = new BuildingPanels({dataConnector, frame: cockpitFrame});
   cutawayAnimator.getFrameAspect = () => buildingPanels.cameraAspect();
-  buildingPanels.onStorey = n => cutawayAnimator.setFloor(n);
+  buildingPanels.onStorey = n => { campusAudio.playFloor(n); cutawayAnimator.setFloor(n); };
   buildingPanels.onCalendarDay = key => cutawayAnimator.selectCalendarDay(key);
   buildingPanels.onCalendarWindow = () => {
     const view = insideView(insideBuilding);
@@ -1579,15 +1575,16 @@ async function main() {
   window.camera = camera;
   window.controls = controls;
 
-  // Render on demand: draw while something moves or the user is interacting,
-  // otherwise only a slow heartbeat so late-loading assets still show up.
-  const IDLE_RENDER_MS = 250, ACTIVE_AFTER_INPUT_MS = 1500, REPORT_MS = 500;
-  let activeUntil = 0, lastRender = 0, lastReport = 0;
+  // Render on demand: 60fps while user/camera/events move, light 16fps ambient idle for gentle wind/koi/birds.
+  // Smart Shadow Caching: chỉ vẽ lại shadow map khi thật sự đổi ánh sáng/nội thất/editor hoặc nhịp chậm lúc cần cẩu quay.
+  const IDLE_RENDER_MS = 60, ACTIVE_AFTER_INPUT_MS = 1200, REPORT_MS = 1000, SHADOW_CRANE_MS = 900;
+  let activeUntil = 0, lastRender = 0, lastReport = 0, lastShadowUpdate = 0, initialSyncDone = false;
   const keepRendering = () => { activeUntil = performance.now() + ACTIVE_AFTER_INPUT_MS; };
   ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'click', 'input', 'change', 'resize']
     .forEach(type => addEventListener(type, keepRendering, {capture: true, passive: true}));
   window.requestRender = keepRendering;
   keepRendering();
+  markShadowsDirty();
 
   const frameTimes = [];
   let previous = performance.now();
@@ -1597,20 +1594,27 @@ async function main() {
   function frame(now) {
     requestAnimationFrame(frame);
     const cameraMoving = director.update(now);
-    cockpitFrame.setBuilding(editor.isEditMode());
+    const inEdit = editor.isEditMode();
+    cockpitFrame.setBuilding(inEdit);
     const insideMoving = !!cutawayAnimator && cutawayAnimator.update(performance.now());
     const networkMoving = network?.tick(now * 0.001) === true;
     const biomesMoving = updateBiomeAnimations();
     const statesMoving = stateVisuals.tick(now * 0.001);
+    campusGreenery?.tick?.(now * 0.001);
+    cozyNature?.tick(now * 0.001);
     const skyMoving = dayNight.tick(now);
-    const active = skyMoving || cameraMoving || networkMoving || biomesMoving || statesMoving || insideMoving || now < activeUntil;
+    if (skyMoving || insideMoving || inEdit || (statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
+      renderer.shadowMap.needsUpdate = true;
+      lastShadowUpdate = now;
+    }
+    const active = skyMoving || cameraMoving || networkMoving || biomesMoving || insideMoving || now < activeUntil;
     if (active || now - lastRender >= IDLE_RENDER_MS) {
       lastRender = now;
       drawFrame();
     }
     frameTimes.push(now - previous);
     previous = now;
-    if (frameTimes.length > 180) frameTimes.shift();
+    if (frameTimes.length > 120) frameTimes.shift();
     if (now - lastReport >= REPORT_MS) {
       lastReport = now;
       const f = [...frameTimes].sort((a, b) => a - b);
@@ -1621,7 +1625,11 @@ async function main() {
       report.frameMedian = f[Math.floor(f.length / 2)];
       report.frameP95 = f[Math.floor(f.length * 0.95)];
       report.rendering = active ? 'active' : 'idle';
-      sync();
+      // Chỉ serialize cục JSON khổng lồ vào DOM 1 lần sau khi load xong để tránh GC pause định kỳ mỗi 0.5s.
+      if (!initialSyncDone) {
+        initialSyncDone = true;
+        sync();
+      }
     }
   }
   requestAnimationFrame(frame);

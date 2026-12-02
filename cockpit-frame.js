@@ -122,7 +122,9 @@ const ICONS = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
   alert: '<path d="M12 3.5 2.5 20h19zM12 10v4.5M12 17.4v.2"/>',
-  robot: '<rect x="4.5" y="8" width="15" height="11" rx="3.5"/><path d="M12 8V4.5M9 13v1.5M15 13v1.5M2 12.5v3M22 12.5v3"/><circle cx="12" cy="3.5" r="1"/>'
+  robot: '<rect x="4.5" y="8" width="15" height="11" rx="3.5"/><path d="M12 8V4.5M9 13v1.5M15 13v1.5M2 12.5v3M22 12.5v3"/><circle cx="12" cy="3.5" r="1"/>',
+  volume: '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a9.5 9.5 0 0 1 0 14"/>',
+  volumeOff: '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M22 9l-6 6M16 9l6 6"/>'
 };
 
 const icon = (name, size = 16) =>
@@ -133,13 +135,13 @@ const paneClose = pane => `<button data-pane="${pane}" aria-label="Thu gọn">${
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
 const CSS = `
-#cockpit-frame-root{--cf-bg:rgba(24,33,38,.94);--cf-bg2:rgba(255,255,255,.06);--cf-line:rgba(255,255,255,.10);--cf-text:#f3f6f4;--cf-mute:#9db0ab;--cf-accent:#f7941d;--cf-teal:#4fc9bb;--cf-ok:#5fd68a;--cf-warn:#ffc440;--cf-alert:#ff6a5a;--cf-info:#7cc4f5;--cf-pad:14px;--cf-top:52px;--cf-side:308px;
+#cockpit-frame-root{--cf-bg:rgba(19,28,34,.80);--cf-bg2:rgba(255,255,255,.07);--cf-line:rgba(255,255,255,.14);--cf-text:#f5f8f6;--cf-mute:#a7bbb5;--cf-accent:#f7941d;--cf-teal:#4fc9bb;--cf-ok:#5fd68a;--cf-warn:#ffc440;--cf-alert:#ff6a5a;--cf-info:#7cc4f5;--cf-pad:14px;--cf-top:52px;--cf-side:308px;
   position:fixed;inset:0;z-index:45;pointer-events:none;color:var(--cf-text);font:600 12px/1.35 ui-rounded,"SF Pro Rounded","Nunito","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased;user-select:none}
 #cockpit-frame-root{
 *{box-sizing:border-box}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0;text-align:left}
 button:disabled{cursor:not-allowed;opacity:.5}
-.cf-chip,.cf-panel{background:var(--cf-bg);border:1px solid var(--cf-line);border-radius:16px;box-shadow:0 4px 0 rgba(0,0,0,.22),0 14px 30px rgba(0,0,0,.28);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);pointer-events:auto}
+.cf-chip,.cf-panel{background:var(--cf-bg);border:1px solid var(--cf-line);border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.13),0 4px 0 rgba(0,0,0,.20),0 14px 34px rgba(0,0,0,.30);backdrop-filter:blur(10px) saturate(140%);-webkit-backdrop-filter:blur(10px) saturate(140%);pointer-events:auto}
 .cf-ico{flex:none}
 .cf-top{z-index:2;position:absolute;top:var(--cf-pad);left:var(--cf-pad);right:calc(var(--cf-pad) + var(--cf-aside,0px));height:var(--cf-top);display:flex;gap:8px;align-items:center}
 .cf-brand{display:flex;align-items:center;gap:10px;height:100%;padding:0 18px 0 8px;flex:none}
@@ -314,8 +316,9 @@ export class CockpitFrame {
    * @param {() => object[]} [o.getDistricts]  client districts ({id, client, landscape, projects, lots})
    * @param {(d: object) => void} [o.onEnterDistrict]  fly to a client district
    */
-  constructor({dataConnector, buildings, onEnterBuilding, onOverview, onMoneyToggle, getDistricts, onEnterDistrict, dayNight}) {
+  constructor({dataConnector, buildings, onEnterBuilding, onOverview, onMoneyToggle, getDistricts, onEnterDistrict, dayNight, audio}) {
     this.dayNight = dayNight;
+    this.audio = audio;
     this.onMoneyToggle = onMoneyToggle;
     this.getDistricts = getDistricts || (() => []);
     this.onEnterDistrict = onEnterDistrict;
@@ -368,6 +371,7 @@ export class CockpitFrame {
         </div>
         <div data-slot="dashboard" style="display:contents"></div>
         <div data-slot="daynight" style="display:contents"></div>
+        <div data-slot="sound" style="display:contents"></div>
         <div class="cf-menu" data-menu="settings">
           <button class="cf-ib" data-act="menu" aria-haspopup="true" title="Cài đặt" aria-label="Cài đặt">${icon('gear', 20)}</button>
           <div class="cf-chip cf-menu-list cf-set" data-slot="controls"></div>
@@ -537,6 +541,7 @@ export class CockpitFrame {
     this.renderResources();
     this.renderDock();
     this.renderDayNight();
+    this.renderSound();
     this.renderControls();
     this.renderMissions();
     this.renderBuilding();
@@ -590,6 +595,13 @@ export class CockpitFrame {
     const label = dn.night ? 'Chuyển sang ban ngày' : 'Chuyển sang ban đêm';
     this.slot.daynight.innerHTML = `<button class="cf-ib" data-act="night" aria-pressed="${dn.night}" title="${label}${dn.auto ? ' (đang tự đổi theo giờ)' : ''}" aria-label="${label}">${icon(dn.night ? 'sun' : 'moon', 20)}</button>`;
     this.renderControls();
+  }
+
+  renderSound() {
+    if (!this.audio || !this.slot.sound) return;
+    const on = this.audio.enabled;
+    const label = on ? 'Tắt âm thanh & nhạc nền' : 'Bật âm thanh & nhạc nền';
+    this.slot.sound.innerHTML = `<button class="cf-ib" data-act="sound" aria-pressed="${on}" title="${label}" aria-label="${label}">${icon(on ? 'volume' : 'volumeOff', 20)}</button>`;
   }
 
   renderControls() {
@@ -791,7 +803,11 @@ export class CockpitFrame {
       this.render();
       this.onMoneyToggle?.();
     } else if (act === 'night') {
+      this.audio?.playClick();
       this.dayNight.setNight(!this.dayNight.night);
+    } else if (act === 'sound') {
+      this.audio?.toggle();
+      this.renderSound();
     } else if (act === 'night-auto') {
       this.dayNight.setAuto(!this.dayNight.auto);
     } else if (act === 'tools') {

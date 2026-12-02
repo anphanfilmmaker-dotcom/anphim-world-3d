@@ -557,9 +557,18 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     const gap = underConstruction ? SCAFFOLD_GAP : 0;
     const edge = {x1: w / 2 + gap, z1: d / 2 + gap};
 
+    const prevBuiltH = o.builtH > 0 ? o.builtH : null;
     if (partBuilt) {
       o.clip = new T.Plane(new T.Vector3(0, -1, 0), 0);
       o.builtH = builtH;
+      // Smooth normalized build-clock reveal when progress advances on an active building
+      if (prevBuiltH != null && builtH > prevBuiltH + 0.05) {
+        o.reveal = {from: prevBuiltH, to: builtH, startT: lastT, dur: 1.15};
+      } else {
+        o.reveal = null;
+      }
+    } else {
+      o.reveal = null;
     }
     setBuildingLook(o, o.clip, mode === 'paused');
 
@@ -570,6 +579,30 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
       const pose = addCrane(inner, dim, builtH, working, free);
       if (pose) {
         o.animate.push(pose);
+        o.busy = true;
+      }
+      // Rising subtle construction dust motes & warm work-sparks around the active build level
+      if (working && partBuilt) {
+        const moteGeo = new T.BoxGeometry(0.11, 0.11, 0.11);
+        const moteMat = new T.MeshBasicMaterial({color: 0xffd27d, transparent: true, opacity: 0.72});
+        const motes = new T.InstancedMesh(moteGeo, moteMat, 10);
+        motes.userData.ownMaterial = true;
+        motes.frustumCulled = false;
+        inner.add(motes);
+        const md = new T.Object3D();
+        o.animate.push(t => {
+          for (let i = 0; i < 10; i++) {
+            const p = ((t * 0.42 + i * 0.19) % 1);
+            const ang = i * 1.7 + t * 0.7;
+            const rx = Math.cos(ang) * (w * 0.42), rz = Math.sin(ang) * (d * 0.42);
+            md.position.set(rx, Math.max(0.25, builtH - 0.15) + p * 1.35, rz);
+            md.rotation.set(t * 2 + i, t * 1.5, i);
+            md.scale.setScalar((1 - p) * 0.95);
+            md.updateMatrix();
+            motes.setMatrixAt(i, md.matrix);
+          }
+          motes.instanceMatrix.needsUpdate = true;
+        });
         o.busy = true;
       }
     }
@@ -736,7 +769,17 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
       group.rotation.y = g.rotation.y;
       const k = g.scale.x / o.dim.scale;   // the editor can resize a building after it was measured
       group.scale.setScalar(k);
-      if (o.clip) o.clip.constant = g.position.y + (o.dim.y0 + o.builtH) * k;
+      if (o.clip) {
+        let curH = o.builtH;
+        if (o.reveal) {
+          const u = Math.min(1, Math.max(0, (t - o.reveal.startT) / o.reveal.dur));
+          const ease = 1 - Math.pow(1 - u, 3);
+          curH = o.reveal.from + (o.reveal.to - o.reveal.from) * ease;
+          if (u >= 1) o.reveal = null;
+          else busy = true;
+        }
+        o.clip.constant = g.position.y + (o.dim.y0 + curH) * k;
+      }
       if (!group.visible) continue;
       for (const fn of o.animate) fn(t);
       busy = busy || o.busy;

@@ -4,8 +4,8 @@
   "artDirection": "Stylized 3D City Builder + Cozy Diorama",
   "colorSpace": "sRGB",
   "colors": {
-    "meadow": "#689f55",
-    "lawn": "#6fa659",
+    "meadow": "#6ea556",
+    "lawn": "#78ae5e",
     "canopyLight": "#9CCB55",
     "canopyMid": "#66A546",
     "canopyDark": "#3D7D3C",
@@ -25,9 +25,9 @@
     "construction": "#E0B542",
     "soil": "#8D795A",
     "shrub": "#5E9C44",
-    "sky": "#CFE5ED",
-    "sun": "#FFE6B0",
-    "ambient": "#D6E6FF",
+    "sky": "#D6EDF5",
+    "sun": "#FFE0A3",
+    "ambient": "#D8EBFF",
     "roadMarking": "#EFE7D1",
     "flower": "#D8BE75",
     "brandMoss": "#254D3A",
@@ -104,13 +104,13 @@
     "toneMapping": "Neutral",
     "exposure": 1.0,
     "shadowType": "PCF",
-    "shadowMapSize": 4096,
+    "shadowMapSize": 2048,
     "fogNear": 420,
     "fogFar": 950,
     "noBloom": true,
     "noDepthOfField": true,
-    "shadowRadius": 4.5,
-    "shadowBlurSamples": 12
+    "shadowRadius": 3.5,
+    "shadowBlurSamples": 6
   },
   "roadRules": {
     "fullWidths": {
