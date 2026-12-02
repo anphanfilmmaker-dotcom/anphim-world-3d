@@ -16,7 +16,7 @@ export function createTerrain(scene,P,L){
  // 7 with the natural slopes and shared curved roadbeds, and 8 with authored
  // massifs, terraced headlands and contour approaches; 9 with inhabited
  // hillside terraces, climbing internal roads and the flowing HQ ring;
- // 10 replaces the obsolete black coastal paint while preserving height edits.
+ // 10 smooths competing hairpin grades and replaces obsolete coastal paint.
  // `grid.kept(r,x,z)` tells whether the ground at (x,z) is still as it was at
  // revision r (land-kept.js); the rest of the land is new since then.
  const CELL=[380/506,340/453],nx=632,nz=557,GROUND=[-190,-170,-190+nx*CELL[0],-170+nz*CELL[1]],[GX0,GZ0,GX1,GZ1]=GROUND,GW=GX1-GX0,GD=GZ1-GZ0,world=createWorldLandform(L,{riverZ,fine:GROUND});

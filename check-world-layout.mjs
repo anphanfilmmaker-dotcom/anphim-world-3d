@@ -85,6 +85,16 @@ notes.push(`projects: ${Object.keys(now.out).length} district projects (includin
 
 // ---- 3 + 4. land and roads, on the ground the app builds ----
 const terrain = createTerrain(new T.Scene(), json('./campus-palette.json'), L);
+// Sub-grid transects through the three reported K87K hairpin bisectors:
+// nearest-chord grading formerly dropped up to 8.7 m within 25 cm here.
+for(const [a,b,z] of [[-180,-178,-99.875],[-142.5,-140.5,-161.93],[-107,-105,-110.219]]) {
+  let previous=terrain.designHeight(a,z);
+  for(let x=a+.05;x<=b+.001;x+=.05) {
+    const h=terrain.designHeight(x,z);
+    check(Math.abs(h-previous)<.15,'K87K off-road grades must cross hairpin bisectors continuously');
+    previous=h;
+  }
+}
 check(terrain.grid.land === 10 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
 notes.push('shoreline: Studio land mask preserves inland edits and replaces the re-painted river bed');
 check(terrain.grid.kept(5, 0, terrain.riverZ(0), 'height'), 'shoreline: the revision-5 river sculpt must survive the colour-only revision');

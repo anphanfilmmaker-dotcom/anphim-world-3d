@@ -145,14 +145,19 @@ export function slotFrame(slot, template) {
     return levels.at(-1)[1];
   };
   const station=(u,v)=>{
-    let best=Infinity,at=0;
+    let total=0,along=0;
     for(let i=0;i<road.pts.length-1;i+=3) {
       const j=Math.min(i+3,road.pts.length-1),a=road.pts[i],b=road.pts[j],du=b[0]-a[0],dv=b[1]-a[1];
       const t=Math.max(0,Math.min(1,((u-a[0])*du+(v-a[1])*dv)/(du*du+dv*dv||1)));
       const d=(u-a[0]-du*t)**2+(v-a[1]-dv*t)**2;
-      if(d<best){best=d;at=(i+(j-i)*t)*road.step;}
+      const at=(i+(j-i)*t)*road.step;
+      if(d<1e-10)return at;
+      // Nearest-chord ownership jumps at hairpin bisectors. Its singular
+      // inverse-distance blend is exact on the road and continuous off it.
+      const w=1/(d*d);
+      total+=w;along+=w*at;
     }
-    return at;
+    return along/total;
   };
   // Scenic chalets / studio villa sets occupy the spaces BETWEEN project
   // plots. They are landscape props, never destinations or assigned projects.
