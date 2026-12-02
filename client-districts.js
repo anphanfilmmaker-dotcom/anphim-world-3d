@@ -498,6 +498,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       box(s, (from + to) / 2, width, Math.abs(to - from));
     };
     const spokes = [], service = slot.landscape === 'film-set' ? (rows[0]+rows[1])/2 : null;
+    const backlot = service != null && !road.grade;
     const parkAccess = road.joins && rows.length > 2 ? (rows[1] + rows[2]) / 2 : null;
     if (!form) {
       const ring = roundedRect(5 - 0.8, -loop - 0.8, depth - 3 + 0.8, loop + 0.8, 5);
@@ -509,7 +510,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         for (const side of sides) link(walk, s, side * (rw + sw), side * loop, 1.3);
       }
     } else if (slot.landscape === 'film-set') {
-      if (!road.grade) {
+      if (backlot) {
         const alley = -20, width = 4.4, alleyEdge = alley - width / 2, serviceRoad = along(road);
         serviceRoad.strip(surface, 8 + width / 2, service - width / 2, alley, width, 0.071, 0.05);
         strip(8 + width / 2, service - width / 2, alley, width);
@@ -575,13 +576,13 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     for (const side of [-1, 1]) {
       const outside = sides.includes(side), width = walkWidth(side);
       const end = roadEnd - (road.joins && !outside ? tpl.roadWidth : 3);
-      const cut = side < 0 && service != null ? [service - 2.2, service + 2.2] : !outside && parkAccess != null ? [parkAccess - 1.2, parkAccess + 1.2] : null;
+      const cut = side < 0 && backlot ? [service - 2.2, service + 2.2] : !outside && parkAccess != null ? [parkAccess - 1.2, parkAccess + 1.2] : null;
       const bands = start => cut ? [[start, cut[0]], [cut[1], end]] : [[start, end]];
       if (outside) for (const [from, to] of bands(tpl.gatePlaza[1])) {
         b.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, 0.2);
         strip(from, to, side * (rw + width / 2), width);
       }
-      const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && service != null ? 10.2 : 0;
+      const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : 0;
       for (const [from, to] of bands(curbStart)) b.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, 0.22);
     }
     for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) flatB.box(M.line, 2.2, 0.012, 0.55, u, 0.125, i * 1.1);
