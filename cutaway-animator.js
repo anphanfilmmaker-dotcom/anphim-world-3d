@@ -27,7 +27,10 @@ const smooth = k => k * k * (3 - 2 * k), easeOut = k => 1 - Math.pow(1 - k, 3);
 const toward = (v, goal, step) => v < goal ? Math.min(goal, v + step) : Math.max(goal, v - step);
 /** Height a building is cut at to show a storey: just under the floor above. */
 const cutAt = (section, floor) => Math.min(section.floors[floor].top - 0.06, section.floors[floor].y + 3.6);
-export const cutawayFloorY = ({y, blocks}) => y + (blocks ? 0.001 : 0.07);
+export const cutawayFloorY = (section, floor) => {
+  const {y, blocks} = section.floors[floor];
+  return y + (blocks && floor > 0 ? 0.001 : 0.07);
+};
 
 /** Shows the campus frame (`uAway` 0) dissolving into the plain backdrop of the lot (`uAway` 1). */
 const BACKDROP_SHADER = {
@@ -227,7 +230,7 @@ export class CutawayAnimator {
       const y0 = prev != null ? section.floors[prev].y + 0.05 : level;
       this.shell.setHoles(holes.map(([x0, x1, z0, z1]) => ({matrix: frame, x0: x0 + 0.02, x1: x1 - 0.02, z0: z0 + 0.02, z1: z1 - 0.02, y0, y1: level + 0.065})));
       const ground = buildFloor(holedFloor(plan.geometry, holes, section.approved?.[floor]?.bridges), view.type, !!plan.layout);
-      ground.position.y = cutawayFloorY(section.floors[floor]);
+      ground.position.y = cutawayFloorY(section, floor);
       house.add(ground);
       house.userData.daylight = addWindowDaylight(ground, this.shell.windows, section, floor, this.sunLight,
         {directOnly: view.type === 'hq'});

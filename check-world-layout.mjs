@@ -835,7 +835,7 @@ notes.push('project terraces: stable exposed roof tops below the upper tier');
   const shell = buildShell(host, 1);
   shell.group.updateMatrixWorld(true);
   shell.planes.stub.constant = floor.y;
-  const floorGap = cutawayFloorY(floor) - shell.planes.stub.constant;
+  const floorGap = cutawayFloorY(section, 1) - shell.planes.stub.constant;
   check(floorGap > 0 && floorGap < 0.002,
     'Film studio Trailer floor must meet the clipped wall without exposing glazing through an edge gap');
   const front = hall.z + hall.d / 2, notch = wing.x - wing.w / 2;
@@ -854,6 +854,12 @@ notes.push('project terraces: stable exposed roof tops below the upper tier');
   shell.dispose();
 }
 notes.push('generated Trailer cutaway: floor meets the shell and entrance clears the wing notch');
+
+for (const id of ['proj_25', 'proj_02']) {
+  const section = sectionOf(projectHosts.get(`bld:project:${id}`));
+  check(cutawayFloorY(section, 0) > section.pos.y + 0.04,
+    `${id} ground-floor cutaway tiles must sit above the lot grass and path`);
+}
 
 for (const [legacyId, floor, terraceX, parapetX] of [['proj_24', 2, -2.0, -3.30], ['proj_25', 1, -2.3, -2.85]]) {
   const {size} = architecture.smallBuildingPlot(legacyId);
