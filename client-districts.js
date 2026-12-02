@@ -509,16 +509,22 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         for (const side of sides) link(walk, s, side * (rw + sw), side * loop, 1.3);
       }
     } else if (slot.landscape === 'film-set') {
-      const alley = -20, width = 4.4, alleyEdge = alley - width / 2, serviceRoad = along(road);
-      serviceRoad.strip(surface, 8 + width / 2, service - width / 2, alley, width, 0.071, 0.05);
-      strip(8 + width / 2, service - width / 2, alley, width);
-      for (const s of [8, service]) {
-        serviceRoad.box(surface, width, 0.05, -rw - alleyEdge, s, 0.071, (alleyEdge - rw) / 2);
-        if (road.clear(s, (alleyEdge - rw) / 2)) box(s, (alleyEdge - rw) / 2, width, -rw - alleyEdge);
+      if (!road.grade) {
+        const alley = -20, width = 4.4, alleyEdge = alley - width / 2, serviceRoad = along(road);
+        serviceRoad.strip(surface, 8 + width / 2, service - width / 2, alley, width, 0.071, 0.05);
+        strip(8 + width / 2, service - width / 2, alley, width);
+        for (const s of [8, service]) {
+          serviceRoad.box(surface, width, 0.05, -rw - alleyEdge, s, 0.071, (alleyEdge - rw) / 2);
+          if (road.clear(s, (alleyEdge - rw) / 2)) box(s, (alleyEdge - rw) / 2, width, -rw - alleyEdge);
+        }
+        serviceRoad.build(group, {shadow: false, studioPassThrough: true});
+        flatB.box(walk, 8.4, 0.05, 12, service, 0.14, 11);
+        box(service, 11, 8.4, 12);
+      } else {
+        // The old flat backlot loop folds inside the new bend and cuts across
+        // terrace risers. Hillside lots use the main street and this short spur.
+        link(walk, service, rw + sw, 11, 2.4);
       }
-      serviceRoad.build(group, {shadow: false, studioPassThrough: true});
-      flatB.box(walk, 8.4, 0.05, 12, service, 0.14, 11);
-      box(service, 11, 8.4, 12);
       spokes.push(service);
     } else if (slot.landscape === 'flower-hills') {
       const garden = -18.2, end = gaps[0];
