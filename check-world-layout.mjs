@@ -745,8 +745,8 @@ const database = L.buildings.find(b => b.id === 'bld:facility:supabase');
 const databaseHost = architecture.fit(architecture.databaseBuilding(), database.grade, L.grades).group;
 const databaseSection = approveSection(sectionOf(databaseHost), database.id);
 const databaseUpper = planOf(databaseSection, 3);
-check(databaseUpper && [0.7, 2.3, 3.8].every(x => insideFloor([x, 2.54], databaseUpper.outline)),
-  'Database Tầng 4: parquet must cover the front-right window band at the cut');
+check(databaseUpper && [-4.10, 0.7, 2.3, 3.8].every(x => insideFloor([x, 2.54], databaseUpper.outline)),
+  'Database Tầng 4: parquet must cover the front-right window band and curtain-wall corner at the cut');
 
 const telegram = L.buildings.find(b => b.id === 'bld:facility:telegram');
 const telegramHost = architecture.fit(architecture.telegramTower(), telegram.grade, L.grades).group;
@@ -775,16 +775,40 @@ if (pedestal && telegramUpper) {
 }
 
 const projectHosts = new Map();
+const districtScene = new T.Scene();
 const signContext = {
   fillRect() {}, strokeRect() {}, fillText() {}, clearRect() {}, translate() {}, scale() {},
   measureText: () => ({width: 1, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 1, actualBoundingBoxAscent: 1, actualBoundingBoxDescent: 0})
 };
 globalThis.document = {createElement: () => ({getContext: () => signContext})};
 try {
-  createClientDistricts({scene: new T.Scene(), terrain, L, dataConnector: data, buildingObjects: projectHosts, clickable: []});
+  createClientDistricts({scene: districtScene, terrain, L, dataConnector: data, buildingObjects: projectHosts, clickable: []});
 } finally {
   delete globalThis.document;
 }
+{
+  const roundabout = plan.roundabouts.find(r => r.id === 'roundabout:island-arrival');
+  const [x, z] = roundabout.center;
+  const meshes = districtScene.getObjectByName('client-district-access').children.filter(o => o.isMesh);
+  const surfaceAt = (x, z, material) => {
+    const ray = new T.Raycaster(new T.Vector3(x, 50, z), new T.Vector3(0, -1, 0));
+    return ray.intersectObjects(meshes, false).some(hit =>
+      hit.object.material.color.equals(terrain.materials[material].color) && hit.point.y > terrain.height(x, z));
+  };
+  const sidewalkRadius = roundabout.radius + tpl.sidewalkWidth / 2;
+  for (const dz of [-0.15, 0, 0.15]) {
+    check(surfaceAt(x + roundabout.radius - 0.4, z + dz, 1),
+      'East bridge roundabout: asphalt must cover the east seam');
+    check(surfaceAt(x + sidewalkRadius, z + dz, 2),
+      'East bridge roundabout: the east curb must be continuous');
+  }
+  for (const [dx, dz] of [[-sidewalkRadius, 0], [0, -sidewalkRadius], [0, sidewalkRadius]]) {
+    check(!surfaceAt(x + dx, z + dz, 2),
+      'East bridge roundabout: the curb must leave each road exit open');
+  }
+  notes.push('East bridge roundabout: continuous asphalt and curb on the east edge, three exits left open');
+}
+
 for (const [number, index] of [[2, 1], [3, 1], [6, 1], [8, 1], [10, 1], [15, 2], [17, 3], [27, 2]]) {
   const id = `bld:project:proj_${String(number).padStart(2, '0')}`;
   const host = projectHosts.get(id);
