@@ -2428,7 +2428,7 @@ export function createArchitecture(P) {
   }
 
   // Thiết bị / cây trên một ô mái chữ nhật (tâm x, rộng w, sâu d, cao độ mặt mái ry)
-  function smallRoofProps(g, kind, x, w, d, ry) {
+  function smallRoofProps(g, kind, x, w, d, ry, projectTerrace = false) {
     const acUnit = (ax, az) => { box(g, 1.0, 0.5, 0.75, ax, ry + 0.08, az, M.metal); cylinder(g, 0.26, 0.08, ax, ry + 0.58, az, M.dark, 12); };
     if (kind === 'units' || kind === 'ac') {
       acUnit(x - w / 4, -d / 4);
@@ -2453,8 +2453,19 @@ export function createArchitecture(P) {
       box(g, 1.62, 0.1, 1.12, x - w / 5, ry + 0.06, d / 6, M.cream);
       cylinder(g, 0.42, 0.75, x + w / 2 - 0.85, ry + 0.08, d / 4, M.white, 12);
     } else if (kind === 'lounge') { // sân thượng: bồn cây dài và dù che
-      box(g, w - 0.7, 0.34, 0.7, x, ry + 0.08, -d / 2 + 0.65, M.stone);
-      box(g, w - 0.9, 0.3, 0.5, x, ry + 0.42, -d / 2 + 0.65, M.moss);
+      const z = -d / 2 + 0.65, width = w - 0.7;
+      if (projectTerrace) {
+        const rim = 0.09, recess = 0.04;
+        box(g, width, 0.34 - recess, 0.7, x, ry + 0.08, z, M.stone);
+        for (const side of [-1, 1]) {
+          box(g, width, recess, rim, x, ry + 0.42 - recess, z + side * (0.7 - rim) / 2, M.stone);
+          box(g, rim, recess, 0.7 - 2 * rim, x + side * (width - rim) / 2, ry + 0.42 - recess, z, M.stone);
+        }
+        box(g, width - 0.2, 0.3 + recess / 2, 0.5, x, ry + 0.42 - recess / 2, z, M.moss);
+      } else {
+        box(g, width, 0.34, 0.7, x, ry + 0.08, z, M.stone);
+        box(g, width - 0.2, 0.3, 0.5, x, ry + 0.42, z, M.moss);
+      }
       box(g, 0.9, 0.06, 0.9, x, ry + 0.75, d / 2 - 1.0, M.orange);
       cylinder(g, 0.04, 0.67, x, ry + 0.08, d / 2 - 1.0, M.metal, 8);
     } else if (kind === 'crown') { // tum mái lùi vào, mũ cam và cột ăng-ten
@@ -2467,8 +2478,11 @@ export function createArchitecture(P) {
     }
   }
 
+  const terraceMaterial = source => Object.assign(source.clone(), {userData: {cutawayReceiveShadow: false}});
+  const projectTerracePaving = terraceMaterial(M.walk), projectTerraceParapet = terraceMaterial(M.cream);
+
   // Gờ mái + lan can + mặt mái (hoặc tấm mái cam nhô ra khi deck); trả về cao độ mặt mái
-  function smallRoof(g, x, w, d, top, {deck = false, surface = M.roofDark} = {}) {
+  function smallRoof(g, x, w, d, top, {deck = false, surface = M.roofDark, projectTerrace = false} = {}) {
     if (deck) {
       box(g, w + 0.7, 0.3, d + 0.7, x, top, 0, M.orange);
       box(g, w + 0.1, 0.06, d + 0.1, x, top + 0.3, 0, M.terracotta);
@@ -2476,11 +2490,13 @@ export function createArchitecture(P) {
     }
     box(g, w + 0.5, 0.32, d + 0.5, x, top, 0, M.cream);
     const ry = top + 0.32;
+    const parapet = projectTerrace ? projectTerraceParapet : M.cream;
     for (const sgn of [-1, 1]) {
-      box(g, w + 0.36, 0.46, 0.22, x, ry, sgn * (d / 2 + 0.07), M.cream);
-      box(g, 0.22, 0.46, d + 0.36, x + sgn * (w / 2 + 0.07), ry, 0, M.cream);
+      box(g, w + 0.36, 0.46, 0.22, x, ry, sgn * (d / 2 + 0.07), parapet);
+      box(g, 0.22, 0.46, d + 0.36, x + sgn * (w / 2 + 0.07), ry, 0, parapet);
     }
-    box(g, w - 0.1, 0.08, d - 0.1, x, ry, 0, surface);
+    const inset = projectTerrace ? 0.01 : 0;
+    box(g, w - 0.1, 0.08 + inset, d - 0.1, x, ry - inset, 0, projectTerrace ? projectTerracePaving : surface);
     return ry;
   }
 
@@ -2496,9 +2512,10 @@ export function createArchitecture(P) {
       smallRoofProps(g, K.roof, 0, w, d, ry);
     } else {
       // Mái đế là sân thượng; tháp đứng trên gờ mái của đế
-      const ry = smallRoof(g, 0, w, d, top, {surface: M.walk});
+      const projectTerrace = kind.startsWith('proj_');
+      const ry = smallRoof(g, 0, w, d, top, {surface: M.walk, projectTerrace});
       const tw = w * tower.span, td = d * (tower.depth || 1), tx = tower.side * (w - tw) / 2;
-      if (tower.side) smallRoofProps(g, K.terrace || 'lounge', -tower.side * tw / 2, w - tw, d, ry);
+      if (tower.side) smallRoofProps(g, K.terrace || 'lounge', -tower.side * tw / 2, w - tw, d, ry, projectTerrace);
       const ttop = smallFloors(g, {x: tx, w: tw, d: td, y: ry, floors: tower.floors, fh: tower.fh || fh, cols: Math.max(2, Math.round(cols * tower.span))});
       const try_ = smallRoof(g, tx, tw, td, ttop, {deck: tower.deck, surface: tower.roof === 'garden' ? M.moss : M.roofDark});
       smallRoofProps(g, tower.roof, tx, tw, td, try_);
