@@ -641,16 +641,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
             walls.box(hedge,lotW-1,.5,.45,u,top+.1,z,turn);
           }
         }
-        for(const side of [-1,1]) {
-          const offset=side*20;
-          const last=lots.at(-1).s;
-          strip(rows[0],last,offset,1.6);
-          for(let s=rows[0];s<last;s+=.65) {
-            const end=Math.min(last,s+.65),at=(s+end)/2,[u,v]=road.map(at,offset);
-            const y=frame.localHeight(...road.map(end,offset))+.14,prev=frame.localHeight(...road.map(s,offset));
-            walls.box(coping,end-s+.05,Math.max(.12,y-prev+.08),1.6,u,prev-.08,v,road.heading(at));
-          }
-        }
+        // Walkers climb via the continuous roadside sidewalks and lot links.
+        // A distant Frenet-offset stair run folds back inside tight bends.
         walls.build(group);
         buildHillsideHomes({frame,slot,parent:group,batch,mat});
         for(const home of frame.homes()) {
