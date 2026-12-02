@@ -1,0 +1,74 @@
+import * as T from 'three';
+
+// One alignment for asphalt, grading, clearance and junctions. Keep the authored
+// junctions/gates and bridge anchors; round the bends BETWEEN those fixed points.
+const alignments = new WeakMap();
+export function accessRoadAlignment(road) {
+  if (alignments.has(road)) return alignments.get(road);
+  const points = road.points.map(([x, z]) => new T.Vector3(x, 0, z));
+  const lengths = points.slice(1).map((p, i) => p.distanceTo(points[i]));
+  const bridge = i => (road.bridges || []).some(([a, b]) => i >= a && i < b);
+  const tangent = points.map((p, i) => {
+    if (bridge(i)) return points[i + 1].clone().sub(p).normalize();
+    if (bridge(i - 1)) return p.clone().sub(points[i - 1]).normalize();
+    return points[Math.min(i + 1, points.length - 1)].clone().sub(points[Math.max(0, i - 1)]).normalize();
+  });
+  // Monotone vertical tangents keep crests gentle without overshooting a gate
+  // height or putting the road below its bridge deck at either abutment.
+  const slopes = lengths.map((d, i) => road.points[i][2] != null && road.points[i + 1][2] != null
+    ? (road.points[i + 1][2] - road.points[i][2]) / d : null);
+  const grades = points.map((p, i) => {
+    const a = slopes[i - 1], b = slopes[i];
+    if (bridge(i)) return b;
+    if (bridge(i - 1)) return a;
+    if (a == null) return b || 0;
+    if (b == null) return a;
+    return a * b <= 0 ? 0 : 2 * a * b / (a + b);
+  });
+  const curve = new T.CurvePath(), segments = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i], b = points[i + 1], len = lengths[i];
+    const handleA = Math.min(len, lengths[i - 1] ?? len) / 3;
+    const handleB = Math.min(len, lengths[i + 1] ?? len) / 3;
+    const part = bridge(i) ? new T.LineCurve3(a, b) : new T.CubicBezierCurve3(a,
+      a.clone().addScaledVector(tangent[i], handleA), b.clone().addScaledVector(tangent[i + 1], -handleB), b);
+    curve.add(part);
+    const n = Math.max(1, Math.ceil(part.getLength() / 1.2));
+    const ya = road.points[i][2], yb = road.points[i + 1][2];
+    // Every sample beside an abutment must stop its bank there, not just the
+    // last one: nearby short samples otherwise fill the channel under a bridge.
+    const bankA = bridge(i-1) ? [a.x,a.z,tangent[i].x,tangent[i].z] : null;
+    const bankB = bridge(i+1) ? [b.x,b.z,tangent[i+1].x,tangent[i+1].z] : null;
+    const height = t => {
+      if (ya == null || yb == null) return null;
+      if (bridge(i)) return T.MathUtils.lerp(ya, yb, t);
+      const t2 = t * t, t3 = t2 * t;
+      return (2*t3-3*t2+1)*ya + (t3-2*t2+t)*len*grades[i]
+        + (-2*t3+3*t2)*yb + (t3-t2)*len*grades[i+1];
+    };
+    for (let j = 0; j < n; j++) {
+      const t = j/n, u = (j+1)/n, p = part.getPoint(t), q = part.getPoint(u);
+      segments.push({a:[p.x,p.z,height(t)], b:[q.x,q.z,height(u)], bridge:bridge(i),
+        first: road.points[i-1]?.[2] == null ? t : 1,
+        bankA, bankB});
+    }
+  }
+  const alignment = {curve, segments, points: segments.map(s => s.a).concat([segments.at(-1).b])};
+  alignments.set(road, alignment);
+  return alignment;
+}
+
+// Terrain vertices only need nearby road segments, not every bend on the map.
+export function roadSegmentIndex(segments, reach = 16) {
+  const bins = new Map(), cell = 16;
+  for (const segment of segments) {
+    const {a,b} = segment;
+    for (let x=Math.floor((Math.min(a[0],b[0])-reach)/cell); x<=Math.floor((Math.max(a[0],b[0])+reach)/cell); x++)
+      for (let z=Math.floor((Math.min(a[1],b[1])-reach)/cell); z<=Math.floor((Math.max(a[1],b[1])+reach)/cell); z++) {
+        const key=x+','+z;
+        if (!bins.has(key)) bins.set(key,[]);
+        bins.get(key).push(segment);
+      }
+  }
+  return (x,z) => bins.get(Math.floor(x/cell)+','+Math.floor(z/cell)) || [];
+}

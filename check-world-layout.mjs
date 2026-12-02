@@ -26,6 +26,7 @@ const {createPedestrianRouter} = await import('./pedestrian-router.js');
 const {analyseRoadNetwork} = await import('./road-markings.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 const {approachGeometry} = await import('./district-approach.js');
+const {accessRoadAlignment} = await import('./access-roads.js');
 const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
 const {APPROVED_FLOORS, approvedFloorsFor} = await import('./approved-floor-plans.js');
 const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
@@ -84,7 +85,7 @@ notes.push(`projects: ${Object.keys(now.out).length} district projects (includin
 
 // ---- 3 + 4. land and roads, on the ground the app builds ----
 const terrain = createTerrain(new T.Scene(), json('./campus-palette.json'), L);
-check(terrain.grid.land === 6 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
+check(terrain.grid.land === 7 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
 notes.push('shoreline: Studio land mask preserves inland edits and replaces the re-painted river bed');
 check(terrain.grid.kept(5, 0, terrain.riverZ(0), 'height'), 'shoreline: the revision-5 river sculpt must survive the colour-only revision');
 notes.push('shoreline: revision-5 river sculpt kept independently of paint');
@@ -100,7 +101,7 @@ for (let z = -40; z <= 26; z += 0.5) {
 notes.push('shoreline: VistaX east coast crosses the waterline once per transect');
 const wet = (x, z) => terrain.height(x, z) < SEA_LEVEL + 0.25;
 const segGap = (x, z, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz); };
-const roads = plan.accessRoads || [], roadGap = (x, z) => Math.min(...roads.map(r => Math.min(...r.points.slice(1).map((p, i) => segGap(x, z, r.points[i], p))) - r.width / 2));
+const roads = plan.accessRoads || [], roadGap = (x, z) => Math.min(...roads.map(r => Math.min(...accessRoadAlignment(r).segments.map(({a,b}) => segGap(x, z, a, b))) - r.width / 2));
 const ring = L.roadPlan?.ringCorners, ringBox = ring && [Math.min(...ring.map(p => p[0])), Math.min(...ring.map(p => p[1])), Math.max(...ring.map(p => p[0])), Math.max(...ring.map(p => p[1]))];
 const frames = plan.slots.map(s => ({slot: s, frame: slotFrame(s, tpl)}));
 // On a district's land, `inset` metres or more from its edge (the land is the strip along its road).
@@ -289,7 +290,21 @@ check(Math.abs(approachPos.getY(0) - yBefore - 0.5) < 1e-5, 'district approach m
 const asphaltOnly = approachGeometry(approachCurve, {width: 6, sidewalk: 2, surface: () => 0, shoulder: () => false});
 check(asphaltOnly.geometry.groups.map(g => g.materialIndex).join() === '0', 'district approach must keep only asphalt when both sides are closed');
 for (const road of roads) {
-  const {geometry} = approachGeometry(districtRoadCurve(road.points), {width: road.width, sidewalk: tpl.sidewalkWidth, surface: () => 0});
+  const {curve, segments} = accessRoadAlignment(road);
+  check(curve.getPointAt(0).distanceTo(new T.Vector3(road.points[0][0], 0, road.points[0][1])) < 1e-6 &&
+    curve.getPointAt(1).distanceTo(new T.Vector3(road.points.at(-1)[0], 0, road.points.at(-1)[1])) < 1e-6, `${road.id}: alignment moved an entrance or gate`);
+  for (const {a,b,bridge} of segments) {
+    if (bridge) continue;
+    for (const p of [a,b]) {
+      check(!wet(p[0],p[1]), `${road.id}: curved roadbed is under water`);
+      for (const f of frames) check(!inSlot(f,p[0],p[1],1), `${road.id}: curved alignment cuts through ${f.slot.label}`);
+    }
+  }
+  for (const [i,j] of road.bridges || []) {
+    const a=road.points[i], b=road.points[j];
+    check(segments.filter(s=>s.bridge).every(s=>[s.a,s.b].every(p=>segGap(p[0],p[1],a,b)<1e-6)), `${road.id}: bridge deck must stay straight between its abutments`);
+  }
+  const {geometry} = approachGeometry(curve, {width: road.width, sidewalk: tpl.sidewalkWidth, surface: () => 0});
   const p = geometry.attributes.position, idx = geometry.index.array;
   let folds = 0;
   for (let i = 0; i < idx.length; i += 3) {

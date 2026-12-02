@@ -9,7 +9,9 @@ export function approachGeometry(curve, {width, sidewalk, surface, shoulder = ()
   if (!length || width <= 0 || sidewalk <= KERB) return {geometry, syncHeight() {}};
   const reach = half + sidewalk + VERGE, chord = Math.min(reach, length / 2);
   const at = (d, o) => {
-    const p = curve.getPointAt(d / length);
+    // Multiplying the last sample by length can round just past the endpoint;
+    // CurvePath correctly has no segment beyond t=1.
+    const p = curve.getPointAt(T.MathUtils.clamp(d / length, 0, 1));
     const a = curve.getPointAt(Math.max(0, d - chord) / length);
     const t = curve.getPointAt(Math.min(length, d + chord) / length).sub(a).normalize();
     return [p.x - t.z * o, p.z + t.x * o];

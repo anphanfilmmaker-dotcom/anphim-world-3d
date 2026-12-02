@@ -34,6 +34,7 @@ import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js?rev=4';
 import {createWorldBackdrop} from './world-landscape.js';
+import {accessRoadAlignment} from './access-roads.js';
 import {districtPlan, districtGroundPads} from './district-layout.js';
 import {createCampusCirculation} from './circulation.js';
 
@@ -1139,7 +1140,7 @@ async function main() {
     const gates = plan.slots.filter(s => s.ringXZ && inUse.has(s.id)), half = plan.template.roadWidth / 2;
     roads.crossingRoads = [
       ...gates.map(s => ({points: [s.ringXZ, s.gateXZ], halfW: half})),
-      ...(plan.accessRoads || []).map(r => ({points: r.points, halfW: r.width / 2}))
+      ...(plan.accessRoads || []).map(r => ({points: accessRoadAlignment(r).points, halfW: r.width / 2}))
     ];
     const districtDef = (id, pts, halfW) => ({
       id, districtGate: true, markings: false, roundReturns: true, halfW, signature: JSON.stringify(pts), curve: districtRoadCurve(pts),
@@ -1147,7 +1148,7 @@ async function main() {
     });
     roads.extraRoadDefs = (roads.extraRoadDefs || []).filter(d => !d.districtGate).concat(
       gates.map(s => districtDef('road:district-gate:' + s.id, [s.ringXZ, s.gateXZ], half)),
-      (plan.accessRoads || []).map(r => districtDef(r.id, r.points, r.width / 2))
+      (plan.accessRoads || []).map(r => ({...districtDef(r.id, r.points, r.width / 2), curve: accessRoadAlignment(r).curve}))
     );
     roads.syncRoadNetwork?.();
   };
