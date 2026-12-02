@@ -65,8 +65,9 @@ export function createClientMapLabels({camera, canvas, getDistricts}) {
         if (!onScreen) continue;
         const halfWidth = element.offsetWidth / 2 + 8;
         const x = T.MathUtils.clamp((point.x + 1) * rect.width / 2, halfWidth, rect.width - halfWidth);
-        const y = (1 - point.y) * rect.height / 2;
-        element.style.transform = `translate(${rect.left + x}px,${rect.top + y - 12}px) translate(-50%,-100%)`;
+        // The anchor can still be visible while an above-anchor pill is outside the viewport.
+        const y = T.MathUtils.clamp((1 - point.y) * rect.height / 2 - 12, element.offsetHeight + 8, rect.height - 12);
+        element.style.transform = `translate(${rect.left + x}px,${rect.top + y}px) translate(-50%,-100%)`;
       }
     },
     dispose() { root.remove(); style.remove(); }
