@@ -12,6 +12,7 @@
  */
 import * as T from 'three';
 import {districtRoadCurve} from './road-surfaces.js?rev=1';
+import {accessRoadAlignment} from './access-roads.js';
 import {APPROACH_LIFT, approachGeometry} from './district-approach.js';
 import {createCampusCirculation, sampleCirculationCurve} from './circulation.js';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
@@ -1021,7 +1022,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const [cx, cz] = r.center, circle = (radius, n = 40) => Array.from({length: n + 1}, (_, i) => [cx + radius * Math.cos(i / n * Math.PI * 2), cz + radius * Math.sin(i / n * Math.PI * 2)]);
     const mid = (r.radius + r.islandRadius) / 2;
     access.add(drapedRibbon(circle(mid), r.radius - r.islandRadius + 0.6, M.asphalt, 0.075));
-    const onRoad = ([x, z]) => (plan.accessRoads || []).some(road => road.points.some((p, i) => i && segGap(x, z, road.points[i - 1], p) < road.width / 2 + 0.3));
+    const onRoad = ([x, z]) => (plan.accessRoads || []).some(road => accessRoadAlignment(road).segments.some(({a,b}) => segGap(x, z, a, b) < road.width / 2 + 0.3));
     let arc = [];
     for (const p of [...circle(r.radius + tpl.sidewalkWidth / 2, 144), null]) {
       if (p && !onRoad(p)) { arc.push(p); continue; }
@@ -1066,13 +1067,13 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     branchDress.clear();
     const posts = batch(), heads = [];
     const gates = [...districts.values()].filter(d => d.road).map(d => [d.slot.ringXZ, d.slot.gateXZ]);
-    const clearOf = (other, x, z, r) => other.points.every((p, i) => !i || segGap(x, z, other.points[i - 1], p) >= other.width / 2 + r);
+    const clearOf = (other, x, z, r) => accessRoadAlignment(other).segments.every(({a,b}) => segGap(x, z, a, b) >= other.width / 2 + r);
     const base = ([x, z], r) => ringGap(x, z) >= ringHalf + r && gates.every(([a, b]) => segGap(x, z, a, b) >= tpl.roadWidth / 2 + r)
       && (plan.roundabouts || []).every(c => Math.hypot(x - c.center[0], z - c.center[1]) >= c.radius + r);
     for (const road of plan.accessRoads || []) {
       // Sidewalks and centre lines also stop where another branch road joins or leaves this one.
       const others = (plan.accessRoads || []).filter(o => o !== road), free = (p, r) => base(p, r) && others.every(o => clearOf(o, p[0], p[1], r));
-      const curve = districtRoadCurve(road.points);
+      const {curve} = accessRoadAlignment(road);
       const len = curve.getLength();
       const reach = road.width / 2 + tpl.sidewalkWidth;
       const mesh = approach(curve, road.width,
@@ -1125,7 +1126,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         return !f.road.joins && past > 0 && past <= 36 && Math.abs((u - eu) * tv - (v - ev) * tu) <= f.half + 14;
       };
     });
-    const lines = [...(plan.accessRoads || []).map(r => [r.points, r.width / 2 + tpl.sidewalkWidth + 1])];
+    const lines = [...(plan.accessRoads || []).map(r => [accessRoadAlignment(r).points, r.width / 2 + tpl.sidewalkWidth + 1])];
     for (const d of districts.values()) if (d.client && d.slot.ringXZ) lines.push([[d.slot.ringXZ, d.slot.gateXZ], tpl.roadWidth / 2 + tpl.sidewalkWidth + 1.5]);
     const onRoad = (x, z) => lines.some(([pts, r]) => {
       for (let i = 0; i < pts.length - 1; i++) {

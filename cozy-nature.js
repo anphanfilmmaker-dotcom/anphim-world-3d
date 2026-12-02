@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {SEA_LEVEL} from './world-landscape.js';
+import {accessRoadAlignment, roadSegmentIndex} from './access-roads.js';
 
 /**
  * cozy-nature.js (GPU-Batched High-FPS Edition)
@@ -50,15 +51,9 @@ export function createCozyNature(scene, terrain, L, circulation) {
     const hw = s.width / 2 + 1.2;
     return s.axis === 'x' ? {x: along, z: s.cross, hx: ha, hz: hw} : {x: s.cross, z: along, hx: hw, hz: ha};
   });
-  const accessSegs = (L.expansion?.clientDistricts?.accessRoads || []).flatMap(r => {
-    const pts = r.points || [];
-    const half = (r.width || 6) / 2 + 3.2;
-    const segs = [];
-    for (let i = 0; i < pts.length - 1; i++) {
-      segs.push({ax: pts[i][0], az: pts[i][1], bx: pts[i + 1][0], bz: pts[i + 1][1], half});
-    }
-    return segs;
-  });
+  const accessSegs = (L.expansion?.clientDistricts?.accessRoads || []).flatMap(r =>
+    accessRoadAlignment(r).segments.map(({a,b}) => ({a,b,half: (r.width || 6) / 2 + 3.2})));
+  const nearbyAccess = roadSegmentIndex(accessSegs, 12);
   const bridges = (L.expansion?.clientDistricts?.accessRoads || []).flatMap(r => {
     const pts = r.points || [];
     return (r.bridges || []).map(([i]) => ({
@@ -70,12 +65,13 @@ export function createCozyNature(scene, terrain, L, circulation) {
   });
 
   const distSeg = (x, z, s) => {
-    const dx = s.bx - s.ax, dz = s.bz - s.az;
+    const [ax,az] = s.a, [bx,bz] = s.b;
+    const dx = bx - ax, dz = bz - az;
     const len2 = dx * dx + dz * dz || 1;
-    const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / len2));
-    return Math.hypot(x - s.ax - t * dx, z - s.az - t * dz);
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2));
+    return Math.hypot(x - ax - t * dx, z - az - t * dz);
   };
-  const nearAccessRoad = (x, z, pad = 0) => accessSegs.some(s => distSeg(x, z, s) < s.half + pad);
+  const nearAccessRoad = (x, z, pad = 0) => nearbyAccess(x,z).some(s => distSeg(x, z, s) < s.half + pad);
   const nearBridge = (x, z) => bridges.some(b => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1);
   const clearOfRects = (x, z, rects, pad = 0) =>
     rects.every(p => Math.abs(x - p.x) > p.hx + pad || Math.abs(z - p.z) > p.hz + pad);

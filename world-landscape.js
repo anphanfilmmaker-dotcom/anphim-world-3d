@@ -13,6 +13,7 @@
 import * as T from 'three';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {districtPlan, slotFrame} from './district-layout.js';
+import {accessRoadAlignment, roadSegmentIndex} from './access-roads.js';
 
 const smooth = t => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 const hash = (i, j) => {
@@ -180,20 +181,33 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
   };
   // Roads that climb: points given as [x, z, y] set the grade the ground is cut to.
   const grades = [], lanes = [], decks = [];
-  for (const road of plan?.accessRoads || []) for (let i = 0; i < road.points.length - 1; i++) {
-    const a = road.points[i], b = road.points[i + 1];
-    lanes.push({a, b, half: road.width / 2 + (tpl?.sidewalkWidth || 2) + 0.6});
-    // A bridge carries its stretch of road: the ground under it is left as it is, and the deck gives the road its height.
-    const spans = n => (road.bridges || []).some(([from, to]) => n >= from && n < to);
-    if (spans(i)) decks.push({a, b, half: road.width / 2 + (tpl?.sidewalkWidth || 2) + 0.4});
-    else if (a[2] != null && b[2] != null) grades.push({a, b, first: road.points[i - 1]?.[2] == null, half: road.width / 2 + (tpl?.sidewalkWidth || 2) + 0.6, spanA: spans(i - 1), spanB: spans(i + 1)});
+  for (const road of plan?.accessRoads || []) {
+    // Deck height follows the full physical slab, not the small grading samples.
+    for (const [a,b] of road.bridges || []) decks.push({a: road.points[a], b: road.points[b], half: road.width / 2 + (tpl?.sidewalkWidth || 2) + 0.4});
+    for (const segment of accessRoadAlignment(road).segments) {
+      const {a,b} = segment;
+      lanes.push({a, b, half: road.width / 2 + (tpl?.sidewalkWidth || 2) + 0.6});
+      // Leave the channel's ground intact; a bridge carries the road over it.
+      if (!segment.bridge && a[2] != null && b[2] != null) grades.push({...segment, half: road.width / 2 + (tpl?.sidewalkWidth || 2) + 0.6});
+    }
   }
   // A roundabout is level ground, wide enough for its ring of road.
   for (const r of plan?.roundabouts || []) {
     const c = [...r.center, r.y];
     lanes.push({a: c, b: c, half: r.radius + 2});
-    grades.push({a: c, b: c, first: false, half: r.radius + 1.5});
+    grades.push({a: c, b: c, first: 1, half: r.radius + 1.5});
   }
+  const nearbyGrades = roadSegmentIndex(grades, 20);
+  const nearbyLanes = roadSegmentIndex(lanes, 26);
+  const roadGap = (x,z) => {
+    let gap = Infinity;
+    for (const g of nearbyLanes(x,z)) {
+      const dx=g.b[0]-g.a[0], dz=g.b[1]-g.a[1];
+      const t=T.MathUtils.clamp(((x-g.a[0])*dx+(z-g.a[1])*dz)/(dx*dx+dz*dz||1),0,1);
+      gap=Math.min(gap,Math.hypot(x-g.a[0]-t*dx,z-g.a[1]-t*dz)-g.half);
+    }
+    return gap;
+  };
 
   const beds = [], near = new Float64Array(slots.length), weights = new Float64Array(anchors.length), seaAnchor = anchors.findIndex(a => a.land === 'sea');
   /** Share of each anchor at a point; returns the index of the strongest. */
@@ -236,7 +250,10 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
       let wild = 1, level = 0, share = 0;
       for (let i = 0; i < slots.length; i++) {
         const d = slots[i].pad(x, z);
-        near[i] = d < 34 ? smooth((d - 1 - e) / 22) : 1;
+        // An irregular grassy shoulder, a steeper rock face, then a lower
+        // planted shelf: not the same broad, inflated slope around every plot.
+        const rim = d - 2 - e;
+        near[i] = d < 34 ? 0.76 * smooth(rim / 11) + 0.24 * smooth((rim - 16) / 12) : 1;
         if (d >= 34) continue;
         // The nearer a district, the more its level counts: on its own ground it is the only one, whatever lies next door.
         const w = (1 - near[i]) / (d * d + 1e-4);
@@ -245,6 +262,20 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         share += w;
       }
       if (share > 0) y = wild * y + (1 - wild) * level / share;
+      // Low rolling ridges link the old districts; the working land remains
+      // exactly flat. Fade out before the shoreline, water basins and far seam.
+      const padGap = Math.min(...slots.map(s => s.core(x,z)));
+      const roll = smooth((padGap-4)/18) * (1-smooth((padGap-70)/35))
+        * smooth((y-0.8)/3) * (1-smooth((Math.hypot(x,z)-290)/90));
+      y += roll * open * (3.2 + 6.8*fbm(x/35+81,z/35+13,2))
+        * (0.55+0.45*Math.sin(x*.036+z*.019));
+      // Weathered ledges break the uniform padded slopes into grassy shelves
+      // and mineral faces. The noise warps the strata; no contour is a rectangle.
+      const ledge = smooth((padGap-3)/9) * (1-smooth((padGap-44)/18))
+        * smooth((y-1)/2) * (1-smooth((y-28)/14));
+      const warp = 1.4*fbm(x/31+7,z/31+15,2), h=(y+warp)/3.2, layer=Math.floor(h);
+      const weathered=3.2*(layer+smooth((h-layer-.34)/.3))-warp;
+      y=T.MathUtils.lerp(y,weathered,ledge*.86);
       // A ridge around the districts that lie in a valley or a canyon: open towards the gate, or closed all round.
       for (let i = 0; i < slots.length; i++) {
         const s = slots[i], land = LAND[s.land];
@@ -285,14 +316,17 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
     // The road bed: the grade of the nearest stretch of road, passing smoothly from one stretch to the next.
     let cut = 0, nearest = Infinity;
     beds.length = 0;
-    for (const g of grades) {
+    for (const g of nearbyGrades(x,z)) {
       const dx = g.b[0] - g.a[0], dz = g.b[1] - g.a[1], raw = ((x - g.a[0]) * dx + (z - g.a[1]) * dz) / (dx * dx + dz * dz || 1), t = T.MathUtils.clamp(raw, 0, 1);
       const d = Math.hypot(x - g.a[0] - t * dx, z - g.a[1] - t * dz);
       if (d > g.half + 7) continue;
       // Where the road goes on over a bridge the bank ends with the road, so the water passes under the span.
-      const past = g.spanA && raw < 0 ? -raw : g.spanB && raw > 1 ? raw - 1 : 0, bank = past ? 1 - smooth(past * Math.hypot(dx, dz) / 2.5) : 1;
+      const past = Math.max(0,
+        g.bankA ? -(x-g.bankA[0])*g.bankA[2]-(z-g.bankA[1])*g.bankA[3] : 0,
+        g.bankB ? (x-g.bankB[0])*g.bankB[2]+(z-g.bankB[1])*g.bankB[3] : 0);
+      const bank = 1 - smooth(past / 2.5);
       if (!bank) continue;
-      cut = Math.max(cut, (1 - smooth((d - g.half) / 7)) * (g.first ? smooth(t * 1.6) : 1) * bank);
+      cut = Math.max(cut, (1 - smooth((d - g.half) / 7)) * (g.first < 1 ? smooth(g.first * 1.6) : 1) * bank);
       nearest = Math.min(nearest, d);
       beds.push(d, g.a[2] + (g.b[2] - g.a[2]) * t);
     }
@@ -316,7 +350,11 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
   function deck(x, z) {
     for (const g of decks) {
       const dx = g.b[0] - g.a[0], dz = g.b[1] - g.a[1], t = ((x - g.a[0]) * dx + (z - g.a[1]) * dz) / (dx * dx + dz * dz || 1);
-      if (t < 0 || t > 1 || Math.hypot(x - g.a[0] - t * dx, z - g.a[1] - t * dz) > g.half) continue;
+      // The asphalt is tessellated at ~0.32 m. Support its samples slightly
+      // beyond each slab end, so a triangle straddling the end cannot dip through
+      // the concrete. This extends only the height field, not the slab or bank.
+      const overlap = 0.8 / Math.hypot(dx,dz);
+      if (t < -overlap || t > 1 + overlap || Math.hypot(x - g.a[0] - t * dx, z - g.a[1] - t * dz) > g.half) continue;
       return g.a[2] + (g.b[2] - g.a[2]) * t;
     }
     return null;
@@ -363,6 +401,12 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         else if (name === 'highland') {
           if (slope > 0.95) t.lerp(cliff, smooth((slope - 0.95) / 0.4));
           if (y > 104) t.lerp(snow, smooth((y - 104) / 14));
+        }
+        // Exposed mineral strata on steep banks; level lawns stay green. This
+        // is terrain colour, not floating cliff meshes across routes or lots.
+        if (name !== 'snow-mountain' && name !== 'red-canyon' && name !== 'sea') {
+          const strata = 0.5 + 0.5*Math.sin(y*1.15 + drift*2.8);
+          t.lerp(s1.copy(cliff).lerp(sandstone,0.22+0.22*strata), smooth((slope-0.45)/0.8)*0.78);
         }
         if (set.pad && inside) t.lerp(set.pad, inside);
         c.r += w * t.r; c.g += w * t.g; c.b += w * t.b;
@@ -425,13 +469,13 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
     // The ridge around a closed valley grows what the valley grows.
     const ring = slots.find(s => LAND[s.land].closed && s.pad(x, z) < 26);
     const land = LAND[ring ? ring.land : anchors[blend(x, z)].land];
-    return land.trees ? {kind: land.trees[0], density: land.trees[1], colors: land.trees[2], blossom: land.blossom || 0, rocky: !!land.rim || land === LAND.highland} : null;
+    if (!land.trees) return null;
+    const roadside = (1-smooth((roadGap(x,z)-5)/17)) * (land === LAND['snow-mountain'] || land === LAND['red-canyon'] ? 0 : 1);
+    const grove = smooth((fbm(x/26+22,z/26+6,2)-.28)/.4);
+    return {kind: land.trees[0], density: Math.min(.92,land.trees[1]*(.45+.8*grove)+roadside*.3), colors: land.trees[2], blossom: Math.max(land.blossom || 0,roadside*.26), rocky: !!land.rim || land === LAND.highland};
   }
   const onPad = (x, z, margin = 0) => slots.some(s => s.pad(x, z) <= margin);
-  const onRoad = (x, z, margin = 0) => lanes.some(g => {
-    const dx = g.b[0] - g.a[0], dz = g.b[1] - g.a[1], t = T.MathUtils.clamp(((x - g.a[0]) * dx + (z - g.a[1]) * dz) / (dx * dx + dz * dz || 1), 0, 1);
-    return Math.hypot(x - g.a[0] - t * dx, z - g.a[1] - t * dz) < g.half + margin;
-  });
+  const onRoad = (x, z, margin = 0) => roadGap(x,z) < margin;
   return {shape, paint, growth, isSea, deck, onPad, onRoad, campus: CAMPUS};
 }
 
@@ -544,7 +588,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     rocks.push({x: px, y: Math.max(y, shore ? -0.5 : y), z: pz, s: scale, r: hash(i + 2, j + 67), tone: hash(i + 19, j + 73)});
   }
   // Outside the two ring-road corridors and off every road of the campus ground.
-  plant(0, 300, 6.5, (x, z) => Math.abs(x) < 70 && z > -70 && z < 56);
+  plant(0, 300, 5.5, (x, z) => Math.abs(x) < 70 && z > -70 && z < 56);
   plant(300, 640, 17, () => false);
   const dummy = new T.Object3D(), c = new T.Color(), leaf = new T.MeshStandardMaterial({roughness: 0.9, vertexColors: true, flatShading: true});
   for (const [kind, list] of Object.entries(spots)) {

@@ -1,5 +1,6 @@
 import {districtPlan} from './district-layout.js';
-import {districtRoadCurve, RING_SURFACE_HALF_WIDTH} from './road-surfaces.js?rev=1';
+import {RING_SURFACE_HALF_WIDTH} from './road-surfaces.js?rev=1';
+import {accessRoadAlignment} from './access-roads.js';
 
 export function createCirculation() {
   const cell = 8, bins = new Map(), scopes = new Map();
@@ -87,7 +88,7 @@ export function createCampusCirculation(roads, L) {
   if (!plan) return circulation;
   const outside = circulation.zone('district-approaches'), sidewalk = plan.template.sidewalkWidth;
   for (const road of plan.accessRoads || []) {
-    outside.path(sampleCirculationCurve(districtRoadCurve(road.points)), road.width + 2 * sidewalk);
+    outside.path(sampleCirculationCurve(accessRoadAlignment(road).curve), road.width + 2 * sidewalk);
   }
   for (const r of plan.roundabouts || []) outside.disk(...r.center, r.radius + sidewalk);
   return circulation;

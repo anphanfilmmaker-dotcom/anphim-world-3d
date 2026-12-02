@@ -2,6 +2,7 @@ import * as T from 'three';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js';
 import {districtPlan, districtGroundPads} from './district-layout.js';
+import {accessRoadAlignment} from './access-roads.js';
 
 // Lớp cây xanh đa tầng theo ảnh tham chiếu "AN PHIM World Campus Builder":
 // vườn có hàng rào cây cắt tỉa + cây tán tròn nở hoa, thông sẫm, cây tán đa diện sáng, đá cảnh, đèn lối đi.
@@ -60,7 +61,7 @@ export function createCampusGreenery(scene, L, terrain, roads, landscape, layers
   };
   for (const p of districtGroundPads(L, 1)) { if (p.path) districtRoad(p.path, p.half); else rects.push({x: p.x, z: p.z, hx: p.hx, hz: p.hz, cos: 1, sin: 0}); }
   for (const slot of plan?.slots || []) if (slot.ringXZ) districtRoad([slot.ringXZ, slot.gateXZ], plan.template.roadWidth / 2 + plan.template.sidewalkWidth + 1);
-  for (const r of plan?.accessRoads || []) districtRoad(r.points, r.width / 2 + 2.5);
+  for (const r of plan?.accessRoads || []) districtRoad(accessRoadAlignment(r).points, r.width / 2 + 2.5);
 
   // Vật thể cảnh quan đã dựng sẵn trong scene (bồn cây, ghế, kiosk, khu VistaX...): lấy theo bounding box thật.
   scene.updateMatrixWorld(true);
