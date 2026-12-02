@@ -253,12 +253,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   }
 
   /** A ribbon laid on the natural ground along world points, for roads outside the level pads. */
-  function drapedRibbon(points, width, material, lift = 0.07) {
-    const closed = points.length > 3 && points[0][0] === points.at(-1)[0] && points[0][1] === points.at(-1)[1];
-    const curve = districtRoadCurve(closed ? points.slice(0, -1) : points, closed);
+  function drapedRibbon(points, width, material, lift = 0.07, closed = false) {
+    const curve = districtRoadCurve(points, closed);
     const n = Math.max(2, Math.ceil(curve.getLength() / 0.4)), across = Math.max(2, Math.ceil(width / 0.4)), pos = [], idx = [];
     for (let i = 0; i <= n; i++) {
-      const p = curve.getPointAt(i / n), t = curve.getTangentAt(i / n), nx = -t.z, nz = t.x;
+      const u = closed && i === n ? 0 : i / n;
+      const p = curve.getPointAt(u), t = curve.getTangentAt(u), nx = -t.z, nz = t.x;
       for (let j = 0; j <= across; j++) {
         const o = (j / across - 0.5) * width, x = p.x + nx * o, z = p.z + nz * o;
         pos.push(x, roadHeight(x, z) + lift, z);
@@ -1019,17 +1019,24 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   };
   // A roundabout: a ring of road around a planted island, its sidewalk left open where a road comes in.
   for (const r of plan.roundabouts || []) {
-    const [cx, cz] = r.center, circle = (radius, n = 40) => Array.from({length: n + 1}, (_, i) => [cx + radius * Math.cos(i / n * Math.PI * 2), cz + radius * Math.sin(i / n * Math.PI * 2)]);
+    const [cx, cz] = r.center, circle = (radius, n = 40) => Array.from({length: n}, (_, i) => [cx + radius * Math.cos(i / n * Math.PI * 2), cz + radius * Math.sin(i / n * Math.PI * 2)]);
     const mid = (r.radius + r.islandRadius) / 2;
-    access.add(drapedRibbon(circle(mid), r.radius - r.islandRadius + 0.6, M.asphalt, 0.075));
+    access.add(drapedRibbon(circle(mid), r.radius - r.islandRadius + 0.6, M.asphalt, 0.075, true));
     const onRoad = ([x, z]) => (plan.accessRoads || []).some(road => accessRoadAlignment(road).segments.some(({a,b}) => segGap(x, z, a, b) < road.width / 2 + 0.3));
-    let arc = [];
-    for (const p of [...circle(r.radius + tpl.sidewalkWidth / 2, 144), null]) {
-      if (p && !onRoad(p)) { arc.push(p); continue; }
-      if (arc.length > 1) access.add(drapedRibbon(arc, tpl.sidewalkWidth, M.walk, 0.06));
-      arc = [];
+    const sidewalk = circle(r.radius + tpl.sidewalkWidth / 2, 144).map(p => onRoad(p) ? null : p);
+    const opening = sidewalk.indexOf(null);
+    if (opening === -1) {
+      access.add(drapedRibbon(sidewalk, tpl.sidewalkWidth, M.walk, 0.06, true));
+    } else {
+      let arc = [];
+      for (let i = 1; i <= sidewalk.length; i++) {
+        const p = sidewalk[(opening + i) % sidewalk.length];
+        if (p) { arc.push(p); continue; }
+        if (arc.length > 1) access.add(drapedRibbon(arc, tpl.sidewalkWidth, M.walk, 0.06));
+        arc = [];
+      }
     }
-    access.add(drapedRibbon(circle(r.islandRadius / 2, 20), r.islandRadius, M.curb, 0.2));
+    access.add(drapedRibbon(circle(r.islandRadius / 2, 20), r.islandRadius, M.curb, 0.2, true));
     const green = new T.Mesh(new T.CylinderGeometry(r.islandRadius - 0.35, r.islandRadius - 0.35, 0.3, 28), mat(0x6fa659));
     green.position.set(cx, roadHeight(cx, cz) + 0.2, cz);
     green.receiveShadow = true;
