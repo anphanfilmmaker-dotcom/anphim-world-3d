@@ -814,7 +814,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       b.box(terrace ? M.terraceRoof : M.roof, w + 0.3, terrace ? 0.22 : 0.22 + roofInset, d + 0.3, x, roofBase - roofInset, z);
       return roofBase + 0.22;
     };
-    let top;
+    let top, entranceX = 0, doorZ = 2.24, canopyZ = 2.7;
     if (style === 0) {
       top = block(6.4, 6.0, 0, 0, -0.8, floors);
       b.box(accent, 1.8, 0.9, 1.4, 1.4, top, -1.4);
@@ -831,9 +831,14 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const roofG = new T.CylinderGeometry(2.8, 2.8, 6.6, 14, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2).scale(1, 0.55, 1);
       b.solid(accent, roofG, 0, top - 0.05, -1.0);
       if (floors > 2) block(2.6, 2.6, 2.0, 0, 2.3, floors - 2);
+      const [hall, wing] = g.userData.storeyBlocks;
+      const front = hall.z + hall.d / 2;
+      if (wing) entranceX = (hall.x - hall.w / 2 + wing.x - wing.w / 2) / 2;
+      doorZ = front - 0.02;
+      canopyZ = front + 0.45;
     }
-    b.box(accent, 1.5, 2.0, 0.14, 0, 0, 2.24 - (style === 3 ? 0.2 : 0));
-    b.box(M.roof, 2.3, 0.14, 1.1, 0, 2.1, 2.7 - (style === 3 ? 0.2 : 0));
+    b.box(accent, 1.5, 2.0, 0.14, entranceX, 0, doorZ);
+    b.box(M.roof, 2.3, 0.14, 1.1, entranceX, 2.1, canopyZ);
     b.build(g);
     return g;
   }

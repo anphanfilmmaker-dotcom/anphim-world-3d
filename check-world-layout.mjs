@@ -32,7 +32,7 @@ const {APPROVED_FLOORS, approvedFloorsFor} = await import('./approved-floor-plan
 const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
 const {floorFromRings, insideFloor} = await import('./floor-geometry.js');
 const {buildInterior} = await import('./interior-builder.js');
-const {CutawayAnimator} = await import('./cutaway-animator.js');
+const {CutawayAnimator, cutawayFloorY} = await import('./cutaway-animator.js');
 const {addWindowDaylight, windowSpansAtFloor} = await import('./interior-lighting.js');
 const {createArchitecture} = await import('./architecture.js');
 const {createClientDistricts} = await import('./client-districts.js');
@@ -963,6 +963,41 @@ for (const [id, floor] of [['proj_11', 2], ['proj_14', 2], ['proj_18', 3]]) {
   shell.dispose();
 }
 notes.push('project terraces: stable exposed roof tops below the upper tier');
+
+{
+  const host = projectHosts.get('bld:project:proj_25');
+  const section = sectionOf(host), floor = section.floors[1];
+  const [hall, wing] = host.userData.storeyBlocks;
+  check(host.userData.binding.lotId === 'lot:N1:02' && !!wing && planOf(section, 1).outline[0].length === 6,
+    'Film studio Trailer Tầng 2 must exercise the generated L-shaped floor');
+  const shell = buildShell(host, 1);
+  shell.group.updateMatrixWorld(true);
+  shell.planes.stub.constant = floor.y;
+  const floorGap = cutawayFloorY(section, 1) - shell.planes.stub.constant;
+  check(floorGap > 0 && floorGap < 0.002,
+    'Film studio Trailer floor must meet the clipped wall without exposing glazing through an edge gap');
+  const front = hall.z + hall.d / 2, notch = wing.x - wing.w / 2;
+  const entrance = (hall.x - hall.w / 2 + notch) / 2;
+  const facade = x => {
+    const origin = host.localToWorld(new T.Vector3(x, 1.1, front + 0.4));
+    const direction = host.localToWorld(new T.Vector3(x, 1.1, front)).sub(origin).normalize();
+    const ray = new T.Raycaster(origin, direction, 0, 0.5);
+    ray.layers.set(1);
+    return ray.intersectObject(shell.group).find(hit => shell.planes.stub.distanceToPoint(hit.point) >= 0);
+  };
+  const door = facade(entrance), edge = facade(notch - 0.06);
+  check(door?.object.material.color.equals(new T.Color(0xc0392b)) && door.distance > 0.34 &&
+    edge?.object.material.color.getHex() !== 0xc0392b,
+    'Film studio Trailer entrance must meet the exposed hall facade without crossing the wing notch');
+  shell.dispose();
+}
+notes.push('generated Trailer cutaway: floor meets the shell and entrance clears the wing notch');
+
+for (const id of ['proj_25', 'proj_02']) {
+  const section = sectionOf(projectHosts.get(`bld:project:${id}`));
+  check(cutawayFloorY(section, 0) > section.pos.y + 0.04,
+    `${id} ground-floor cutaway tiles must sit above the lot grass and path`);
+}
 
 for (const [legacyId, floor, terraceX, parapetX] of [['proj_24', 2, -2.0, -3.30], ['proj_25', 1, -2.3, -2.85]]) {
   const {size} = architecture.smallBuildingPlot(legacyId);
