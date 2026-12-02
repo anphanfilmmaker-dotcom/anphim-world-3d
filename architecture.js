@@ -993,6 +993,11 @@ export function createArchitecture(P) {
   function HQ() {
     const g = new T.Group();
     g.name = 'approved-slanted-HQ';
+    const podium = M.cream.clone();
+    podium.userData.cutawaySlabFloor = 1;
+    const towerMaterial = source => Object.assign(source.clone(), {userData: {cutawayAboveSlab: true}});
+    const towerGlass = towerMaterial(M.glass), towerMoss = towerMaterial(M.moss);
+    const towerCream = towerMaterial(M.cream), towerOrange = towerMaterial(M.orange);
 
     // 1. Tầng 1: Ground Plinth & Apron Pad (27m x 23m)
     box(g, 27, 0.35, 23, 0, 0, 0, M.stone);
@@ -1000,12 +1005,12 @@ export function createArchitecture(P) {
 
     // 2. Podium Base Level (Y=0.35 to 5.55) - ĐẶC KHÍCH 100%, KÍNH ĐỒNG BỘ 2 BÊN HÔNG & MẶT SAU
     // Cánh trái (X: [-12.6, 0.4], Z: [-10.1, 7.9])
-    box(g, 13, 5.2, 18, -6.1, 0.35, -1.1, M.cream);
+    box(g, 13, 5.2, 18, -6.1, 0.35, -1.1, podium);
     windows(g, 11.8, 4.6, 0.12, -6.1, 0.65, 7.98, 1, 5);
     windows(g, 0.12, 4.6, 17.4, -12.65, 0.65, -1.1, 1, 8);
 
     // Khối lõi trung tâm (Central Core: X: [-0.65, 1.35], Z: [-10.1, 7.9]) - Bịt kín 100% khoảng hở/lủng giữa hai cánh
-    box(g, 2.0, 5.2, 18, 0.7, 0.35, -1.1, M.cream);
+    box(g, 2.0, 5.2, 18, 0.7, 0.35, -1.1, podium);
 
     // Cánh phải phía trước (Right Wing Front: X: [1.1, 12.7], Z: [-3.1, 10.9])
     box(g, 11.6, 3.4, 14, 6.9, 0.35, 3.9, M.cream);
@@ -1059,16 +1064,16 @@ export function createArchitecture(P) {
       if (normals.getY(i) > -0.99) faces.push(i, i + 1, i + 2);
     }
     geo.setIndex(faces);
-    const tower = new T.Mesh(geo, M.glass);
+    const tower = new T.Mesh(geo, towerGlass);
     tower.castShadow = tower.receiveShadow = true;
     tower.userData.glazedShell = true;
     tower.userData.skipRearShell = true;
     g.add(tower);
 
     // Structural perimeter trusses & columns (front z = +2.27 & flush rear z = -10.05; rear-right column starts above Floor 2 shoulder y = 12.55)
-    for (const z of [-10.05, 2.27]) beam(g, [-9.3, 5.55, z], [-5.6, 25.5, z], 1.1, 0.5, M.cream);
+    for (const z of [-10.05, 2.27]) beam(g, [-9.3, 5.55, z], [-5.6, 25.5, z], 1.1, 0.5, towerCream);
     box(g, 8.9, 0.8, 12.8, -1.6, 25.15, -3.9, M.cream);
-    box(g, 0.65, 20.1, 0.45, 2.85, 5.55, 2.3, M.cream);
+    box(g, 0.65, 20.1, 0.45, 2.85, 5.55, 2.3, towerCream);
     box(g, 0.65, 13.1, 0.45, 2.85, 12.55, -10.05, M.cream);
 
     // Horizontal window mullions (Moss) — mặt trước chạy suốt, mặt sau tách né lõi thang máy & trên tầng 3 chạy sát mép ban công
@@ -1081,9 +1086,9 @@ export function createArchitecture(P) {
     // Vertical window mullions front & back
     for (let i = 1; i < 7; i++) {
       const x = -9.3 + i * 1.7, end = x < -5.6 ? 5.55 + (x + 9.3) * 19.95 / 3.7 : 25.3;
-      box(g, 0.10, end - 5.55, 0.15, x, 5.55, 2.32, M.moss);
+      box(g, 0.10, end - 5.55, 0.15, x, 5.55, 2.32, towerMoss);
       if (x < liftL - 0.1) {
-        box(g, 0.10, end - 5.55, 0.15, x, 5.55, -10.15, M.moss);
+        box(g, 0.10, end - 5.55, 0.15, x, 5.55, -10.15, towerMoss);
       } else if (x > liftR + 0.1) {
         box(g, 0.10, end - 12.55, 0.15, x, 12.55, -10.15, M.moss);
       }
@@ -1092,7 +1097,7 @@ export function createArchitecture(P) {
     // Sloping side glass grid (kéo liền lạc từ trước z = +2.2 ra tận sau z = -10.10)
     for (let i = 1; i < 7; i++) {
       const z = -10.10 + i * (12.3 / 7);
-      beam(g, [-9.34, 5.55, z], [-5.64, 25.5, z], 0.065, 0.065, M.moss);
+      beam(g, [-9.34, 5.55, z], [-5.64, 25.5, z], 0.065, 0.065, towerMoss);
     }
     for (let i = 1; i < 8; i++) {
       const y = 5.55 + i * 2.5, x = -9.3 + (y - 5.55) * 3.7 / 19.95;
@@ -1101,11 +1106,11 @@ export function createArchitecture(P) {
 
     // 5. Middle Stepped Shoulder Volume — Tầng 2 kéo liền khối tại x = 6.4; Tầng 3 khoét lõm thành Ban Công có mái che đua!
     // Phần thân vai tầng 2 mặt trước (trước tháp kính z: [2.1, 4.6], rộng x: [-4.2, 6.4])
-    box(g, 10.6, 7, 2.5, 1.1, 5.55, 3.35, M.cream);
+    box(g, 10.6, 7, 2.5, 1.1, 5.55, 3.35, towerCream);
     windows(g, 9.7, 6, 0.12, 1.1, 6, 4.66, 2, 5);
     box(g, 10.9, 0.5, 2.7, 1.1, 12.55, 3.45, M.cream);
     // Phần khối vai tầng 2 bên phải tháp kính (x: [2.7, 6.4], z: [-10.06, +4.6], y: 5.55..12.55)
-    box(g, 3.7, 7.0, 14.66, 4.55, 5.55, -2.73, M.cream);
+    box(g, 3.7, 7.0, 14.66, 4.55, 5.55, -2.73, towerCream);
     box(g, 3.9, 0.5, 12.55, 4.60, 12.55, -3.82, M.cream);
     // Vách kính hông phải tầng 2 (x = 6.44) CHIA ĐÔI NÉ HOÀN TOÀN CỬA TRƯỢT RA SÂN THƯỢNG (z: [-1.45, +1.55]) — không để thanh nan cắt ngang qua cửa!
     // Khoảng cửa ra sân thượng: z = -1.45 .. +1.55 (rộng 3.0m, cao y = 7.34 .. 10.44); phần trên cửa (10.44..11.9) là kính lấy sáng đồng bộ
@@ -1315,7 +1320,7 @@ export function createArchitecture(P) {
     box(g, 8.4, 0.28, 0.22, -1.45, 25.15, 2.38, M.orange);
 
     // Nẹp cam chân tháp phẳng đẹp ôm trọn chân tháp
-    box(g, 12.2, 0.22, 0.25, -3.3, 5.60, 2.38, M.orange);
+    box(g, 12.2, 0.22, 0.25, -3.3, 5.60, 2.38, towerOrange);
 
 
     // Vertical glazing ribs mặt trước tháp
