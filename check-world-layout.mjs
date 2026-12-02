@@ -216,6 +216,22 @@ for (const {slot, frame} of frames) {
       }
       check(Math.abs(mark.benchY - frame.y) <= 2, `${slot.label}: lodge is not on the lower valley shelf`);
     }
+    if(mark.kind==='beach') {
+      // A dry centre can hide submerged furniture on a rotated beach. Sample
+      // the model's actual seating / hut locations through Three's Y rotation.
+      const turn=new T.Matrix4().makeRotationY(T.MathUtils.degToRad(mark.turn||0));
+      const dry=(u,v,what)=>{
+        const p=new T.Vector3(u,0,v).applyMatrix4(turn),x=mark.at[0]+p.x,z=mark.at[1]+p.z;
+        check(terrain.height(x,z)>SEA_LEVEL+.1,`${slot.label}: beach ${what} at (${x.toFixed(2)}, ${z.toFixed(2)}) is submerged`);
+      };
+      const half=(mark.width||34)/2;
+      for(let u=-half+3;u<=half-3;u+=5.5)for(const v of [-4.2,-.4]) {
+        if(Math.abs(u-2.5)<2.6&&v<-2)continue;
+        dry(u,v,'umbrella');
+        dry(u-.95,v+.2,'lounger');dry(u+.95,v+.2,'lounger');
+      }
+      for(const u of [-14.5,-11.2,-7.9,8.4,11.7,15])dry(u,-9,'changing hut');
+    }
     for (const [x, z] of spots) {
       // A footpath to a landmark is 2 m wide and starts at the district's road or on its walking loop, 1.5 m behind the lots.
       const footpath = !!mark.at && !!mark.path?.some(p => p[0] === x && p[1] === z);

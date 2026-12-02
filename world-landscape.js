@@ -280,8 +280,9 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
       // Keep the authored beach above the waterline without inflating the
       // whole island. A narrow sandy apron follows its existing orientation.
       for (const beach of beaches) {
-        const dx=x-beach.at[0],dz=z-beach.at[1],a=beach.turn*Math.PI/180;
-        const u=dx*Math.cos(a)+dz*Math.sin(a),v=-dx*Math.sin(a)+dz*Math.cos(a);
+        const dx=x-beach.at[0],dz=z-beach.at[1],a=(beach.turn||0)*Math.PI/180;
+        // Inverse of the landmark group's Y rotation (not a second forward rotation).
+        const u=dx*Math.cos(a)-dz*Math.sin(a),v=dx*Math.sin(a)+dz*Math.cos(a);
         const q=Math.hypot(u/((beach.width||30)/2),v/6);
         y+=(Math.max(y,1.1)-y)*(1-smooth((q-.7)/.6));
       }
