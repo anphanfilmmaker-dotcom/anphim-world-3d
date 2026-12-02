@@ -429,24 +429,168 @@ export function facilityRooms(k) {
       stand(f, view.missions, f.door - s * 1.3);
     },
 
-    // No data source: the vault is shut, the shelves are bare, nothing glows and nobody is here.
+    // Hầm Ngân Khố Saving sang trọng (cửa két sắt tròn mạ vàng đồng mặt tường sau, kệ vàng ròng phát sáng, tủ tiền tiết kiệm & hộp ký gửi đồng thau, bảng quỹ dự phòng LED & bàn kiểm đếm đá marble)
     reserve() {
-      const f = frame(main), r = Math.min(1.2, (H - 0.5) / 2), y = r + 0.25, wall = rooms[0].outline ? frame(rooms[0].outline) : f;
-      const door = group(...wall.at(wall.door, 0.12), wall.in, {section: 'vault'});
-      const disc = (rad, d, m, z) => { const c = cyl(door, rad, d, m, 0, y, z, 32); c.rotation.x = Math.PI / 2; return c; };
-      disc(r + 0.2, 0.14, S.dim, -0.02);
-      disc(r, 0.26, S.vault, 0.1);
-      disc(r * 0.24, 0.18, S.dim, 0.3);
-      for (let i = 0; i < 4; i++) { const spoke = box(door, r * 1.2, 0.07, 0.07, S.frame, 0, y, 0.37); spoke.rotation.z = i * Math.PI / 4; }
-      for (let i = 0; i < 8; i++) box(door, 0.14, 0.14, 0.1, S.dim, Math.cos(i * Math.PI / 4) * r * 0.82, y + Math.sin(i * Math.PI / 4) * r * 0.82, 0.26);
-      const bare = (x, z, rot, w) => {
-        const o = group(x, z, rot, {section: 'vault'});
-        for (const sx of [-w / 2, w / 2]) box(o, 0.07, 2.1, 0.5, S.dim, sx, 1.05, 0);
-        for (let t = 0; t < 4; t++) box(o, w, 0.05, 0.5, S.vault, 0, 0.15 + t * 0.62, 0);
-      };
-      const deep = Math.max(1.2, 2 * f.hv - 2.4), wide = Math.max(1.2, 2 * f.hu - 1.6);
-      for (const s of [-1, 1]) bare(...f.back(s * (f.hu - 0.35), 0.9 + deep / 2), f.side(s), deep);
-      bare(...f.back(0, 0.35), f.out, wide);
+      const f = frame(main);
+      const brass = mat(0xe6bf5e, {metalness: 0.36, roughness: 0.28, emissive: 0x4a3608, emissiveIntensity: 0.22});
+      const goldBar = mat(0xffd75e, {metalness: 0.30, roughness: 0.24, emissive: 0x7c580c, emissiveIntensity: 0.36});
+      const emerald = mat(0x1f6644, {roughness: 0.56});
+      const walnut = mat(0x6d4b36, {roughness: 0.56});
+      const marble = mat(0xf4f0e8, {roughness: 0.28});
+      const steel = mat(0x747f8a, {metalness: 0.40, roughness: 0.34});
+      const darkSteel = mat(0x36404a, {metalness: 0.35, roughness: 0.42});
+      const cashGreen = mat(0x3ea878, {roughness: 0.62, emissive: 0x103824, emissiveIntensity: 0.18});
+      const ledGreen = glow(0x34d399, 0.90);
+      const ledGold = glow(0xfbbf24, 0.90);
+      const warmStrip = glow(0xffe2a4, 0.75);
+
+      // 1. Thảm xanh lục bảo viền đồng thau trải sang trọng ở trung tâm hầm ngân khố
+      const carpetW = Math.min(3.4, f.hu * 1.15), carpetD = Math.min(3.5, f.hv * 1.35);
+      const carpet = group(...f.at(0, f.hv - 0.10), f.out);
+      box(carpet, carpetW + 0.14, 0.012, carpetD + 0.14, brass, 0, 0.006, 0);
+      box(carpet, carpetW, 0.016, carpetD, emerald, 0, 0.010, 0);
+
+      // 2. CỬA KÉT SẮT TRÒN MẠ VÀNG ĐỒNG (Tường sau-trái quay thẳng ra camera, không chắn tiền cảnh!)
+      {
+        const r = Math.min(0.98, (H - 0.80) / 2), y = r + 0.26;
+        const door = group(...f.back(-1.35, 0.20), f.out, {section: 'vault'});
+        // Khung tường thép ngân khố bọc đồng thau ôm trọn cửa két tròn
+        box(door, r * 2 + 0.46, r * 2 + 0.46, 0.18, darkSteel, 0, y, -0.06);
+        box(door, r * 2 + 0.52, 0.05, 0.22, brass, 0, y + r + 0.24, -0.06);
+        const disc = (rad, d, m, z) => { const c = cyl(door, rad, d, m, 0, y, z, 32); c.rotation.x = Math.PI / 2; return c; };
+        disc(r + 0.08, 0.12, brass, 0.05);
+        disc(r, 0.20, steel, 0.10);
+        disc(r * 0.82, 0.22, darkSteel, 0.12);
+        // Vô-lăng 8 chấu mạ vàng đồng sáng bóng & 8 chốt khóa thép quanh viền
+        disc(r * 0.22, 0.18, brass, 0.24);
+        for (let i = 0; i < 4; i++) {
+          const spoke = box(door, r * 1.15, 0.06, 0.06, brass, 0, y, 0.30);
+          spoke.rotation.z = i * Math.PI / 4;
+        }
+        for (let i = 0; i < 8; i++) {
+          const a = i * Math.PI / 4;
+          const bolt = cyl(door, 0.05, 0.14, brass, Math.cos(a) * r * 0.90, y + Math.sin(a) * r * 0.90, 0.18, 12);
+          bolt.rotation.z = a + Math.PI / 2;
+        }
+        // Bản lề nặng bên trái + bảng mã số an ninh phát sáng xanh ngọc bên phải
+        for (const sy of [-0.38, 0.38]) box(door, 0.12, 0.20, 0.16, brass, -r - 0.10, y + sy, 0.09);
+        box(door, 0.22, 0.34, 0.06, darkSteel, r + 0.15, y + 0.18, 0.06);
+        box(door, 0.14, 0.07, 0.07, ledGreen, r + 0.15, y + 0.26, 0.07);
+      }
+
+      // 3. BẢNG QUỸ DỰ PHÒNG & SAVING LED + TỦ CONSOLE ĐÁ MARBLE (Tường sau-phải, cân đối cạnh cửa két tròn!)
+      {
+        const bw = 2.48;
+        const back = group(...f.back(1.18, 0.32), f.out, {section: 'vault'});
+        // Tủ console gỗ óc chó mặt đá marble đựng sổ tiết kiệm & hồ sơ quỹ
+        box(back, bw, 0.74, 0.48, walnut, 0, 0.37, 0);
+        box(back, bw + 0.06, 0.055, 0.54, marble, 0, 0.765, 0);
+        box(back, bw - 0.12, 0.025, 0.03, brass, 0, 0.52, 0.245);
+        for (const sx of [-0.62, 0, 0.62]) box(back, 0.34, 0.05, 0.24, sx === 0 ? emerald : brass, sx, 0.82, 0.02);
+        // Bảng Quỹ Dự Phòng LED treo tường (y: 1.18 .. 2.34)
+        box(back, bw, 1.14, 0.08, darkSteel, 0, 1.76, -0.16);
+        box(back, bw + 0.06, 0.045, 0.10, brass, 0, 2.34, -0.16);
+        box(back, bw + 0.06, 0.045, 0.10, brass, 0, 1.18, -0.16);
+        box(back, bw - 0.10, 0.18, 0.02, emerald, 0, 2.20, -0.11);
+        // Biểu đồ tăng trưởng quỹ dự phòng 5 bậc bên trái bảng
+        const bars = [0.24, 0.36, 0.48, 0.62, 0.76];
+        bars.forEach((bh, idx) => {
+          const bx = -bw * 0.40 + idx * (bw * 0.098);
+          box(back, 0.13, bh, 0.022, idx >= 3 ? ledGold : ledGreen, bx, 1.26 + bh / 2, -0.11);
+        });
+        // 3 thanh tiến độ mục tiêu quỹ dự phòng bên phải bảng
+        for (let rIdx = 0; rIdx < 3; rIdx++) {
+          const ry = 1.90 - rIdx * 0.24, fill = [0.85, 0.68, 0.92][rIdx], barW = bw * 0.35;
+          box(back, barW, 0.072, 0.016, steel, bw * 0.25, ry, -0.115);
+          box(back, barW * fill, 0.08, 0.022, rIdx === 2 ? ledGold : ledGreen, bw * 0.25 - barW * (1 - fill) / 2, ry, -0.11);
+        }
+      }
+
+      // 4. KỆ VÀNG RÒNG PHÁT SÁNG (Tường trái s = -1, cao 2.05m — nhìn rõ rực rỡ từ góc cutaway chính!)
+      const deep = Math.max(2.6, 2 * f.hv - 1.45);
+      {
+        const o = group(...f.back(-1 * (f.hu - 0.36), 0.78 + deep / 2), f.side(-1), {section: 'vault'});
+        for (const sx of [-deep / 2, 0, deep / 2]) box(o, 0.06, 2.08, 0.56, darkSteel, sx, 1.04, 0);
+        box(o, deep + 0.08, 0.06, 0.58, brass, 0, 2.09, 0);
+        box(o, deep - 0.10, 0.025, 0.04, warmStrip, 0, 2.04, 0.22); // dải đèn LED hắt tủ vàng
+        for (let t = 0; t < 4; t++) {
+          const sy = 0.20 + t * 0.52;
+          box(o, deep, 0.045, 0.54, walnut, 0, sy, 0);
+          box(o, deep, 0.02, 0.03, brass, 0, sy + 0.01, 0.27);
+          const stacks = Math.max(4, Math.floor(deep / 0.52));
+          for (let i = 0; i < stacks; i++) {
+            const bx = ((i + 0.5) / stacks - 0.5) * (deep - 0.24);
+            for (const dx of [-0.09, 0.09]) box(o, 0.15, 0.08, 0.30, goldBar, bx + dx, sy + 0.065, 0);
+            box(o, 0.15, 0.08, 0.28, goldBar, bx, sy + 0.145, 0);
+          }
+        }
+      }
+
+      // 5. TỦ TIỀN TIẾT KIỆM & HỘP KÝ GỬI ĐỒNG THAU DÁNG THẤP (Tường phải s = +1, cao 1.18m mặt đá marble -> thoáng góc nhìn cutaway!)
+      {
+        const o = group(...f.back(1 * (f.hu - 0.36), 0.78 + deep / 2), f.side(1), {section: 'vault'});
+        box(o, deep + 0.04, 1.14, 0.54, walnut, 0, 0.57, 0);
+        box(o, deep + 0.08, 0.055, 0.58, marble, 0, 1.165, 0);
+        box(o, deep + 0.04, 0.025, 0.56, brass, 0, 1.12, 0);
+        // Hàng dưới: Kệ bó tiền mặt xanh đai vàng Saving
+        box(o, deep - 0.08, 0.035, 0.50, darkSteel, 0, 0.18, 0.02);
+        const bundles = Math.max(5, Math.floor(deep / 0.48));
+        for (let i = 0; i < bundles; i++) {
+          const bx = ((i + 0.5) / bundles - 0.5) * (deep - 0.26);
+          for (let layer = 0; layer < 2; layer++) {
+            box(o, 0.24, 0.075, 0.16, cashGreen, bx, 0.24 + layer * 0.08, 0.12);
+            box(o, 0.06, 0.078, 0.165, brass, bx, 0.24 + layer * 0.08, 0.12);
+          }
+        }
+        // Hàng trên: 2 dãy hộp ký gửi mặt đồng thau bóng
+        const cols = Math.max(6, Math.floor(deep / 0.40));
+        for (let rIdx = 0; rIdx < 2; rIdx++) {
+          const ry = 0.62 + rIdx * 0.28;
+          for (let cIdx = 0; cIdx < cols; cIdx++) {
+            const cx = ((cIdx + 0.5) / cols - 0.5) * (deep - 0.14);
+            box(o, (deep - 0.22) / cols - 0.04, 0.22, 0.03, brass, cx, ry, 0.27);
+            box(o, 0.04, 0.04, 0.04, darkSteel, cx + 0.06, ry, 0.285);
+          }
+        }
+        // Hộp chứng chỉ tiết kiệm & chồng thỏi vàng trưng bày trên mặt đá marble
+        for (const bx of [-deep * 0.28, 0, deep * 0.28]) {
+          box(o, 0.34, 0.05, 0.24, bx === 0 ? cashGreen : goldBar, bx, 1.22, 0);
+        }
+      }
+
+      // 6. BÀN KIỂM ĐẾM & NIÊM PHONG QUỸ DỰ PHÒNG ĐÁ MARBLE (Trung tâm hầm ngân khố)
+      {
+        const island = group(...f.at(0, f.hv - 0.10), f.out, {section: 'vault'});
+        const iw = 1.72, id = 0.86;
+        for (const sx of [-iw / 2 + 0.10, iw / 2 - 0.10]) for (const sz of [-id / 2 + 0.10, id / 2 - 0.10])
+          box(island, 0.05, 0.76, 0.05, brass, sx, 0.38, sz);
+        box(island, iw - 0.18, 0.12, id - 0.18, walnut, 0, 0.68, 0);
+        box(island, iw, 0.06, id, marble, 0, 0.78, 0);
+        box(island, 0.44, 0.025, 0.30, emerald, -0.46, 0.82, 0.04);
+        for (const gx of [-0.57, -0.46, -0.35]) box(island, 0.08, 0.055, 0.20, goldBar, gx, 0.855, 0.04);
+        box(island, 0.24, 0.15, 0.22, steel, 0.06, 0.885, -0.06);
+        box(island, 0.16, 0.03, 0.09, cashGreen, 0.06, 0.97, -0.06);
+        monitor(island, 0.52, 0.81, -0.14, true, 0.46);
+        const vChair = (cx, cz, rot) => {
+          const c = new T.Group();
+          c.position.set(cx, 0, cz); c.rotation.y = rot;
+          island.add(c);
+          box(c, 0.44, 0.07, 0.44, emerald, 0, 0.44, 0);
+          box(c, 0.44, 0.36, 0.06, emerald, 0, 0.66, 0.19);
+          for (const sx of [-0.18, 0.18]) for (const sz of [-0.18, 0.18]) box(c, 0.03, 0.42, 0.03, brass, sx, 0.21, sz);
+        };
+        vChair(-0.32, -id / 2 - 0.34, Math.PI);
+        vChair(0.32, id / 2 + 0.34, 0);
+      }
+
+      // 7. 2 Chậu cây đá marble viền đồng thau + 2 trụ đồng chào đón lối vào
+      for (const s of [-1, 1]) {
+        const p = group(...f.at(s * (f.hu - 0.52), 0.46), 0);
+        box(p, 0.42, 0.42, 0.42, marble, 0, 0.21, 0);
+        box(p, 0.44, 0.04, 0.44, brass, 0, 0.38, 0);
+        cyl(p, 0.04, 0.48, walnut, 0, 0.60, 0, 8);
+        cyl(p, 0.26, 0.42, emerald, 0, 0.92, 0, 10);
+      }
     }
   };
   // Every storey also gets its approved stair and the rails round its open floor; the rooms of a storey are one open space
@@ -507,7 +651,7 @@ export function facilityRooms(k) {
   return Object.fromEntries(Object.entries(build).map(([type, make]) => [type, () => {
     make();
     g.traverse(m => { if (m.isMesh && m.material?.transparent && m.material.opacity < 0.6) m.castShadow = false; });
-    if (type !== 'reserve') [main, ...others].filter(z => z.hx * z.hz >= 1).slice(0, 3).forEach(z => pendant(z.x, z.z));
+    [main, ...others].filter(z => z.hx * z.hz >= 1).slice(0, 3).forEach(z => pendant(z.x, z.z));
     if (!approved) return;
     if (approved.lift?.core) elevator(approved.lift);
     if (approved.stair) stair(approved.stair);

@@ -377,60 +377,6 @@
         24,
         -9.5
       ]
-    },
-    {
-      "id": "bld:project:proj_25",
-      "legacyId": "proj_25",
-      "projectId": "proj_25",
-      "clientLabel": "Internal",
-      "status": "Đang làm",
-      "name": "AN PHIM Trailer",
-      "department": "internal",
-      "grade": "A",
-      "position": [
-        36,
-        3.8,
-        -16.6
-      ],
-      "style": "studio",
-      "kind": "project",
-      "front": "+Z",
-      "level": 2,
-      "doorXZ": [
-        36,
-        -13.9
-      ],
-      "doorTargetXZ": [
-        36,
-        -9.6
-      ]
-    },
-    {
-      "id": "bld:project:proj_05",
-      "legacyId": "proj_05",
-      "projectId": "proj_05",
-      "clientLabel": "Internal",
-      "status": "Tạm dừng",
-      "name": "Phim lịch sử",
-      "department": "internal",
-      "grade": "A",
-      "position": [
-        46,
-        3.1,
-        -22.5
-      ],
-      "style": "history",
-      "kind": "project",
-      "front": "+Z",
-      "level": 1,
-      "doorXZ": [
-        44.2,
-        -22.5
-      ],
-      "doorTargetXZ": [
-        42,
-        -22.5
-      ]
     }
   ],
   "schedule": {
@@ -1973,32 +1919,6 @@
         [
           24,
           -9.5
-        ]
-      ]
-    },
-    {
-      "id": "door:bld:project:proj_25",
-      "points": [
-        [
-          36,
-          -13.9
-        ],
-        [
-          36,
-          -9.6
-        ]
-      ]
-    },
-    {
-      "id": "door:bld:project:proj_05",
-      "points": [
-        [
-          44.2,
-          -22.5
-        ],
-        [
-          42,
-          -22.5
         ]
       ]
     }

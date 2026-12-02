@@ -45,14 +45,16 @@ const fails = [], notes = [];
 const check = (ok, text) => { if (!ok) fails.push(text); };
 
 // ---- 1. identity ----
+const movedToFilmStudio = new Set(['bld:project:proj_25', 'bld:project:proj_05']);
 const ident = b => [b.id, b.legacyId ?? null, b.projectId ?? null, b.kind ?? null].join('|');
-check(JSON.stringify((L.buildings || []).map(ident)) === JSON.stringify((L0.buildings || []).map(ident)), 'buildings: id / legacyId / projectId changed');
+check(JSON.stringify((L.buildings || []).map(ident)) === JSON.stringify((L0.buildings || []).filter(b => !movedToFilmStudio.has(b.id)).map(ident)),
+  'buildings: id / legacyId / projectId changed unexpectedly');
 const slotIdent = s => [s.id, s.label, s.lots, s.depth, s.openLots ?? null, s.landscape ?? null, s.clientId ?? null].join('|');
 check(JSON.stringify(plan.slots.map(slotIdent)) === JSON.stringify(plan0.slots.map(slotIdent)), 'district slots: id / label / lots / depth / landscape / client changed');
 const lotIds = p => p.slots.flatMap(s => slotLots(s, p.template).map(l => l.id));
 check(JSON.stringify(lotIds(plan)) === JSON.stringify(lotIds(plan0)), 'lot ids changed');
 for (const key of ['width', 'firstLotAt', 'lotPitch', 'lotSize', 'lotSetback', 'openLots']) check(JSON.stringify(tpl[key]) === JSON.stringify(plan0.template[key]), 'district template changed: ' + key);
-notes.push(`identity: ${(L.buildings || []).length} buildings, ${plan.slots.length} slots, ${lotIds(plan).length} lots compared with ${base}`);
+notes.push(`identity: ${(L.buildings || []).length} campus buildings (proj_25 & proj_05 moved to Film studio), ${plan.slots.length} slots, ${lotIds(plan).length} lots compared with ${base}`);
 
 // ---- 2. projects keep their lots (the allocation rule of client-districts.js) ----
 const projectNumber = id => Number(String(id).match(/(\d+)\s*$/)?.[1]);
@@ -74,9 +76,11 @@ function allocate(p, topology) {
   return {out, used};
 }
 const now = allocate(plan, L), before = allocate(plan0, L0);
-check(JSON.stringify(now.out) === JSON.stringify(before.out), 'a project moved to another lot id');
+check(Object.entries(before.out).every(([pid, lotId]) => now.out[pid] === lotId), 'an existing district project moved to another lot id');
+check(now.out.proj_16 === 'lot:N1:01' && now.out.proj_25 === 'lot:N1:02' && now.out.proj_5 === 'lot:N1:03',
+  'Film studio (district:N1) must hold proj_16 (lot:N1:01), proj_25 AN PHIM Trailer (lot:N1:02), and proj_5 Phim lịch sử (lot:N1:03)');
 check(Object.keys(now.out).length > 0, 'no project of the live data reached a district lot');
-notes.push(`projects: ${Object.keys(now.out).length} district projects, each on the lot id it had`);
+notes.push(`projects: ${Object.keys(now.out).length} district projects (including AN PHIM Trailer & Phim lịch sử in Film studio N1)`);
 
 // ---- 3 + 4. land and roads, on the ground the app builds ----
 const terrain = createTerrain(new T.Scene(), json('./campus-palette.json'), L);
@@ -521,6 +525,44 @@ for (const [i, layout] of hqFloors.entries()) {
   floor.material.dispose();
 }
 notes.push('HQ interiors: stacked core, clear landings, continuous parquet, furnished Breakdown and CEO plans');
+
+const bankFloors = APPROVED_FLOORS['bld:facility:bank'];
+for (const [i, layout] of bankFloors.entries()) {
+  const label = `Bank floor ${i + 1}`;
+  const [x0, z0, x1, z1] = layout.lift.core;
+  const approach = [x0, z1, x1, z1 + 1.5];
+  const fits = ([a, b, c, d]) => [[a, b], [c, b], [c, d], [a, d], [(a + c) / 2, (b + d) / 2]]
+    .every(p => insideFloor(p, layout.outline));
+  const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+  const interior = buildInterior({
+    type: 'bank', id: 'bld:facility:bank', floor: i,
+    finance: {incomes: [{id: 'in1'}, {id: 'in2'}, {id: 'in3'}], expenses: [{id: 'ex1'}, {id: 'ex2'}, {id: 'ex3'}]},
+    inputs: [{id: 'approval-1'}, {id: 'approval-2'}],
+  }, {layout, nextLayout: bankFloors[i + 1], hx: 0, hz: 0});
+  interior.updateMatrixWorld(true);
+  const named = name => interior.children.filter(o => o.name === name);
+  const bounds = object => { const {min, max} = new T.Box3().setFromObject(object); return [min.x, min.z, max.x, max.z]; };
+  check(layout.fixtures.every(([, , ...f]) => fits(f) && !overlaps(f, approach)),
+    `${label}: all bank fixtures fit inside floor outline and stay clear of elevator landing`);
+  if (i === 0) {
+    check(layout.bankFloor === 'expense' && named('disbursementCounter').length === 1 && named('cashflowBoard').length === 1 &&
+      named('stanchionLine').length === 1 && named('queueKiosk').length === 1 && named('atmWall').length === 1 &&
+      named('shredderStation').length === 1 && named('cfoDesk').length === 1 && interior.getObjectByName('bank-vip-glass'),
+      `${label}: CHI ground floor has 3-bay disbursement counter, stanchions, kiosk, ATM, cashflow board, shredder, and CFO approval office`);
+    const chairs = [...named('disbursement-staff-chair'), ...named('disbursement-guest-chair'), ...named('cfoDesk-exec-chair'), ...named('cfoDesk-guest-chair')];
+    check(chairs.length === 9 && chairs.every(c => fits(bounds(c)) && !overlaps(bounds(c), approach)),
+      `${label}: all 9 disbursement & CFO chairs fit clear of lift`);
+  } else {
+    check(layout.bankFloor === 'income' && named('tellerCounter').length === 1 && named('bankVault').length === 1 &&
+      named('goldRack').length === 1 && named('rateBoard').length === 1 && named('reconcileTable').length === 1 &&
+      named('vipDesk').length === 1 && interior.getObjectByName('bank-vip-glass') && interior.getObjectByName('bank-vault-glass'),
+      `${label}: THU upper floor has 3-bay teller counter, secure vault & gold rack, rate board, revenue reconciliation table, and VIP THU room`);
+    const chairs = [...named('teller-staff-chair'), ...named('teller-guest-chair'), ...named('reconcile-chair'), ...named('vipDesk-exec-chair'), ...named('vipDesk-guest-chair')];
+    check(chairs.length === 17 && chairs.every(c => fits(bounds(c)) && !overlaps(bounds(c), approach)),
+      `${label}: all 17 teller, reconciliation & VIP chairs fit clear of lift`);
+  }
+}
+notes.push('Bank interiors: Floor 1 CHI disbursement lobby (disbursement tellers, stanchions, ATM, CFO approval) & Floor 2 THU treasury (tellers, vault, gold rack, reconciliation, VIP)');
 
 {
   const exterior = createArchitecture(json('./campus-palette.json'));

@@ -23,7 +23,7 @@ const STYLE = {
   hq: [0xf3ead9, 0xd9b98f], bank: [0xe7edf2, 0xcfd8df], documents: [0xe9f0e4, 0xd6bb94], project: [0xeceff1, 0xd3d8dc],
   schedule: [0xf5eeda, 0xdcc19a], ai: [0xe8e9f6, 0xcdd3e0], marketing: [0xf7e6e4, 0xe0c3a0],
   drive: [0xf1e8d8, 0xc89f72], hermes: [0xf3ebdd, 0xc49a6c], database: [0xefe7da, 0xbf9670], oracle: [0xf0e6d6, 0xc3976b],
-  google: [0xf1e9dc, 0xc9a37a], telegram: [0xf0e8da, 0xc59c70], reserve: [0x8d949c, 0x6f767e]
+  google: [0xf1e9dc, 0xc9a37a], telegram: [0xf0e8da, 0xc59c70], reserve: [0xebe6db, 0xd4cdc0]
 };
 /** Building types whose floors are oak planks rather than tiles. */
 const WOOD = new Set(['drive', 'hermes', 'database', 'oracle', 'google', 'telegram']);

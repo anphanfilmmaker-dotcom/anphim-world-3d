@@ -608,6 +608,7 @@ export class DataConnector {
       view.subtitle = 'Thu chi và dòng tiền · theo tab Tài chính';
       view.finance = this.getFinance();
       view.inputs = mine.filter(m => m.tag === 'Cần Input');
+      view.reserveId = 'bld:facility:reserve';
     } else if (type === 'documents') {
       view.subtitle = 'Hồ sơ pháp lý từng dự án · theo tab Giấy tờ';
       view.board = this.getDocumentBoard();

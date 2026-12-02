@@ -161,6 +161,9 @@ export class BuildingPanels {
   setStoreys(indices, current) {
     if (current !== this.currentFloor) delete this.state.workstationAgent;
     this.currentFloor = current;
+    if (this.building?.id === 'bld:facility:bank') {
+      this.state.tab = current === 0 ? 'expenses' : 'incomes';
+    }
     const focused = this.storeys.contains(document.activeElement);
     this.storeys.innerHTML = indices.length > 1 ? indices.map(i =>
       `<button class="bp-chip" data-storey="${i}" aria-pressed="${i === current}">Tầng ${i + 1}</button>`).join('') : '';
@@ -360,7 +363,7 @@ export class BuildingPanels {
 
   bank(v) {
     const f = v.finance, st = this.state;
-    const tab = st.tab || 'expenses';
+    const tab = st.tab || (this.currentFloor === 0 ? 'expenses' : 'incomes');
     const left = this.sec('Tình trạng & việc cần anh') + this.tiles([
       {label: 'Tiền mặt sẵn có', value: f.cash, money: true}, {label: 'Khoản thu dự kiến', value: f.receivable, money: true},
       {label: 'Tổng chi tiêu', value: f.totalExpense, money: true, tone: 'warn'}, {label: 'Ước tính lợi nhuận', value: f.profit, money: true}]) +
@@ -385,6 +388,7 @@ export class BuildingPanels {
       ${rows.map(e => `<div class="bp-rowbtn" data-focus="entry:${esc(e.id)}"><span class="cf-row"><b class="cf-fill">${esc(e.description)}</b><span class="bp-amt" data-tone="${tab === 'expenses' ? 'out' : 'in'}">${esc(this.frame.money(e.amountFormatted))}</span></span>
         <small>${esc([e.date, e.category, e.method, this.data.getProject(e.projectId)?.name].filter(Boolean).join(' · '))}</small></div>`).join('') || '<div class="cf-empty">Không có khoản nào khớp bộ lọc.</div>'}
       ${this.sec('Theo dõi dòng tiền', 'Ngày · Tháng · Năm')}<div class="bp-subtitle">${v.page?.url ? 'Xem biểu đồ thu chi bên dashboard.' : 'Chưa kết nối dashboard Tài chính.'}</div>
+      ${this.jump(v.reserveId, 'Kho dự trữ · Quỹ Saving')}
       ${this.actions(this.open(v.page, 'Mở Tài chính bên dashboard', true))}`;
     return [left, right];
   }
@@ -612,9 +616,9 @@ export class BuildingPanels {
   }
 
   reserve(v) {
-    const left = this.sec('Tình trạng') + `<div class="bp-box">${NONE}</div>
-      <div class="bp-subtitle" style="margin-top:8px">Khi có nguồn dữ liệu, tòa này sẽ hiện tổng dự trữ, từng tài khoản / khoản mục và ngày đáo hạn.</div>`;
-    const right = this.sec('Liên quan', null, 'vault') + this.jump(v.bankId, 'Thu chi và dòng tiền') + this.actions(this.open(v.financePage, 'Mở Tài chính bên dashboard', true));
+    const left = this.sec('Quỹ dự trữ · Saving Ngân hàng') + `<div class="bp-box">${NONE}</div>
+      <div class="bp-subtitle" style="margin-top:8px">Kho dự trữ là khoản Saving / tiền tiết kiệm dự phòng thuộc Ngân hàng AN PHIM. Khi kết nối nguồn dữ liệu, tòa này sẽ hiện tổng dự trữ, từng tài khoản tiết kiệm và ngày đáo hạn.</div>`;
+    const right = this.sec('Liên quan', null, 'vault') + this.jump(v.bankId, 'Ngân hàng · Tầng 1 Chi · Tầng 2 Thu') + this.actions(this.open(v.financePage, 'Mở Tài chính bên dashboard', true));
     return [left, right];
   }
 

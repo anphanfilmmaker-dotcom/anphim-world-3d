@@ -278,7 +278,8 @@
     {
       "id": "proj_5",
       "name": "Phim lịch sử",
-      "client": "Internal",
+      "client": "Film studio",
+      "lot": 3,
       "type": "AI Film",
       "status": "Đang làm",
       "budget": 65000000.0,
@@ -851,6 +852,7 @@
       "id": "proj_16",
       "name": "PHIM CYBERPUNK MẸ",
       "client": "Film studio",
+      "lot": 1,
       "type": "AI Film",
       "status": "Tạm dừng",
       "budget": 120000000.0,
@@ -1318,7 +1320,8 @@
     {
       "id": "proj_25",
       "name": "AN PHIM Trailer",
-      "client": "Internal",
+      "client": "Film studio",
+      "lot": 2,
       "type": "Graphic",
       "status": "Đang làm",
       "budget": 165000000.0,

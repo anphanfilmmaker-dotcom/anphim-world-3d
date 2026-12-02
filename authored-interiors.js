@@ -122,6 +122,60 @@ function drawBriefGlass({x,z,rear,right,opening:[start,end]}, {g,box,mat}) {
   for (let i=0; i<3; i++) pane(front,x+(right-x)*i/3,x+(right-x)*(i+1)/3);
 }
 
+function drawBankPartitions(layout, {g, box, mat}) {
+  const height = Math.min(2.58, layout.height - 0.35), rail = 0.036;
+  const isExpense = layout.bankFloor === 'expense';
+  const frame = mat(isExpense ? 0x5c4637 : 0x264b3b, {metalness: 0.28, roughness: 0.42});
+  const brass = mat(0xcba24e, {metalness: 0.65, roughness: 0.28});
+  const glass = mat(isExpense ? 0xd9cfc2 : 0xa5d5c9, {transparent: true, opacity: 0.22, depthWrite: false, roughness: 0.18});
+  const pane = (parent, a, b, track = 0, h = height) => {
+    const span = b - a;
+    if (span < 0.08) return;
+    const mid = (a + b) / 2;
+    const glazing = box(parent, span - rail, h - 2 * rail, 0.014, glass, mid, h / 2, track);
+    glazing.castShadow = false;
+    glazing.raycast = () => {};
+    for (const edge of [a + rail / 2, b - rail / 2]) box(parent, rail, h, rail, frame, edge, h / 2, track);
+    for (const y of [rail / 2, h - rail / 2]) box(parent, span, rail, rail, frame, mid, y, track);
+    // Chỉ đồng thau ngang tầm mắt chuẩn vách kính phòng VIP ngân hàng
+    box(parent, span - rail, 0.022, 0.022, brass, mid, 1.12, track);
+  };
+  if (layout.bankGlass) {
+    const {x, rear, front, opening: [o0, o1]} = layout.bankGlass;
+    const p = new T.Group();
+    p.name = 'bank-vip-glass';
+    p.position.x = x;
+    p.rotation.y = -Math.PI / 2;
+    g.add(p);
+    pane(p, rear, o0);
+    pane(p, o1, front);
+    // Dầm đầu cửa kính nối liền
+    box(p, front - rear, 0.055, 0.08, frame, (front + rear) / 2, height, 0);
+    // Cánh cửa kính mở lùa sang bên + tay nắm đồng thau
+    pane(p, o0 - (o1 - o0) * 0.72, o0, -0.055, height - 0.06);
+    box(p, 0.022, 0.42, 0.045, brass, o0 - 0.12, 1.08, -0.055);
+  }
+  if (layout.vaultGlass) {
+    // Vách kính cường lực an ninh ngăn khu Két Sắt & Ngân Khố góc sau-trái Tầng 1
+    const {x, z, left, rear, opening: [o0, o1]} = layout.vaultGlass;
+    const steelFrame = mat(0x465154, {metalness: 0.45, roughness: 0.38});
+    const vg = new T.Group();
+    vg.name = 'bank-vault-glass';
+    g.add(vg);
+    const side = new T.Group();
+    side.position.x = x;
+    side.rotation.y = -Math.PI / 2;
+    vg.add(side);
+    pane(side, rear, o0);
+    pane(side, o1, z);
+    box(side, z - rear, 0.055, 0.075, steelFrame, (z + rear) / 2, height, 0);
+    const front = new T.Group();
+    front.position.z = z;
+    vg.add(front);
+    pane(front, left, x);
+  }
+}
+
 function roomActivity(key, view) {
   const papers = (indices, missing = false) => (view.board?.rows || []).flatMap(row =>
     indices.flatMap(i => row.slots[i] === !missing ? [{focus: {section: 'project', id: row.project.id}}] : []));
@@ -139,7 +193,9 @@ function roomActivity(key, view) {
     case 'transactions':
     case 'cashflow': return [...(finance?.incomes || []).map(() => ({tone:'done'})), ...(finance?.expenses || []).map(() => ({tone:'current'}))];
     case 'income':
-    case 'payments': return (finance?.incomes || []).map(() => ({tone:'done'}));
+    case 'vault':
+    case 'payments':
+    case 'vipIncome': return (finance?.incomes || []).map(() => ({tone:'done'}));
     case 'expense':
     case 'reconcile': return (finance?.expenses || []).map(() => ({tone:'current'}));
     case 'approval': return missions(view.inputs);
@@ -173,6 +229,7 @@ export function buildAuthoredStorey(layout, next, view, kit) {
     g.add(light);
   }
   if (layout.briefGlass) drawBriefGlass(layout.briefGlass,kit);
+  if (layout.bankGlass || layout.vaultGlass) drawBankPartitions(layout, kit);
   if (layout.balconyDoor) {
     // Cửa kính trượt mở ra ban công bên phải — khung đồng bộ màu trắng/kem với hệ thanh kính & tường xung quanh!
     const {x, z0, z1, frameColor = 0xdad3c4} = layout.balconyDoor;
@@ -729,16 +786,315 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       default: return false;
     }
   };
+  // Nội thất chuyên biệt NGÂN HÀNG THẬT (Tầng 1: Sảnh THU xanh lục bảo + két sắt + quầy thu 3 ô; Tầng 2: Khu CHI hổ phách + quầy giải ngân + đối soát + phòng Giám đốc duyệt chi)
+  const bankIsExpense = layout.bankFloor === 'expense';
+  const bankMarble = mat(0xf2eee5, {roughness: 0.35});
+  const bankWalnut = mat(0x694a36, {roughness: 0.62});
+  const bankBrass = mat(0xcba24e, {metalness: 0.68, roughness: 0.26});
+  const bankEmerald = mat(0x1f6242, {roughness: 0.58});
+  const bankCognac = mat(0xb56436, {roughness: 0.56});
+  const bankLeather = bankIsExpense ? bankCognac : bankEmerald;
+  const bankGlowIn = mat(0x34d399, {emissive: 0x10b981, emissiveIntensity: 0.85, roughness: 0.25});
+  const bankGlowOut = mat(0xf59e0b, {emissive: 0xd97706, emissiveIntensity: 0.85, roughness: 0.25});
+  const bankShield = mat(0xbce6df, {transparent: true, opacity: 0.26, depthWrite: false, roughness: 0.14});
+  const bankSteel = mat(0x6c757a, {metalness: 0.55, roughness: 0.35});
+  const bankDarkSteel = mat(0x3a4247, {metalness: 0.45, roughness: 0.42});
+  const bankCashGreen = mat(0x3d9970, {roughness: 0.72});
+  const bankGoldBar = mat(0xe3b84b, {metalness: 0.78, roughness: 0.22});
+  const drawBankFixture = (kind, o, w, d, items, focus, key) => {
+    const {x, z} = o.position;
+    switch (kind) {
+      case 'tellerCounter':
+      case 'disbursementCounter': {
+        const isOut = kind === 'disbursementCounter';
+        const accentMat = isOut ? bankCognac : bankEmerald;
+        const ledMat = isOut ? bankGlowOut : bankGlowIn;
+        const bays = 3, bayW = w / bays;
+        // Chân đế kim loại + thân quầy ốp gỗ óc chó + bảng ốp mặt trước màu thương hiệu THU/CHI + nẹp đồng thau
+        box(o, w - 0.10, 0.08, d - 0.10, bankDarkSteel, 0, 0.04, 0);
+        rounded(o, w, 0.96, d * 0.68, 0.04, bankWalnut, 0, 0.54, d * 0.14);
+        box(o, w - 0.20, 0.68, 0.03, accentMat, 0, 0.52, d * 0.48);
+        // 3 đường chỉ đồng thau ngang mặt tiền quầy
+        for (const fy of [0.24, 0.52, 0.80]) box(o, w - 0.16, 0.022, 0.04, bankBrass, 0, fy, d * 0.49);
+        // Mặt bàn làm việc nhân viên bên trong (cao 0.76m) & mặt đá marble giao dịch trên cùng (cao 1.05m)
+        rounded(o, w - 0.06, 0.055, d * 0.62, 0.03, oak, 0, 0.75, -d * 0.18);
+        rounded(o, w + 0.04, 0.075, d * 0.44, 0.04, bankMarble, 0, 1.05, d * 0.26);
+        // Vách kính bảo vệ trong suốt + trụ đồng thau chia 3 khoang giao dịch + đèn báo số quầy
+        for (let b = 0; b <= bays; b++) {
+          const px = -w / 2 + b * bayW;
+          box(o, 0.038, 0.74, 0.038, bankBrass, px, 1.44, d * 0.24);
+          if (b > 0 && b < bays) {
+            // Vách ngăn riêng tư giữa các ô giao dịch
+            const div = box(o, 0.018, 0.66, d * 0.72, bankShield, px, 1.40, -d * 0.06);
+            div.castShadow = false;
+            div.raycast = () => {};
+          }
+        }
+        // Thanh khung trên cùng vách kính + tấm kính từng ô (chừa khe giao dịch 0.18m sát mặt đá!)
+        box(o, w + 0.02, 0.038, 0.042, bankBrass, 0, 1.81, d * 0.24);
+        for (let b = 0; b < bays; b++) {
+          const bx = -w / 2 + (b + 0.5) * bayW;
+          const shield = box(o, bayW - 0.08, 0.54, 0.016, bankShield, bx, 1.52, d * 0.24);
+          shield.castShadow = false;
+          shield.raycast = () => {};
+          // Hộp đèn báo số khoang THU / CHI phát sáng trên đỉnh mỗi quầy
+          box(o, 0.34, 0.11, 0.06, bankDarkSteel, bx, 1.90, d * 0.24);
+          box(o, 0.26, 0.055, 0.07, ledMat, bx, 1.90, d * 0.24);
+          // Máy tính giao dịch viên + bàn phím + máy đếm tiền / tập chứng từ
+          box(o, 0.36, 0.24, 0.03, bankDarkSteel, bx - 0.24, 0.94, -d * 0.12);
+          box(o, 0.32, 0.20, 0.01, M.screenOn, bx - 0.24, 0.94, -d * 0.14);
+          box(o, 0.24, 0.018, 0.10, bankDarkSteel, bx - 0.24, 0.79, -d * 0.28);
+          // Máy đếm tiền mini (Tầng 1) hoặc khay chứng từ giải ngân + con dấu đỏ (Tầng 2)
+          if (!isOut) {
+            box(o, 0.18, 0.12, 0.18, bankSteel, bx + 0.28, 0.84, -d * 0.14);
+            box(o, 0.13, 0.025, 0.07, bankCashGreen, bx + 0.28, 0.91, -d * 0.14);
+            // Xấp tiền / biên lai thu ngay khe giao dịch
+            if (items[b]) box(o, 0.18, 0.024, 0.10, bankCashGreen, bx + 0.04, 1.10, d * 0.26, items[b].focus);
+          } else {
+            box(o, 0.22, 0.032, 0.16, cream, bx + 0.26, 0.80, -d * 0.16);
+            cyl(o, 0.028, 0.06, mat(0xb83b3b), bx + 0.42, 0.81, -d * 0.16, 10); // con dấu chi
+            if (items[b]) box(o, 0.20, 0.024, 0.12, bankGlowOut, bx + 0.04, 1.10, d * 0.26, items[b].focus);
+          }
+          // Ghế nhân viên phía sau quầy (quay mặt ra Nam +Z) & ghế khách giao dịch phía trước (quay mặt vào Bắc -Z)
+          seat(x + bx, z - d / 2 - 0.34, Math.PI, focus, bankLeather).name = isOut ? 'disbursement-staff-chair' : 'teller-staff-chair';
+          seat(x + bx, z + d / 2 + 0.34, 0, focus, bankLeather).name = isOut ? 'disbursement-guest-chair' : 'teller-guest-chair';
+        }
+        // 1 giao dịch viên ngân hàng ngồi trực tại quầy giữa
+        walker(isOut ? M.idle : M.active, [{at: [x, z - d / 2 - 0.34], look: [x, z + 0.8], sit: true, work: true, wait: 12}], {focus});
+        return true;
+      }
+      case 'bankVault': {
+        // Phòng Két Sắt Ngân Hàng thật: khối thép titan + cửa tròn khổng lồ + vô-lăng khóa đồng thau vàng + ngăn ký gửi!
+        rounded(o, w, 1.88, d, 0.06, bankSteel, 0, 0.94, 0);
+        box(o, w - 0.10, 1.72, 0.06, bankDarkSteel, 0, 0.94, d / 2 - 0.01);
+        // Cánh cửa két tròn nổi bằng thép sáng + 4 chốt khóa thép
+        cyl(o, 0.46, 0.10, bankSteel, -0.18, 0.96, d / 2 + 0.04, 24).rotation.x = Math.PI / 2;
+        cyl(o, 0.39, 0.11, bankDarkSteel, -0.18, 0.96, d / 2 + 0.045, 24).rotation.x = Math.PI / 2;
+        // Vô-lăng đồng thau vàng trung tâm cửa két (trục + 4 nan chéo)
+        cyl(o, 0.08, 0.16, bankBrass, -0.18, 0.96, d / 2 + 0.09, 14).rotation.x = Math.PI / 2;
+        for (let i = 0; i < 4; i++) {
+          const spoke = box(o, 0.036, 0.44, 0.036, bankBrass, -0.18, 0.96, d / 2 + 0.13);
+          spoke.rotation.z = i * Math.PI / 4;
+        }
+        // Bản lề nặng bên trái + bảng mã số điện tử & đèn xanh an ninh bên phải
+        for (const hy of [0.62, 1.30]) box(o, 0.10, 0.14, 0.09, bankBrass, -0.64, hy, d / 2 + 0.04);
+        box(o, 0.24, 0.32, 0.04, bankDarkSteel, 0.46, 1.12, d / 2 + 0.03);
+        box(o, 0.16, 0.07, 0.05, bankGlowIn, 0.46, 1.22, d / 2 + 0.03);
+        // 3 hàng ô tủ ký gửi (safety deposit boxes) cạnh cửa két
+        for (let r = 0; r < 3; r++) box(o, 0.26, 0.13, 0.04, bankBrass, 0.46, 0.46 + r * 0.17, d / 2 + 0.03);
+        return true;
+      }
+      case 'goldRack': {
+        // Kệ thép ngân khố xếp chồng thỏi vàng & khay tiền mặt thu vào
+        for (const sx of [-w / 2 + 0.05, w / 2 - 0.05]) for (const sz of [-d / 2 + 0.05, d / 2 - 0.05])
+          box(o, 0.05, 1.38, 0.05, bankDarkSteel, sx, 0.69, sz);
+        for (const sy of [0.16, 0.62, 1.08]) {
+          box(o, w, 0.04, d, bankSteel, 0, sy, 0);
+          // Thỏi vàng sáng bóng & bó tiền xanh xếp ngăn nắp
+          for (let c = 0; c < 4; c++) {
+            const gx = (c - 1.5) * (w / 4.4);
+            box(o, 0.17, 0.08, 0.26, sy > 0.5 ? bankGoldBar : bankCashGreen, gx, sy + 0.06, 0);
+            if (sy > 0.5) box(o, 0.15, 0.07, 0.24, bankGoldBar, gx, sy + 0.13, 0);
+          }
+        }
+        return true;
+      }
+      case 'rateBoard':
+      case 'cashflowBoard': {
+        // Bảng tỷ giá LED / Bảng biểu đồ dòng tiền treo tường sau chuẩn ngân hàng
+        const isFlow = kind === 'cashflowBoard';
+        box(o, w, 1.16, d, bankDarkSteel, 0, 1.72, 0);
+        box(o, w + 0.04, 0.04, d + 0.02, bankBrass, 0, 2.30, 0);
+        box(o, w + 0.04, 0.04, d + 0.02, bankBrass, 0, 1.14, 0);
+        // Header thương hiệu trên bảng
+        box(o, w - 0.10, 0.22, 0.02, isFlow ? bankCognac : bankEmerald, 0, 2.15, d / 2 + 0.01);
+        if (!isFlow) {
+          // 4 dòng LED hiển thị số quầy & tỷ giá sáng rực
+          for (let r = 0; r < 4; r++) {
+            const ry = 1.90 - r * 0.20;
+            box(o, w * 0.34, 0.065, 0.016, cream, -w * 0.26, ry, d / 2 + 0.012);
+            box(o, w * 0.22, 0.065, 0.016, bankGlowIn, w * 0.06, ry, d / 2 + 0.012);
+            box(o, w * 0.20, 0.065, 0.016, bankGlowOut, w * 0.33, ry, d / 2 + 0.012);
+          }
+        } else {
+          // Biểu đồ cột so sánh Ngân sách & Chi phí dự án
+          const heights = [0.58, 0.42, 0.68, 0.35, 0.52, 0.62, 0.46];
+          heights.forEach((bh, idx) => {
+            const bx = (idx - 3) * (w / 8.2);
+            box(o, 0.16, bh, 0.018, idx % 2 ? bankGlowOut : bankGlowIn, bx, 1.24 + bh / 2, d / 2 + 0.012);
+          });
+        }
+        return true;
+      }
+      case 'stanchionLine': {
+        // Hàng rào trụ đồng thau + dây nhung phân luồng xếp hàng ngân hàng (đồng màu tầng THU/CHI)
+        const posts = 5, ropeMat = bankLeather;
+        for (let i = 0; i < posts; i++) {
+          const px = -w / 2 + i * (w / (posts - 1));
+          cyl(o, 0.12, 0.03, bankBrass, px, 0.015, 0, 14);
+          cyl(o, 0.022, 0.84, bankBrass, px, 0.44, 0, 10);
+          cyl(o, 0.042, 0.06, bankBrass, px, 0.88, 0, 12);
+          if (i < posts - 1) {
+            const span = w / (posts - 1), mx = px + span / 2;
+            box(o, span * 0.36, 0.032, 0.032, ropeMat, px + span * 0.18, 0.78, 0).rotation.z = -0.18;
+            box(o, span * 0.32, 0.032, 0.032, ropeMat, mx, 0.73, 0);
+            box(o, span * 0.36, 0.032, 0.032, ropeMat, px + span * 0.82, 0.78, 0).rotation.z = 0.18;
+          }
+        }
+        return true;
+      }
+      case 'queueKiosk': {
+        // Máy cảm ứng lấy số thứ tự ngân hàng đứng ngay cửa chính
+        const scrGlow = bankIsExpense ? bankGlowOut : bankGlowIn;
+        rounded(o, 0.44, 0.06, 0.42, 0.03, bankDarkSteel, 0, 0.03, 0);
+        rounded(o, 0.34, 1.24, 0.24, 0.04, bankDarkSteel, 0, 0.66, 0);
+        box(o, 0.36, 0.04, 0.26, bankBrass, 0, 1.28, 0);
+        const scr = box(o, 0.28, 0.34, 0.04, bankDarkSteel, 0, 1.18, 0.11);
+        scr.rotation.x = -0.35;
+        const glow = box(o, 0.24, 0.28, 0.014, scrGlow, 0, 1.19, 0.13);
+        glow.rotation.x = -0.35;
+        box(o, 0.12, 0.04, 0.04, cream, 0, 0.88, 0.13);
+        return true;
+      }
+      case 'atmWall': {
+        // Cụm 2 máy nộp/rút tiền tự động CDM / ATM đặt áp tường trong sảnh
+        const count = 2, unitW = w / count - 0.10;
+        const atmAccent = bankLeather, slotGlow = bankIsExpense ? bankGlowOut : bankGlowIn;
+        for (let i = 0; i < count; i++) {
+          const ux = (i - 0.5) * (w / count);
+          rounded(o, unitW, 1.68, d, 0.04, bankDarkSteel, ux, 0.84, 0);
+          box(o, unitW - 0.06, 0.20, 0.03, atmAccent, ux, 1.54, d / 2 + 0.01);
+          box(o, unitW - 0.04, 0.025, 0.035, bankBrass, ux, 1.43, d / 2 + 0.01);
+          box(o, unitW * 0.68, 0.34, 0.02, M.screenOn, ux, 1.18, d / 2 + 0.01);
+          box(o, unitW * 0.56, 0.08, 0.10, bankSteel, ux, 0.88, d / 2 + 0.03);
+          box(o, unitW * 0.36, 0.035, 0.03, bankBrass, ux - 0.08, 0.72, d / 2 + 0.01);
+          box(o, 0.09, 0.025, 0.03, slotGlow, ux + 0.16, 0.72, d / 2 + 0.01);
+        }
+        return true;
+      }
+      case 'bankRug': {
+        const border = bankIsExpense ? mat(0x9b795c) : mat(0x2d5e48);
+        const inner = bankIsExpense ? mat(0xd8cfc2) : mat(0xcfd9d2);
+        rounded(o, w, 0.020, d, 0.10, border, 0, 0.010, 0).castShadow = false;
+        rounded(o, w - 0.18, 0.014, d - 0.18, 0.07, inner, 0, 0.022, 0).castShadow = false;
+        return true;
+      }
+      case 'bankBench': {
+        // Băng ghế chờ bọc da cao cấp chân đồng thau
+        legs(o, w, d, 0.22, bankBrass);
+        rounded(o, w, 0.14, d, 0.05, bankWalnut, 0, 0.28, 0);
+        rounded(o, w - 0.08, 0.12, d - 0.08, 0.05, bankLeather, 0, 0.40, 0.03);
+        rounded(o, w - 0.08, 0.44, 0.14, 0.05, bankLeather, 0, 0.62, -d / 2 + 0.09);
+        for (const sx of [-1, 1]) rounded(o, 0.09, 0.28, d - 0.06, 0.04, bankWalnut, sx * (w / 2 - 0.05), 0.48, 0);
+        return true;
+      }
+      case 'bankFiling': {
+        // Tủ lưu hồ sơ & chứng từ ngân hàng gỗ óc chó + tay nắm đồng thau
+        rounded(o, w, 1.38, d, 0.04, bankWalnut, 0, 0.69, 0);
+        rounded(o, w + 0.02, 0.045, d + 0.02, 0.02, bankMarble, 0, 1.40, 0);
+        const cols = Math.max(2, Math.round(w / 0.62));
+        for (let c = 0; c < cols; c++) {
+          const cx = ((c + 0.5) / cols - 0.5) * (w - 0.08);
+          for (let r = 0; r < 3; r++) {
+            const ry = 0.24 + r * 0.42;
+            box(o, (w - 0.12) / cols - 0.04, 0.36, 0.02, oak, cx, ry, d / 2);
+            box(o, 0.12, 0.022, 0.03, bankBrass, cx, ry + 0.08, d / 2 + 0.015);
+          }
+        }
+        return true;
+      }
+      case 'vipDesk':
+      case 'cfoDesk': {
+        // Bàn giao dịch VIP Tầng 1 / Bàn Giám đốc duyệt chi chữ L Tầng 2
+        const isCfo = kind === 'cfoDesk';
+        if (isCfo) {
+          rounded(o, w, 0.07, d * 0.56, 0.04, bankWalnut, 0, 0.75, -d * 0.22);
+          rounded(o, w * 0.34, 0.07, d * 0.44, 0.04, bankWalnut, w * 0.33, 0.75, d * 0.28);
+          box(o, w - 0.12, 0.72, d * 0.48, bankWalnut, 0, 0.36, -d * 0.22);
+          box(o, w * 0.30, 0.72, d * 0.40, bankWalnut, w * 0.33, 0.36, d * 0.28);
+          box(o, w - 0.18, 0.03, 0.03, bankBrass, 0, 0.54, d * 0.04);
+          // 2 màn hình duyệt chi + con dấu đỏ + tập hồ sơ Cần Input
+          for (const sx of [-0.34, 0.16]) {
+            box(o, 0.42, 0.26, 0.03, bankDarkSteel, sx, 0.96, -d * 0.24);
+            box(o, 0.38, 0.22, 0.01, M.screenOn, sx, 0.96, -d * 0.26);
+          }
+          cyl(o, 0.034, 0.07, mat(0xb83b3b), w * 0.34, 0.82, d * 0.16, 10);
+          items.slice(0, 3).forEach((item, idx) =>
+            box(o, 0.22, 0.026, 0.15, tone(item.tone), w * 0.32, 0.80 + idx * 0.028, d * 0.32, item.focus));
+        } else {
+          rounded(o, w, 0.74, d * 0.82, 0.04, bankWalnut, 0, 0.37, 0);
+          rounded(o, w + 0.04, 0.065, d, 0.04, bankMarble, 0, 0.76, 0);
+          box(o, w - 0.16, 0.026, 0.03, bankBrass, 0, 0.52, d * 0.42);
+          box(o, 0.38, 0.24, 0.03, bankDarkSteel, -0.32, 0.94, -0.10);
+          box(o, 0.34, 0.20, 0.01, M.screenOn, -0.32, 0.94, -0.12);
+          box(o, 0.18, 0.11, 0.18, bankSteel, 0.36, 0.84, -0.06);
+          items.slice(0, 2).forEach((item, idx) =>
+            box(o, 0.20, 0.024, 0.13, bankCashGreen, 0.04 + idx * 0.22, 0.81, 0.16, item.focus));
+        }
+        // Ghế chuyên viên / Giám đốc phía sau & 2 ghế khách / trình ký phía trước
+        seat(x, z - d / 2 - 0.33, Math.PI, focus, bankLeather).name = kind + '-exec-chair';
+        for (const gx of [-0.42, 0.42]) seat(x + gx, z + d / 2 + 0.34, 0, focus, bankLeather).name = kind + '-guest-chair';
+        return true;
+      }
+      case 'vipSofa': {
+        legs(o, w, d, 0.14, bankBrass);
+        rounded(o, w, 0.20, d, 0.07, bankLeather, 0, 0.24, 0);
+        rounded(o, w - 0.10, 0.48, 0.20, 0.08, bankLeather, 0, 0.54, -d / 2 + 0.12);
+        for (const sx of [-1, 1]) rounded(o, 0.16, 0.32, d - 0.06, 0.06, bankLeather, sx * (w / 2 - 0.085), 0.42, 0);
+        for (const i of [-1, 0, 1]) rounded(o, (w - 0.38) / 3, 0.11, d - 0.24, 0.05, bankLeather, i * (w - 0.34) / 3, 0.38, 0.07);
+        return true;
+      }
+      case 'reconcileTable': {
+        // Bàn họp đối soát chi phí & thanh toán dự án Tầng 2 (8 ghế đồng bộ)
+        legs(o, w, d, 0.72, bankDarkSteel);
+        rounded(o, w, 0.075, d, 0.06, bankWalnut, 0, 0.75, 0);
+        box(o, w - 0.45, 0.014, 0.18, bankBrass, 0, 0.792, 0); // rãnh hộp điện đồng thau giữa bàn
+        for (let i = 0; i < 4; i++) {
+          const cx = ((i + 0.5) / 4 - 0.5) * w;
+          // Tập chứng từ đối soát & laptop
+          box(o, 0.26, 0.02, 0.18, i % 2 ? cream : bankDarkSteel, cx, 0.80, i % 2 ? 0.26 : -0.26);
+          for (const side of [-1, 1])
+            seat(x + cx, z + side * (d / 2 + 0.32), side > 0 ? 0 : Math.PI, focus, bankLeather).name = 'reconcile-chair';
+        }
+        return true;
+      }
+      case 'shredderStation': {
+        // Tủ máy in hóa đơn + máy hủy chứng từ kế toán ngân hàng
+        rounded(o, w, 0.62, d, 0.04, bankWalnut, 0, 0.31, 0);
+        rounded(o, w * 0.78, 0.24, d * 0.52, 0.04, stone, 0, 0.74, -d * 0.10);
+        box(o, w * 0.46, 0.02, 0.24, cream, 0, 0.70, d * 0.22);
+        // Máy hủy tài liệu đứng bên hông
+        rounded(o, 0.28, 0.52, 0.30, 0.03, bankDarkSteel, w * 0.26, 0.26, d * 0.24);
+        box(o, 0.20, 0.02, 0.03, bankGlowOut, w * 0.26, 0.53, d * 0.24);
+        return true;
+      }
+      case 'bankPlant': {
+        // Chậu cây đá marble viền đồng thau sang trọng
+        rounded(o, 0.40, 0.42, 0.40, 0.04, bankMarble, 0, 0.21, 0);
+        box(o, 0.42, 0.04, 0.42, bankBrass, 0, 0.38, 0);
+        cyl(o, 0.045, 0.52, bankWalnut, 0, 0.62, 0, 8);
+        for (let i = 0; i < 6; i++) {
+          const a = i * Math.PI / 3;
+          const lf = rounded(o, 0.13, 0.07, 0.32, 0.04, mat(i % 2 ? 0x2d6a4f : 0x40916c), 0, 0.84 + (i % 3) * 0.11, 0);
+          lf.position.x = Math.sin(a) * 0.11; lf.position.z = Math.cos(a) * 0.11;
+          lf.rotation.set(-0.48 - (i % 3) * 0.18, a, 0, 'YXZ');
+        }
+        return true;
+      }
+      default: return false;
+    }
+  };
   for (const [kind, owner, ...bounds] of layout.fixtures) {
     let {x,z,w,d} = rect(bounds);
     const {key} = layout.rooms[owner];
-    const focus = kind === 'vault' ? {section:'kpi'}
+    const focus = kind === 'vault' || kind === 'bankVault' ? {section:'kpi'}
       : key === 'missions' ? {section:'missions'} : {section:'room',id:key};
     const deskBack = kind === 'deskBack', plantKind = ['plant','upperPlant','breakdownPlant'].includes(kind);
-    const turn = ['lounge','artDirectionSide','gameTv','gameConsole','briefMoodboard','guestChairWest','sceneStrips','breakdownCafe'].includes(kind) ? -Math.PI/2
+    const turn = ['lounge','artDirectionSide','gameTv','gameConsole','briefMoodboard','guestChairWest','sceneStrips','breakdownCafe','atmWall'].includes(kind) ? -Math.PI/2
       : ['guestChairSide','chillSofa','reviewScreen','storyBeats','cueRack'].includes(kind) ? Math.PI/2
+      : kind === 'bankBench' ? (d > w ? Math.PI/2 : Math.PI)
       : kind === 'lookbookShelf' ? (x > 0 ? -Math.PI/2 : Math.PI/2)
-      : deskBack || ['guestChairFront','guestLockers','briefCabinet','magazineShelf','ceoBar'].includes(kind) ? Math.PI : 0;
+      : deskBack || ['guestChairFront','guestLockers','briefCabinet','magazineShelf','ceoBar','vipSofa'].includes(kind) ? Math.PI : 0;
     if (Math.abs(turn) === Math.PI/2 && kind !== 'lounge' && kind !== 'guestChairSide') [w,d] = [d,w];
     const o = group(x,z,turn,plantKind ? null : focus);
     if (layout.leftSlope && ['reviewScreen','storyBeats','cueRack'].includes(kind)) {
@@ -747,7 +1103,7 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       o.rotation.order = 'YXZ';
       o.rotation.x = Math.atan(layout.leftSlope.dxDy);
     }
-    if (view.type === 'hq') o.name = kind;
+    if (view.type === 'hq' || view.type === 'bank') o.name = kind;
     const items = roomActivity(key, view);
     if (plantKind) {
       plant(o,kind === 'breakdownPlant' ? breakdownSwatches[z < 0 ? 2 : 0] : undefined);
@@ -755,6 +1111,7 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       continue;
     }
     if (drawHqFixture(kind,o,w,d,items,focus,key)) continue;
+    if (drawBankFixture(kind,o,w,d,items,focus,key)) continue;
     if (kind === 'vault') {
       rounded(o,w,1.2,d,0.065,metal,0,0.60,0);
       for (const side of [-1,1]) {
