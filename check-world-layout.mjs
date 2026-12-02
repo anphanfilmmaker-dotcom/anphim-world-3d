@@ -85,7 +85,7 @@ notes.push(`projects: ${Object.keys(now.out).length} district projects (includin
 
 // ---- 3 + 4. land and roads, on the ground the app builds ----
 const terrain = createTerrain(new T.Scene(), json('./campus-palette.json'), L);
-check(terrain.grid.land === 9 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
+check(terrain.grid.land === 10 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
 notes.push('shoreline: Studio land mask preserves inland edits and replaces the re-painted river bed');
 check(terrain.grid.kept(5, 0, terrain.riverZ(0), 'height'), 'shoreline: the revision-5 river sculpt must survive the colour-only revision');
 notes.push('shoreline: revision-5 river sculpt kept independently of paint');
@@ -97,6 +97,8 @@ for(const [x,z] of [[245.5,108.94],[245.69,105.87]]) {
   check(Math.min(...terrain.designColorArray.slice(i*3,i*3+3))>.35,
     'VistaX coastal geology must not create near-black ground outside biome cover');
 }
+check(!terrain.grid.kept(9,245.5,108.94) && terrain.grid.kept(9,245.5,108.94,'height') && terrain.grid.kept(9,0,0),
+  'Studio revision 9: replace obsolete coastal RGB, preserve height edits and unchanged paint');
 // Independently sampled from main/revision 7: left differs by <1e-5 m,
 // its immediate neighbour by 7.76 m. A 2x2 keep/discard mask loses the left.
 const oldEdge = terrain.grid.x0 + 597 * terrain.grid.stepX, edgeZ = terrain.grid.z0 + 101 * terrain.grid.stepZ;
