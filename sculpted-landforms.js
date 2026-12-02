@@ -99,5 +99,12 @@ export function createSculptedLandforms() {
     }
     return weight>.25?best:null;
   }
-  return {height,biome};
+  // Rendering-only detail mask: retain carved summit/mesa silhouettes without
+  // extending the inhabited hills' fine mesh across the entire world.
+  const detail=(x,z)=>nearby(x,z).some(f=>{
+    if(f.points||f.top<10)return false;
+    const dx=x-f.x,dz=z-f.z,u=(dx*f.cos+dz*f.sin)/f.rx,v=(-dx*f.sin+dz*f.cos)/f.rz;
+    return u*u+v*v<1.15;
+  });
+  return {height,biome,detail};
 }

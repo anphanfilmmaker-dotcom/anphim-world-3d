@@ -15,6 +15,7 @@ import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {districtPlan, slotFrame} from './district-layout.js';
 import {accessRoadAlignment, roadSegmentIndex} from './access-roads.js';
 import {createSculptedLandforms} from './sculpted-landforms.js';
+import {buildBackdropGrid} from './backdrop-grid.js';
 
 const smooth = t => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 const hash = (i, j) => {
@@ -88,7 +89,7 @@ export function createSeam(height, rect, band = 14, precise = () => false) {
     normal.needsUpdate = true;
   }
   const line = (lo, step, count) => Array.from({length: count + 1}, (_, k) => lo + step * k);
-  return {height: heightAt, shade, xs: line(x0, sx, nx), zs: line(z0, sz, nz)};
+  return {height: heightAt, shade, precise, xs: line(x0, sx, nx), zs: line(z0, sz, nz)};
 }
 
 const SUN = [-0.476, 0.774, 0.417];
@@ -453,7 +454,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
   }
   const onPad = (x, z, margin = 0) => slots.some(s => s.pad(x, z) <= margin);
   const onRoad = (x, z, margin = 0) => roadGap(x,z) < margin;
-  return {shape, paint, growth, isSea, deck, onPad, onRoad, campus: CAMPUS};
+  return {shape, paint, growth, isSea, deck, onPad, onRoad, landformDetail:sculpted.detail, campus: CAMPUS};
 }
 
 /** The land past the campus ground, the sea, the river's upper course and the forests. */
@@ -463,57 +464,9 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   scene.add(group);
   if (!world || !terrain.seam) return group;
   const box = new T.Box3().setFromBufferAttribute(new T.BufferAttribute(terrain.basePosArray, 3)), x0 = box.min.x, x1 = box.max.x, z0 = box.min.z, z1 = box.max.z;
+  const within=(x,z,m)=>x>x0+m&&x<x1-m&&z>z0+m&&z<z1-m;
 
-  // Grid lines: fine at the edge of the campus ground, coarser with distance. One ring of cells lies under the edge.
-  const axis = (nodes, lo = nodes[0], hi = nodes[nodes.length - 1]) => {
-    const out = [...nodes];
-    for (let v = lo, step = SEAM_STEP * 1.12; v > -reach; step = Math.min(22, step * 1.12)) out.unshift(v -= step);
-    for (let v = hi, step = SEAM_STEP * 1.12; v < reach; step = Math.min(22, step * 1.12)) out.push(v += step);
-    return out;
-  };
-  // Houses now occupy stepped hills beyond the old Studio rectangle. Keep
-  // those edges at the original fine lattice spacing without reindexing saves.
-  const refine=(nodes,start,step,lo,hi)=>{
-    const out=axis(nodes).filter(v=>v<lo||v>hi);
-    for(let k=Math.ceil((lo-start)/step);start+k*step<=hi;k++)out.push(start+k*step);
-    return [...new Set(out)].sort((a,b)=>a-b);
-  };
-  const grid=terrain.grid;
-  const xs=refine(terrain.seam.xs,grid.x0,grid.stepX,-275,12),zs=refine(terrain.seam.zs,grid.z0,grid.stepZ,-285,-85);
-  const row = xs.length, pos = new Float32Array(row * zs.length * 3), col = new Float32Array(row * zs.length * 3).fill(1), idx = [];
-  const within = (x, z, m) => x > x0 + m && x < x1 - m && z > z0 + m && z < z1 - m;
-  zs.forEach((z, j) => xs.forEach((x, i) => {
-    // The same soft light and dark patches the campus ground has (terrain.js), so the two meet without a line.
-    const k = (j * row + i) * 3, shade = 1 + 0.04 * Math.sin(x * 0.08) * Math.cos(z * 0.06) + 0.035 * (Math.sin(x * 0.025 + z * 0.02) * 0.5 + Math.cos(x * 0.04 - z * 0.05) * 0.5) + 0.045 * (Math.sin(x * 0.047 + 1.3) * Math.sin(z * 0.053 - 0.7) + 0.6 * Math.sin((x + z) * 0.021 + 2.1));
-    // Away from the campus ground the grid lines are broken up, so the far land is triangles of every shape.
-    const loose = 0.62 * smooth((Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)) - 1) / 13);
-    let px = x, pz = z;
-    if (loose > 0 && i > 0 && j > 0 && i < row - 1 && j < zs.length - 1) {
-      px += (hash(i + 5, j + 9) - 0.5) * loose * Math.min(xs[i + 1] - x, x - xs[i - 1]);
-      pz += (hash(i + 23, j + 2) - 0.5) * loose * Math.min(zs[j + 1] - z, z - zs[j - 1]);
-    }
-    pos[k] = px;
-    pos[k + 1] = terrain.designHeight(px, pz) - (within(px, pz, 1) ? 2 : 0);
-    pos[k + 2] = pz;
-    const tone = f => T.MathUtils.clamp(1 + (shade - 1) * f, 0.86, 1.12);
-    col[k] = tone(0.85);
-    col[k + 1] = tone(1.05);
-    col[k + 2] = tone(0.65);
-  }));
-  for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < row - 1; i++) {
-    if (within((xs[i] + xs[i + 1]) / 2, (zs[j] + zs[j + 1]) / 2, 4.5)) continue;
-    const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
-    // Either diagonal, except where the shifted corners leave the cell with a dent: there only one of the two keeps both triangles facing up.
-    const up = (p, q, r) => (pos[q * 3 + 2] - pos[p * 3 + 2]) * (pos[r * 3] - pos[p * 3]) - (pos[q * 3] - pos[p * 3]) * (pos[r * 3 + 2] - pos[p * 3 + 2]) > 1e-3;
-    const first = up(a, c, b) && up(b, c, d), second = up(a, c, d) && up(a, d, b);
-    if (first && (!second || hash(i + 31, j + 47) < 0.5)) idx.push(a, c, b, b, c, d); else idx.push(a, c, d, a, d, b);
-  }
-  const geo = new T.BufferGeometry();
-  geo.setAttribute('position', new T.BufferAttribute(pos, 3));
-  geo.setAttribute('color', new T.BufferAttribute(col, 3));
-  geo.setAttribute('uv', new T.BufferAttribute(new Float32Array(row * zs.length * 2).map((_, i) => pos[Math.floor(i / 2) * 3 + (i % 2) * 2] * 0.45), 2));
-  geo.setIndex(idx);
-  geo.computeVertexNormals();
+  const geo=buildBackdropGrid(terrain,reach,hash),pos=geo.attributes.position.array,col=geo.attributes.color.array;
   terrain.seam.shade(geo.attributes.position, geo.attributes.normal);
   world.paint(pos, col, geo.attributes.normal.array, terrain.materials[0].color);
   const land = new T.Mesh(geo, terrain.materials[0]);

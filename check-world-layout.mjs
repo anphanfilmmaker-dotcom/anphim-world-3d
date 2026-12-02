@@ -96,6 +96,40 @@ check(terrain.grid.kept(7, oldEdge, edgeZ, 'height') &&
   !terrain.grid.kept(7, oldEdge + terrain.grid.stepX, edgeZ, 'height'),
   'Studio migration: preserve an unchanged vertex even beside a changed ground vertex');
 const coast = createWorldBackdrop({scene: new T.Scene(), terrain}).getObjectByName('world-land');
+// Compare the rendered meshes, not two evaluations of the same height function.
+// Extra coarse-grid vertices may split a Studio edge, but must lie on that
+// same straight segment and form a continuous chain of rendered triangles.
+{
+  const p=coast.geometry.attributes.position,b=terrain.basePosArray,nx=terrain.grid.nx,nz=terrain.grid.nz,row=nx+1;
+  const bounds=[b[0],b[2],b[nx*3],b[nz*row*3+2]],vertices=new Map(),onEdge=new Set(),edges=new Set();
+  for(let i=0;i<p.count;i++)if(p.getX(i)===bounds[0]||p.getX(i)===bounds[2]||p.getZ(i)===bounds[1]||p.getZ(i)===bounds[3]) {
+    vertices.set(p.getX(i)+','+p.getZ(i),i);onEdge.add(i);
+  }
+  const index=coast.geometry.index.array,key=(a,b)=>a<b?a+':'+b:b+':'+a;
+  for(let i=0;i<index.length;i+=3)for(let k=0;k<3;k++) {
+    const a=index[i+k],b=index[i+(k+1)%3];if(onEdge.has(a)&&onEdge.has(b))edges.add(key(a,b));
+  }
+  const borders=[Array.from({length:row},(_,i)=>i),Array.from({length:row},(_,i)=>nz*row+i),Array.from({length:nz+1},(_,i)=>i*row),Array.from({length:nz+1},(_,i)=>i*row+nx)];
+  for(const border of borders) {
+    for(const v of border) {
+      const id=vertices.get(b[v*3]+','+b[v*3+2]);
+      check(id!==undefined&&Math.abs(p.getY(id)-b[v*3+1])<1e-4,`terrain seam: missing or mismatched Studio border vertex ${v}`);
+    }
+    const start=border[0],end=border.at(-1),horizontal=b[start*3+2]===b[end*3+2],axis=horizontal?0:2,fixed=horizontal?2:0;
+    const coordinate=id=>p.array[id*3+axis];
+    const chain=[...vertices.values()].filter(id=>p.array[id*3+fixed]===b[start*3+fixed]&&coordinate(id)>=b[start*3+axis]&&coordinate(id)<=b[end*3+axis]).sort((a,b)=>coordinate(a)-coordinate(b));
+    let at=0;
+    chain.forEach((id,i)=>{
+      const x=coordinate(id);
+      while(at<border.length-2&&b[border[at+1]*3+axis]<x)at++;
+      const a=border[at],c=border[at+1],t=(x-b[a*3+axis])/(b[c*3+axis]-b[a*3+axis]);
+      check(Math.abs(p.getY(id)-b[a*3+1]-(b[c*3+1]-b[a*3+1])*t)<1e-4,'terrain seam: extra backdrop vertex leaves the Studio edge');
+      if(i)check(edges.has(key(chain[i-1],id)),'terrain seam: unstitched border segment');
+    });
+  }
+  check(index.length/3<250000,`backdrop: local hills must not refine the entire far world (${index.length/3} triangles)`);
+  notes.push(`rendered terrain: every Studio border edge stitched; ${index.length/3} backdrop triangles`);
+}
 for (let z = -40; z <= 26; z += 0.5) {
   const ray = new T.Raycaster(new T.Vector3(340, SEA_LEVEL, z), new T.Vector3(-1, 0, 0), 0, 53);
   const hits = [];
