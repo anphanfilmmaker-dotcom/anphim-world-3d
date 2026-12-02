@@ -1355,7 +1355,7 @@ export function createArchitecture(P) {
 
     // 8. 3 Realistic Solar Panels on Roof (centered on deeper roof)
     for (const [x, w] of [[-3.8, 1.6], [-1.7, 2.4], [1, 1.3]]) {
-      box(g, w, 0.85, 2.1, x, 25.95, -3.8, M.metal);
+      box(g, w, 0.85, 2.1, x, 25.95, -3.8, M.metal).userData.toggleKey = 'solar';
     }
 
     // 9. Vertical Orange Accent Fins
@@ -1473,7 +1473,6 @@ export function createArchitecture(P) {
       if (part.userData.toggleKey) continue;
       const {x,y,z} = part.position;
       if (z >= 9 && y <= 5) part.userData.toggleKey = 'canopy';
-      if (y >= 25) part.userData.toggleKey = 'solar';
       if ((x >= 9.5 && z >= 10.5) || (x <= -1 && z >= 7.8 && z <= 8.5)) part.userData.toggleKey = 'fins';
       if (part === shoulder) part.userData.toggleKey = 'shoulder';
     }

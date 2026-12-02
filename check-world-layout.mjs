@@ -526,6 +526,10 @@ notes.push('HQ interiors: stacked core, clear landings, continuous parquet, furn
   const exterior = createArchitecture(json('./campus-palette.json'));
   const host = exterior.HQ();
   const meshes = host.children.filter(c => c.isMesh);
+  const solar = meshes.filter(c => c.userData.toggleKey === 'solar');
+  check(solar.length === 3 && [-3.8, -1.7, 1].every(x => solar.some(({position}) =>
+    position.x === x && Math.abs(position.y - 26.375) < 1e-6 && position.z === -3.8)),
+    'HQ exterior: only the three solar panels are controlled by the solar toggle, not the roof cap or trim');
   const towerMesh = meshes.find(c => c.userData.glazedShell);
   const towerBox = towerMesh ? new T.Box3().setFromObject(towerMesh) : null;
   check(towerBox && Math.abs(towerBox.min.z + 10.10) < 0.05,
