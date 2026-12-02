@@ -1096,6 +1096,18 @@ check(migratedHQ.nativeWalksState.some(w => w.id === 'walk:HQ-entrance-axis') &&
   migratedHQ.nativeWalksState.includes(legacyHQ.nativeWalksState[3]) &&
   migrate(migratedHQ) === migratedHQ,
   'HQ migration must update the untouched legacy defaults once and keep custom surfaces');
+// Current lawn design has no HQ Forecourt baseline. Upgrading a pre-axis
+// save must still connect the entrance and retain its custom surfaces.
+for(const courts of [[{id:'HQ Stone Apron',x:0,z:7.25,w:10.5,d:5.5,r:.18,kind:5}],[]]) {
+  const state=migrateHQForecourt(legacyHQ,paths,courts);
+  check(state.nativeWalksState.some(w=>w.id==='walk:HQ-entrance-axis')&&
+    !state.nativeCourtsState.some(c=>c.id==='HQ Forecourt')&&
+    state.nativeCourtsState.includes(legacyHQ.nativeCourtsState[1])&&
+    state.nativeWalksState.includes(legacyHQ.nativeWalksState[3])&&
+    courts.every(c=>state.nativeCourtsState.includes(c))&&
+    migrateHQForecourt(state,paths,courts)===state,
+    'HQ lawn migration must connect the old entrance without reviving retired courts or dropping custom surfaces');
+}
 for (const edit of [
   state => { state.nativeWalksState[1].hidden = true; },
   state => { state.nativeWalksState[2].points[0][1] += 1; },
