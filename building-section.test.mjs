@@ -8,12 +8,26 @@ register('data:text/javascript,' + encodeURIComponent(`export function resolve(s
 const T = await import('three');
 const {buildShell, planOf, sectionOf, STUB_H} = await import('./building-section.js');
 const {approvedFloorsFor} = await import('./approved-floor-plans.js');
-const {approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
+const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
 const {createArchitecture} = await import('./architecture.js');
-const {insideFloor} = await import('./floor-geometry.js');
+const {insideFloor, slabEdgeGeometry} = await import('./floor-geometry.js');
 
 const perimeter = shell => shell.group.getObjectByName('cutaway-perimeter');
 const positions = ({geometry}) => [...geometry.attributes.position.array.slice(0, geometry.drawRange.count * 3)];
+
+test('Database Tầng 4 slab closes the exposed front and curtain-wall seams below the parquet', () => {
+  const {slabOutline, slabDepth} = FLOOR_PLANS['bld:facility:supabase'][3];
+  const rim = new T.Mesh(slabEdgeGeometry(slabOutline, slabDepth));
+  for (const [origin, direction] of [
+    [[3.8, -0.075, 3], [0, 0, -1]],
+    [[-4.4, -0.075, 2.5], [1, 0, 0]],
+  ]) {
+    const ray = new T.Raycaster(new T.Vector3(...origin), new T.Vector3(...direction));
+    assert.equal(ray.intersectObject(rim).length, 1);
+  }
+  rim.geometry.dispose();
+  rim.material.dispose();
+});
 
 test('HQ ground floor spans the former seam between the two wings', () => {
   const [{outline}] = approvedFloorsFor('bld:facility:hq');
