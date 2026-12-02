@@ -41,3 +41,16 @@ export function planFromGeometry(geometry) {
   const {min, max} = geometry.boundingBox;
   return {geometry, inner: {x0: min.x, x1: max.x, z0: min.z, z1: max.z}};
 }
+
+export function slabEdgeGeometry(outline, depth) {
+  const positions = [];
+  for (const ring of outline) {
+    for (const [[ax, az], [bx, bz]] of ringSegments(ring)) {
+      positions.push(ax, 0, az, bx, 0, bz, bx, -depth, bz, ax, 0, az, bx, -depth, bz, ax, -depth, az);
+    }
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}

@@ -6,14 +6,28 @@ import test from 'node:test';
 const three = new URL('./vendor/three.module.js', import.meta.url).href;
 register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
 const T = await import('three');
-const {buildShell, planOf, sectionOf, STUB_H} = await import('./building-section.js');
+const {aboveSlabCutAt, buildShell, planOf, sectionOf, STUB_H} = await import('./building-section.js');
 const {approvedFloorsFor} = await import('./approved-floor-plans.js');
-const {approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
+const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
 const {createArchitecture} = await import('./architecture.js');
-const {insideFloor} = await import('./floor-geometry.js');
+const {insideFloor, slabEdgeGeometry} = await import('./floor-geometry.js');
 
 const perimeter = shell => shell.group.getObjectByName('cutaway-perimeter');
 const positions = ({geometry}) => [...geometry.attributes.position.array.slice(0, geometry.drawRange.count * 3)];
+
+test('Database Tầng 4 slab closes the exposed front and curtain-wall seams below the parquet', () => {
+  const {slabOutline, slabDepth} = FLOOR_PLANS['bld:facility:supabase'][3];
+  const rim = new T.Mesh(slabEdgeGeometry(slabOutline, slabDepth));
+  for (const [origin, direction] of [
+    [[3.8, -0.075, 3], [0, 0, -1]],
+    [[-4.4, -0.075, 2.5], [1, 0, 0]],
+  ]) {
+    const ray = new T.Raycaster(new T.Vector3(...origin), new T.Vector3(...direction));
+    assert.equal(ray.intersectObject(rim).length, 1);
+  }
+  rim.geometry.dispose();
+  rim.material.dispose();
+});
 
 test('HQ ground floor spans the former seam between the two wings', () => {
   const [{outline}] = approvedFloorsFor('bld:facility:hq');
@@ -33,6 +47,32 @@ test('HQ second-floor terrace has one podium surface beneath the slanted glazing
     const deck = ray.intersectObject(shell.group, true).filter(({point}) => Math.abs(point.y-5.55) < 0.001);
     assert.equal(deck.length, 1, 'only the podium closes the tower base');
   }
+  shell.dispose();
+});
+
+test('HQ Tầng 2 cuts off the tower base trim but retains the fitted podium surface', () => {
+  const palette = JSON.parse(readFileSync(new URL('./campus-palette.json', import.meta.url)));
+  const host = createArchitecture(palette).HQ();
+  host.userData.binding = {id:'bld:facility:hq'};
+  host.scale.setScalar(16.3 / 27);
+  host.position.set(9, 6.8, -5);
+  host.rotation.y = Math.PI / 3;
+  const section = sectionOf(host), floor = 1;
+  const shell = buildShell(host, 1, true);
+  shell.group.updateMatrixWorld(true);
+  const deckY = host.localToWorld(new T.Vector3(0, 5.55, 0)).y;
+  const towerCut = aboveSlabCutAt(section, floor);
+  shell.setStub(section.floors[floor].y, towerCut);
+  assert.equal(section.floors[floor].y, host.position.y + 3.4, 'the furnished floor stays at its authored height');
+  assert.ok(towerCut < deckY, 'tower faces that begin on the podium are above their cut');
+
+  const ray = new T.Raycaster(host.localToWorld(new T.Vector3(-7.3, 5.62, 2.38)), new T.Vector3(0, -1, 0));
+  ray.layers.set(1);
+  const hits = ray.intersectObject(shell.group, true);
+  assert.ok(hits[0].point.y > deckY, 'the camera-side accent trim actually overlaps the podium');
+  const [visible] = hits.filter(h => h.object.userData.clip.every(plane => plane.distanceToPoint(h.point) >= 0));
+  assert.ok(Math.abs(visible.point.y - deckY) < 1e-5, 'the first surviving surface is the exposed slab');
+  assert.ok(shell.planes.stub.constant > deckY, 'terrace details still use the regular cut');
   shell.dispose();
 });
 

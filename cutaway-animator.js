@@ -8,9 +8,10 @@
 import * as T from 'three';
 import { FullScreenQuad } from './vendor/postprocessing/Pass.js';
 import { buildFloor, buildInterior, buildLot, fitRoom, FLOOR_Y } from './interior-builder.js?rev=interior_v11';
-import { buildShell, planOf, sectionOf, STUB_H } from './building-section.js?rev=section_v9';
+import { aboveSlabCutAt, buildShell, planOf, sectionOf, STUB_H } from './building-section.js?rev=section_v9';
 import { addWindowDaylight } from './interior-lighting.js';
 import { approveSection, floorHoles, holedFloor } from './floor-plans.js';
+import { slabEdgeGeometry } from './floor-geometry.js';
 import { disposeObject } from './dispose-helper.js';
 
 const ROOM_LAYER = 1;
@@ -69,7 +70,7 @@ export class CutawayAnimator {
     this.currentInterior = null; // floor, furniture and people of the storey on screen
     this.fade = 0;               // 0 = campus, 1 = lot
     this.grown = 0;              // 0 = building closed, 1 = open down to the storey
-    this.level = this.ceiling = this.roof = 0;   // heights of the cut: storey floor, storey top, building top
+    this.level = this.aboveSlabLevel = this.ceiling = this.roof = 0;
     this.openAt = null;          // when the building opens into the room that `this.room` asks for
     this.hiddenHost = [];
     this.lastNow = null;
@@ -219,14 +220,20 @@ export class CutawayAnimator {
       house.position.set(section.pos.x, 0, section.pos.z);
       house.rotation.y = section.rot;
       const prev = room.floors[room.floors.indexOf(floor) - 1];
-      const holes = floorHoles(section.approved?.[floor], prev != null);
+      const approved = section.approved?.[floor], holes = floorHoles(approved, prev != null);
       // The building's own slab, and anything over the flight below, is cut open there too
       const frame = new T.Matrix4().compose(new T.Vector3(section.pos.x, 0, section.pos.z),
         new T.Quaternion().setFromAxisAngle(WORLD_UP, section.rot), new T.Vector3(1, 1, 1));
       const y0 = prev != null ? section.floors[prev].y + 0.05 : level;
       this.shell.setHoles(holes.map(([x0, x1, z0, z1]) => ({matrix: frame, x0: x0 + 0.02, x1: x1 - 0.02, z0: z0 + 0.02, z1: z1 - 0.02, y0, y1: level + 0.065})));
-      const ground = buildFloor(holedFloor(plan.geometry, holes, section.approved?.[floor]?.bridges), view.type, !!plan.layout);
+      const ground = buildFloor(holedFloor(plan.geometry, holes, approved?.bridges), view.type, !!plan.layout);
       ground.position.y = level + 0.07;   // above the shell's own slab, which can stand a few cm over the storey level
+      if (approved?.slabDepth) {
+        const material = new T.MeshStandardMaterial({color: ground.material.color, roughness: ground.material.roughness});
+        const edge = new T.Mesh(slabEdgeGeometry(plan.outline, approved.slabDepth), material);
+        edge.receiveShadow = true;
+        ground.add(edge);
+      }
       house.add(ground);
       house.userData.daylight = addWindowDaylight(ground, this.shell.windows, section, floor, this.sunLight,
         {directOnly: view.type === 'hq'});
@@ -301,6 +308,7 @@ export class CutawayAnimator {
     if (room.floors.length) {
       this.roof = box.y1 + 0.1;
       this.level = section.floors[room.floor].y;
+      this.aboveSlabLevel = aboveSlabCutAt(section, room.floor);
       this.ceiling = cutAt(section, room.floor);
     }
     const radius = Math.hypot(box.x1 - box.x0, box.z1 - box.z0) / 2 + 5;
@@ -434,8 +442,10 @@ export class CutawayAnimator {
       // The cut follows the storey on show, and comes down from the roof while the building opens
       const k = 1 - Math.exp(-dt / 110);
       this.level += (section.floors[floor].y - this.level) * (dt ? k : 1);
+      this.aboveSlabLevel += (aboveSlabCutAt(section, floor) - this.aboveSlabLevel) * (dt ? k : 1);
       this.ceiling += (cutAt(section, floor) - this.ceiling) * (dt ? k : 1);
-      planes.stub.constant = this.roof + (Math.min(this.level + STUB_H, this.ceiling) - this.roof) * open;
+      const stubAt = level => this.roof + (Math.min(level, this.ceiling) - this.roof) * open;
+      this.shell.setStub(stubAt(this.level + STUB_H), stubAt(this.aboveSlabLevel));
       planes.cut.constant = this.roof + (this.ceiling - this.roof) * open;
 
       this.forward.copy(this.controls.target).sub(this.camera.position);
