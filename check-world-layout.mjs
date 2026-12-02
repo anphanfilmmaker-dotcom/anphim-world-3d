@@ -89,6 +89,10 @@ check(terrain.grid.land === 7 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kep
 notes.push('shoreline: Studio land mask preserves inland edits and replaces the re-painted river bed');
 check(terrain.grid.kept(5, 0, terrain.riverZ(0), 'height'), 'shoreline: the revision-5 river sculpt must survive the colour-only revision');
 notes.push('shoreline: revision-5 river sculpt kept independently of paint');
+const oldEdge = terrain.grid.x0 + 254 * terrain.grid.stepX;
+check(terrain.grid.kept(6, oldEdge, terrain.grid.z0, 'height') &&
+  !terrain.grid.kept(6, oldEdge + terrain.grid.stepX, terrain.grid.z0, 'height'),
+  'Studio migration: preserve an unchanged vertex even beside a changed roadbed vertex');
 const coast = createWorldBackdrop({scene: new T.Scene(), terrain}).getObjectByName('world-land');
 for (let z = -40; z <= 26; z += 0.5) {
   const ray = new T.Raycaster(new T.Vector3(340, SEA_LEVEL, z), new T.Vector3(-1, 0, 0), 0, 53);
