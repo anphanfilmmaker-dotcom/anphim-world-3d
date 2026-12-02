@@ -308,8 +308,29 @@ for (const road of roads) {
     const a=road.points[i], b=road.points[j];
     check(segments.filter(s=>s.bridge).every(s=>[s.a,s.b].every(p=>segGap(p[0],p[1],a,b)<1e-6)), `${road.id}: bridge deck must stay straight between its abutments`);
   }
-  const {geometry} = approachGeometry(curve, {width: road.width, sidewalk: tpl.sidewalkWidth, surface: () => 0});
+  const {geometry} = approachGeometry(curve, {width: road.width, sidewalk: tpl.sidewalkWidth,
+    surface: (x,z) => Math.max(terrain.height(x,z), terrain.world.deck(x,z) ?? -Infinity)});
   const p = geometry.attributes.position, idx = geometry.index.array;
+  // Check triangle/abutment intersections: vertices alone can miss a slab
+  // protruding through asphalt that straddles the deck-to-ground boundary.
+  const asphalt = geometry.groups.find(g => g.materialIndex === 0);
+  for (const [from,to] of road.bridges || []) {
+    const a = road.points[from], b = road.points[to], len = Math.hypot(b[0]-a[0],b[1]-a[1]);
+    const dx = (b[0]-a[0])/len, dz = (b[1]-a[1])/len;
+    let clearance = Infinity;
+    for (let n = asphalt.start; n < asphalt.start + asphalt.count; n += 3) {
+      const triangle = [idx[n],idx[n+1],idx[n+2]].map(i => {
+        const x = p.getX(i)-a[0], z = p.getZ(i)-a[1];
+        return [x*dx+z*dz, p.getY(i), -x*dz+z*dx];
+      });
+      for (let i = 0; i < 3; i++) for (const end of [0,len]) {
+        const p = triangle[i], q = triangle[(i+1)%3], t = (end-p[0])/(q[0]-p[0]);
+        if (!Number.isFinite(t) || t < 0 || t > 1 || Math.abs(p[2]+(q[2]-p[2])*t) > road.width/2+tpl.sidewalkWidth) continue;
+        clearance = Math.min(clearance, p[1]+(q[1]-p[1])*t - (a[2]+(b[2]-a[2])*end/len-0.04));
+      }
+    }
+    check(clearance > 0.05, `${road.id}: bridge slab protrudes through asphalt at an abutment (${clearance.toFixed(3)} m)`);
+  }
   let folds = 0;
   for (let i = 0; i < idx.length; i += 3) {
     const [a, b, c] = [idx[i], idx[i + 1], idx[i + 2]];
@@ -317,6 +338,7 @@ for (const road of roads) {
     if (area < -1e-6) folds++;
   }
   check(folds === 0, `${road.id}: ${folds} folded approach triangles`);
+  geometry.dispose();
 }
 const emptyApproach = approachGeometry(districtRoadCurve([[0, 0], [0, 0]]), {width: 6, sidewalk: 2, surface: () => NaN});
 check(emptyApproach.geometry.groups.length === 0, 'a zero-length district approach must not build any surfaces');

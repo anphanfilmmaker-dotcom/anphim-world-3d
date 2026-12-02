@@ -181,12 +181,15 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
   };
   // Roads that climb: points given as [x, z, y] set the grade the ground is cut to.
   const grades = [], lanes = [], decks = [];
-  for (const road of plan?.accessRoads || []) for (const segment of accessRoadAlignment(road).segments) {
-    const {a,b} = segment;
-    lanes.push({a, b, half: road.width / 2 + (tpl?.sidewalkWidth || 2) + 0.6});
-    // A bridge carries its stretch of road: the ground under it is left as it is, and the deck gives the road its height.
-    if (segment.bridge) decks.push({a, b, half: road.width / 2 + (tpl?.sidewalkWidth || 2) + 0.4});
-    else if (a[2] != null && b[2] != null) grades.push({...segment, half: road.width / 2 + (tpl?.sidewalkWidth || 2) + 0.6});
+  for (const road of plan?.accessRoads || []) {
+    // Deck height follows the full physical slab, not the small grading samples.
+    for (const [a,b] of road.bridges || []) decks.push({a: road.points[a], b: road.points[b], half: road.width / 2 + (tpl?.sidewalkWidth || 2) + 0.4});
+    for (const segment of accessRoadAlignment(road).segments) {
+      const {a,b} = segment;
+      lanes.push({a, b, half: road.width / 2 + (tpl?.sidewalkWidth || 2) + 0.6});
+      // Leave the channel's ground intact; a bridge carries the road over it.
+      if (!segment.bridge && a[2] != null && b[2] != null) grades.push({...segment, half: road.width / 2 + (tpl?.sidewalkWidth || 2) + 0.6});
+    }
   }
   // A roundabout is level ground, wide enough for its ring of road.
   for (const r of plan?.roundabouts || []) {
@@ -347,7 +350,11 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
   function deck(x, z) {
     for (const g of decks) {
       const dx = g.b[0] - g.a[0], dz = g.b[1] - g.a[1], t = ((x - g.a[0]) * dx + (z - g.a[1]) * dz) / (dx * dx + dz * dz || 1);
-      if (t < 0 || t > 1 || Math.hypot(x - g.a[0] - t * dx, z - g.a[1] - t * dz) > g.half) continue;
+      // The asphalt is tessellated at ~0.32 m. Support its samples slightly
+      // beyond each slab end, so a triangle straddling the end cannot dip through
+      // the concrete. This extends only the height field, not the slab or bank.
+      const overlap = 0.8 / Math.hypot(dx,dz);
+      if (t < -overlap || t > 1 + overlap || Math.hypot(x - g.a[0] - t * dx, z - g.a[1] - t * dz) > g.half) continue;
       return g.a[2] + (g.b[2] - g.a[2]) * t;
     }
     return null;
