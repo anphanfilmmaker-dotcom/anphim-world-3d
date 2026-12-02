@@ -11,7 +11,8 @@
  * a building in the topology (AN PHIM's internal ones) stay where they are.
  */
 import * as T from 'three';
-import {districtRoadCurve} from './road-surfaces.js?rev=1';
+import {buildHillsideHomes} from './hillside-homes.js';
+import {districtRoadCurve,campusRingCurve} from './road-surfaces.js?rev=1';
 import {accessRoadAlignment} from './access-roads.js';
 import {APPROACH_LIFT, approachGeometry} from './district-approach.js';
 import {createCampusCirculation, sampleCirculationCurve} from './circulation.js';
@@ -94,9 +95,14 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   };
 
   // ---- geometry helpers: collect by material, merge once per district ----
-  function batch() {
+  function batch(grade=null) {
     const byMat = new Map();
     const add = (material, geo, pane) => {
+      if(grade) {
+        const p=geo.attributes.position;
+        for(let i=0;i<p.count;i++)p.setY(i,p.getY(i)+grade(p.getX(i),p.getZ(i)));
+        geo.computeVertexNormals();
+      }
       if (!byMat.has(material)) byMat.set(material, {geos: [], panes: [], count: 0});
       const bucket = byMat.get(material), geometry = geo.index ? geo.toNonIndexed() : geo;
       const count = geometry.attributes.position.count;
@@ -153,7 +159,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
    * the road from s0 to s1; `raw` is the same batch in the district's plain (u, v).
    */
   function along(road) {
-    const raw = batch();
+    const raw = batch(road.grade);
     const box = (material, w, h, d, s, y, o, ry = 0) => {
       if (!road.clear(s, o)) return;
       const [u, v] = road.map(s, o);
@@ -322,7 +328,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const material = part.m === 'trunk' ? M.trunk : part.m === 'snow' ? M.snow : mat(0xffffff, {flatShading: true});
       const mesh = new T.InstancedMesh(part.g, material, spots.length);
       spots.forEach((s, i) => {
-        dummy.position.set(s.u, 0, s.v);
+        dummy.position.set(s.u, parent.userData.groundLift?.(s.u,s.v)||0, s.v);
         dummy.rotation.y = s.r * Math.PI * 2;
         dummy.scale.setScalar(s.s);
         dummy.updateMatrix();
@@ -462,8 +468,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     group.name = slot.id;
     group.position.set(slot.gateXZ[0], frame.y, slot.gateXZ[1]);
     group.rotation.y = frame.rotY;
+    group.userData.groundLift=frame.localHeight;
     const {depth, road} = frame, b = along(road), flatB = along(road);
-    const open = openLotCount(slot, tpl, used), roadEnd = spineEnd(slot, tpl, open);
+    const open = openLotCount(slot, tpl, used), roadEnd = spineEnd(slot, tpl, slot.road?.tierRise?slot.lots:open);
     const rw = tpl.roadWidth / 2, sw = tpl.sidewalkWidth, loop = tpl.walkLoopOffset, lots = slotLots(slot, tpl);
     const form = DISTRICT_FORM[slot.landscape], surface = form?.surface ? mat(form.surface) : M.asphalt;
     const walk = form?.walk ? mat(form.walk) : M.walk, boardwalk = mat(0xbd966f);
@@ -490,7 +497,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       flatB.box(material, width, 0.05, Math.abs(to - from), s, y, (from + to) / 2);
       box(s, (from + to) / 2, width, Math.abs(to - from));
     };
-    const spokes = [], service = slot.landscape === 'film-set' ? 38 : null;
+    const spokes = [], service = slot.landscape === 'film-set' ? (rows[0]+rows[1])/2 : null;
     const parkAccess = road.joins && rows.length > 2 ? (rows[1] + rows[2]) / 2 : null;
     if (!form) {
       const ring = roundedRect(5 - 0.8, -loop - 0.8, depth - 3 + 0.8, loop + 0.8, 5);
@@ -547,7 +554,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     strip(-1.5, roadEnd, 0, tpl.roadWidth);
     for (const side of [-1, 1]) strip(tpl.gatePlaza[0], tpl.gatePlaza[1], side * (rw + sw / 2), sw);
     if (!road.joins) {
-      if (form?.end === 'court') {
+      if (form?.end === 'court' && !slot.road?.tierRise) {
         flatB.box(surface, 4, 0.025, 10.4, roadEnd, 0.103, 0);
         box(roadEnd, 0, 4, 10.4);
       } else {
@@ -619,6 +626,40 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
 
       // Lots: a paved pad with its number when the road reaches it, a pegged outline when it is kept for later.
       const peg = mat(0xf28c28);
+      if(slot.road?.tierRise) {
+        const walls=batch(),stone=mat(slot.landscape==='snow-mountain'?0x98a8b0:0xc9b99e),coping=mat(0xe9e2d2),hedge=mat(0x668e40);
+        for(const lot of lots) {
+          const turn=Math.atan2(-lot.tv,lot.tu),top=road.elevation(lot.s),h=2.8;
+          const plinth=(w,d,depth,y,material)=>{
+            const shape=roundedRect(-w/2,-d/2,w/2,d/2,1.3);
+            walls.solid(material,new T.ExtrudeGeometry(shape,{depth,bevelEnabled:false,curveSegments:6}).rotateX(-Math.PI/2).rotateY(turn),lot.u,y,lot.v);
+          };
+          plinth(lotW+2,lotD+1.8,h,top-h,stone);
+          plinth(lotW+2.15,lotD+1.95,.14,top-.1,coping);
+          if(lot.n<=open) {
+            const v=lot.side*(lotD/2+.5),u=lot.u-v*lot.tv,z=lot.v+v*lot.tu;
+            walls.box(hedge,lotW-1,.5,.45,u,top+.1,z,turn);
+          }
+        }
+        for(const side of [-1,1]) {
+          const offset=side*20;
+          const last=lots.at(-1).s;
+          strip(rows[0],last,offset,1.6);
+          for(let s=rows[0];s<last;s+=.65) {
+            const end=Math.min(last,s+.65),at=(s+end)/2,[u,v]=road.map(at,offset);
+            const y=frame.localHeight(...road.map(end,offset))+.14,prev=frame.localHeight(...road.map(s,offset));
+            walls.box(coping,end-s+.05,Math.max(.12,y-prev+.08),1.6,u,prev-.08,v,road.heading(at));
+          }
+        }
+        walls.build(group);
+        buildHillsideHomes({frame,slot,parent:group,batch,mat});
+        for(const home of frame.homes()) {
+          zone.box(...frame.toWorld(home.u,home.v),home.w,home.d,frame.rotY+road.heading(home.s));
+          const from=home.side*(rw+sw),to=home.side*(12.3-home.d/2);
+          b.strip(walk,home.s-.7,home.s+.7,(from+to)/2,Math.abs(to-from),.1,.06);
+          strip(home.s-.7,home.s+.7,(from+to)/2,Math.abs(to-from));
+        }
+      }
       for (const lot of lots) {
         // A lot is a rectangle beside the road: `on(a, c)` is the point a metres along it and c metres across from its centre.
         const turn = Math.atan2(-lot.tv, lot.tu), on = (a, c) => [lot.u + a * lot.tu - c * lot.tv, lot.v + a * lot.tv + c * lot.tu];
@@ -637,7 +678,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
           plate.rotation.x = -Math.PI / 2;
           plate.rotation.z = turn + (lot.side > 0 ? Math.PI : 0);
           const [pu, pv] = on(-lotW / 2 + 1.1, -lot.side * (lotD / 2 - 0.75));
-          plate.position.set(pu, 0.195, pv);
+          plate.position.set(pu, .195+frame.localHeight(pu,pv), pv);
           group.add(plate);
         } else {
           for (const du of [-1, 1]) for (const dv of [-1, 1]) raw(b, peg, 0.16, 0.7, 0.16, du * lotW / 2, 0.04, dv * lotD / 2);
@@ -695,7 +736,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       b.build(group);
       if (lampHeads.length) {
         const heads = new T.InstancedMesh(LAMP_HEAD, M.lampHead, lampHeads.length), m = new T.Matrix4();
-        lampHeads.forEach(([u, v, turn], i) => heads.setMatrixAt(i, m.makeRotationY(turn).setPosition(u, 4.26, v)));
+        lampHeads.forEach(([u, v, turn], i) => heads.setMatrixAt(i, m.makeRotationY(turn).setPosition(u, 4.26+frame.localHeight(u,v), v)));
         heads.name = 'district-lamp-heads';
         group.add(heads);
       }
@@ -930,10 +971,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         if (byProject.has(num)) continue;
         const lot = lots[n - 1], [x, z] = frame.toWorld(lot.u, lot.v);
         const g = buildProjectBuilding(p, land, p.id);
-        g.position.set(x, frame.y + 0.18, z);
+        const lotY=frame.y+frame.road.elevation(lot.s);
+        g.position.set(x, lotY + 0.18, z);
         g.rotation.y = frame.rotY + Math.atan2(-lot.tv, lot.tu) + (lot.side > 0 ? Math.PI : 0);
         const id = 'bld:project:proj_' + String(num).padStart(2, '0');
-        const binding = {id, legacyId: 'proj_' + String(num).padStart(2, '0'), projectId: p.id, kind: 'project', name: p.name, clientLabel: client.name, department: slot.id, lotId: lot.id, grade: 'B', position: [x, frame.y + 0.18, z], front: '+Z', level: 0};
+        const binding = {id, legacyId: 'proj_' + String(num).padStart(2, '0'), projectId: p.id, kind: 'project', name: p.name, clientLabel: client.name, department: slot.id, lotId: lot.id, grade: 'B', position: [x, lotY + 0.18, z], front: '+Z', level: 0};
         g.name = id;
         g.userData.binding = binding;
         g.userData.clientDistrict = slot.id;
@@ -959,10 +1001,10 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         let post;
         if (sign) {
           const [sx, sz] = anchor;
-          sign.position.set(sx, frame.y + 1.25, sz);
+          sign.position.set(sx, lotY + 1.25, sz);
           sign.rotation.y = frame.rotY + Math.atan2(-lot.tv, lot.tu) + (lot.side > 0 ? 0 : Math.PI);
           post = new T.Mesh(new T.BoxGeometry(0.12, 0.9, 0.12), M.pole);
-          post.position.set(sx, frame.y + 0.62, sz);
+          post.position.set(sx, lotY + 0.62, sz);
           signs.add(sign, post);
         }
         Object.assign(entry, {sign, post});
@@ -1042,14 +1084,15 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   access.add(branchDress);
   const ringHalf = (L.roadWidths?.[3] || 8) / 2;
   const ringGap = (() => {
-    const c = L.roadPlan?.ringCorners, r = L.roadPlan?.ringCornerRadius || 0;
-    if (!c) return () => Infinity;
-    const xs = c.map(p => p[0]), zs = c.map(p => p[1]);
-    const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2;
-    const hx = (Math.max(...xs) - Math.min(...xs)) / 2, hz = (Math.max(...zs) - Math.min(...zs)) / 2;
+    if (!L.roadPlan?.ringCorners) return () => Infinity;
+    const curve=campusRingCurve(L.roadPlan),points=curve.getSpacedPoints(Math.ceil(curve.getLength()/.5));
     return (x, z) => {
-      const qx = Math.abs(x - cx) - hx, qz = Math.abs(z - cz) - hz;
-      return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - r;
+      let d=Infinity;
+      for(let i=1;i<points.length;i++) {
+        const a=points[i-1],b=points[i],dx=b.x-a.x,dz=b.z-a.z,t=T.MathUtils.clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz||1),0,1);
+        d=Math.min(d,Math.hypot(x-a.x-t*dx,z-a.z-t*dz));
+      }
+      return d;
     };
   })();
   /** The top of a bridge's parapet rail at (x, z), which is where a lamp on the bridge stands; null off the bridges. */

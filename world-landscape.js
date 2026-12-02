@@ -53,7 +53,7 @@ const SEAM_STEP = 4;
  * Within `band` of the border both take their height and their shading from one shared lattice of
  * SEAM_STEP, so a slope or a cliff crosses the border without teeth, a gap or a line of light.
  */
-export function createSeam(height, rect, band = 14) {
+export function createSeam(height, rect, band = 14, precise = () => false) {
   const [x0, z0, x1, z1] = rect, nx = Math.round((x1 - x0) / SEAM_STEP), nz = Math.round((z1 - z0) / SEAM_STEP), sx = (x1 - x0) / nx, sz = (z1 - z0) / nz;
   const cache = new Map();
   const node = (i, j) => {
@@ -68,7 +68,7 @@ export function createSeam(height, rect, band = 14) {
   /** Height of the campus ground: `height` inside, the lattice on the border. */
   function heightAt(x, z) {
     const d = inside(x, z);
-    if (d >= band) return height(x, z);
+    if (d >= band || precise(x,z)) return height(x, z);
     const [i, j, u, v] = cell(x, z), coarse = (node(i, j) * (1 - u) + node(i + 1, j) * u) * (1 - v) + (node(i, j + 1) * (1 - u) + node(i + 1, j + 1) * u) * v, k = smooth(d / band);
     return k > 0 ? coarse + (height(x, z) - coarse) * k : coarse;
   }
@@ -77,6 +77,7 @@ export function createSeam(height, rect, band = 14) {
   function shade(position, normal) {
     for (let n = 0; n < position.count; n++) {
       const x = position.getX(n), z = position.getZ(n), w = 1 - smooth(Math.abs(inside(x, z)) / band);
+      if(precise(x,z))continue;
       if (w <= 0) continue;
       const [i, j, u, v] = cell(x, z);
       const gx = (slopeX(i, j) * (1 - u) + slopeX(i + 1, j) * u) * (1 - v) + (slopeX(i, j + 1) * (1 - u) + slopeX(i + 1, j + 1) * u) * v;
@@ -161,7 +162,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
     const f = slotFrame(slot, tpl), [cx, cz] = f.center, [hx, hz] = f.halfExtent;
     const land = LAND[slot.landscape] ? slot.landscape : 'meadow';
     // `core` is how far a point lies outside the district's land (the strip along its road), `pad` the same for its level ground.
-    return {land, named: !!LAND[slot.landscape], core: f.gap, gap: f.gap, pad: (x,z) => Math.max(0,f.gap(x,z)-4), box: [cx-hx-4,cz-hz-4,cx+hx+4,cz+hz+4], y:f.y};
+    return {land, named: !!LAND[slot.landscape], core: f.gap, gap: f.gap, pad: (x,z) => Math.max(0,f.gap(x,z)-4), box: [cx-hx-4,cz-hz-4,cx+hx+4,cz+hz+4], y:f.y, height:f.height, tier:slot.road?.tierRise||0};
   });
   const anchors = [{land: 'plain', rect: CAMPUS}, ...slots, ...FAR.map(([land, ...rect]) => ({land, rect}))];
   // How far a point is from open sea: inside the island's rectangle the sea is as far as the nearest side.
@@ -253,12 +254,14 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         // An irregular grassy shoulder, a steeper rock face, then a lower
         // planted shelf: not the same broad, inflated slope around every plot.
         const rim = d - 2 - e*.4;
-        near[i] = d < 16 ? smooth(rim / 10) : 1;
-        if (d >= 16) continue;
+        const tier=slots[i].tier,limit=tier?58:16;
+        near[i] = d < limit ? (tier?smooth((d-36-e*.4)/22):smooth(rim/10)) : 1;
+        if (d >= limit) continue;
         // The nearer a district, the more its level counts: on its own ground it is the only one, whatever lies next door.
         const w = (1 - near[i]) / (d * d + 1e-4);
         wild *= near[i];
-        level += w * slots[i].y;
+        const drops=tier*(smooth((d-5)/4)+smooth((d-17)/4)+smooth((d-29)/5)+smooth((d-41)/5));
+        level += w * Math.max(tier?slots[i].y:-Infinity,slots[i].height(x,z)-drops);
         share += w;
       }
       if (share > 0) y = wild * y + (1 - wild) * level / share;
@@ -468,7 +471,16 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     for (let v = hi, step = SEAM_STEP * 1.12; v < reach; step = Math.min(22, step * 1.12)) out.push(v += step);
     return out;
   };
-  const xs = axis(terrain.seam.xs), zs = axis(terrain.seam.zs), row = xs.length, pos = new Float32Array(row * zs.length * 3), col = new Float32Array(row * zs.length * 3).fill(1), idx = [];
+  // Houses now occupy stepped hills beyond the old Studio rectangle. Keep
+  // those edges at the original fine lattice spacing without reindexing saves.
+  const refine=(nodes,start,step,lo,hi)=>{
+    const out=axis(nodes).filter(v=>v<lo||v>hi);
+    for(let k=Math.ceil((lo-start)/step);start+k*step<=hi;k++)out.push(start+k*step);
+    return [...new Set(out)].sort((a,b)=>a-b);
+  };
+  const grid=terrain.grid;
+  const xs=refine(terrain.seam.xs,grid.x0,grid.stepX,-275,12),zs=refine(terrain.seam.zs,grid.z0,grid.stepZ,-285,-85);
+  const row = xs.length, pos = new Float32Array(row * zs.length * 3), col = new Float32Array(row * zs.length * 3).fill(1), idx = [];
   const within = (x, z, m) => x > x0 + m && x < x1 - m && z > z0 + m && z < z1 - m;
   zs.forEach((z, j) => xs.forEach((x, i) => {
     // The same soft light and dark patches the campus ground has (terrain.js), so the two meet without a line.

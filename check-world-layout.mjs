@@ -85,14 +85,16 @@ notes.push(`projects: ${Object.keys(now.out).length} district projects (includin
 
 // ---- 3 + 4. land and roads, on the ground the app builds ----
 const terrain = createTerrain(new T.Scene(), json('./campus-palette.json'), L);
-check(terrain.grid.land === 8 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
+check(terrain.grid.land === 9 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
 notes.push('shoreline: Studio land mask preserves inland edits and replaces the re-painted river bed');
 check(terrain.grid.kept(5, 0, terrain.riverZ(0), 'height'), 'shoreline: the revision-5 river sculpt must survive the colour-only revision');
 notes.push('shoreline: revision-5 river sculpt kept independently of paint');
-const oldEdge = terrain.grid.x0 + 254 * terrain.grid.stepX;
-check(terrain.grid.kept(6, oldEdge, terrain.grid.z0, 'height') &&
-  !terrain.grid.kept(6, oldEdge + terrain.grid.stepX, terrain.grid.z0, 'height'),
-  'Studio migration: preserve an unchanged vertex even beside a changed roadbed vertex');
+// Independently sampled from main/revision 7: left differs by <1e-5 m,
+// its immediate neighbour by 7.76 m. A 2x2 keep/discard mask loses the left.
+const oldEdge = terrain.grid.x0 + 597 * terrain.grid.stepX, edgeZ = terrain.grid.z0 + 101 * terrain.grid.stepZ;
+check(terrain.grid.kept(7, oldEdge, edgeZ, 'height') &&
+  !terrain.grid.kept(7, oldEdge + terrain.grid.stepX, edgeZ, 'height'),
+  'Studio migration: preserve an unchanged vertex even beside a changed ground vertex');
 const coast = createWorldBackdrop({scene: new T.Scene(), terrain}).getObjectByName('world-land');
 for (let z = -40; z <= 26; z += 0.5) {
   const ray = new T.Raycaster(new T.Vector3(340, SEA_LEVEL, z), new T.Vector3(-1, 0, 0), 0, 53);
@@ -129,6 +131,24 @@ for (const f of frames) {
   }
   const lots = slotLots(slot, tpl), road = frame.road, clear = tpl.roadWidth / 2 + tpl.sidewalkWidth;
   const rows = [...new Set(lots.map(l => l.s))];
+  if(slot.road?.tierRise) {
+    const levels=rows.map(s=>frame.y+road.elevation(s));
+    check(levels.length>=6&&levels.at(-1)-levels[0]>20,`${slot.label}: inhabited terraces must visibly climb through at least six levels`);
+    check(road.elevation(0)===0&&road.elevation(8)===0,`${slot.label}: the gate landing must retain its old elevation`);
+    for(let s=.25;s<road.len;s+=.25) {
+      const dy=road.elevation(s)-road.elevation(s-.25);
+      check(Number.isFinite(dy)&&dy>=-1e-6&&dy<.12,`${slot.label}: internal road grade jumps or descends at ${s}`);
+    }
+    check(frame.homes().length>=3,`${slot.label}: the upper levels need a visible hillside neighborhood`);
+    for(const home of frame.homes()) {
+      const y=frame.y+road.elevation(home.s);
+      for(const [u,v] of [[home.u,home.v],...home.c]) {
+        const [x,z]=frame.toWorld(u,v);
+        check(Math.abs(terrain.height(x,z)-y)<.35,`${slot.label}: hillside home has a buried or floating foundation`);
+        check(road.gapTo(u,v)>5,`${slot.label}: hillside home obstructs the street or sidewalk`);
+      }
+    }
+  }
   if (slot.road?.rowGaps) {
     check(rows.length === slot.road.rowGaps.length + 1, `${slot.label}: authored lot rows lost`);
     check(slot.road.rowGaps.every((gap, i) => rows[i + 1] - rows[i] >= gap - 1e-6), `${slot.label}: an open space between lot groups was lost`);
@@ -147,8 +167,9 @@ for (const f of frames) {
     }
     for (const du of [-0.5, 0, 0.5]) for (const dv of [-0.5, 0, 0.5]) {
       const [x, z] = frame.toWorld(lot.u + du * lotW * lot.tu - dv * lotD * lot.tv, lot.v + du * lotW * lot.tv + dv * lotD * lot.tu), y = terrain.height(x, z);
-      worstStep = Math.max(worstStep, Math.abs(y - frame.y));
-      check(Math.abs(y - frame.y) < 0.35, `${lot.id} is not level: ground ${y.toFixed(2)} m, pad ${frame.y} m at (${x.toFixed(0)}, ${z.toFixed(0)})`);
+      const padY=frame.y+road.elevation(lot.s);
+      worstStep = Math.max(worstStep, Math.abs(y - padY));
+      check(Math.abs(y - padY) < 0.35, `${lot.id} is not level: ground ${y.toFixed(2)} m, pad ${padY} m at (${x.toFixed(0)}, ${z.toFixed(0)})`);
       check(!wet(x, z), `${lot.id} is in water at (${x.toFixed(0)}, ${z.toFixed(0)})`);
       const gap = roadGap(x, z);
       nearestRoad = Math.min(nearestRoad, gap);
@@ -172,7 +193,7 @@ for (const f of frames) {
   for (let s = 0; s <= end; s += 2) for (const o of [-tpl.roadWidth / 2, 0, tpl.roadWidth / 2]) {
     const [x, z] = frame.toWorld(...road.map(s, o)), y = terrain.height(x, z);
     check(!wet(x, z), `${slot.label} internal road is in water at (${x.toFixed(0)}, ${z.toFixed(0)})`);
-    check(Math.abs(y - frame.y) < 0.35, `${slot.label} internal road is not level at (${x.toFixed(0)}, ${z.toFixed(0)}): ground ${y.toFixed(2)} m`);
+    check(Math.abs(y - frame.height(x,z)) < 0.35, `${slot.label} internal road leaves its authored grade at (${x.toFixed(0)}, ${z.toFixed(0)}): ground ${y.toFixed(2)} m`);
   }
   if (slot.clientId) check(!!slot.ringXZ || roads.some(r => { const e = r.points[r.points.length - 1]; return e[0] === slot.gateXZ[0] && e[1] === slot.gateXZ[1]; }), `${slot.label} (${slot.clientId}) has no road to its gate`);
 }
@@ -278,11 +299,20 @@ const {paths} = await createRoads(null, null, L, terrain);
 const ringPath = paths.find(p => p.id === 'road:campus-ring').curve;
 const arrival = paths.find(p => p.id === L.roadPlan.arrival.id);
 const curves = ringPath.curves || [];
-check(curves.length === 2 * L.roadPlan.ringCorners.length && curves.every((a, i) => {
+check(curves.length >= 2 * L.roadPlan.ringCorners.length && curves.every((a, i) => {
   const b = curves[(i + 1) % curves.length];
   return a.getPoint(1).distanceTo(b.getPoint(0)) < 1e-6 &&
     a.getTangent(1).dot(b.getTangent(0)) > 0.99999;
 }), 'ring road arcs must meet the straights with no gap or kink');
+for(const road of [paths.find(p=>p.id==='road:campus-ring'),arrival]) {
+  let radius=Infinity;
+  for(const curve of road.curve.curves)for(let t=.005;t<.995;t+=.005) {
+    const a=curve.getPoint(t-.0001),b=curve.getPoint(t),c=curve.getPoint(t+.0001);
+    const v=c.clone().sub(a).multiplyScalar(.5),acc=c.add(a).addScaledVector(b,-2),cross=v.clone().cross(acc).length();
+    if(cross>1e-15)radius=Math.min(radius,v.length()**3/cross);
+  }
+  check(radius>(road===arrival?4.5:10),`${road.id}: tight bends would fold the asphalt or sidewalks (radius ${radius.toFixed(2)} m)`);
+}
 const net = analyseRoadNetwork([
   {id: 'ring', curve: ringPath, halfW: RING_SURFACE_HALF_WIDTH, closed: true},
   {id: arrival.id, curve: arrival.curve, halfW: 2.02, roundReturns: true},
@@ -809,6 +839,12 @@ try {
 } finally {
   delete globalThis.document;
 }
+for(const [pid,lotId] of Object.entries(now.out)) {
+  const host=projectHosts.get('bld:project:proj_'+String(projectNumber(pid)).padStart(2,'0'));
+  const f=frames.find(f=>f.slot.id===`district:${lotId.split(':')[1]}`),lot=f&&slotLots(f.slot,tpl).find(l=>l.id===lotId);
+  check(host&&lot&&Math.abs(host.position.y-f.frame.y-f.frame.road.elevation(lot.s)-.18)<1e-6,`${pid}: building does not stand on its assigned terrace level`);
+}
+notes.push('hillside neighborhoods: six rising levels, continuous road grades, flat home foundations and unchanged project-to-lot bindings');
 for (const [number, index] of [[2, 1], [3, 1], [6, 1], [8, 1], [10, 1], [15, 2], [17, 3], [27, 2]]) {
   const id = `bld:project:proj_${String(number).padStart(2, '0')}`;
   const host = projectHosts.get(id);
@@ -953,7 +989,7 @@ const startY = arrivalSurfaces.map(m => m.geometry.attributes.position.getY(0));
 const lawnY = stairLawns.map(m => m.geometry.attributes.position.getY(0));
 for (let i = 0; i < terrain.baseCount * 3; i += 3) {
   const [x, , z] = terrain.basePosArray.subarray(i, i + 3);
-  if (Math.abs(x) < 12 && z > 9 && z < 38) terrain.basePosArray[i + 1] += 0.5;
+  if (Math.abs(x) < 18 && z > 8 && z < 40) terrain.basePosArray[i + 1] += 0.5;
 }
 terrain.syncLiveBuffers(true, false);
 check(arrivalSurfaces.length > 0 && arrivalSurfaces.every((m, i) =>

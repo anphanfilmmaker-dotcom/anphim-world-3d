@@ -529,7 +529,7 @@
           "lots": 14,
           "landscape": "snow-mountain",
           "clientId": "k87k",
-          "road": {"points": [[0,0], [8,0], [17,0], [36,-5], [58,-13], [77,-23], [96,-29], [108,-29]], "rowGaps": [17,10,12,16,10,10]},
+          "road": {"points": [[0,0], [8,0], [17,0], [25,-2], [40,-10], [58,-11], [76,-1], [94,3], [111,-9], [127,-18], [148,-18]], "rowGaps": [20,20,20,20,20,20], "tierRise": 4.2},
           "landmarks": [{"kind": "alpine-lodge", "at": [-123, -161], "benchY": 7, "path": [[-118.5, -140.9], [-120.6, -149], [-123, -156.4]]}]},
         {
           "id": "district:N1",
@@ -548,8 +548,8 @@
           ],
           "landscape": "film-set",
           "clientId": "film-studio",
-          "road": {"points": [[0,0], [106,0]], "rowGaps": [10,22,10,17,10,10]},
-          "landmarks": [{"kind": "hill-sign", "path": [[-53, -186.5], [-27, -188], [-1, -186.5]], "faces": [0, 1]}, {"kind": "lookout", "at": [14, -190]}]},
+          "road": {"points": [[0,0], [8,0], [17,0], [27,-5], [40,-8], [55,-4], [73,2], [91,1], [108,-12], [126,-18], [142,-14]], "rowGaps": [20,20,20,20,20,20], "tierRise": 4.2, "lotOffsets": {"-1": 0.8, "1": 0.6}},
+          "landmarks": [{"kind": "hill-sign", "path": [[-59, -238.5], [-33, -240], [-7, -238.5]], "faces": [0, 1]}, {"kind": "lookout", "at": [14, -214]}]},
         {
           "id": "district:N2",
           "label": "N2",
@@ -1154,6 +1154,8 @@
     }
   ],
   "roadPlan": {
+    "flowingRing": true,
+    "flowingArrival": true,
     "ringCorners": [
       [
         42,

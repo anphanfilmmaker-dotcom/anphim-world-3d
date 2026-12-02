@@ -33,8 +33,8 @@ try {
   const before=createBefore(new T.Scene(),json(join(root,'campus-palette.json')),json(join(root,'physical-topology.json')));
   if(before.baseCount!==next.baseCount || ['x0','z0','nx','nz','stepX','stepZ'].some(k=>before.grid[k]!==next.grid[k]))
     throw Error('The Studio vertex grid changed; index-based saves need a separate migration.');
-  if(next.grid.land<before.grid.land || next.grid.land>before.grid.land+1)
-    throw Error('Compare against the immediately preceding land revision.');
+  if(next.grid.land<before.grid.land)
+    throw Error('The terrain revision must never go backwards.');
   const sameRevision=before.grid.land===next.grid.land;
   for(const channel of ['height','color']) {
     const a=channel==='height'?before.origHeights:before.designColorArray;

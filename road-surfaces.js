@@ -3,6 +3,45 @@ import * as T from 'three';
 export const ARRIVAL_RETURN_REACH = 1.25;
 export const RING_SURFACE_HALF_WIDTH = 4.2;
 
+/** Flowing campus boulevard; every existing junction keeps a straight tangent
+ * landing. Rendering, clearance and branch trimming all use this same curve. */
+export function campusRingCurve(plan) {
+  const ring=new T.CurvePath(),radius=plan.ringCornerRadius;
+  const p=([x,z])=>new T.Vector3(x,0,z);
+  const line=(a,b)=>ring.add(new T.LineCurve3(p(a),p(b)));
+  const bend=(a,c,d,b)=>ring.add(new T.CubicBezierCurve3(p(a),p(c),p(d),p(b)));
+  const arcs=plan.ringCorners.map(([cx,cz,start])=>{
+    const a=start*Math.PI/180,b=a+Math.PI/2,k=radius*.5522847498;
+    const point=t=>new T.Vector3(cx+radius*Math.cos(t),0,cz+radius*Math.sin(t));
+    const tangent=t=>new T.Vector3(-Math.sin(t),0,Math.cos(t));
+    const from=point(a),to=point(b);
+    return new T.CubicBezierCurve3(from,from.clone().addScaledVector(tangent(a),k),to.clone().addScaledVector(tangent(b),-k),to);
+  });
+  arcs.forEach((arc,i)=>{
+    ring.add(arc);
+    if(!plan.flowingRing){ring.add(new T.LineCurve3(arc.v3,arcs[(i+1)%arcs.length].v0));return;}
+    if(i===0) {
+      bend([42,36],[36,36],[34.5,38.8],[28.5,38.8]);bend([28.5,38.8],[22.5,38.8],[21,36],[15,36]);
+      line([15,36],[-15,36]);
+      bend([-15,36],[-19.7,36],[-20.8,37.5],[-25.5,37.5]);bend([-25.5,37.5],[-30.2,37.5],[-31.3,36],[-36,36]);
+    } else if(i===1) {
+      line([-52,20],[-52,8]);
+      bend([-52,8],[-52,1.7],[-56,.3],[-56,-6]);bend([-56,-6],[-56,-12.3],[-52,-13.7],[-52,-20]);
+      line([-52,-20],[-52,-40]);
+    } else if(i===2) {
+      line([-36,-56],[-14,-56]);
+      bend([-14,-56],[-5.5,-56],[-3.5,-62],[5,-62]);bend([5,-62],[13.5,-62],[15.5,-56],[24,-56]);
+      line([24,-56],[42,-56]);
+    } else {
+      line([58,-40],[58,-32]);
+      bend([58,-32],[58,-26.6],[60.7,-25.4],[60.7,-20]);bend([60.7,-20],[60.7,-14.6],[58,-13.4],[58,-8]);
+      // The island bridge meets the boulevard at (58,15); keep its landing.
+      line([58,-8],[58,20]);
+    }
+  });
+  return ring;
+}
+
 export function districtRoadCurve(points, closed = false) {
   const v = points.map(([x, z]) => new T.Vector3(x, 0, z));
   return v.length > 2 ? new T.CatmullRomCurve3(v, closed, 'catmullrom', 0.15) : new T.LineCurve3(v[0], v[1]);

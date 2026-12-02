@@ -22,7 +22,7 @@ const MASSIFS = [
   ['red-canyon',110,-183,26,26,27,-.1,'mesa'],
   ['red-canyon',282,-109,23,27,24,.5,'mesa'],
   ['red-canyon',91,-88,20,14,16,-.3,'mesa'],
-  ['film-set',-28,-210,61,32,28,.1,'ridge'],
+  ['film-set',-28,-255,70,40,44,.1,'ridge'],
   ['film-set',30,-201,30,23,18,-.3,'ridge'],
   ['pine-forest',-215,77,36,34,27,-.4,'ridge'],
   ['pine-forest',-105,36,28,19,14,.6,'ridge'],
