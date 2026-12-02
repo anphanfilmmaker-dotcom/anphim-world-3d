@@ -85,7 +85,7 @@ notes.push(`projects: ${Object.keys(now.out).length} district projects (includin
 
 // ---- 3 + 4. land and roads, on the ground the app builds ----
 const terrain = createTerrain(new T.Scene(), json('./campus-palette.json'), L);
-check(terrain.grid.land === 7 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
+check(terrain.grid.land === 8 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
 notes.push('shoreline: Studio land mask preserves inland edits and replaces the re-painted river bed');
 check(terrain.grid.kept(5, 0, terrain.riverZ(0), 'height'), 'shoreline: the revision-5 river sculpt must survive the colour-only revision');
 notes.push('shoreline: revision-5 river sculpt kept independently of paint');
@@ -106,6 +106,14 @@ notes.push('shoreline: VistaX east coast crosses the waterline once per transect
 const wet = (x, z) => terrain.height(x, z) < SEA_LEVEL + 0.25;
 const segGap = (x, z, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz); };
 const roads = plan.accessRoads || [], roadGap = (x, z) => Math.min(...roads.map(r => Math.min(...accessRoadAlignment(r).segments.map(({a,b}) => segGap(x, z, a, b))) - r.width / 2));
+// Scenic bends may move between anchors, but gates and branch junctions must
+// remain connected at their authored positions, not merely overlap nearby.
+const fixedAnchors=(plan0.accessRoads||[]).flatMap(r=>[r.points[0],r.points.at(-1)]);
+for(const old of plan0.accessRoads||[]) {
+  const road=roads.find(r=>r.id===old.id);
+  for(const p of old.points.filter(p=>fixedAnchors.some(a=>a[0]===p[0]&&a[1]===p[1])))
+    check(road?.points.some(q=>q[0]===p[0]&&q[1]===p[1]&&q[2]===p[2]),`${old.id}: authored gate / junction anchor moved`);
+}
 const ring = L.roadPlan?.ringCorners, ringBox = ring && [Math.min(...ring.map(p => p[0])), Math.min(...ring.map(p => p[1])), Math.max(...ring.map(p => p[0])), Math.max(...ring.map(p => p[1]))];
 const frames = plan.slots.map(s => ({slot: s, frame: slotFrame(s, tpl)}));
 // On a district's land, `inset` metres or more from its edge (the land is the strip along its road).
