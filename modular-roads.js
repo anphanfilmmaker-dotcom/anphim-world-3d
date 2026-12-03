@@ -1,7 +1,8 @@
 import * as T from 'three';
 import { getStudioModelById } from './asset-pack-extractor.js?rev=146';
-import { analyseRoadNetwork, sideOpenings, isInside, buildMarkingBoxes, createMarkingMesh } from './road-markings.js?rev=10';
-import { junctionReturns, RING_SURFACE_HALF_WIDTH } from './road-surfaces.js?rev=1';
+import { analyseRoadNetwork, sideOpenings, isInside, buildMarkingBoxes, createMarkingMesh } from './road-markings.js?rev=11';
+import { junctionReturns, RING_ASPHALT_COLOR, RING_ASPHALT_LIFT, RING_SURFACE_HALF_WIDTH } from './road-surfaces.js?rev=2';
+import { APPROACH_CURB_WIDTH } from './district-approach.js';
 
 /**
  * AN PHIM HIGH-FIDELITY UNIFIED ROAD NETWORK
@@ -21,7 +22,7 @@ export async function createModularRoadSystem(scene, terrain, roads) {
   scene.add(roadRoot);
 
   // --- VẬT LIỆU CHUẨN ĐÔ THỊ ---
-  const asphaltMat   = new T.MeshStandardMaterial({ color: 0x4f6078, roughness: 0.86 }); // Mặt đường nhựa xám xanh slate
+  const asphaltMat   = new T.MeshStandardMaterial({ color: RING_ASPHALT_COLOR, roughness: 0.86 }); // Mặt đường nhựa xám xanh slate
   const whiteLineMat  = new T.MeshBasicMaterial({ color: 0xf8fafc, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });                    // Vạch sơn trắng mép đường & zebra
   const curbMat       = new T.MeshStandardMaterial({ color: 0xb4bcc6, roughness: 0.78 }); // Bó vỉa bê tông đô thị
   const sidewalkMat   = new T.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 0.85 }); // Vỉa hè đá kem ấm áp
@@ -62,11 +63,13 @@ export async function createModularRoadSystem(scene, terrain, roads) {
     group.name = 'road-network-dynamic';
     const net = analyseRoadNetwork(defs);
     const ring = net.roads.find(r => r.id === 'road:campus-ring');
+    let districtEdgeOpenings;
     if (ring) {
       const curve = ring.curve, len = ring.len, steps = Math.ceil(len / 0.34);
       const corners = junctionReturns(net, ring);
-      const cornerCuts = side => corners.filter(c => c.ringSide === side)
+      const cornerCuts = (side, returns = corners) => returns.filter(c => c.ringSide === side)
         .map(c => [Math.min(c.ringStart, c.ringEnd), Math.max(c.ringStart, c.ringEnd)]);
+      const districtReturns = corners.filter(c => c.approachSidewalk != null);
       const stations = [...new Set([
         ...Array.from({length: steps + 1}, (_, i) => i * len / steps),
         ...corners.map(c => c.ringEnd < 0 ? c.ringEnd + len : c.ringEnd >= len ? c.ringEnd - len : c.ringEnd)
@@ -86,10 +89,20 @@ export async function createModularRoadSystem(scene, terrain, roads) {
         }
         return false;
       });
-      const crossed = (s, side) => {
+      const crossed = (s, side, offsets) => {
         if (!crossers.length) return false;
         const p = curve.getPointAt(s / len), d = curve.getTangentAt(s / len);
-        return [halfW, halfW + curbW + walkW].some(o => covered(p.x - d.z * o * side, p.z + d.x * o * side));
+        return offsets.some(o => covered(p.x - d.z * o * side, p.z + d.x * o * side));
+      };
+      const curbOffsets = [halfW, halfW + curbW + walkW];
+      districtEdgeOpenings = (road, side, offset) => {
+        if (road !== ring) return [];
+        const cuts = cornerCuts(side, districtReturns), offsets = [offset];
+        for (let i = 0; i < N; i++) {
+          const a = stations[i], b = stations[i + 1];
+          if (crossed((a + b) / 2, side, offsets)) cuts.push([a, b]);
+        }
+        return cuts;
       };
       const medianEnds = corners.filter(c => c.median).map(c => c.ringEnd).sort((a, b) => a - b);
       const onMedian = s => medianEnds.length === 2 && s >= medianEnds[0] && s <= medianEnds[1];
@@ -109,10 +122,10 @@ export async function createModularRoadSystem(scene, terrain, roads) {
         // Mặt nhựa phủ kín tới sát bó vỉa (che mép răng cưa của lớp sơn địa hình), chia nhiều cột ngang để ôm theo độ dốc ngang
         for (const c of ROAD_COLS) {
           const vx = p.x + nx * halfW * c, vz = p.z + nz * halfW * c;
-          roadVerts.push(vx, terrain.height(vx, vz) + 0.055, vz);
+          roadVerts.push(vx, terrain.height(vx, vz) + RING_ASPHALT_LIFT, vz);
         }
 
-        const curbLift = 0.055 + curbH;
+        const curbLift = RING_ASPHALT_LIFT + curbH;
         const icY = terrain.height(rIn_x, rIn_z) + curbLift, ocY = terrain.height(rOut_x, rOut_z) + curbLift;
         const ic2_x = p.x + nx * (halfW + curbW), ic2_z = p.z + nz * (halfW + curbW);
         const oc2_x = p.x - nx * (halfW + curbW), oc2_z = p.z - nz * (halfW + curbW);
@@ -135,11 +148,11 @@ export async function createModularRoadSystem(scene, terrain, roads) {
             roadIndices.push(a, a + 1, b, a + 1, b + 1, b);
           }
           const middle = (stations[i] + stations[i + 1]) / 2;
-          if (!crossed(middle, -1) && !isInside(openOut, ring, middle)) {
+          if (!crossed(middle, -1, curbOffsets) && !isInside(openOut, ring, middle)) {
             outerCurbIndices.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
             outerWalkIndices.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
           }
-          if (!crossed(middle, 1) && !isInside(openIn, ring, middle)) {
+          if (!crossed(middle, 1, curbOffsets) && !isInside(openIn, ring, middle)) {
             innerCurbIndices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
             innerWalkIndices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
           }
@@ -178,7 +191,7 @@ export async function createModularRoadSystem(scene, terrain, roads) {
         face(vertices, indices, a, b, a + columns);
         face(vertices, indices, b, b + columns, a + columns);
       };
-      for (const {curve, anchor, ringFirst, arrival, median} of corners) {
+      for (const {curve, anchor, ringFirst, arrival, median, approachSidewalk} of corners) {
         const startA = apron.length / 3, startC = curb.length / 3, startW = walk.length / 3;
         point(apron, anchor, 0.09);
         const steps = 16, columns = 5;
@@ -186,9 +199,11 @@ export async function createModularRoadSystem(scene, terrain, roads) {
           const t = i / steps, p = curve.getPoint(t), d = curve.getTangent(t);
           const normal = new T.Vector2(d.y, -d.x);
           const mix = T.MathUtils.smoothstep(ringFirst ? t : 1 - t, 0, 1);
-          const curWidth = T.MathUtils.lerp(curbW, arrival ? 0.14 : curbW, mix);
-          const walkWidth = T.MathUtils.lerp(median ? 0.28 : walkW, arrival && !median ? 1.19 : 0, mix);
-          const curLift = T.MathUtils.lerp(0.055 + curbH, 0.115, mix);
+          const branchCurb = arrival ? 0.14 : approachSidewalk != null ? APPROACH_CURB_WIDTH : curbW;
+          const branchWalk = arrival && !median ? 1.19 : approachSidewalk != null ? approachSidewalk - branchCurb : 0;
+          const curWidth = T.MathUtils.lerp(curbW, branchCurb, mix);
+          const walkWidth = T.MathUtils.lerp(median ? 0.28 : walkW, branchWalk, mix);
+          const curLift = T.MathUtils.lerp(RING_ASPHALT_LIFT + curbH, 0.115, mix);
           const edge = p.clone().addScaledVector(normal, curWidth);
           for (let j = 1; j <= columns; j++) point(apron, anchor.clone().lerp(p, j / columns), 0.09);
           point(curb, p, curLift);
@@ -218,7 +233,7 @@ export async function createModularRoadSystem(scene, terrain, roads) {
       }
     }
     // Vạch tim, vạch mép, vạch dừng và vạch qua đường của cả mạng lưới trong một InstancedMesh
-    group.add(createMarkingMesh(buildMarkingBoxes(net), whiteLineMat, 'road-markings-instanced'));
+    group.add(createMarkingMesh(buildMarkingBoxes(net, districtEdgeOpenings), whiteLineMat, 'road-markings-instanced'));
     group.userData.junctions = net.junctions.map(j => ({ x: +j.x.toFixed(2), z: +j.z.toFixed(2), arms: j.arms.length, crosswalks: j.arms.filter(a => a.zebra).length }));
     return group;
   }

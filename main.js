@@ -1,4 +1,4 @@
-import {createModularRoadSystem} from './modular-roads.js?rev=15';
+import {createModularRoadSystem} from './modular-roads.js?rev=16';
 import {createHQGardens} from './hq-gardens.js?rev=66';
 import {createGamePostProcessing} from './game-postprocessing.js?rev=2';
 import {createCampusEditor} from './campus-editor.js?rev=131';
@@ -32,7 +32,7 @@ import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
 import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
-import {createClientDistricts} from './client-districts.js?rev=12';
+import {createClientDistricts} from './client-districts.js?rev=13';
 import {createBuildAnimator} from './build-animator.js?rev=3';
 import {createClientMapLabels} from './client-map-labels.js';
 import {createWorldBackdrop} from './world-landscape.js';
@@ -1216,7 +1216,8 @@ async function main() {
       ...(plan.accessRoads || []).map(r => ({points: accessRoadAlignment(r).points, halfW: r.width / 2}))
     ];
     const districtDef = (id, pts, halfW) => ({
-      id, districtGate: true, markings: false, roundReturns: true, halfW, signature: JSON.stringify(pts), curve: districtRoadCurve(pts),
+      id, districtGate: true, markings: false, roundReturns: true, approachSidewalk: plan.template.sidewalkWidth,
+      halfW, signature: JSON.stringify(pts), curve: districtRoadCurve(pts),
       yAt: (x, z) => Math.max(terrain.height(x, z), terrain.world?.deck?.(x, z) ?? -Infinity) + 0.15
     });
     roads.extraRoadDefs = (roads.extraRoadDefs || []).filter(d => !d.districtGate).concat(

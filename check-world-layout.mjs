@@ -24,7 +24,7 @@ const {buildCourtFurniture} = await import('./court-furniture.js');
 const {migrateHQForecourt} = await import('./hq-forecourt-state.js');
 const {createPedestrianRouter} = await import('./pedestrian-router.js');
 const {analyseRoadNetwork} = await import('./road-markings.js');
-const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
+const {districtRoadCurve, junctionReturns, RING_ASPHALT_COLOR, RING_ASPHALT_LIFT, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 const {approachGeometry} = await import('./district-approach.js');
 const {accessRoadAlignment} = await import('./access-roads.js');
 const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
@@ -422,6 +422,23 @@ check(returns.filter(c => c.arrival).length === 4 && returns.filter(c => c.media
   'the two HQ arrival junctions must each have two curb returns, one on the median');
 check(returns.filter(c => !c.arrival && Math.abs(c.junction.z - 15) < 1 && c.junction.x > 50).length === 2,
   'the east bridge junction must have a curb return on each side');
+{
+  const southwest = roads.find(r => r.id === 'road:district-river-south');
+  const network = analyseRoadNetwork([
+    {id: 'ring', curve: ringPath, halfW: RING_SURFACE_HALF_WIDTH, closed: true},
+    {id: southwest.id, curve: accessRoadAlignment(southwest).curve, halfW: southwest.width / 2,
+      roundReturns: true, approachSidewalk: tpl.sidewalkWidth}
+  ]);
+  const toXZ = p => new T.Vector3(p.x, 0, p.y);
+  const samples = junctionReturns(network, network.roads[0]).flatMap(({curve, anchor}) => {
+    const points = curve.getPoints(16);
+    return points.slice(1).map((p, i) => new T.Triangle(toXZ(anchor), toXZ(points[i]), toXZ(p)));
+  });
+  for (const [x, z] of [[-56.45, 21.76], [-57.05, 22.25]]) {
+    check(samples.some(triangle => triangle.containsPoint(new T.Vector3(x, 0, z))),
+      'southwest return asphalt must bridge the inside wedge between the ring and the spur');
+  }
+}
 notes.push(`road surfaces: tangent ring joins and ${returns.length} rounded junction returns`);
 const approachCurve = districtRoadCurve([[0, 0], [8, 0], [16, 0]]);
 let roadbedY = 4;
@@ -943,6 +960,33 @@ for(const [pid,lotId] of Object.entries(now.out)) {
   const host=projectHosts.get('bld:project:proj_'+String(projectNumber(pid)).padStart(2,'0'));
   const f=frames.find(f=>f.slot.id===`district:${lotId.split(':')[1]}`),lot=f&&slotLots(f.slot,tpl).find(l=>l.id===lotId);
   check(host&&lot&&Math.abs(host.position.y-f.frame.y-f.frame.road.elevation(lot.s)-.18)<1e-6,`${pid}: building does not stand on its assigned terrace level`);
+}
+{
+  const spurs = [
+    plan.slots.find(s => s.id === 'district:E1').ringXZ,
+    ...['studio-ascent', 'branch-northeast', 'bridge-east', 'river-south']
+      .map(id => roads.find(r => r.id === 'road:district-' + id).points[0])
+  ];
+  const meshes = districtScene.getObjectsByProperty('name', 'district-approach-surface');
+  const ringTint = new T.Color(RING_ASPHALT_COLOR);
+  for (const [x, z] of spurs) {
+    const mesh = meshes.find(m => {
+      const [px, pz] = m.userData.approachAt(0, 0);
+      return Math.hypot(px - x, pz - z) < 1e-4;
+    });
+    check(mesh, `ring spur at (${x}, ${z}) must have an approach surface`);
+    if (!mesh) continue;
+    const {position, color} = mesh.geometry.attributes;
+    const asphalt = mesh.geometry.groups.find(g => g.materialIndex === 0);
+    const i = mesh.geometry.index.getX(asphalt.start);
+    const [px, py, pz] = [position.getX(i), position.getY(i), position.getZ(i)];
+    const material = mesh.material[0];
+    const tint = material.color.clone().multiply(new T.Color().setRGB(color.getX(i), color.getY(i), color.getZ(i)));
+    check(material.vertexColors && Math.hypot(tint.r - ringTint.r, tint.g - ringTint.g, tint.b - ringTint.b) < 1e-5,
+      `ring spur at (${x}, ${z}) must match the ring asphalt inside the join`);
+    check(py > terrain.height(px, pz) && py < terrain.height(px, pz) + RING_ASPHALT_LIFT,
+      `ring spur at (${x}, ${z}) must stay above ground and tuck beneath the ring at its cap`);
+  }
 }
 notes.push('hillside neighborhoods: six rising levels, continuous road grades, flat home foundations and unchanged project-to-lot bindings');
 {
