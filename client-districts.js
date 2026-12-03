@@ -770,6 +770,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     if (!form?.unmarked) for (let u = 0.2; u < roadEnd - tpl.turnaroundRadius - 1; u += 3.2) {
       if (!spokes.some(c => Math.abs(u + 0.8 - c) < 2.2)) roadPaint.box(M.line, 1.6, 0.01, 0.16, u + 0.8, 0.125, 0);
     }
+    const curbWidth = 0.18;
     for (const side of [-1, 1]) {
       const outside = sides.includes(side), width = walkWidth(side);
       const end = roadEnd - (road.joins && !outside ? tpl.roadWidth : 3);
