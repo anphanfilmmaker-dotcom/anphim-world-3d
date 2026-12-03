@@ -178,6 +178,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const n = Math.ceil((s1 - s0) / (outerEdge ? 0.25 : followProfile ? 0.5 : 1)), pos = [], nor = [];
       const step = (s1 - s0) / n;
       const offset = o + (outerEdge?.side ?? 0) * width / 2;
+      const curbBack = outerEdge && o - outerEdge.side * (width / 2 - outerEdge.curbWidth);
       const edgeLifts = outerEdge && Array.from({length: n + 1}, (_, i) => {
         const s = s0 + step * i, top = y + road.elevation(s) + h;
         return Math.max(0, outerEdge.height(...road.map(s, offset)) - top);
@@ -206,24 +207,47 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         const bottom = y + (followProfile ? road.elevation(at) : 0), top = bottom + h;
         const lift = edgeLifts ? edgeLift(i) : 0;
         const lt = top + (outerEdge?.side < 0 ? lift : 0), rt = top + (outerEdge?.side > 0 ? lift : 0);
-        return {lb: [lu, bottom, lv], lt: [lu, lt, lv], rb: [ru, bottom, rv], rt: [ru, rt, rv]};
+        const row = {lb: [lu, bottom, lv], lt: [lu, lt, lv], rb: [ru, bottom, rv], rt: [ru, rt, rv]};
+        if (outerEdge) {
+          const [u, v] = road.map(at, curbBack);
+          row.cb = [u, bottom, v];
+          row.ct = [u, top, v];
+        }
+        return row;
       };
       const cuts = outerEdge && Array.from({length: n + 1}, (_, i) => cut(i));
+      const slope = outerEdge?.side < 0 ? ['lt', 'ct'] : ['ct', 'rt'];
+      const level = outerEdge?.side < 0 ? ['ct', 'rt'] : ['lt', 'ct'];
       const topNormals = cuts && cuts.map((row, i) => {
         const prev = cuts[Math.max(0, i - 1)], next = cuts[Math.min(n, i + 1)];
-        const across = new T.Vector3().fromArray(row.rt).sub(new T.Vector3().fromArray(row.lt));
-        return ['lt', 'rt'].map(key => {
+        const across = new T.Vector3().fromArray(row[slope[1]]).sub(new T.Vector3().fromArray(row[slope[0]]));
+        return slope.map(key => {
           const along = new T.Vector3().fromArray(next[key]).sub(new T.Vector3().fromArray(prev[key]));
           return along.crossVectors(across, along).normalize();
         });
       });
+      const cap = (row, front) => {
+        const panel = (lb, lt, rb, rt) => {
+          if (front) {
+            tri(lb, rb, lt); tri(rb, rt, lt);
+          } else {
+            tri(lb, lt, rb); tri(rb, lt, rt);
+          }
+        };
+        if (cuts) {
+          panel(row.lb, row.lt, row.cb, row.ct);
+          panel(row.cb, row.ct, row.rb, row.rt);
+        } else panel(row.lb, row.lt, row.rb, row.rt);
+      };
       let a = cuts ? cuts[0] : cut(0);
-      tri(a.lb, a.rb, a.lt); tri(a.rb, a.rt, a.lt);
+      cap(a, true);
       for (let i = 1; i <= n; i++) {
         const b = cuts ? cuts[i] : cut(i);
         if (topNormals) {
           const [al, ar] = topNormals[i - 1], [bl, br] = topNormals[i];
-          tri(a.lt, a.rt, b.lt, [al, ar, bl]); tri(a.rt, b.rt, b.lt, [ar, br, bl]);
+          const [sl, sr] = slope, [ll, lr] = level;
+          tri(a[sl], a[sr], b[sl], [al, ar, bl]); tri(a[sr], b[sr], b[sl], [ar, br, bl]);
+          tri(a[ll], a[lr], b[ll]); tri(a[lr], b[lr], b[ll]);
         } else {
           tri(a.lt, a.rt, b.lt); tri(a.rt, b.rt, b.lt);
         }
@@ -231,7 +255,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         tri(a.rb, b.rb, a.rt); tri(a.rt, b.rb, b.rt);
         a = b;
       }
-      tri(a.lb, a.lt, a.rb); tri(a.rb, a.lt, a.rt);
+      cap(a, false);
       const g = new T.BufferGeometry();
       g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
       g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
@@ -676,18 +700,19 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     if (!form?.unmarked) for (let u = openEntry ? 0.2 : 1.5; u < roadEnd - tpl.turnaroundRadius - 1; u += 3.2) {
       if (!spokes.some(c => Math.abs(u + 0.8 - c) < 2.2)) marking(u + 0.8, 1.6, 0.16, 0, 0.01);
     }
+    const curbWidth = 0.18;
     for (const side of [-1, 1]) {
       const outside = sides.includes(side), width = walkWidth(side);
       const end = roadEnd - (road.joins && !outside ? tpl.roadWidth : 3);
       const cut = side < 0 && backlot ? [service - 2.2, service + 2.2] : !outside && parkAccess != null ? [parkAccess - 1.2, parkAccess + 1.2] : null;
       const bands = start => cut ? [[start, cut[0]], [cut[1], end]] : [[start, end]];
       if (outside) for (const [from, to] of bands(openEntry ? -1.5 : tpl.gatePlaza[1])) {
-        const outerEdge = road.grade ? {side, height: walkEdgeHeight} : null;
+        const outerEdge = road.grade ? {side, height: walkEdgeHeight, curbWidth} : null;
         street.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, 0.2, outerEdge);
         strip(from, to, side * (rw + width / 2), width);
       }
       const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : openEntry ? -1.5 : 0;
-      for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, 0.22);
+      for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + curbWidth / 2), curbWidth, 0, 0.22);
     }
     for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) marking(u, 2.2, 0.55, i * 1.1, 0.012);
     if (!openEntry) for (let i = -2; i <= 2; i++) marking(-1.6, 2.2, 0.55, i * 1.1, 0.012);
