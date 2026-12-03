@@ -14,7 +14,7 @@ import * as T from 'three';
 import {buildHillsideHomes} from './hillside-homes.js';
 import {districtRoadCurve,campusRingCurve} from './road-surfaces.js?rev=1';
 import {accessRoadAlignment} from './access-roads.js';
-import {APPROACH_LIFT, approachGeometry} from './district-approach.js';
+import {APPROACH_LIFT, approachGeometry, approachJunction} from './district-approach.js';
 import {createCampusCirculation, sampleCirculationCurve} from './circulation.js';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} from './district-layout.js';
@@ -247,8 +247,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   /** Height a road runs at: the ground, or the deck of a bridge where one carries it over water. */
   const roadHeight = (x, z) => Math.max(terrain.height(x, z), terrain.world?.deck?.(x, z) ?? -Infinity);
   const approachMaterials = [M.asphalt, M.curb, mat(0xc3bdb0), mat(0xffffff, {vertexColors: true, transparent: true, depthWrite: false})];
-  function approach(curve, width, shoulder, verge) {
-    const {geometry, syncHeight, at} = approachGeometry(curve, {width, sidewalk: tpl.sidewalkWidth, surface: roadHeight, shoulder, verge});
+  function approach(curve, width, shoulder, verge, join) {
+    const {geometry, syncHeight, at} = approachGeometry(curve, {width, sidewalk: tpl.sidewalkWidth, surface: roadHeight, shoulder, verge, join});
     const mesh = new T.Mesh(geometry, approachMaterials);
     mesh.name = 'district-approach-surface';
     mesh.receiveShadow = true;
@@ -1446,6 +1446,14 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         culDeSacs.push({road, cx, cz, radius, inDx: -tEnd.x, inDz: -tEnd.z, roadHalf: road.width / 2, len});
       }
     }
+    const bridge = plan.accessRoads?.find(road => road.id === 'road:district-bridge-east');
+    const landing = bridge?.points.at(-1);
+    const arms = (plan.accessRoads || []).flatMap(road => [true, false].flatMap(atStart => {
+      const p = road.points[atStart ? 0 : road.points.length - 1];
+      return landing && p[0] === landing[0] && p[1] === landing[1]
+        ? [{road, atStart, width: road.width, curve: accessRoadAlignment(road).curve}] : [];
+    }));
+    const joins = approachJunction(arms, tpl.sidewalkWidth);
     for (const road of plan.accessRoads || []) {
       // Sidewalks and centre lines also stop where another branch road joins or leaves this one, or inside a cul-de-sac bulb.
       const myCul = culDeSacs.find(c => c.road === road);
@@ -1457,7 +1465,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const reach = road.width / 2 + tpl.sidewalkWidth;
       const mesh = approach(curve, road.width,
         (d, s, at) => free(at(d, s * (reach - tpl.sidewalkWidth / 2)), tpl.sidewalkWidth / 2 + 0.2) && (!myCul || d < len - myCul.radius + 0.7),
-        (d, s, at) => free(at(d, s * reach), 1.05) && railTop(road, at(d, s * reach)) == null && (!myCul || d < len - myCul.radius + 0.7));
+        (d, s, at) => free(at(d, s * reach), 1.05) && railTop(road, at(d, s * reach)) == null && (!myCul || d < len - myCul.radius + 0.7),
+        joins.get(road));
       const at = mesh.userData.approachAt;
       branchDress.add(mesh);
       const dashEnd = myCul ? len - myCul.radius - 1.2 : len - 3.5;

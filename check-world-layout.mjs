@@ -966,6 +966,18 @@ notes.push('hillside neighborhoods: six rising levels, continuous road grades, f
   };
   for(const x of [123,125,127,129])for(const dz of [-2.8,0,2.8])
     check(surfaceAt(x,15+dz,1),'VistaX landing: asphalt must be unbroken across the full lane width');
+  const topApproach = (x, z) => {
+    const ray = new T.Raycaster(new T.Vector3(x, 50, z), new T.Vector3(0, -1, 0));
+    return ray.intersectObject(access, true).find(hit =>
+      hit.object.name === 'district-approach-surface' && hit.point.y > terrain.height(x, z));
+  };
+  const [x, z] = bridge.points.at(-1);
+  for (const [dx, dz] of [[-3.5, -3.5], [-3.5, 3.5], [4, 0]]) {
+    const material = topApproach(x + dx, z + dz)?.face.materialIndex;
+    check(material === 1 || material === 2, `VistaX landing: missing sidewalk at corner (${x + dx}, ${z + dz})`);
+  }
+  check(topApproach(x, z)?.face.materialIndex === 0, 'VistaX landing: sidewalks must not cover the junction asphalt');
+  check(!topApproach(x + 7, z), 'VistaX landing: sidewalks must not cover the grass behind the junction');
   notes.push('VistaX bridge: straight alignment, gentle ramps and an uninterrupted landing without a roundabout');
 }
 {
