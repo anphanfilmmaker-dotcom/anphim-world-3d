@@ -249,7 +249,6 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const tri = (a, b, c) => {
         const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
         const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1;
-        pos.push(...a, ...b, ...c);
         for (let i = 0; i < 3; i++) nor.push(nx / l, ny / l, nz / l);
       };
       const cut = i => {
