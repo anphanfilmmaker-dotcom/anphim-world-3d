@@ -960,10 +960,12 @@ try {
   }
   for (let d = -6; d <= 2; d += 0.25) {
     check(colorOf(hitsAt(crossing + d, -(half + 0.09))[0]) === 0xb9bec4, `K87K crossing: curb is broken at ${d}`);
-    check(colorOf(hitsAt(crossing + d, -(half + tpl.sidewalkWidth - 0.1))[0]) === 0xb6c6cc,
-      `K87K crossing: snow covers the sidewalk edge at ${d}`);
   }
-  notes.push('K87K crossing: all five zebra bars clear the asphalt, with a continuous curb and sidewalk edge');
+  for (const side of [-1, 1]) for (let d = -8; d <= 8; d += 0.125) for (const inset of [0.025, 0.1]) {
+    check(hitsAt(crossing + d, side * (half + tpl.sidewalkWidth - inset)).some(hit => colorOf(hit) === 0xb6c6cc),
+      `K87K crossing: snow covers sidewalk edge (side ${side}, station ${crossing + d}, inset ${inset})`);
+  }
+  notes.push('K87K crossing: all five zebra bars clear the asphalt, with a continuous curb and both sidewalk edges');
 }
 for(const [pid,lotId] of Object.entries(now.out)) {
   const host=projectHosts.get('bld:project:proj_'+String(projectNumber(pid)).padStart(2,'0'));

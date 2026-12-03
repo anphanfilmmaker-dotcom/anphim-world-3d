@@ -172,26 +172,61 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       raw.solid(material, g, u, y, v);
     };
     const disc = (material, r, s, y, o, seg) => { const [u, v] = road.map(s, o); raw.disc(material, r, u, y, v, seg); };
-    const strip = (material, s0, s1, o, width, y, h) => {
+    const strip = (material, s0, s1, o, width, y, h, outerEdge = null) => {
       if (s1 <= s0) return;
       if (!road.curved && !followProfile) return raw.box(material, s1 - s0, h, width, (s0 + s1) / 2, y, o);
-      const n = Math.ceil((s1 - s0) / (followProfile ? 0.5 : 1)), pos = [], nor = [];
-      const tri = (a, b, c) => {
+      const n = Math.ceil((s1 - s0) / (outerEdge ? 0.25 : followProfile ? 0.5 : 1)), pos = [], nor = [];
+      const step = (s1 - s0) / n;
+      const offset = o + (outerEdge?.side ?? 0) * width / 2;
+      const edgeLifts = outerEdge && Array.from({length: n + 1}, (_, i) => {
+        const s = s0 + step * i, top = y + road.elevation(s) + h;
+        return Math.max(0, outerEdge.height(...road.map(s, offset)) - top);
+      });
+      const taper = 2;
+      const edgeLift = i => {
+        let lift = 0;
+        const reach = Math.floor(taper / step);
+        for (let j = Math.max(0, i - reach); j <= Math.min(n, i + reach); j++) {
+          lift = Math.max(lift, edgeLifts[j] * (1 - T.MathUtils.smoothstep(Math.abs(i - j) * step, 0, taper)));
+        }
+        return lift;
+      };
+      const tri = (a, b, c, normals) => {
+        pos.push(...a, ...b, ...c);
+        if (normals) {
+          for (const v of normals) nor.push(v.x, v.y, v.z);
+          return;
+        }
         const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
         const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1;
-        pos.push(...a, ...b, ...c);
         for (let i = 0; i < 3; i++) nor.push(nx / l, ny / l, nz / l);
       };
       const cut = i => {
-        const at = s0 + (s1 - s0) * i / n, [lu, lv] = road.map(at, o - width / 2), [ru, rv] = road.map(at, o + width / 2);
+        const at = s0 + step * i, [lu, lv] = road.map(at, o - width / 2), [ru, rv] = road.map(at, o + width / 2);
         const bottom = y + (followProfile ? road.elevation(at) : 0), top = bottom + h;
-        return {lb: [lu, bottom, lv], lt: [lu, top, lv], rb: [ru, bottom, rv], rt: [ru, top, rv]};
+        const lift = edgeLifts ? edgeLift(i) : 0;
+        const lt = top + (outerEdge?.side < 0 ? lift : 0), rt = top + (outerEdge?.side > 0 ? lift : 0);
+        return {lb: [lu, bottom, lv], lt: [lu, lt, lv], rb: [ru, bottom, rv], rt: [ru, rt, rv]};
       };
-      let a = cut(0);
+      const cuts = outerEdge && Array.from({length: n + 1}, (_, i) => cut(i));
+      const topNormals = cuts && cuts.map((row, i) => {
+        const prev = cuts[Math.max(0, i - 1)], next = cuts[Math.min(n, i + 1)];
+        const across = new T.Vector3().fromArray(row.rt).sub(new T.Vector3().fromArray(row.lt));
+        return ['lt', 'rt'].map(key => {
+          const along = new T.Vector3().fromArray(next[key]).sub(new T.Vector3().fromArray(prev[key]));
+          return along.crossVectors(across, along).normalize();
+        });
+      });
+      let a = cuts ? cuts[0] : cut(0);
       tri(a.lb, a.rb, a.lt); tri(a.rb, a.rt, a.lt);
       for (let i = 1; i <= n; i++) {
-        const b = cut(i);
-        tri(a.lt, a.rt, b.lt); tri(a.rt, b.rt, b.lt);
+        const b = cuts ? cuts[i] : cut(i);
+        if (topNormals) {
+          const [al, ar] = topNormals[i - 1], [bl, br] = topNormals[i];
+          tri(a.lt, a.rt, b.lt, [al, ar, bl]); tri(a.rt, b.rt, b.lt, [ar, br, bl]);
+        } else {
+          tri(a.lt, a.rt, b.lt); tri(a.rt, b.rt, b.lt);
+        }
         tri(a.lb, a.lt, b.lb); tri(a.lt, b.lt, b.lb);
         tri(a.rb, b.rb, a.rt); tri(a.rt, b.rb, b.rt);
         a = b;
@@ -531,6 +566,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     group.userData.groundLift=frame.localHeight;
     const {depth, road} = frame, b = along(road), flatB = along(road);
     const street = road.grade ? along(road, true) : b, paint = road.grade ? along(road, true) : flatB;
+    const walkEdgeHeight = (u, v) => terrain.height(...frame.toWorld(u, v)) - frame.y + 0.1;
     const marking = (s, length, width, o, thickness) => {
       if (road.grade) paint.strip(M.line, s - length / 2, s + length / 2, o, width, 0.125, thickness);
       else flatB.box(M.line, length, thickness, width, s, 0.125, o);
@@ -646,7 +682,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const cut = side < 0 && backlot ? [service - 2.2, service + 2.2] : !outside && parkAccess != null ? [parkAccess - 1.2, parkAccess + 1.2] : null;
       const bands = start => cut ? [[start, cut[0]], [cut[1], end]] : [[start, end]];
       if (outside) for (const [from, to] of bands(openEntry ? -1.5 : tpl.gatePlaza[1])) {
-        street.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, 0.2);
+        const outerEdge = road.grade ? {side, height: walkEdgeHeight} : null;
+        street.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, 0.2, outerEdge);
         strip(from, to, side * (rw + width / 2), width);
       }
       const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : openEntry ? -1.5 : 0;
