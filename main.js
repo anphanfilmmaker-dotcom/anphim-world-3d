@@ -33,6 +33,7 @@ import {createDayNight} from './day-night.js';
 import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js?rev=6';
+import {createClientMapLabels} from './client-map-labels.js';
 import {createWorldBackdrop} from './world-landscape.js';
 import {accessRoadAlignment} from './access-roads.js';
 import {districtPlan, districtGroundPads} from './district-layout.js';
@@ -1131,6 +1132,7 @@ async function main() {
   urbanEngine.enforceUrbanSpatialClearance(scene);
   markShadowsDirty();
   window.__clientDistricts = clientDistricts;
+  const clientMapLabels = createClientMapLabels({camera, canvas: renderer.domElement, getDistricts: () => clientDistricts.districts});
   // Where a district's gate road or a branch road leaves the ring, the ring opens its curb and sidewalk and gets
   // its junction markings; the district draws its own road, so its lines are left to it.
   const syncDistrictRoads = () => {
@@ -1611,6 +1613,7 @@ async function main() {
     const active = skyMoving || cameraMoving || networkMoving || biomesMoving || insideMoving || now < activeUntil;
     if (active || now - lastRender >= IDLE_RENDER_MS) {
       lastRender = now;
+      clientMapLabels.update({span, enabled: !inEdit && !cutawayAnimator.isInspecting && layers.labels.visible});
       drawFrame();
     }
     frameTimes.push(now - previous);
