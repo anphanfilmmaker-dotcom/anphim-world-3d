@@ -3,6 +3,25 @@ import * as T from 'three';
 export const ARRIVAL_RETURN_REACH = 1.25;
 export const RING_SURFACE_HALF_WIDTH = 4.2;
 
+/** Broad campus boulevard. Four generous corners and straight tangent runs,
+ * without the short decorative S-bends that made a street look like a path.
+ * Rendering, clearance and branch trimming all use this same curve. */
+export function campusRingCurve(plan) {
+  const ring=new T.CurvePath(),radius=plan.ringCornerRadius;
+  const arcs=plan.ringCorners.map(([cx,cz,start])=>{
+    const a=start*Math.PI/180,b=a+Math.PI/2,k=radius*.5522847498;
+    const point=t=>new T.Vector3(cx+radius*Math.cos(t),0,cz+radius*Math.sin(t));
+    const tangent=t=>new T.Vector3(-Math.sin(t),0,Math.cos(t));
+    const from=point(a),to=point(b);
+    return new T.CubicBezierCurve3(from,from.clone().addScaledVector(tangent(a),k),to.clone().addScaledVector(tangent(b),-k),to);
+  });
+  arcs.forEach((arc,i)=>{
+    ring.add(arc);
+    ring.add(new T.LineCurve3(arc.v3,arcs[(i+1)%arcs.length].v0));
+  });
+  return ring;
+}
+
 export function districtRoadCurve(points, closed = false) {
   const v = points.map(([x, z]) => new T.Vector3(x, 0, z));
   return v.length > 2 ? new T.CatmullRomCurve3(v, closed, 'catmullrom', 0.15) : new T.LineCurve3(v[0], v[1]);

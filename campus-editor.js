@@ -4022,10 +4022,10 @@ export function createCampusEditor({
       setTimeout(applyDemolished, 1200); // Re-apply after async GLB bushes finish loading
     }
 
-    // 7. Restore Native Orange Courts & Yellow Walkways
+    // 7. Restore custom courts/walkways, excluding retired campus seed courts.
     let needSurfaceRebuild = false;
     if (savedState.nativeCourtsState && Array.isArray(savedState.nativeCourtsState) && terrain && terrain.courts) {
-      const validCourts = savedState.nativeCourtsState.filter(sc => sc && typeof sc.x === 'number');
+      const validCourts = savedState.nativeCourtsState.filter(sc => sc && typeof sc.x === 'number' && !terrain.retiredCourtIds?.has(sc.id));
       const visibleCourts = validCourts.filter(sc => !sc.hidden);
       terrain.courts.length = 0;
       if (visibleCourts.length > 0) {

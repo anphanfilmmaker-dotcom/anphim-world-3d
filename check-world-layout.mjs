@@ -85,15 +85,73 @@ notes.push(`projects: ${Object.keys(now.out).length} district projects (includin
 
 // ---- 3 + 4. land and roads, on the ground the app builds ----
 const terrain = createTerrain(new T.Scene(), json('./campus-palette.json'), L);
-check(terrain.grid.land === 7 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
+// Sub-grid transects through the three reported K87K hairpin bisectors:
+// nearest-chord grading formerly dropped up to 8.7 m within 25 cm here.
+for(const [a,b,z] of [[-180,-178,-99.875],[-142.5,-140.5,-161.93],[-107,-105,-110.219]]) {
+  let previous=terrain.designHeight(a,z);
+  for(let x=a+.05;x<=b+.001;x+=.05) {
+    const h=terrain.designHeight(x,z);
+    check(Math.abs(h-previous)<.15,'K87K off-road grades must cross hairpin bisectors continuously');
+    previous=h;
+  }
+}
+check(terrain.grid.land === 12 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
 notes.push('shoreline: Studio land mask preserves inland edits and replaces the re-painted river bed');
 check(terrain.grid.kept(5, 0, terrain.riverZ(0), 'height'), 'shoreline: the revision-5 river sculpt must survive the colour-only revision');
 notes.push('shoreline: revision-5 river sculpt kept independently of paint');
-const oldEdge = terrain.grid.x0 + 254 * terrain.grid.stepX;
-check(terrain.grid.kept(6, oldEdge, terrain.grid.z0, 'height') &&
-  !terrain.grid.kept(6, oldEdge + terrain.grid.stepX, terrain.grid.z0, 'height'),
-  'Studio migration: preserve an unchanged vertex even beside a changed roadbed vertex');
+// Authored coastal ridges can extend beyond the paintable district biome.
+// Their exposed faces must blend from the grass base, not from unpainted black.
+for(const [x,z] of [[245.5,108.94],[245.69,105.87]]) {
+  const {x0,z0,stepX,stepZ,nx}=terrain.grid;
+  const i=Math.round((x-x0)/stepX)+Math.round((z-z0)/stepZ)*(nx+1);
+  check(Math.min(...terrain.designColorArray.slice(i*3,i*3+3))>.35,
+    'VistaX coastal geology must not create near-black ground outside biome cover');
+}
+check(!terrain.grid.kept(9,245.5,108.94) && terrain.grid.kept(9,245.5,108.94,'height') && terrain.grid.kept(9,0,0),
+  'Studio revision 9: replace obsolete coastal RGB, preserve height edits and unchanged paint');
+// Independently sampled from main/revision 7: left differs by <1e-5 m,
+// its immediate neighbour by 7.76 m. A 2x2 keep/discard mask loses the left.
+const oldEdge = terrain.grid.x0 + 597 * terrain.grid.stepX, edgeZ = terrain.grid.z0 + 101 * terrain.grid.stepZ;
+check(terrain.grid.kept(7, oldEdge, edgeZ, 'height') &&
+  !terrain.grid.kept(7, oldEdge + terrain.grid.stepX, edgeZ, 'height'),
+  'Studio migration: preserve an unchanged vertex even beside a changed ground vertex');
 const coast = createWorldBackdrop({scene: new T.Scene(), terrain}).getObjectByName('world-land');
+// Compare the rendered meshes, not two evaluations of the same height function.
+// Extra coarse-grid vertices may split a Studio edge, but must lie on that
+// same straight segment and form a continuous chain of rendered triangles.
+{
+  const p=coast.geometry.attributes.position,b=terrain.basePosArray,nx=terrain.grid.nx,nz=terrain.grid.nz,row=nx+1;
+  const bounds=[b[0],b[2],b[nx*3],b[nz*row*3+2]],vertices=new Map(),onEdge=new Set(),edges=new Set();
+  for(let i=0;i<p.count;i++)if(p.getX(i)===bounds[0]||p.getX(i)===bounds[2]||p.getZ(i)===bounds[1]||p.getZ(i)===bounds[3]) {
+    vertices.set(p.getX(i)+','+p.getZ(i),i);onEdge.add(i);
+  }
+  const index=coast.geometry.index.array,key=(a,b)=>a<b?a+':'+b:b+':'+a;
+  for(let i=0;i<index.length;i+=3)for(let k=0;k<3;k++) {
+    const a=index[i+k],b=index[i+(k+1)%3];if(onEdge.has(a)&&onEdge.has(b))edges.add(key(a,b));
+  }
+  const borders=[Array.from({length:row},(_,i)=>i),Array.from({length:row},(_,i)=>nz*row+i),Array.from({length:nz+1},(_,i)=>i*row),Array.from({length:nz+1},(_,i)=>i*row+nx)];
+  for(const border of borders) {
+    for(const v of border) {
+      const id=vertices.get(b[v*3]+','+b[v*3+2]);
+      check(id!==undefined&&Math.abs(p.getY(id)-b[v*3+1])<1e-4,`terrain seam: missing or mismatched Studio border vertex ${v}`);
+    }
+    const start=border[0],end=border.at(-1),horizontal=b[start*3+2]===b[end*3+2],axis=horizontal?0:2,fixed=horizontal?2:0;
+    const coordinate=id=>p.array[id*3+axis];
+    const chain=[...vertices.values()].filter(id=>p.array[id*3+fixed]===b[start*3+fixed]&&coordinate(id)>=b[start*3+axis]&&coordinate(id)<=b[end*3+axis]).sort((a,b)=>coordinate(a)-coordinate(b));
+    let at=0;
+    chain.forEach((id,i)=>{
+      const x=coordinate(id);
+      while(at<border.length-2&&b[border[at+1]*3+axis]<x)at++;
+      const a=border[at],c=border[at+1],t=(x-b[a*3+axis])/(b[c*3+axis]-b[a*3+axis]);
+      check(Math.abs(p.getY(id)-b[a*3+1]-(b[c*3+1]-b[a*3+1])*t)<1e-4,'terrain seam: extra backdrop vertex leaves the Studio edge');
+      if(i)check(edges.has(key(chain[i-1],id)),'terrain seam: unstitched border segment');
+    });
+  }
+  // The relocated studio is now outside the fixed Studio mesh as well as
+  // Winterland; allow its occupied terraces, not blanket far-world refinement.
+  check(index.length/3<290000,`backdrop: local hills must not refine the entire far world (${index.length/3} triangles)`);
+  notes.push(`rendered terrain: every Studio border edge stitched; ${index.length/3} backdrop triangles`);
+}
 for (let z = -40; z <= 26; z += 0.5) {
   const ray = new T.Raycaster(new T.Vector3(340, SEA_LEVEL, z), new T.Vector3(-1, 0, 0), 0, 53);
   const hits = [];
@@ -106,6 +164,14 @@ notes.push('shoreline: VistaX east coast crosses the waterline once per transect
 const wet = (x, z) => terrain.height(x, z) < SEA_LEVEL + 0.25;
 const segGap = (x, z, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz); };
 const roads = plan.accessRoads || [], roadGap = (x, z) => Math.min(...roads.map(r => Math.min(...accessRoadAlignment(r).segments.map(({a,b}) => segGap(x, z, a, b))) - r.width / 2));
+// Scenic bends may move between anchors, but gates and branch junctions must
+// remain connected at their authored positions, not merely overlap nearby.
+const fixedAnchors=(plan0.accessRoads||[]).flatMap(r=>[r.points[0],r.points.at(-1)]);
+for(const old of plan0.accessRoads||[]) {
+  const road=roads.find(r=>r.id===old.id);
+  for(const p of old.points.filter(p=>fixedAnchors.some(a=>a[0]===p[0]&&a[1]===p[1])))
+    check(road?.points.some(q=>q[0]===p[0]&&q[1]===p[1]&&q[2]===(p[0]===130&&p[1]===15?3.8:p[2])),`${old.id}: authored gate / junction anchor moved`);
+}
 const ring = L.roadPlan?.ringCorners, ringBox = ring && [Math.min(...ring.map(p => p[0])), Math.min(...ring.map(p => p[1])), Math.max(...ring.map(p => p[0])), Math.max(...ring.map(p => p[1]))];
 const frames = plan.slots.map(s => ({slot: s, frame: slotFrame(s, tpl)}));
 // On a district's land, `inset` metres or more from its edge (the land is the strip along its road).
@@ -121,6 +187,24 @@ for (const f of frames) {
   }
   const lots = slotLots(slot, tpl), road = frame.road, clear = tpl.roadWidth / 2 + tpl.sidewalkWidth;
   const rows = [...new Set(lots.map(l => l.s))];
+  if(slot.road?.tierRise) {
+    const levels=rows.map(s=>frame.y+road.elevation(s));
+    check(levels.length>=6&&levels.at(-1)-levels[0]>20,`${slot.label}: inhabited terraces must visibly climb through at least six levels`);
+    check(road.elevation(0)===0&&road.elevation(8)===0,`${slot.label}: the gate landing must retain its old elevation`);
+    for(let s=.25;s<road.len;s+=.25) {
+      const dy=road.elevation(s)-road.elevation(s-.25);
+      check(Number.isFinite(dy)&&dy>=-1e-6&&dy<.12,`${slot.label}: internal road grade jumps or descends at ${s}`);
+    }
+    check(frame.homes().length>=3,`${slot.label}: the upper levels need a visible hillside neighborhood`);
+    for(const home of frame.homes()) {
+      const y=frame.y+road.elevation(home.s);
+      for(const [u,v] of [[home.u,home.v],...home.c]) {
+        const [x,z]=frame.toWorld(u,v);
+        check(Math.abs(terrain.height(x,z)-y)<.35,`${slot.label}: hillside home has a buried or floating foundation`);
+        check(road.gapTo(u,v)>5,`${slot.label}: hillside home obstructs the street or sidewalk`);
+      }
+    }
+  }
   if (slot.road?.rowGaps) {
     check(rows.length === slot.road.rowGaps.length + 1, `${slot.label}: authored lot rows lost`);
     check(slot.road.rowGaps.every((gap, i) => rows[i + 1] - rows[i] >= gap - 1e-6), `${slot.label}: an open space between lot groups was lost`);
@@ -139,8 +223,9 @@ for (const f of frames) {
     }
     for (const du of [-0.5, 0, 0.5]) for (const dv of [-0.5, 0, 0.5]) {
       const [x, z] = frame.toWorld(lot.u + du * lotW * lot.tu - dv * lotD * lot.tv, lot.v + du * lotW * lot.tv + dv * lotD * lot.tu), y = terrain.height(x, z);
-      worstStep = Math.max(worstStep, Math.abs(y - frame.y));
-      check(Math.abs(y - frame.y) < 0.35, `${lot.id} is not level: ground ${y.toFixed(2)} m, pad ${frame.y} m at (${x.toFixed(0)}, ${z.toFixed(0)})`);
+      const padY=frame.y+road.elevation(lot.s);
+      worstStep = Math.max(worstStep, Math.abs(y - padY));
+      check(Math.abs(y - padY) < 0.35, `${lot.id} is not level: ground ${y.toFixed(2)} m, pad ${padY} m at (${x.toFixed(0)}, ${z.toFixed(0)})`);
       check(!wet(x, z), `${lot.id} is in water at (${x.toFixed(0)}, ${z.toFixed(0)})`);
       const gap = roadGap(x, z);
       nearestRoad = Math.min(nearestRoad, gap);
@@ -164,7 +249,7 @@ for (const f of frames) {
   for (let s = 0; s <= end; s += 2) for (const o of [-tpl.roadWidth / 2, 0, tpl.roadWidth / 2]) {
     const [x, z] = frame.toWorld(...road.map(s, o)), y = terrain.height(x, z);
     check(!wet(x, z), `${slot.label} internal road is in water at (${x.toFixed(0)}, ${z.toFixed(0)})`);
-    check(Math.abs(y - frame.y) < 0.35, `${slot.label} internal road is not level at (${x.toFixed(0)}, ${z.toFixed(0)}): ground ${y.toFixed(2)} m`);
+    check(Math.abs(y - frame.height(x,z)) < 0.35, `${slot.label} internal road leaves its authored grade at (${x.toFixed(0)}, ${z.toFixed(0)}): ground ${y.toFixed(2)} m`);
   }
   if (slot.clientId) check(!!slot.ringXZ || roads.some(r => { const e = r.points[r.points.length - 1]; return e[0] === slot.gateXZ[0] && e[1] === slot.gateXZ[1]; }), `${slot.label} (${slot.clientId}) has no road to its gate`);
 }
@@ -207,6 +292,22 @@ for (const {slot, frame} of frames) {
         check(inView, `${slot.label}: foreground terrain hides the lodge footing at (${x + dx}, ${z + dz})`);
       }
       check(Math.abs(mark.benchY - frame.y) <= 2, `${slot.label}: lodge is not on the lower valley shelf`);
+    }
+    if(mark.kind==='beach') {
+      // A dry centre can hide submerged furniture on a rotated beach. Sample
+      // the model's actual seating / hut locations through Three's Y rotation.
+      const turn=new T.Matrix4().makeRotationY(T.MathUtils.degToRad(mark.turn||0));
+      const dry=(u,v,what)=>{
+        const p=new T.Vector3(u,0,v).applyMatrix4(turn),x=mark.at[0]+p.x,z=mark.at[1]+p.z;
+        check(terrain.height(x,z)>SEA_LEVEL+.1,`${slot.label}: beach ${what} at (${x.toFixed(2)}, ${z.toFixed(2)}) is submerged`);
+      };
+      const half=(mark.width||34)/2;
+      for(let u=-half+3;u<=half-3;u+=5.5)for(const v of [-4.2,-.4]) {
+        if(Math.abs(u-2.5)<2.6&&v<-2)continue;
+        dry(u,v,'umbrella');
+        dry(u-.95,v+.2,'lounger');dry(u+.95,v+.2,'lounger');
+      }
+      for(const u of [-14.5,-11.2,-7.9,8.4,11.7,15])dry(u,-9,'changing hut');
     }
     for (const [x, z] of spots) {
       // A footpath to a landmark is 2 m wide and starts at the district's road or on its walking loop, 1.5 m behind the lots.
@@ -254,11 +355,22 @@ const {paths} = await createRoads(null, null, L, terrain);
 const ringPath = paths.find(p => p.id === 'road:campus-ring').curve;
 const arrival = paths.find(p => p.id === L.roadPlan.arrival.id);
 const curves = ringPath.curves || [];
-check(curves.length === 2 * L.roadPlan.ringCorners.length && curves.every((a, i) => {
+check(curves.length >= 2 * L.roadPlan.ringCorners.length && curves.every((a, i) => {
   const b = curves[(i + 1) % curves.length];
   return a.getPoint(1).distanceTo(b.getPoint(0)) < 1e-6 &&
     a.getTangent(1).dot(b.getTangent(0)) > 0.99999;
 }), 'ring road arcs must meet the straights with no gap or kink');
+check(curves.length===8&&curves.filter(c=>c.isLineCurve3).length===4,
+  'HQ boulevard must use four broad corners, not decorative short S-bends');
+for(const road of [paths.find(p=>p.id==='road:campus-ring'),arrival]) {
+  let radius=Infinity;
+  for(const curve of road.curve.curves)for(let t=.005;t<.995;t+=.005) {
+    const a=curve.getPoint(t-.0001),b=curve.getPoint(t),c=curve.getPoint(t+.0001);
+    const v=c.clone().sub(a).multiplyScalar(.5),acc=c.add(a).addScaledVector(b,-2),cross=v.clone().cross(acc).length();
+    if(cross>1e-15)radius=Math.min(radius,v.length()**3/cross);
+  }
+  check(radius>(road===arrival?4.5:10),`${road.id}: tight bends would fold the asphalt or sidewalks (radius ${radius.toFixed(2)} m)`);
+}
 const net = analyseRoadNetwork([
   {id: 'ring', curve: ringPath, halfW: RING_SURFACE_HALF_WIDTH, closed: true},
   {id: arrival.id, curve: arrival.curve, halfW: 2.02, roundReturns: true},
@@ -786,27 +898,54 @@ try {
 } finally {
   delete globalThis.document;
 }
+for(const [pid,lotId] of Object.entries(now.out)) {
+  const host=projectHosts.get('bld:project:proj_'+String(projectNumber(pid)).padStart(2,'0'));
+  const f=frames.find(f=>f.slot.id===`district:${lotId.split(':')[1]}`),lot=f&&slotLots(f.slot,tpl).find(l=>l.id===lotId);
+  check(host&&lot&&Math.abs(host.position.y-f.frame.y-f.frame.road.elevation(lot.s)-.18)<1e-6,`${pid}: building does not stand on its assigned terrace level`);
+}
+notes.push('hillside neighborhoods: six rising levels, continuous road grades, flat home foundations and unchanged project-to-lot bindings');
 {
-  const roundabout = plan.roundabouts.find(r => r.id === 'roundabout:island-arrival');
-  const [x, z] = roundabout.center;
-  const meshes = districtScene.getObjectByName('client-district-access').children.filter(o => o.isMesh);
+  const bridge = roads.find(r => r.id === 'road:district-bridge-east');
+  check(!(plan.roundabouts || []).some(r => Math.hypot(r.center[0]-122,r.center[1]-15)<25),
+    'VistaX bridge: no roundabout squeezed against its east abutment');
+  const alignment=accessRoadAlignment(bridge);
+  check(alignment.points.every(p=>Math.abs(p[1]-15)<1e-6),
+    'VistaX bridge and its two approaches must share one straight centreline');
+  check(alignment.segments.filter(s=>s.a[2]!=null&&s.b[2]!=null).every(s=>
+    Math.abs(s.b[2]-s.a[2])/Math.hypot(s.b[0]-s.a[0],s.b[1]-s.a[1])<.10),
+    'VistaX bridge: approach ramps must stay below a 10 percent grade');
+  const access=districtScene.getObjectByName('client-district-access');
+  access.updateMatrixWorld(true);
   const surfaceAt = (x, z, material) => {
     const ray = new T.Raycaster(new T.Vector3(x, 50, z), new T.Vector3(0, -1, 0));
-    return ray.intersectObjects(meshes, false).some(hit =>
-      hit.object.material.color.equals(terrain.materials[material].color) && hit.point.y > terrain.height(x, z));
+    return ray.intersectObject(access,true).some(hit => {
+      const m=Array.isArray(hit.object.material)?hit.object.material[hit.face.materialIndex]:hit.object.material;
+      return m.color?.equals(terrain.materials[material].color)&&hit.point.y>terrain.height(x,z);
+    });
   };
-  const sidewalkRadius = roundabout.radius + tpl.sidewalkWidth / 2;
-  for (const dz of [-0.15, 0, 0.15]) {
-    check(surfaceAt(x + roundabout.radius - 0.4, z + dz, 1),
-      'East bridge roundabout: asphalt must cover the east seam');
-    check(surfaceAt(x + sidewalkRadius, z + dz, 2),
-      'East bridge roundabout: the east curb must be continuous');
-  }
-  for (const [dx, dz] of [[-sidewalkRadius, 0], [0, -sidewalkRadius], [0, sidewalkRadius]]) {
-    check(!surfaceAt(x + dx, z + dz, 2),
-      'East bridge roundabout: the curb must leave each road exit open');
-  }
-  notes.push('East bridge roundabout: continuous asphalt and curb on the east edge, three exits left open');
+  for(const x of [123,125,127,129])for(const dz of [-2.8,0,2.8])
+    check(surfaceAt(x,15+dz,1),'VistaX landing: asphalt must be unbroken across the full lane width');
+  notes.push('VistaX bridge: straight alignment, gentle ramps and an uninterrupted landing without a roundabout');
+}
+{
+  const f=frames.find(f=>f.slot.id==='district:N1'),gate=f.slot.gateXZ;
+  const ascent=roads.find(r=>r.id==='road:district-studio-ascent');
+  check(Math.hypot(...gate)>150&&f.frame.y>=10&&accessRoadAlignment(ascent).curve.getLength()>110,
+    'Film Studio must sit away from HQ beyond a long uphill approach');
+  districtScene.updateMatrixWorld(true);
+  const [x,z]=f.frame.toWorld(-3,0),[tx,tz]=f.frame.toWorld(7,0);
+  const direction=new T.Vector3(tx-x,0,tz-z).normalize();
+  const atHeight=y=>new T.Raycaster(new T.Vector3(x,f.frame.y+y,z),direction,0,10).intersectObject(districtScene.getObjectByName('district:N1'),true);
+  check(atHeight(3).length===0&&atHeight(9).length>0,
+    'Film Studio portal must span the entry above unobstructed vehicle headroom');
+  // Live UI regression: two conflicting flat pads used to punch an 8.5 m
+  // fold into this unopened meadow over just three metres.
+  let step=0;
+  for(let x=-2;x<16;x+=.25)step=Math.max(step,Math.abs(terrain.height(x+.25,-156.78)-terrain.height(x,-156.78)));
+  check(step<.25,`Film Studio reserve: gentle shared shoulder, not a hard pad bisector (${step.toFixed(2)} m / 25 cm)`);
+  const reserve=frames.find(f=>f.slot.id==='district:E2').frame;
+  check(reserve.height(33,-64)===1.5&&reserve.height(33,-154)===10,
+    'Unopened reserve: keep its low campus gate and rise to the shared studio shelf');
 }
 
 for (const [number, index] of [[2, 1], [3, 1], [6, 1], [8, 1], [10, 1], [15, 2], [17, 3], [27, 2]]) {
@@ -957,6 +1096,18 @@ check(migratedHQ.nativeWalksState.some(w => w.id === 'walk:HQ-entrance-axis') &&
   migratedHQ.nativeWalksState.includes(legacyHQ.nativeWalksState[3]) &&
   migrate(migratedHQ) === migratedHQ,
   'HQ migration must update the untouched legacy defaults once and keep custom surfaces');
+// Current lawn design has no HQ Forecourt baseline. Upgrading a pre-axis
+// save must still connect the entrance and retain its custom surfaces.
+for(const courts of [[{id:'HQ Stone Apron',x:0,z:7.25,w:10.5,d:5.5,r:.18,kind:5}],[]]) {
+  const state=migrateHQForecourt(legacyHQ,paths,courts);
+  check(state.nativeWalksState.some(w=>w.id==='walk:HQ-entrance-axis')&&
+    !state.nativeCourtsState.some(c=>c.id==='HQ Forecourt')&&
+    state.nativeCourtsState.includes(legacyHQ.nativeCourtsState[1])&&
+    state.nativeWalksState.includes(legacyHQ.nativeWalksState[3])&&
+    courts.every(c=>state.nativeCourtsState.includes(c))&&
+    migrateHQForecourt(state,paths,courts)===state,
+    'HQ lawn migration must connect the old entrance without reviving retired courts or dropping custom surfaces');
+}
 for (const edit of [
   state => { state.nativeWalksState[1].hidden = true; },
   state => { state.nativeWalksState[2].points[0][1] += 1; },
@@ -988,7 +1139,7 @@ const startY = arrivalSurfaces.map(m => m.geometry.attributes.position.getY(0));
 const lawnY = stairLawns.map(m => m.geometry.attributes.position.getY(0));
 for (let i = 0; i < terrain.baseCount * 3; i += 3) {
   const [x, , z] = terrain.basePosArray.subarray(i, i + 3);
-  if (Math.abs(x) < 12 && z > 9 && z < 38) terrain.basePosArray[i + 1] += 0.5;
+  if (Math.abs(x) < 18 && z > 8 && z < 40) terrain.basePosArray[i + 1] += 0.5;
 }
 terrain.syncLiveBuffers(true, false);
 check(arrivalSurfaces.length > 0 && arrivalSurfaces.every((m, i) =>

@@ -23,12 +23,13 @@ export function migrateHQForecourt(state, initialWalks, initialCourts) {
     if (!matchesLegacyWalk(walks.find(w => w?.id === id), points)) return state;
   }
 
-  const newCourt = initialCourts.find(c => c.id === forecourtId);
+  const newCourt = initialCourts.find(c => c.id === forecourtId) ||
+    initialCourts.find(c => c.id === 'HQ Stone Apron');
   const newWalks = initialWalks.filter(w => w.id === axisId || legacyWalks.has(w.id));
-  if (!newCourt || newWalks.length !== legacyWalks.size + 1) return state;
+  if (newWalks.length !== legacyWalks.size + 1) return state;
   return {
     ...state,
     nativeWalksState: [...newWalks, ...walks.filter(w => !legacyWalks.has(w?.id))],
-    nativeCourtsState: courts.map(c => c === court ? newCourt : c)
+    nativeCourtsState: courts.flatMap(c => c === court ? (newCourt ? [newCourt] : []) : [c])
   };
 }
