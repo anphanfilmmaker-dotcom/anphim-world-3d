@@ -158,8 +158,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
    * the offset to its side, so a piece keeps its place and turns with the road on a bend. `strip` lays a band along
    * the road from s0 to s1; `raw` is the same batch in the district's plain (u, v).
    */
-  function along(road) {
-    const raw = batch(road.grade);
+  function along(road, followProfile = false) {
+    const raw = batch(followProfile ? null : road.grade);
     const box = (material, w, h, d, s, y, o, ry = 0) => {
       if (!road.clear(s, o)) return;
       const [u, v] = road.map(s, o);
@@ -174,8 +174,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const disc = (material, r, s, y, o, seg) => { const [u, v] = road.map(s, o); raw.disc(material, r, u, y, v, seg); };
     const strip = (material, s0, s1, o, width, y, h) => {
       if (s1 <= s0) return;
-      if (!road.curved) return raw.box(material, s1 - s0, h, width, (s0 + s1) / 2, y, o);
-      const n = Math.ceil(s1 - s0), pos = [], nor = [], top = y + h;
+      if (!road.curved && !followProfile) return raw.box(material, s1 - s0, h, width, (s0 + s1) / 2, y, o);
+      const n = Math.ceil((s1 - s0) / (followProfile ? 0.5 : 1)), pos = [], nor = [];
       const tri = (a, b, c) => {
         const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
         const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1;
@@ -184,7 +184,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       };
       const cut = i => {
         const at = s0 + (s1 - s0) * i / n, [lu, lv] = road.map(at, o - width / 2), [ru, rv] = road.map(at, o + width / 2);
-        return {lb: [lu, y, lv], lt: [lu, top, lv], rb: [ru, y, rv], rt: [ru, top, rv]};
+        const bottom = y + (followProfile ? road.elevation(at) : 0), top = bottom + h;
+        return {lb: [lu, bottom, lv], lt: [lu, top, lv], rb: [ru, bottom, rv], rt: [ru, top, rv]};
       };
       let a = cut(0);
       tri(a.lb, a.rb, a.lt); tri(a.rb, a.rt, a.lt);
@@ -529,6 +530,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     group.rotation.y = frame.rotY;
     group.userData.groundLift=frame.localHeight;
     const {depth, road} = frame, b = along(road), flatB = along(road);
+    const street = road.grade ? along(road, true) : b, paint = road.grade ? along(road, true) : flatB;
+    const marking = (s, length, width, o, thickness) => {
+      if (road.grade) paint.strip(M.line, s - length / 2, s + length / 2, o, width, 0.125, thickness);
+      else flatB.box(M.line, length, thickness, width, s, 0.125, o);
+    };
     const open = openLotCount(slot, tpl, used), roadEnd = spineEnd(slot, tpl, slot.road?.tierRise?slot.lots:open);
     const rw = tpl.roadWidth / 2, sw = tpl.sidewalkWidth, loop = tpl.walkLoopOffset, lots = slotLots(slot, tpl);
     const form = DISTRICT_FORM[slot.landscape], surface = form?.surface ? mat(form.surface) : M.asphalt;
@@ -618,7 +624,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     // Seamless open entry for ALL client districts (no entrance gate arches, pillars, or boxy gate plazas).
     const openEntry = true;
     if (!openEntry) flatB.flat(M.plaza, roundedRect(tpl.gatePlaza[0], -12, tpl.gatePlaza[1], 12, 1.2), 0.09);
-    b.strip(surface, -1.5, roadEnd, 0, tpl.roadWidth, 0, 0.12);
+    street.strip(surface, -1.5, roadEnd, 0, tpl.roadWidth, 0, 0.12);
     strip(-1.5, roadEnd, 0, tpl.roadWidth);
     if (!openEntry) for (const side of [-1, 1]) strip(tpl.gatePlaza[0], tpl.gatePlaza[1], side * (rw + sw / 2), sw);
     if (!road.joins) {
@@ -632,7 +638,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       }
     }
     if (!form?.unmarked) for (let u = openEntry ? 0.2 : 1.5; u < roadEnd - tpl.turnaroundRadius - 1; u += 3.2) {
-      if (!spokes.some(c => Math.abs(u + 0.8 - c) < 2.2)) flatB.box(M.line, 1.6, 0.01, 0.16, u + 0.8, 0.125, 0);
+      if (!spokes.some(c => Math.abs(u + 0.8 - c) < 2.2)) marking(u + 0.8, 1.6, 0.16, 0, 0.01);
     }
     for (const side of [-1, 1]) {
       const outside = sides.includes(side), width = walkWidth(side);
@@ -640,14 +646,14 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const cut = side < 0 && backlot ? [service - 2.2, service + 2.2] : !outside && parkAccess != null ? [parkAccess - 1.2, parkAccess + 1.2] : null;
       const bands = start => cut ? [[start, cut[0]], [cut[1], end]] : [[start, end]];
       if (outside) for (const [from, to] of bands(openEntry ? -1.5 : tpl.gatePlaza[1])) {
-        b.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, 0.2);
+        street.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, 0.2);
         strip(from, to, side * (rw + width / 2), width);
       }
       const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : openEntry ? -1.5 : 0;
-      for (const [from, to] of bands(curbStart)) b.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, 0.22);
+      for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, 0.22);
     }
-    for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) flatB.box(M.line, 2.2, 0.012, 0.55, u, 0.125, i * 1.1);
-    if (!openEntry) for (let i = -2; i <= 2; i++) flatB.box(M.line, 2.2, 0.012, 0.55, -1.6, 0.125, i * 1.1);
+    for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) marking(u, 2.2, 0.55, i * 1.1, 0.012);
+    if (!openEntry) for (let i = -2; i <= 2; i++) marking(-1.6, 2.2, 0.55, i * 1.1, 0.012);
 
     for (const lot of lots.slice(0, open)) {
       if (!isPaved(lot)) continue;
@@ -893,6 +899,10 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
 
       flatB.build(group, {shadow: false});
       b.build(group);
+      if (street !== b) {
+        street.build(group);
+        paint.build(group, {shadow: false});
+      }
       if (lampHeads.length) {
         const heads = new T.InstancedMesh(LAMP_HEAD, M.lampHead, lampHeads.length), m = new T.Matrix4();
         lampHeads.forEach(([u, v, turn], i) => heads.setMatrixAt(i, m.makeRotationY(turn).setPosition(u, 4.26+frame.localHeight(u,v), v)));
