@@ -2,7 +2,9 @@ import * as T from 'three';
 
 export const ARRIVAL_RETURN_REACH = 1.25;
 export const RING_SURFACE_HALF_WIDTH = 4.2;
-export const RING_ASPHALT_COLOR = 0x4f6078;
+export function roadAsphaltColor(terrain) {
+  return terrain.materials?.[1]?.color?.getHex?.() ?? 0x59646a;
+}
 export const RING_ASPHALT_LIFT = 0.055;
 
 /** Broad campus boulevard. Four generous corners and straight tangent runs,

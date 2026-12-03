@@ -2,7 +2,7 @@ import * as T from 'three';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { getStudioModelById } from './asset-pack-extractor.js?rev=147';
 import { analyseRoadNetwork, sideOpenings, isInside, buildMarkingBoxes, createMarkingMesh } from './road-markings.js?rev=11';
-import { junctionReturns, RING_ASPHALT_COLOR, RING_ASPHALT_LIFT, RING_SURFACE_HALF_WIDTH } from './road-surfaces.js?rev=2';
+import { junctionReturns, roadAsphaltColor, RING_ASPHALT_LIFT, RING_SURFACE_HALF_WIDTH } from './road-surfaces.js?rev=2';
 import { APPROACH_CURB_WIDTH } from './district-approach.js';
 import { applyStoneGrain } from './paving-pattern.js?rev=11';
 
@@ -25,7 +25,7 @@ export async function createModularRoadSystem(scene, terrain, roads) {
 
   // --- VẬT LIỆU CHUẨN ĐÔ THỊ ---
   const asphaltMat   = applyStoneGrain(
-    new T.MeshStandardMaterial({ color: terrain.materials?.[1]?.color?.getHex?.() ?? 0x59646a, roughness: 0.86 }),
+    new T.MeshStandardMaterial({ color: roadAsphaltColor(terrain), roughness: 0.86 }),
     0.75
   ); // Mặt đường nhựa đồng nhất với đường chữ U & đường nối các quận
   const whiteLineMat  = new T.MeshBasicMaterial({ color: 0xf8fafc, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });                    // Vạch sơn trắng mép đường & zebra
@@ -47,6 +47,7 @@ export async function createModularRoadSystem(scene, terrain, roads) {
   // =========================================================================
   const halfW = RING_SURFACE_HALF_WIDTH;
   const curbW = 0.26, curbH = 0.07, walkW = 1.35;
+  const shoulderOverlap = 0.25, overlapDrop = 0.01;
   const ROAD_COLS = Array.from({length: 25}, (_, i) => i / 12 - 1);
   let dynamicGroup = null, lastSignature = null;
 
@@ -208,14 +209,17 @@ export async function createModularRoadSystem(scene, terrain, roads) {
           const branchWalk = arrival && !median ? 1.19 : approachSidewalk != null ? approachSidewalk - branchCurb : 0;
           const curWidth = T.MathUtils.lerp(curbW, branchCurb, mix);
           const walkWidth = T.MathUtils.lerp(median ? 0.28 : walkW, branchWalk, mix);
-          const curLift = T.MathUtils.lerp(RING_ASPHALT_LIFT + curbH, 0.115, mix);
-          const edge = p.clone().addScaledVector(normal, curWidth);
+          const end = approachSidewalk == null ? 0 : i === 0 ? -1 : i === steps ? 1 : 0;
+          const shoulder = p.clone().addScaledVector(d, end * shoulderOverlap);
+          const drop = end ? overlapDrop : 0;
+          const curLift = T.MathUtils.lerp(RING_ASPHALT_LIFT + curbH, 0.115, mix) - drop;
+          const edge = shoulder.clone().addScaledVector(normal, curWidth);
           for (let j = 1; j <= columns; j++) point(apron, anchor.clone().lerp(p, j / columns), 0.09);
-          point(curb, p, curLift);
+          point(curb, shoulder, curLift);
           point(curb, edge, curLift);
           for (let j = 0; j <= columns; j++) {
             const f = j / columns;
-            point(walk, edge.clone().addScaledVector(normal, walkWidth * f), T.MathUtils.lerp(curLift, 0.1, f));
+            point(walk, edge.clone().addScaledVector(normal, walkWidth * f), T.MathUtils.lerp(curLift, 0.1 - drop, f));
           }
           if (!i) continue;
           const a = startA + 1 + (i - 1) * columns;

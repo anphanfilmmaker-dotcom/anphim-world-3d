@@ -25,7 +25,7 @@ const {migrateHQForecourt} = await import('./hq-forecourt-state.js');
 const {createPedestrianRouter} = await import('./pedestrian-router.js');
 const {createPlayerGroundHeight} = await import('./player-controller.js');
 const {analyseRoadNetwork} = await import('./road-markings.js');
-const {districtRoadCurve, junctionReturns, RING_ASPHALT_COLOR, RING_ASPHALT_LIFT, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
+const {districtRoadCurve, junctionReturns, roadAsphaltColor, RING_ASPHALT_LIFT, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 const {approachGeometry} = await import('./district-approach.js');
 const {accessRoadAlignment, isAccessRoadBridgeNode, isAccessRoadBridgeSegment, shiftAccessRoadBridgeIndices, straightenRoadApproaches} = await import('./access-roads.js');
 const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
@@ -1123,7 +1123,7 @@ for(const [pid,lotId] of Object.entries(now.out)) {
       .map(id => roads.find(r => r.id === 'road:district-' + id).points[0])
   ];
   const meshes = districtScene.getObjectsByProperty('name', 'district-approach-surface');
-  const ringTint = new T.Color(RING_ASPHALT_COLOR);
+  const ringTint = new T.Color(roadAsphaltColor(terrain));
   for (const [x, z] of spurs) {
     const mesh = meshes.find(m => {
       const [px, pz] = m.userData.approachAt(0, 0);
@@ -1131,13 +1131,11 @@ for(const [pid,lotId] of Object.entries(now.out)) {
     });
     check(mesh, `ring spur at (${x}, ${z}) must have an approach surface`);
     if (!mesh) continue;
-    const {position, color} = mesh.geometry.attributes;
+    const {position} = mesh.geometry.attributes;
     const asphalt = mesh.geometry.groups.find(g => g.materialIndex === 0);
     const i = mesh.geometry.index.getX(asphalt.start);
     const [px, py, pz] = [position.getX(i), position.getY(i), position.getZ(i)];
-    const material = mesh.material[0];
-    const tint = material.color.clone().multiply(new T.Color().setRGB(color.getX(i), color.getY(i), color.getZ(i)));
-    check(material.vertexColors && Math.hypot(tint.r - ringTint.r, tint.g - ringTint.g, tint.b - ringTint.b) < 1e-5,
+    check(mesh.material[0].color.equals(ringTint),
       `ring spur at (${x}, ${z}) must match the ring asphalt inside the join`);
     check(py > terrain.height(px, pz) && py < terrain.height(px, pz) + RING_ASPHALT_LIFT,
       `ring spur at (${x}, ${z}) must stay above ground and tuck beneath the ring at its cap`);
