@@ -755,7 +755,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
     if (parkAccess != null) spokes.push(parkAccess);
 
-    street.strip(surface, -1.5, roadEnd, 0, tpl.roadWidth, 0, 0.12, road.streetGrade);
+    const asphaltTop = 0.12;
+    street.strip(surface, -1.5, roadEnd, 0, tpl.roadWidth, 0, asphaltTop, road.streetGrade);
     const streetSpine = {id: `road:${slot.id}:spine`, points: strip(-1.5, roadEnd, 0, tpl.roadWidth), halfW: rw};
     if (!road.joins) {
       if (form?.end === 'court' && !slot.road?.tierRise) {
@@ -782,7 +783,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : -1.5;
       for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, 0.22, road.streetGrade);
     }
-    for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) roadPaint.box(M.line, 2.2, 0.012, 0.55, u, 0.125, i * 1.1);
+    for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) {
+      roadPaint.strip(M.line, u - 1.1, u + 1.1, i * 1.1, 0.55, asphaltTop + 0.035, 0.012);
+    }
 
     for (const lot of lots.slice(0, open)) {
       if (!isPaved(lot)) continue;

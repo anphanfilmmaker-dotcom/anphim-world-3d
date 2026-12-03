@@ -1094,6 +1094,32 @@ try {
     'Studio placement: include streets for built districts only');
   notes.push('Studio building placement: rendered district streets participate in road clearance');
 }
+{
+  const {slot, frame} = frames.find(f => f.slot.id === 'district:W3');
+  const {road} = frame, half = tpl.roadWidth / 2;
+  const district = districtScene.getObjectByName(slot.id);
+  const rows = [...new Set(slotLots(slot, tpl).map(l => l.s))], crossing = (rows[0] + rows[1]) / 2;
+  district.updateMatrixWorld(true);
+  const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+  const hitsAt = (s, o) => {
+    const [x, z] = frame.toWorld(...road.map(s, o));
+    ray.ray.origin.set(x, frame.y + 10, z);
+    return ray.intersectObjects(district.children, true)
+      .filter(h => h.object.material.visible && h.point.y > terrain.height(x, z));
+  };
+  const colorOf = hit => hit?.object.material.color?.getHex();
+  for (let bar = -2; bar <= 2; bar++) for (const d of [-1, -0.5, 0, 0.5, 1]) for (const lateral of [-0.24, 0, 0.24]) {
+    const hits = hitsAt(crossing + d, bar * 1.1 + lateral);
+    check(colorOf(hits[0]) === 0xf8fafc && hits.some(h => h.object.material.color?.equals(terrain.materials[1].color)),
+      `K87K crossing: zebra bar ${bar} must stay above the roadway at ${d}, ${lateral}`);
+  }
+  for (let d = -6; d <= 2; d += 0.25) {
+    check(colorOf(hitsAt(crossing + d, -(half + 0.09))[0]) === 0xb9bec4, `K87K crossing: curb is broken at ${d}`);
+    check(colorOf(hitsAt(crossing + d, -(half + tpl.sidewalkWidth - 0.1))[0]) === 0xb6c6cc,
+      `K87K crossing: snow covers the sidewalk edge at ${d}`);
+  }
+  notes.push('K87K crossing: all five zebra bars clear the asphalt, with a continuous curb and sidewalk edge');
+}
 for(const [pid,lotId] of Object.entries(now.out)) {
   const host=projectHosts.get('bld:project:proj_'+String(projectNumber(pid)).padStart(2,'0'));
   const f=frames.find(f=>f.slot.id===`district:${lotId.split(':')[1]}`),lot=f&&slotLots(f.slot,tpl).find(l=>l.id===lotId);
