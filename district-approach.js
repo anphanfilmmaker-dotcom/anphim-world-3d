@@ -1,9 +1,10 @@
 import * as T from 'three';
 
 export const APPROACH_LIFT = 0.075;
-const KERB = 0.18, VERGE = 1.05;
+export const APPROACH_CURB_WIDTH = 0.18;
+const KERB = APPROACH_CURB_WIDTH, VERGE = 1.05;
 
-export function approachGeometry(curve, {width, sidewalk, surface, shoulder = () => true, verge = shoulder}) {
+export function approachGeometry(curve, {width, sidewalk, surface, shoulder = () => true, verge = shoulder, asphaltAt}) {
   const length = curve.getLength(), half = width / 2;
   const geometry = new T.BufferGeometry();
   if (!length || width <= 0 || sidewalk <= KERB) return {geometry, syncHeight() {}};
@@ -26,12 +27,16 @@ export function approachGeometry(curve, {width, sidewalk, surface, shoulder = ()
   ];
   const cols = profile.length, count = (steps + 1) * cols, edges = edge.length;
   const pos = new Float32Array(count * 3), rgba = new Float32Array(count * 4), index = [[], [], [], []];
+  const lifts = new Float32Array(count);
   const tint = new T.Color(0x93896c);
   for (let i = 0; i <= steps; i++) for (let j = 0; j < cols; j++) {
-    const [o, , alpha] = profile[j], [x, z] = at(i * length / steps, o), k = i * cols + j;
+    const [o, lift, alpha] = profile[j], [x, z] = at(i * length / steps, o), k = i * cols + j;
     pos[k * 3] = x;
     pos[k * 3 + 2] = z;
-    rgba.set([tint.r, tint.g, tint.b, alpha], k * 4);
+    const asphalt = j >= edges && j < cols - edges ? asphaltAt?.(x, z) : null;
+    const color = asphalt?.color ?? tint;
+    lifts[k] = asphalt?.lift ?? lift;
+    rgba.set([color.r, color.g, color.b, asphalt ? 1 : alpha], k * 4);
   }
   for (let i = 0; i < steps; i++) {
     const d = (i + 0.5) * length / steps;
@@ -58,7 +63,7 @@ export function approachGeometry(curve, {width, sidewalk, surface, shoulder = ()
   function syncHeight() {
     for (let i = 0; i < count; i++) {
       const y = surface(pos[i * 3], pos[i * 3 + 2]);
-      pos[i * 3 + 1] = y + profile[i % cols][1];
+      pos[i * 3 + 1] = y + lifts[i];
     }
     geometry.attributes.position.needsUpdate = true;
     geometry.computeVertexNormals();

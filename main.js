@@ -1219,7 +1219,8 @@ async function main() {
       ...(plan.accessRoads || []).map(r => ({points: accessRoadAlignment(r).points, halfW: r.width / 2}))
     ];
     const districtDef = (id, pts, halfW) => ({
-      id, districtGate: true, markings: false, roundReturns: true, halfW, signature: JSON.stringify(pts), curve: districtRoadCurve(pts),
+      id, districtGate: true, markings: false, roundReturns: true, approachSidewalk: plan.template.sidewalkWidth,
+      halfW, signature: JSON.stringify(pts), curve: districtRoadCurve(pts),
       yAt: (x, z) => Math.max(terrain.height(x, z), terrain.world?.deck?.(x, z) ?? -Infinity) + 0.15
     });
     roads.extraRoadDefs = (roads.extraRoadDefs || []).filter(d => !d.districtGate).concat(

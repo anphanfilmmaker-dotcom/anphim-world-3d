@@ -205,7 +205,7 @@ export function isInside(intervals, road, s) {
 }
 
 /** Sinh danh sách hộp vạch sơn {x, y, z, rotY, w, d} cho toàn mạng lưới. */
-export function buildMarkingBoxes(net) {
+export function buildMarkingBoxes(net, edgeOpenings = () => []) {
   const boxes = [];
   // Mỗi vạch nghiêng theo độ dốc dọc chiều dài của nó để không bị chìm một đầu trên mặt đường dốc
   const push = (r, x, z, tx, tz, w, d) => {
@@ -229,11 +229,12 @@ export function buildMarkingBoxes(net) {
       }
     }
     if (r.edges !== false) for (const side of [1, -1]) {
-      const blocked = sideOpenings(net, r, side);
+      const offset = r.halfW - EDGE_INSET;
+      const blocked = [...sideOpenings(net, r, side), ...edgeOpenings(r, side, offset)];
       for (const arm of arms) if (arm.zebra) blocked.push(span(arm, arm.zebra[0] - 0.15, arm.zebra[1] + 0.15));
       for (const [a, b] of freeIntervals(r, blocked)) {
         const n = Math.max(1, Math.ceil((b - a) / 1.0)), step = (b - a) / n;
-        for (let i = 0; i < n; i++) chord(r, a + i * step, a + (i + 1) * step + 0.01, side * (r.halfW - EDGE_INSET), 0.1);
+        for (let i = 0; i < n; i++) chord(r, a + i * step, a + (i + 1) * step + 0.01, side * offset, 0.1);
       }
     }
     for (const arm of arms) {
