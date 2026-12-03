@@ -103,7 +103,8 @@ export function slotFrame(slot, template) {
   const coarse = road.pts.filter((_, i) => i % 3 === 0 || i === road.pts.length - 1), [g0, g1] = coarse, [e1, e0] = coarse.slice(-2);
   const localGap = (u, v) => {
     const out = Math.hypot(Math.max(u0 - u, 0, u - u1), Math.max(v0 - v, 0, v - v1));
-    if (!road.curved || out > 40) return out;
+    // Keep early-out well beyond world-landscape's 62 m hillside blend zone so no rectangular jump seam forms behind curved districts.
+    if (!road.curved || out > 96) return out;
     let best = Infinity;
     for (let i = 0; i < coarse.length - 1; i++) {
       const [au, av] = coarse[i], du = coarse[i + 1][0] - au, dv = coarse[i + 1][1] - av, t = Math.min(1, Math.max(0, ((u - au) * du + (v - av) * dv) / (du * du + dv * dv)));
@@ -154,9 +155,10 @@ export function slotFrame(slot, template) {
       const d=(u-a[0]-du*t)**2+(v-a[1]-dv*t)**2;
       const at=(i+(j-i)*t)*road.step;
       if(d<1e-10)return at;
-      // Nearest-chord ownership jumps at hairpin bisectors. Its singular
-      // inverse-distance blend is exact on the road and continuous off it.
-      const w=1/(d*d);
+      // Nearest-chord ownership jumps at hairpin bisectors. Inverse-distance^6
+      // stays exact on the road, continuous at bisectors, and stops distant lower
+      // loops from pulling the summit hillside down into a bowl.
+      const w=1/(d*d*d);
       total+=w;along+=w*at;
     }
     return along/total;
@@ -186,26 +188,37 @@ export function slotFrame(slot, template) {
     }
     return homes;
   };
+  const roadKeep=template.roadWidth/2+template.sidewalkWidth+.35;
   frame.localHeight=(u,v)=>{
     if(!lift&&!profile)return 0;
     const h=road.elevation(station(u,v));
-    let best=Infinity,target=h,weight=0;
     lots ||= slotLots(slot,template);
+    let padY=0,padW=0,maxW=0;
     for(const l of lots) {
       const du=u-l.u,dv=v-l.v;
       const a=Math.abs(du*l.tu+dv*l.tv)-template.lotSize[0]/2,b=Math.abs(-du*l.tv+dv*l.tu)-template.lotSize[1]/2;
-      const actual=Math.hypot(Math.max(0,a),Math.max(0,b)),d=Math.hypot(Math.max(0,a-.9),Math.max(0,b-.6));
-      if(d>=.8||actual>=best)continue;
-      const t=d/.8,w=1-t*t*(3-2*t);
-      best=actual;target=road.elevation(l.s);weight=w;
+      const d=Math.hypot(Math.max(0,a-.95),Math.max(0,b-.7));
+      if(d===0)return road.elevation(l.s);
+      if(d>=4.4)continue;
+      const t=d/4.4,w=1-t*t*(3-2*t),ww=w*w+1e-4;
+      padY+=road.elevation(l.s)*ww;padW+=ww;
+      if(w>maxW)maxW=w;
     }
     for(const home of frame.homes()) {
-      const du=u-home.u,dv=v-home.v,a=Math.abs(du*home.tu+dv*home.tv)-home.w/2,b=Math.abs(-du*home.tv+dv*home.tu)-home.d/2;
-      const actual=Math.hypot(Math.max(0,a),Math.max(0,b)),d=Math.max(0,actual-.4);
-      if(d>=.8||actual>=best)continue;
-      const t=d/.8;best=actual;target=road.elevation(home.s);weight=1-t*t*(3-2*t);
+      const du=u-home.u,dv=v-home.v;
+      const a=Math.abs(du*home.tu+dv*home.tv)-home.w/2,b=Math.abs(-du*home.tv+dv*home.tu)-home.d/2;
+      const d=Math.hypot(Math.max(0,a-.55),Math.max(0,b-.55));
+      if(d===0)return road.elevation(home.s);
+      if(d>=3.8)continue;
+      const t=d/3.8,w=1-t*t*(3-2*t),ww=w*w+1e-4;
+      padY+=road.elevation(home.s)*ww;padW+=ww;
+      if(w>maxW)maxW=w;
     }
-    return h+(target-h)*weight;
+    if(!padW)return h;
+    const g=road.gapTo(u,v)-roadKeep;
+    if(g<=0)return h;
+    const s=Math.min(1,g/2.4),blend=maxW*s*s*(3-2*s);
+    return h+(padY/padW-h)*blend;
   };
   road.grade=lift||profile?frame.localHeight:null;
   frame.height=(x,z)=>frame.y+frame.localHeight(...toLocal(x,z));

@@ -33,11 +33,18 @@ function fbm(x, z, octaves = 3) {
   for (let o = 0; o < octaves; o++, x = x * 2.03 + 17.1, z = z * 2.03 - 9.7, amp *= 0.5) { sum += amp * noise(x, z); total += amp; }
   return sum / total;
 }
+function domainWarpFbm(x, z, strength = 0.45, octaves = 4) {
+  const qx = fbm(x, z, 2) - 0.5;
+  const qz = fbm(x + 5.2, z + 1.3, 2) - 0.5;
+  return fbm(x + strength * qx, z + strength * qz, octaves);
+}
 function ridged(x, z, octaves = 4, rounding = 0) {
-  let sum = 0, amp = 0.5, total = 0;
+  let sum = 0, amp = 0.5, total = 0, prev = 1;
   for (let o = 0; o < octaves; o++, x = x * 2.07 + 31.3, z = z * 2.07 + 5.9, amp *= 0.5) {
     const d = 2 * noise(x, z) - 1, r = rounding ? Math.max(0, 1 - Math.hypot(d, rounding)) : 1 - Math.abs(d);
-    sum += amp * r * r;
+    const n = r * r * (0.42 + 0.58 * prev);
+    sum += amp * n;
+    prev = r;
     total += amp;
   }
   return sum / total;
@@ -103,23 +110,27 @@ const SUN = [-0.476, 0.774, 0.417];
  */
 const LAND = {
   plain: {rise: () => 0},
-  meadow: {rise: (x, z) => 1 + 4 * fbm(x / 70, z / 70), trees: ['conifer', 0.3, [0x2f7045, 0x3d8350, 0x347a4a]], blossom: 0.14},
+  meadow: {rise: (x, z) => 1 + 4 * fbm(x / 70, z / 70), trees: ['conifer', 0.3, [0x2f7045, 0x3d8350, 0x347a4a]]},
   grassland: {pad: 0x9ccb6b, wild: 0x8fcc5f, rise: (x, z) => 1 + 6 * fbm(x / 85, z / 85), trees: ['round', 0.13, [0x5aa64a, 0x77b955]], blossom: 0.2},
   'flower-hills': {pad: 0xc9dd9c, wild: 0xb4d28a, rise: (x, z) => 1.5 + 11 * Math.pow(fbm(x / 34, z / 34, 2), 1.4), trees: ['round', 0.14, [0xf3a6c4, 0xf7c1d6, 0xe98bb2]]},
   'snow-mountain': {pad: 0xeef4f9, wild: 0xeef4f9, rise: (x, z, distant) => {
-    const near = ridged(x / 62, z / 62);
-    const ridge = distant ? T.MathUtils.lerp(near, ridged(x / 62, z / 62, 4, 0.24), distant) : near;
-    return 2 + (8+50*distant) * Math.pow(ridge, 1.25);
+    const near = ridged(x / 72, z / 72, 3, 0.26);
+    const ridge = distant ? T.MathUtils.lerp(near, ridged(x / 72, z / 72, 4, 0.30), distant) : near;
+    return 2 + (7 + 46 * distant) * Math.pow(ridge, 1.15);
   }, trees: ['conifer', 0.3, [0x2f5d4a, 0x3b6b58, 0xdfeaf0]]},
-  'film-set': {pad: 0x92bd69, wild: 0x78ae52, rise: (x, z) => 1 + 4 * fbm(x / 52, z / 52), trees: ['conifer', 0.48, [0x2f7045, 0x3d8350]], blossom: 0.1},
-  'pine-forest': {pad: 0x6a9f58, wild: 0x528a4c, rise: (x, z) => 4 + 15 * fbm(x / 55, z / 55), trees: ['conifer', 0.85, [0x2e6140, 0x3a7049, 0x285538]], blossom: 0.04},
+  'film-set': {pad: 0x92bd69, wild: 0x78ae52, rise: (x, z) => 1 + 4.4 * domainWarpFbm(x / 54, z / 54, 0.55, 4), trees: ['conifer', 0.48, [0x2f7045, 0x3d8350]]},
+  'pine-forest': {pad: 0x6a9f58, wild: 0x528a4c, rise: (x, z) => 4 + 15.5 * domainWarpFbm(x / 58, z / 58, 0.5, 4), trees: ['conifer', 0.85, [0x2e6140, 0x3a7049, 0x285538]]},
   'red-canyon': {pad: 0xe9b67c, wild: 0xd98050, rise: (x, z, distant) => {
-    const t = (5 + 30 * fbm(x / 68, z / 68)) / 7, f = Math.floor(t);
-    return T.MathUtils.lerp(2+3*fbm(x/68,z/68),7*Math.max(0,t-.65),distant);
+    const t = (5 + 30 * domainWarpFbm(x / 68, z / 68, 0.35, 3)) / 7;
+    return T.MathUtils.lerp(2 + 3 * fbm(x / 68, z / 68), 7 * Math.max(0, t - 0.65), distant);
   }, trees: ['round', 0.03, [0x8a9a4c]]},
-  'tropical-beach': {pad: 0xf0deb0, wild: 0x8ccb62, rise: (x, z) => 0.4 + 1.2 * fbm(x / 30, z / 30), trees: ['round', 0.16, [0x3fa05a, 0x4fb267]], blossom: 0.18},
-  // Rolling ground near the districts, growing into mountains towards the horizon.
-  highland: {wild: 0x5aa052, rise: (x, z) => 4 + (22 * fbm(x / 120, z / 120) + 20 * ridged(x / 190, z / 190, 3)) * smooth((Math.hypot(x, z) - 170) / 260), trees: ['conifer', 0.55, [0x2f6b45, 0x3d7c4f]], blossom: 0.05},
+  'tropical-beach': {pad: 0xf0deb0, wild: 0x8ccb62, rise: (x, z) => 0.4 + 1.2 * fbm(x / 30, z / 30), trees: ['round', 0.16, [0x3fa05a, 0x4fb267]]},
+  // Rolling domain-warped foothills growing into eroded ridged mountains towards the horizon.
+  highland: {wild: 0x5aa052, rise: (x, z) => {
+    const base = domainWarpFbm(x / 120, z / 120, 0.55, 4);
+    const peaks = ridged(x / 185, z / 185, 4);
+    return 4 + (20 * base + 24 * peaks * (0.45 + 0.55 * base)) * smooth((Math.hypot(x, z) - 170) / 260);
+  }, trees: ['conifer', 0.55, [0x2f6b45, 0x3d7c4f]]},
   sea: {rise: () => -7}
 };
 // Beyond the campus ground: [landscape, x0, z0, x1, z1].
@@ -256,15 +267,19 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         // planted shelf: not the same broad, inflated slope around every plot.
         const rim = d - 2 - e*.4;
         const tier=slots[i].tier,limit=tier?58:16;
-        near[i] = d < limit ? (tier?smooth((d-36-e*.4)/22):smooth(rim/10)) : 1;
+        // Blend hillside districts smoothly into the natural surrounding hills without carving a rectangular cliff wall or harsh stair moat.
+        near[i] = d < limit ? (tier?smooth((d-5-e*.75)/48):smooth(rim/10)) : 1;
         if (d >= limit) continue;
         // The nearer a district, the more its level counts: on its own ground it is the only one, whatever lies next door.
         const w = (1 - near[i]) / (d * d + 1e-4);
         wild *= near[i];
-        const drops=slots[i].land==='film-set'
-          ? 4*tier*smooth(d/58)
-          : tier*(smooth((d-5)/4)+smooth((d-17)/4)+smooth((d-29)/5)+smooth((d-41)/5));
-        level += w * Math.max(tier?slots[i].y:-Infinity,slots[i].height(x,z)-drops);
+        const baseTarget = slots[i].height(x, z);
+        const drops = tier ? 2.2 * tier * smooth((d - 4) / 52) : 0;
+        // Never dip below the natural surrounding hill y (prevents a bowl/trench between the summit road and the HOLLYWOOD ridge behind it).
+        const targetH = y >= baseTarget
+          ? baseTarget
+          : Math.max(tier ? slots[i].y : -Infinity, Math.max(y, baseTarget - drops));
+        level += w * targetH;
         share += w;
       }
       if (share > 0) y = wild * y + (1 - wild) * level / share;
@@ -358,7 +373,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
       const lit = nx * SUN[0] + ny * SUN[1] + nz * SUN[2];
       const drift = fbm(x / 42, z / 42, 2) - 0.5;
       const frost = smooth((0.65 - lit) / 0.65) * 0.38;
-      const snowAt = into => into.copy(snow).lerp(ice, frost).lerp(rock, smooth((slope-.6+drift*.24)/.8)*.88);
+      const snowAt = into => into.copy(snow).lerp(ice, frost).lerp(rock, smooth((slope - 0.88 + drift * 0.22) / 0.85) * 0.72);
       blend(x, z);
       c.setRGB(0, 0, 0);
       let cover = 0;
@@ -384,17 +399,42 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
           if (slope > 0.95) t.lerp(cliff, smooth((slope - 0.95) / 0.4));
           if (y > 104) t.lerp(snow, smooth((y - 104) / 14));
         }
-        // Exposed mineral strata on steep banks; level lawns stay green. This
-        // is terrain colour, not floating cliff meshes across routes or lots.
-        if (name !== 'snow-mountain' && name !== 'red-canyon' && name !== 'sea') {
+        // Exposed mineral strata on steep banks; level lawns & Hollywood Hills stay green.
+        const inFilmHills = x > -138 && x < 75 && z < -145 && z > -430;
+        if (name !== 'snow-mountain' && name !== 'red-canyon' && name !== 'sea' && name !== 'film-set' && !inFilmHills) {
           const strata = 0.5 + 0.5*Math.sin(y*1.15 + drift*2.8);
           t.lerp(s1.copy(cliff).lerp(sandstone,0.22+0.22*strata), smooth((slope-0.45)/0.8)*0.78);
+        } else if (name === 'film-set' || inFilmHills) {
+          // Natural sunlit ridge warmth + cool lush valley depth on Hollywood Hills.
+          const ridgeSun = smooth((lit - 0.22) / 0.65);
+          const hollowShade = (1 - smooth((y - 8) / 26)) * (1 - ridgeSun) * 0.14;
+          t.multiplyScalar(0.91 + 0.15 * ridgeSun - hollowShade);
+          t.lerp(s1.setHex(0x88b856), ridgeSun * smooth((y - 14) / 24) * 0.18);
+          t.lerp(s1.setHex(0x528240), smooth((slope - 0.82) / 0.9) * 0.34);
+        }
+        // Independent moisture biome field (CK42BB procedural-landscapes): lush emerald in moist hollows, warm golden-olive on sun-exposed crests.
+        if (name === 'meadow' || name === 'highland' || name === 'pine-forest' || name === 'grassland' || name === 'film-set' || name === 'flower-hills') {
+          const moisture = fbm(x / 88 + 19.3, z / 88 - 27.1, 3);
+          const hillSun = smooth((lit - 0.25) / 0.65);
+          t.multiplyScalar(0.92 + 0.12 * hillSun);
+          t.lerp(s1.setHex(0x4b8944), smooth((moisture - 0.56) / 0.28) * 0.22);
+          t.lerp(s1.setHex(0xa2c45e), smooth((0.44 - moisture) / 0.28) * hillSun * 0.18);
         }
         if (set.pad && inside) t.lerp(set.pad, inside);
         c.r += w * t.r; c.g += w * t.g; c.b += w * t.b;
         cover += w;
       }
       if (cover > 0) c.multiplyScalar(1 / cover);
+      // Keep named tropical-beach districts (e.g. Clevergroup) fully carpeted in warm beach sand across all lots, unaffected by ±70 m biome warp.
+      for (const s of slots) {
+        if (s.land !== 'tropical-beach' || !s.named) continue;
+        const beach = 1 - smooth((s.core(x, z) - 5) / 14);
+        if (beach > 0) {
+          if (!cover) c.copy(b);
+          c.lerp(colour['tropical-beach'].pad, beach);
+          cover = Math.max(cover, beach);
+        }
+      }
       // Give authored geology clear material boundaries: orange sandstone
       // benches, blue-grey alpine faces and earthy cuts below green headlands.
       const geology = sculpted.biome(x,z), face = smooth((slope-.4)/.7);
@@ -405,7 +445,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
       } else if (geology === 'snow-mountain') {
         c.copy(snowAt(t));
         cover = 1;
-      } else if (geology && face > 0) {
+      } else if (geology && geology !== 'film-set' && face > 0) {
         // Coastal geology may have no paintable biome beneath it. Blend its
         // exposed strata from the base lawn, never the black accumulator.
         if (!cover) c.copy(b);
@@ -420,14 +460,16 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         c.lerp(snowAt(t), white);
         cover = Math.max(cover, white);
       }
-      // A narrow damp edge gives way to sand, with the pale bed showing through the shallows.
-      const still = waters.reduce((m, w) => Math.max(m, 1 - smooth((basin(x, z, w) - 1.3) / 0.35)), 0);
+      // Every coastal & lagoon shoreline with waves gets a warm golden sandy beach rim transitioning into wet sand & shallows.
+      const still = waters.reduce((m, w) => Math.max(m, 1 - smooth((basin(x, z, w) - 1.38) / 0.48)), 0);
+      const nearCoast = isSea(x, z) || weights[seaAnchor] > 0.008 || still > 0;
       const depth = SEA_LEVEL - y;
-      if (depth > -2.3 && (weights[seaAnchor] > 0 || still > 0)) {
-        const fringe = 0.22 * (noise(x * 0.08, z * 0.08) - 0.5);
-        const shore = (1 - smooth((-depth - 0.19 - fringe) / 2)) * Math.max(smooth(weights[seaAnchor] / 0.2), still);
+      if (depth > -3.1 && nearCoast) {
+        const fringe = 0.42 * (noise(x * 0.08, z * 0.08) - 0.5);
+        const coastWeight = Math.max(smooth(weights[seaAnchor] / 0.035), isSea(x, z) ? 1 : 0, still);
+        const shore = (1 - smooth((-depth - 0.85 - fringe) / 2.15)) * coastWeight;
         if (!cover) c.copy(b);
-        const damp = (1 - smooth((Math.abs(depth) - 0.06) / 0.44)) * 0.64;
+        const damp = (1 - smooth((Math.abs(depth) - 0.08) / 0.52)) * 0.54;
         c.lerp(s1.copy(sand).lerp(seabed, Math.max(damp, smooth((depth - 0.38) / 1.15))).lerp(abyss, smooth((depth - 1.6) / 3.5)), shore);
         cover = Math.max(cover, shore);
       }
@@ -448,6 +490,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
   }
 
   /** What grows at a point: {kind, density, colors} of the strongest landscape there, or null. */
+  const onPinkIsland = (x, z) => x >= ISLAND[0] - 4 && x <= ISLAND[2] + 16 && z >= ISLAND[1] - 4 && z <= ISLAND[3] + 4;
   function growth(x, z) {
     // Forest groves follow the authored geology rather than a rectangular rim.
     const kind = sculpted.biome(x,z) || anchors[blend(x,z)].land;
@@ -455,7 +498,11 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
     if (!land.trees) return null;
     const roadside = (1-smooth((roadGap(x,z)-5)/17)) * (land === LAND['snow-mountain'] || land === LAND['red-canyon'] ? 0 : 1);
     const grove = smooth((fbm(x/26+22,z/26+6,2)-.28)/.4);
-    return {kind: land.trees[0], biome:kind, density: Math.min(.95,land.trees[1]*(.3+1.35*grove)+roadside*.36), colors: land.trees[2], blossom: Math.max(land.blossom || 0,roadside*.26), rocky: ['snow-mountain','red-canyon','highland'].includes(kind)};
+    // Keep pink blossom trees strictly on the east VistaX / 9Kolor island; mainland trees stay green.
+    const allowPink = onPinkIsland(x, z);
+    const colors = !allowPink && kind === 'flower-hills' ? [0x5aa64a, 0x77b955] : land.trees[2];
+    const blossom = allowPink ? Math.max(land.blossom || 0, roadside * .26) : 0;
+    return {kind: land.trees[0], biome:kind, density: Math.min(.95,land.trees[1]*(.3+1.35*grove)+roadside*.36), colors, blossom, rocky: ['snow-mountain','red-canyon','highland'].includes(kind)};
   }
   const onPad = (x, z, margin = 0) => slots.some(s => s.pad(x, z) <= margin);
   const onRoad = (x, z, margin = 0) => roadGap(x,z) < margin;
@@ -479,10 +526,91 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   land.receiveShadow = true;
   group.add(land);
 
-  // One water surface for the sea and the river, so the river runs into the sea without a seam.
+  // One animated stylized water surface for the sea and river (Fresnel sky reflection + sunlit wave ripples).
   const stream = terrain.terrain.parent?.getObjectByName('river-only');
-  // Clear enough to show the bed: pale sand in the shallows along every shore, dark blue in the deep.
-  const sea = new T.Mesh(new T.PlaneGeometry(reach * 2.4, reach * 2.4).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({color: 0x2f9be0, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.74}));
+  const waterUniforms = {
+    uTime: {value: 0},
+    uNight: {value: 0},
+    uSkyTint: {value: new T.Color(0x9bd8f5)},
+    uDeepTint: {value: new T.Color(0x166aa8)}
+  };
+  const seaMat = new T.MeshStandardMaterial({
+    color: 0x2f9be0,
+    roughness: 0.12,
+    metalness: 0.18,
+    envMapIntensity: 1.15,
+    transparent: true,
+    opacity: 0.78
+  });
+  seaMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = waterUniforms.uTime;
+    shader.uniforms.uNight = waterUniforms.uNight;
+    shader.uniforms.uSkyTint = waterUniforms.uSkyTint;
+    shader.uniforms.uDeepTint = waterUniforms.uDeepTint;
+    shader.vertexShader =
+      'varying vec3 vWaterWPos;\n' +
+      shader.vertexShader.replace(
+        '#include <worldpos_vertex>',
+        '#include <worldpos_vertex>\n vWaterWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+      );
+    shader.fragmentShader =
+      `uniform float uTime, uNight;
+       uniform vec3 uSkyTint, uDeepTint;
+       varying vec3 vWaterWPos;
+       vec2 wHash2(vec2 p){
+         vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+         p3 += dot(p3, p3.yzx + 33.33);
+         return fract((p3.xx + p3.yz) * p3.zy);
+       }
+       // Animated Voronoi cellular caustics (CK42BB noise-algorithms recipe) for living sunlit water webs.
+       float waterCaustic(vec2 p, float t){
+         vec2 ip = floor(p), fp = fract(p);
+         float md = 8.0;
+         for (int j = -1; j <= 1; j++) {
+           for (int i = -1; i <= 1; i++) {
+             vec2 g = vec2(float(i), float(j));
+             vec2 o = wHash2(ip + g);
+             o = 0.5 + 0.42 * sin(t * 0.9 + 6.2831 * o);
+             vec2 r = g + o - fp;
+             md = min(md, dot(r, r));
+           }
+         }
+         return sqrt(md);
+       }\n` +
+      shader.fragmentShader
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           {
+             vec2 wp = vWaterWPos.xz;
+             float w1 = sin(wp.x * 0.19 + wp.y * 0.13 + uTime * 1.15);
+             float w2 = cos(wp.x * 0.11 - wp.y * 0.24 + uTime * 0.85);
+             float w3 = sin((wp.x + wp.y) * 0.37 - uTime * 1.55);
+             float ripple = (w1 + w2 * 0.8 + w3 * 0.45) * 0.44;
+             float shimmer = smoothstep(0.62, 0.96, ripple * 0.5 + 0.5);
+             float cCell = waterCaustic(wp * 0.14 + vec2(uTime * 0.06, -uTime * 0.04), uTime);
+             float causticWeb = smoothstep(0.54, 0.86, cCell) * (1.0 - smoothstep(260.0, 620.0, length(vViewPosition)));
+             float fres = pow(max(0.0001, 1.0 - saturate(dot(normalize(vNormal + vec3(1e-5)), normalize(vViewPosition + vec3(1e-5))))), 2.8);
+             vec3 skyCol = mix(uSkyTint, vec3(0.10, 0.18, 0.36), uNight);
+             vec3 deepCol = mix(uDeepTint, vec3(0.05, 0.12, 0.26), uNight);
+             diffuseColor.rgb = mix(diffuseColor.rgb, deepCol, 0.22 - ripple * 0.08);
+             diffuseColor.rgb = mix(diffuseColor.rgb, skyCol, clamp(fres * 0.52, 0.0, 0.58));
+             diffuseColor.rgb += mix(vec3(0.22, 0.42, 0.48), vec3(0.08, 0.14, 0.24), uNight) * causticWeb * 0.24;
+             diffuseColor.rgb += mix(vec3(0.28, 0.40, 0.44), vec3(0.10, 0.16, 0.26), uNight) * shimmer * 0.22;
+           }`
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+           {
+             vec2 wpR = vWaterWPos.xz;
+             float rRip = sin(wpR.x * 0.27 - wpR.y * 0.21 + uTime * 1.35) * 0.5 + 0.5;
+             roughnessFactor = clamp(roughnessFactor + (rRip - 0.5) * 0.12, 0.05, 0.30);
+           }`
+        );
+  };
+  seaMat.customProgramCacheKey = () => 'anphim-aaa-water-v2';
+  const sea = new T.Mesh(new T.PlaneGeometry(reach * 2.4, reach * 2.4).rotateX(-Math.PI / 2), seaMat);
   sea.position.y = SEA_LEVEL;
   sea.name = 'world-sea';
   group.add(sea);
@@ -524,6 +652,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     const i = Math.round(x / 4.5), j = Math.round(z / 4.5), px = x + (hash(i + 9, j + 61) - 0.5) * 4.5, pz = z + (hash(i + 83, j + 4) - 0.5) * 4.5;
     if (rectGap(px, pz, world.campus) < 16 || world.onPad(px, pz, 3) || world.onRoad(px, pz, 3.5)) continue;
     const y = ground(px, pz), river = Math.abs(pz - terrain.riverZ(px)), chance = hash(i + 15, j + 37);
+    if (Math.abs(ground(px + 2, pz) - y) > 2.0 || Math.abs(ground(px, pz + 2) - y) > 2.0) continue;
     const shore = y > -1.3 && y < 1.1 && (river < 9 ? chance < 0.2 : world.isSea(px, pz) && chance < 0.34), g = !shore && y > 4 && y < 70 ? world.growth(px, pz) : null;
     if (!shore && !(g?.rocky && chance < 0.08)) continue;
     const big = hash(i + 51, j + 8);
@@ -534,10 +663,32 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   // Outside the two ring-road corridors and off every road of the campus ground.
   plant(0, 300, 4.4, (x, z) => Math.abs(x) < 70 && z > -70 && z < 56);
   plant(300, 640, 17, () => false);
-  const dummy = new T.Object3D(), c = new T.Color(), leaf = new T.MeshStandardMaterial({roughness: 0.9, vertexColors: true, flatShading: true});
+  const dummy = new T.Object3D(), c = new T.Color();
+  const forestWindUniforms = {uTime: {value: 0}};
+  const leaf = new T.MeshStandardMaterial({roughness: 0.88, vertexColors: true, flatShading: true});
+  // GPU wind sway for instanced world forests (zero CPU overhead, base stays planted at y=0).
+  const windLeaf = leaf.clone();
+  windLeaf.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = forestWindUniforms.uTime;
+    shader.vertexShader =
+      'uniform float uTime;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         #ifdef USE_INSTANCING
+           float wPhase = instanceMatrix[3].x * 0.14 + instanceMatrix[3].z * 0.11;
+         #else
+           float wPhase = 0.0;
+         #endif
+         float tipH = max(position.y - 0.9, 0.0);
+         transformed.x += sin(uTime * 1.25 + wPhase) * 0.032 * tipH;
+         transformed.z += cos(uTime * 0.95 + wPhase * 1.3) * 0.022 * tipH;`
+      );
+  };
+  windLeaf.customProgramCacheKey = () => 'anphim-forest-wind';
   for (const [kind, list] of Object.entries(spots)) {
     if (!list.length) continue;
-    const mesh = new T.InstancedMesh(shapes[kind], leaf, list.length);
+    const mesh = new T.InstancedMesh(shapes[kind], windLeaf, list.length);
     list.forEach((s, i) => {
       dummy.position.set(s.x, s.y - 0.1, s.z);
       dummy.rotation.y = s.r * Math.PI * 2;
@@ -613,5 +764,12 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       controls.object.position.add(d);
     });
   }
+  group.userData.tick = (t, nightAmt = 0) => {
+    waterUniforms.uTime.value = t;
+    waterUniforms.uNight.value = nightAmt;
+    forestWindUniforms.uTime.value = t;
+    clouds.position.x = Math.sin(t * 0.018) * 28;
+    clouds.position.z = Math.cos(t * 0.014) * 16;
+  };
   return group;
 }

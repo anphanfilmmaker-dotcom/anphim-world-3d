@@ -876,11 +876,123 @@ export class DataConnector {
     return raw;
   }
 
+  _loadCustomClients() {
+    if (typeof localStorage === 'undefined') return [];
+    try {
+      const raw = JSON.parse(localStorage.getItem('anphim.campus.customClients') || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch { return []; }
+  }
+
+  _saveCustomClients(list) {
+    if (typeof localStorage === 'undefined') return;
+    try { localStorage.setItem('anphim.campus.customClients', JSON.stringify(list)); } catch (_) {}
+  }
+
+  _loadCustomProjects() {
+    if (typeof localStorage === 'undefined') return [];
+    try {
+      const raw = JSON.parse(localStorage.getItem('anphim.campus.customProjects') || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch { return []; }
+  }
+
+  _saveCustomProjects(list) {
+    if (typeof localStorage === 'undefined') return;
+    try { localStorage.setItem('anphim.campus.customProjects', JSON.stringify(list)); } catch (_) {}
+  }
+
+  _mergeCustomProjects(data) {
+    if (!data) return data;
+    let out = data;
+    const customClients = this._loadCustomClients();
+    if (customClients.length) {
+      const existingClientIds = new Set((out.clients || []).map(c => c.id));
+      const addedClients = customClients.filter(c => !existingClientIds.has(c.id));
+      if (addedClients.length) out = {...out, clients: [...(out.clients || []), ...addedClients]};
+    }
+    const custom = this._loadCustomProjects();
+    if (!custom.length) return out;
+    const existingIds = new Set((out.projects || []).map(p => p.id));
+    const added = custom.filter(p => !existingIds.has(p.id));
+    if (!added.length) return out;
+    const projects = [...(out.projects || []), ...added];
+    const activeCount = projects.filter(p => p.status !== 'Hoàn thành').length;
+    return {
+      ...out,
+      projects,
+      kpi: out.kpi ? {...out.kpi, activeProjectsCount: activeCount} : out.kpi
+    };
+  }
+
+  /** Creates a new client right on a clicked reserve slot and updates the 3D scene live. */
+  addClient({name, slotId, landscape = 'grassland'}) {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) return null;
+    const slug = plain(cleanName).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || ('client-' + Date.now());
+    const existing = this.getClients();
+    const id = existing.some(c => c.id === slug) ? `${slug}-${existing.length + 1}` : slug;
+    const client = {id, name: cleanName, aliases: [], kind: 'client', slotId: slotId || null, landscape};
+    const custom = [...this._loadCustomClients(), client];
+    this._saveCustomClients(custom);
+    const base = this.cache || this._getDefaults();
+    this.cache = this._mergeCustomProjects({...base, clients: [...(base.clients || []).filter(c => c.id !== id), client]});
+    this.listeners.forEach(fn => fn());
+    return client;
+  }
+
+  /** Creates a new project right on an empty NEW lot in a client district and updates the 3D scene live. */
+  addProject({name, clientName, lot, type = 'AI Film', status = 'Đang làm', budget = 100000000}) {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) return null;
+    const all = this.getProjects();
+    const maxNum = all.reduce((m, p) => Math.max(m, projectNumber(p.id) || 0), 25);
+    const id = `proj_${maxNum + 1}`;
+    const numBudget = Math.max(0, Number(budget) || 0);
+    const fmtVnd = v => Math.round(v).toLocaleString('vi-VN') + ' đ';
+    const today = new Date();
+    const dd = String(today.getDate()).padStart(2, '0');
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const yyyy = today.getFullYear();
+    const project = {
+      id,
+      name: cleanName,
+      client: clientName,
+      lot: Number(lot),
+      type: String(type || 'AI Film'),
+      status: String(status || 'Đang làm'),
+      budget: numBudget,
+      budgetFormatted: fmtVnd(numBudget),
+      received: 0,
+      receivedFormatted: '0 đ',
+      paymentd1: Math.round(numBudget * 0.5),
+      paymentd2: numBudget - Math.round(numBudget * 0.5),
+      paymentd3: 0,
+      duedate: `${dd}/${mm}/${yyyy}`,
+      nextaction: 'Khởi tạo brief & kickoff dự án',
+      driveUrl: '',
+      milestones: [
+        {date: `${dd}/${mm}/${yyyy}`, name: 'Brief / Scope', completed: true},
+        {date: '', name: 'Production', completed: false},
+        {date: '', name: 'Final Delivery', completed: false}
+      ],
+      documents: [],
+      paperwork: {quote: true, contract: false, vat1: false, vat2: false, vat3: false, handover: false}
+    };
+    const custom = [...this._loadCustomProjects(), project];
+    this._saveCustomProjects(custom);
+    const base = this.cache || this._getDefaults();
+    this.cache = this._mergeCustomProjects({...base, projects: [...(base.projects || []).filter(p => p.id !== id), project]});
+    this.listeners.forEach(fn => fn());
+    return project;
+  }
+
   _store(data, source) {
-    const changed = !!this.problem || source !== this.source || JSON.stringify(data) !== JSON.stringify(this.cache);
+    const merged = this._mergeCustomProjects(data);
+    const changed = !!this.problem || source !== this.source || JSON.stringify(merged) !== JSON.stringify(this.cache);
     if (this.problem) console.info('[DataConnector] Đã nạp lại được dữ liệu.');
     this.problem = null;
-    this.cache = data;
+    this.cache = merged;
     this.source = source;
     this.lastFetched = Date.now();
     if (changed) this.listeners.forEach(fn => fn());

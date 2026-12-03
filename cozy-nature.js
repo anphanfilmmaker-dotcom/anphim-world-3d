@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {SEA_LEVEL} from './world-landscape.js';
+import {slotFrame, slotLots} from './district-layout.js';
 import {accessRoadAlignment, roadSegmentIndex} from './access-roads.js';
 
 /**
@@ -79,14 +80,18 @@ export function createCozyNature(scene, terrain, L, circulation) {
     clearOfRects(x, z, pads, pad) && clearOfRects(x, z, courts, pad * 0.5) && clearOfRects(x, z, stairs, pad * 0.5);
   const clearOfCirculation = (x, z, r = 0.9) => !circulation || circulation.clear(x, z, r);
 
-  // Foreground Koi Pond location: open south-front meadow visible in default overview
-  const POND = {x: 8, z: 57, rx: 9.2, rz: 5.4};
+  // HQ Backyard Koi Pond & Zen Park: open green lawn directly behind HQ (clear of z=-20 walkway, z=-56 north ring, drive & ai buildings)
+  const POND = {x: 0, z: -38, rx: 8.4, rz: 4.8};
   const insidePond = (x, z, pad = 0.8) => {
     const dx = (x - POND.x) / (POND.rx + pad);
     const dz = (z - POND.z) / (POND.rz + pad);
     return dx * dx + dz * dz < 1.0;
   };
-  const pondY = terrain.height(POND.x, POND.z);
+  const pondY = Math.max(
+    terrain.height(POND.x, POND.z),
+    terrain.height(POND.x, POND.z + POND.rz * 0.85),
+    terrain.height(POND.x, POND.z - POND.rz * 0.85)
+  ) + 0.04;
 
   // Clear any pre-existing scattered instanced trees inside the Koi Pond basin
   {
@@ -166,11 +171,11 @@ export function createCozyNature(scene, terrain, L, circulation) {
     (type === 'willow' ? willowTransforms : lushTransforms).push(dummy.matrix.clone());
   }
 
-  // Hero lush green & weeping willow trees framing the outer rim of the Koi Pond
-  queueCozyTree(POND.x - 12.2, POND.z - 1.4, 'lush', 1.32, 0.6, true);
-  queueCozyTree(POND.x + 12.0, POND.z - 2.2, 'willow', 1.26, 2.2, true);
-  queueCozyTree(POND.x + 10.6, POND.z + 6.4, 'willow', 1.28, 1.4, true);
-  queueCozyTree(POND.x - 10.2, POND.z + 6.4, 'lush', 1.20, 3.8, true);
+  // Hero lush green & weeping willow trees framing the outer rim of the HQ Backyard Koi Pond
+  queueCozyTree(POND.x - 11.4, POND.z - 1.2, 'lush', 1.24, 0.6, true);
+  queueCozyTree(POND.x + 11.4, POND.z - 1.8, 'willow', 1.20, 2.2, true);
+  queueCozyTree(POND.x + 9.8, POND.z + 5.8, 'willow', 1.18, 1.4, true);
+  queueCozyTree(POND.x - 9.6, POND.z + 5.8, 'lush', 1.14, 3.8, true);
 
   // Scenic riverside lush trees & weeping willows along the south river
   const riverTreeXs = [-118, -94, -74, -46, -24, -4, 18, 42, 66, 92, 114];
@@ -209,6 +214,16 @@ export function createCozyNature(scene, terrain, L, circulation) {
     }
     return shape;
   };
+
+  // Solid garden stone terrace basin beneath the pond rim so it seats cleanly into HQ's sloping backyard lawn
+  const pondPlinthGeo = new T.ExtrudeGeometry(makePondShape(POND.rx + 1.05, POND.rz + 0.90), {
+    depth: 1.05, bevelEnabled: false, curveSegments: 24
+  });
+  pondPlinthGeo.rotateX(-Math.PI / 2);
+  const pondPlinth = new T.Mesh(pondPlinthGeo, new T.MeshStandardMaterial({color: 0xcabca0, roughness: 0.92}));
+  pondPlinth.position.y = -0.99;
+  pondPlinth.receiveShadow = true;
+  pondGroup.add(pondPlinth);
 
   const sandRimGeo = new T.ShapeGeometry(makePondShape(POND.rx + 0.85, POND.rz + 0.72), 24);
   sandRimGeo.rotateX(-Math.PI / 2);
@@ -305,24 +320,26 @@ export function createCozyNature(scene, terrain, L, circulation) {
     }
   });
 
-  // Two stone lanterns (stone parts merged; glowing cores separate so day-night.js lights them up!)
+  // Two stone lanterns grounded cleanly on the backyard terrain slope
   const lanternGlowMat = new T.MeshStandardMaterial({color: 0xfff5d6, emissive: 0xffd073, emissiveIntensity: 1.5, roughness: 0.3});
   lanternGlowMat.userData.nightLamp = true;
-  [[-2.2, -5.6], [2.4, 5.6]].forEach(([lx, lz]) => {
+  [[-2.2, -5.4], [2.4, 5.4]].forEach(([lx, lz]) => {
+    const ly = terrain.height(POND.x + lx, POND.z + lz) - pondY;
     const base = new T.CylinderGeometry(0.32, 0.45, 0.95, 6);
-    base.translate(lx, 0.48, lz);
+    base.translate(lx, ly + 0.48, lz);
     pondPropParts.push(colorPart(base, 0xc8c2b5));
     const roof = new T.ConeGeometry(0.64, 0.44, 6);
-    roof.translate(lx, 1.58, lz);
+    roof.translate(lx, ly + 1.58, lz);
     pondPropParts.push(colorPart(roof, 0xc8c2b5));
     const lamp = new T.Mesh(new T.BoxGeometry(0.40, 0.46, 0.40), lanternGlowMat);
-    lamp.position.set(lx, 1.18, lz);
+    lamp.position.set(lx, ly + 1.18, lz);
     pondGroup.add(lamp);
   });
 
-  // Two warm wooden park benches merged into pondPropParts
-  [[-6.8, -6.4, 0.25], [7.2, -6.2, -0.28]].forEach(([bx, bz, rot]) => {
-    const m = new T.Matrix4().makeTranslation(bx, 0, bz).multiply(new T.Matrix4().makeRotationY(rot));
+  // Two warm wooden park benches grounded cleanly on the backyard terrain slope
+  [[-6.4, -5.8, 0.25], [6.6, -5.6, -0.28]].forEach(([bx, bz, rot]) => {
+    const by = terrain.height(POND.x + bx, POND.z + bz) - pondY;
+    const m = new T.Matrix4().makeTranslation(bx, by, bz).multiply(new T.Matrix4().makeRotationY(rot));
     const seat = new T.BoxGeometry(2.1, 0.14, 0.62); seat.translate(0, 0.48, 0); seat.applyMatrix4(m);
     pondPropParts.push(colorPart(seat, 0xa6663d));
     const back = new T.BoxGeometry(2.1, 0.46, 0.10); back.rotateX(-0.15); back.translate(0, 0.78, -0.26); back.applyMatrix4(m);
@@ -561,31 +578,252 @@ export function createCozyNature(scene, terrain, L, circulation) {
   if (koiMesh.instanceColor) koiMesh.instanceColor.needsUpdate = true;
   root.add(koiMesh);
 
-  // ---- 7. 3 GENTLE SOARING WHITE BIRDS ----
+  // ---- 6b. FILM STUDIO HOLLYWOOD HILLS SCULPTED ROCK OUTCROPS, BUSHES & PINE GROVES (3 InstancedMesh Draw Calls) ----
+  {
+    const rockParts = [];
+    const r1 = new T.DodecahedronGeometry(1.1, 1); r1.scale(1.3, 0.72, 1.05); r1.translate(0, 0.35, 0);
+    rockParts.push(colorPart(r1, 0x9fa399));
+    const r2 = new T.DodecahedronGeometry(0.75, 1); r2.scale(1.1, 0.65, 0.9); r2.translate(0.95, 0.22, 0.35);
+    rockParts.push(colorPart(r2, 0x8a8f85));
+    const r3 = new T.DodecahedronGeometry(0.55, 0); r3.scale(1.0, 0.6, 1.0); r3.translate(-0.75, 0.18, -0.35);
+    rockParts.push(colorPart(r3, 0xb1b4aa));
+    const hillRockGeo = mergeGeometries(rockParts, false);
+    rockParts.forEach(p => p.dispose());
+
+    const bushParts = [];
+    const b1 = new T.IcosahedronGeometry(0.9, 1); b1.scale(1.1, 0.8, 1.05); b1.translate(0, 0.55, 0);
+    bushParts.push(colorPart(b1, 0x4f9c46));
+    const b2 = new T.IcosahedronGeometry(0.65, 1); b2.translate(0.65, 0.42, 0.25);
+    bushParts.push(colorPart(b2, 0x67b354));
+    const b3 = new T.IcosahedronGeometry(0.60, 1); b3.translate(-0.58, 0.38, -0.22);
+    bushParts.push(colorPart(b3, 0x3f843b));
+    const hillBushGeo = mergeGeometries(bushParts, false);
+    bushParts.forEach(p => p.dispose());
+
+    const pineParts = [];
+    const pt = new T.CylinderGeometry(0.16, 0.26, 1.2, 6); pt.translate(0, 0.6, 0);
+    pineParts.push(colorPart(pt, 0x6b4b34));
+    const pc1 = new T.ConeGeometry(1.55, 2.7, 7); pc1.translate(0, 2.2, 0);
+    pineParts.push(colorPart(pc1, 0x2c6f42));
+    const pc2 = new T.ConeGeometry(1.22, 2.3, 7); pc2.translate(0, 3.65, 0);
+    pineParts.push(colorPart(pc2, 0x35804c));
+    const pc3 = new T.ConeGeometry(0.82, 1.8, 7); pc3.translate(0, 4.95, 0);
+    pineParts.push(colorPart(pc3, 0x429157));
+    const hillPineGeo = mergeGeometries(pineParts, false);
+    pineParts.forEach(p => p.dispose());
+
+    const hillMat = new T.MeshStandardMaterial({vertexColors: true, roughness: 0.88, flatShading: true});
+    const rockM = [], bushM = [], pineM = [];
+    // Exact mathematical clearance against Film Studio road, sidewalks, lots, villas & hillside sign
+    const cdPlan = L.expansion?.clientDistricts;
+    const n1Slot = (cdPlan?.slots || []).find(s => s.id === 'district:N1');
+    const n1Frame = n1Slot && cdPlan?.template ? slotFrame(n1Slot, cdPlan.template) : null;
+    const n1Lots = n1Slot && cdPlan?.template ? slotLots(n1Slot, cdPlan.template) : [];
+    const n1Homes = n1Frame ? n1Frame.homes() : [];
+    const clearN1 = (x, z, pad = 0) => {
+      if (!n1Frame) return true;
+      const [u, v] = n1Frame.toLocal(x, z);
+      if (n1Frame.road.gapTo(u, v) < 6.8 + pad) return false;
+      for (const l of n1Lots) if (l.n >= 7 && Math.hypot(u - l.u, v - l.v) < 7.6 + pad) return false;
+      for (const h of n1Homes) if (Math.hypot(u - h.u, v - h.v) < 6.4 + pad) return false;
+      return true;
+    };
+    const clearSign = (x, z) => !(x > -84 && x < -24 && z < -324 && z > -350);
+    for (let i = 0; i < 820; i++) {
+      seed++;
+      const hx = -86 + hash(seed * 13 + 3) * 124;
+      const hz = -158 - hash(seed * 17 + 7) * 185;
+      if (!clearSign(hx, hz) || nearAccessRoad(hx, hz, 3.8)) continue;
+      if (!clearOfCirculation(hx, hz, 3.6) || !clearN1(hx, hz, 0.5)) continue;
+      const hy = terrain.height(hx, hz);
+      if (hy < 5.5 || hy > 54) continue;
+      const slope = Math.max(Math.abs(terrain.height(hx + 2, hz) - hy), Math.abs(terrain.height(hx, hz + 2) - hy));
+      const pick = hash(seed * 23 + 11);
+      if (pick < 0.22 && rockM.length < 52 && slope > 0.35 && slope < 3.5) {
+        const sc = 0.75 + hash(seed * 29) * 1.15;
+        dummy.position.set(hx, hy - 0.15, hz);
+        dummy.rotation.set(0, hash(seed * 31) * Math.PI * 2, 0);
+        dummy.scale.set(sc, sc * 0.85, sc);
+        dummy.updateMatrix();
+        rockM.push(dummy.matrix.clone());
+      } else if (pick < 0.68 && bushM.length < 115 && slope < 3.0) {
+        const sc = 0.7 + hash(seed * 37) * 0.85;
+        dummy.position.set(hx, hy - 0.08, hz);
+        dummy.rotation.set(0, hash(seed * 41) * Math.PI * 2, 0);
+        dummy.scale.setScalar(sc);
+        dummy.updateMatrix();
+        bushM.push(dummy.matrix.clone());
+      } else if (pineM.length < 78 && slope < 2.6 && clearN1(hx, hz, 1.5) && (!n1Slot || hz < -168)) {
+        const sc = 0.85 + hash(seed * 43) * 0.7;
+        dummy.position.set(hx, hy - 0.1, hz);
+        dummy.rotation.set(0, hash(seed * 47) * Math.PI * 2, 0);
+        dummy.scale.set(sc, sc * (0.92 + hash(seed * 53) * 0.28), sc);
+        dummy.updateMatrix();
+        pineM.push(dummy.matrix.clone());
+      }
+    }
+    const hillWindMat = hillMat.clone();
+    hillWindMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = windUniforms.uTime;
+      shader.vertexShader =
+        'uniform float uTime;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           #ifdef USE_INSTANCING
+             float ph = instanceMatrix[3].x * 0.18 + instanceMatrix[3].z * 0.15;
+           #else
+             float ph = 0.0;
+           #endif
+           float swayH = max(position.y - 0.35, 0.0);
+           transformed.x += sin(uTime * 1.45 + ph) * 0.036 * swayH;
+           transformed.z += cos(uTime * 1.15 + ph * 1.2) * 0.024 * swayH;`
+        );
+    };
+    hillWindMat.customProgramCacheKey = () => 'anphim-hill-foliage-wind';
+
+    for (const [name, geo, list, shadow, windy] of [
+      ['cozy-film-hill-rocks', hillRockGeo, rockM, false, false],
+      ['cozy-film-hill-bushes', hillBushGeo, bushM, false, true],
+      ['cozy-film-hill-pines', hillPineGeo, pineM, true, true]
+    ]) {
+      if (!list.length) continue;
+      const im = new T.InstancedMesh(geo, windy ? hillWindMat : hillMat, list.length);
+      im.name = name;
+      im.castShadow = shadow;
+      im.receiveShadow = true;
+      list.forEach((m, i) => im.setMatrixAt(i, m));
+      im.instanceMatrix.needsUpdate = true;
+      root.add(im);
+    }
+
+    // ---- 6c. LAYERED GROUND-COVER WORLD KIT (Low-poly wind-swaying wild grass tufts & meadow wildflowers — 2 draw calls) ----
+    const tuftParts = [];
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2 + 0.35;
+      const blade = new T.ConeGeometry(0.16, 0.58 + (k % 2) * 0.16, 3);
+      blade.translate(0, 0.28, 0);
+      blade.rotateZ(0.28);
+      blade.rotateY(a);
+      blade.translate(Math.cos(a) * 0.1, 0, Math.sin(a) * 0.1);
+      tuftParts.push(colorPart(blade, k % 2 ? 0x6ea847 : 0x568d3a));
+    }
+    const tuftGeo = mergeGeometries(tuftParts, false);
+    tuftParts.forEach(p => p.dispose());
+
+    const flwParts = [];
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * Math.PI * 2;
+      const stem = new T.CylinderGeometry(0.03, 0.04, 0.38, 4);
+      stem.translate(Math.cos(a) * 0.16, 0.19, Math.sin(a) * 0.16);
+      flwParts.push(colorPart(stem, 0x4f8638));
+      const head = new T.DodecahedronGeometry(0.14, 0);
+      head.scale(1, 0.65, 1);
+      head.translate(Math.cos(a) * 0.16, 0.41, Math.sin(a) * 0.16);
+      flwParts.push(colorPart(head, 0xffffff));
+    }
+    const flwGeo = mergeGeometries(flwParts, false);
+    flwParts.forEach(p => p.dispose());
+
+    const tuftM = [], flwM = [], flwCols = [];
+    const flowerPalette = [0xfff4c2, 0xffd978, 0xd8c6f7, 0xfffaf0];
+    const worldApi = terrain.world;
+    for (let i = 0; i < 640; i++) {
+      seed++;
+      // Sample across Film Studio green hills & nearby green campus hillside shoulders
+      const region = i % 3;
+      let gx, gz;
+      if (region < 2) {
+        gx = -82 + hash(seed * 19 + 5) * 118;
+        gz = -152 - hash(seed * 23 + 9) * 172;
+      } else {
+        gx = -95 + hash(seed * 29 + 3) * 190;
+        gz = 46 + hash(seed * 31 + 11) * 90;
+      }
+      if (!clearSign(gx, gz) || nearAccessRoad(gx, gz, 3.2)) continue;
+      if (!clearOfCirculation(gx, gz, 2.4) || !clearN1(gx, gz, 0.4)) continue;
+      if (worldApi?.onRoad?.(gx, gz, 3.6) || worldApi?.isSea?.(gx, gz)) continue;
+      const gy = terrain.height(gx, gz);
+      if (gy < 1.8 || gy > 46) continue;
+      const sl = Math.max(Math.abs(terrain.height(gx + 1.5, gz) - gy), Math.abs(terrain.height(gx, gz + 1.5) - gy));
+      if (sl > 2.2) continue;
+      const pick = hash(seed * 37 + 13);
+      if (pick < 0.68 && tuftM.length < 240) {
+        const sc = 0.75 + hash(seed * 41) * 0.75;
+        dummy.position.set(gx, gy - 0.05, gz);
+        dummy.rotation.set(0, hash(seed * 43) * Math.PI * 2, 0);
+        dummy.scale.set(sc, sc * (0.85 + hash(seed * 47) * 0.35), sc);
+        dummy.updateMatrix();
+        tuftM.push(dummy.matrix.clone());
+      } else if (flwM.length < 130) {
+        const sc = 0.75 + hash(seed * 53) * 0.6;
+        dummy.position.set(gx, gy - 0.04, gz);
+        dummy.rotation.set(0, hash(seed * 59) * Math.PI * 2, 0);
+        dummy.scale.setScalar(sc);
+        dummy.updateMatrix();
+        flwM.push(dummy.matrix.clone());
+        flwCols.push(flowerPalette[Math.floor(hash(seed * 61) * flowerPalette.length)]);
+      }
+    }
+    if (tuftM.length) {
+      const im = new T.InstancedMesh(tuftGeo, hillWindMat, tuftM.length);
+      im.name = 'cozy-wild-grass-tufts';
+      im.receiveShadow = true;
+      tuftM.forEach((m, i) => im.setMatrixAt(i, m));
+      im.instanceMatrix.needsUpdate = true;
+      root.add(im);
+    }
+    if (flwM.length) {
+      const flwMat = hillWindMat.clone();
+      flwMat.customProgramCacheKey = () => 'anphim-hill-foliage-wind';
+      const im = new T.InstancedMesh(flwGeo, flwMat, flwM.length);
+      im.name = 'cozy-wild-flowers';
+      im.receiveShadow = true;
+      const col = new T.Color();
+      flwM.forEach((m, i) => {
+        im.setMatrixAt(i, m);
+        im.setColorAt(i, col.setHex(flwCols[i]));
+      });
+      im.instanceMatrix.needsUpdate = true;
+      im.instanceColor.needsUpdate = true;
+      root.add(im);
+    }
+  }
+
+  // ---- 7. 3 GENTLE SOARING WHITE BIRDS (Tapered gull wings so they never read like rectangular shards) ----
   const birdCount = 3;
-  const birdMat = new T.MeshStandardMaterial({color: 0xf7f7f4, roughness: 0.72, side: T.DoubleSide});
-  const birdWingGeo = new T.PlaneGeometry(0.88, 0.32);
-  const birdBodyGeo = new T.ConeGeometry(0.13, 0.68, 5);
+  const birdMat = new T.MeshStandardMaterial({color: 0xffffff, roughness: 0.55, side: T.DoubleSide});
+  const makeWing = (sign) => {
+    const s = new T.Shape();
+    s.moveTo(0, 0.12);
+    s.quadraticCurveTo(sign * 0.35, 0.18, sign * 0.85, -0.06);
+    s.quadraticCurveTo(sign * 0.42, -0.10, 0, -0.10);
+    s.closePath();
+    const g = new T.ShapeGeometry(s, 6);
+    g.rotateX(-Math.PI / 2);
+    return g;
+  };
+  const leftWingGeo = makeWing(-1);
+  const rightWingGeo = makeWing(1);
+  const birdBodyGeo = new T.ConeGeometry(0.09, 0.56, 5);
   birdBodyGeo.rotateX(Math.PI / 2);
   const birds = [];
   for (let i = 0; i < birdCount; i++) {
     const group = new T.Group();
     const body = new T.Mesh(birdBodyGeo, birdMat);
-    const leftW = new T.Mesh(birdWingGeo, birdMat);
-    leftW.position.x = -0.42;
-    const rightW = new T.Mesh(birdWingGeo, birdMat);
-    rightW.position.x = 0.42;
+    const leftW = new T.Mesh(leftWingGeo, birdMat);
+    const rightW = new T.Mesh(rightWingGeo, birdMat);
     group.add(body, leftW, rightW);
     group.raycast = () => {};
     root.add(group);
     birds.push({
       group, leftW, rightW,
-      cx: (i - 1) * 16,
-      cz: (i === 1 ? -6 : 10),
-      rx: 24 + i * 7,
-      rz: 18 + i * 5,
-      y: 22 + i * 3.2,
-      speed: 0.13 + i * 0.03,
+      cx: (i - 1) * 18,
+      cz: (i === 1 ? 4 : 26),
+      rx: 26 + i * 7,
+      rz: 20 + i * 5,
+      y: 26 + i * 3.5,
+      speed: 0.12 + i * 0.03,
       dir: i % 2 ? 1 : -1,
       phase: i * 2.1
     });

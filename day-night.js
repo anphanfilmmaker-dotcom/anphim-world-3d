@@ -52,15 +52,20 @@ function glowTexture() {
  * @param {(x: number, z: number) => number} o.groundHeight
  * @param {() => void} [o.onChange]  mode or day/night changed
  */
-export function createDayNight({scene, sun, hemi, palette, groundHeight, windowGlow, onChange}) {
+export function createDayNight({scene, sun, hemi, palette, groundHeight, windowGlow, skyDomeUniforms, onChange}) {
   const C = v => new T.Color(v);
   // The animator takes the background and fog off the scene while it draws a room, so hold the objects themselves.
   const background = scene.background, fog = scene.fog;
   const day = {
     sky: background.clone(), sun: sun.color.clone(), sunIntensity: sun.intensity,
-    hemiSky: hemi.color.clone(), hemiGround: hemi.groundColor.clone(), hemiIntensity: hemi.intensity
+    hemiSky: hemi.color.clone(), hemiGround: hemi.groundColor.clone(), hemiIntensity: hemi.intensity,
+    zenith: C('#5fa6dc'), envIntensity: scene.environmentIntensity ?? 0.34
   };
-  const night = {sky: C(NIGHT.sky), skyDusk: C(NIGHT.skyDusk), sun: C(NIGHT.sun), sunDusk: C(NIGHT.sunDusk), hemiSky: C(NIGHT.hemiSky), hemiGround: C(NIGHT.hemiGround)};
+  const night = {
+    sky: C(NIGHT.sky), skyDusk: C(NIGHT.skyDusk),
+    zenith: C('#091128'), zenithDusk: C('#5c4b7a'),
+    sun: C(NIGHT.sun), sunDusk: C(NIGHT.sunDusk), hemiSky: C(NIGHT.hemiSky), hemiGround: C(NIGHT.hemiGround)
+  };
   const glassColors = [palette.colors.referenceGlass, palette.colors.glass].filter(Boolean).map(C);
   const windowColor = C(NIGHT.window), lampColor = C(NIGHT.lamp), poolColor = C(NIGHT.pool), sky = new T.Color();
 
@@ -179,6 +184,13 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
     through(sky, day.sky, night.skyDusk, night.sky, e);
     background.copy(sky);
     fog?.color.copy(sky);
+    if (skyDomeUniforms) {
+      skyDomeUniforms.uHorizon.value.copy(sky);
+      through(skyDomeUniforms.uTop.value, day.zenith, night.zenithDusk, night.zenith, e);
+      through(skyDomeUniforms.uSunColor.value, day.sun, night.sunDusk, night.sun, e);
+      skyDomeUniforms.uSunStrength.value = T.MathUtils.lerp(0.28, 0.08, e);
+    }
+    if (scene.environment) scene.environmentIntensity = T.MathUtils.lerp(day.envIntensity, 0.14, e);
     lightColors(e);
     sun.intensity = T.MathUtils.lerp(day.sunIntensity, NIGHT.sunIntensity, e);
     hemi.intensity = T.MathUtils.lerp(day.hemiIntensity, NIGHT.hemiIntensity, e);

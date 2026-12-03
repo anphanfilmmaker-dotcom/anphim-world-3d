@@ -83,6 +83,124 @@ export function createTerrain(scene,P,L){
     '#d4d2c5',  // 3: Neutral paving for user-created courts
     '#918c7c', '#d1c6ae'   // 4: Chân đế móng
   ].map(color => new T.MeshStandardMaterial({ color, roughness: 0.94, vertexColors: true }));
+ // AAA world-space procedural surface detail on shared ground/backdrop material (0 extra draw calls/textures).
+ const terrainShaderUniforms = { uTime: { value: 0 } };
+ {
+  const groundMat = materials[0];
+  groundMat.onBeforeCompile = (shader) => {
+   shader.uniforms.uTime = terrainShaderUniforms.uTime;
+   shader.vertexShader =
+    'varying vec3 vTerrWPos;\nvarying vec3 vTerrWNorm;\n' +
+    shader.vertexShader.replace(
+     '#include <worldpos_vertex>',
+     `#include <worldpos_vertex>
+      vTerrWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      vTerrWNorm = normalize(mat3(modelMatrix) * objectNormal);`
+    );
+   shader.fragmentShader =
+    `uniform float uTime;
+     varying vec3 vTerrWPos;
+     varying vec3 vTerrWNorm;
+     float terrHash(vec2 p){
+       vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+       p3 += dot(p3, p3.yzx + 33.33);
+       return fract((p3.x + p3.y) * p3.z);
+     }
+     vec2 terrHash2(vec2 p){
+       vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+       p3 += dot(p3, p3.yzx + 33.33);
+       return fract((p3.xx + p3.yz) * p3.zy);
+     }
+     float terrNoise(vec2 p){
+       vec2 i = floor(p), f = fract(p);
+       vec2 u = f * f * (3.0 - 2.0 * f);
+       return mix(
+         mix(terrHash(i), terrHash(i + vec2(1.0, 0.0)), u.x),
+         mix(terrHash(i + vec2(0.0, 1.0)), terrHash(i + vec2(1.0, 1.0)), u.x),
+         u.y
+       );
+     }
+     // Fast 3x3 Voronoi edge distance (f2 - f1) from CK42BB procedural-landscapes for cliff & canyon rock fractures.
+     float terrVoronoiEdge(vec2 p){
+       vec2 ip = floor(p), fp = fract(p);
+       float d1 = 8.0, d2 = 8.0;
+       for (int j = -1; j <= 1; j++) {
+         for (int i = -1; i <= 1; i++) {
+           vec2 g = vec2(float(i), float(j));
+           vec2 o = terrHash2(ip + g);
+           vec2 r = g + o - fp;
+           float d = dot(r, r);
+           if (d < d1) { d2 = d1; d1 = d; }
+           else if (d < d2) { d2 = d; }
+         }
+       }
+       return sqrt(d2) - sqrt(d1);
+     }\n` +
+    shader.fragmentShader
+     .replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+       {
+         float camDist = length(vViewPosition);
+         float detailFade = 1.0 - smoothstep(220.0, 560.0, camDist);
+         vec2 wp = vTerrWPos.xz;
+         float nMacro = terrNoise(wp * 0.065);
+         float nMid = terrNoise(wp * 0.28 + vec2(nMacro * 1.4, -nMacro * 1.1));
+         float nFine = terrNoise(wp * 1.15);
+         float slopeAmt = 1.0 - clamp(vTerrWNorm.y, 0.0, 1.0);
+         float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+         float snowMask = smoothstep(0.58, 0.78, lum) * smoothstep(-0.02, 0.08, diffuseColor.b - diffuseColor.g * 0.86);
+         float sandMask = smoothstep(0.45, 0.72, lum) * smoothstep(0.04, 0.16, diffuseColor.r - diffuseColor.b) * (1.0 - snowMask);
+         // Tactile grass weave + sunlit meadow dapple
+         float grassGrain = ((nMid - 0.5) * 0.095 + (nFine - 0.5) * 0.055) * detailFade;
+         vec3 warmTint = mix(vec3(0.95, 1.02, 0.96), vec3(1.05, 1.02, 0.92), nMacro);
+         diffuseColor.rgb *= mix(vec3(1.0), warmTint, 0.48 * detailFade * (1.0 - snowMask));
+         diffuseColor.rgb *= (1.0 + grassGrain * (1.0 - 0.55 * snowMask));
+         // Organic geological strata & mineral grain on steeper slopes (no artificial polygonal tile web!)
+         float rockSlope = smoothstep(0.14, 0.44, slopeAmt) * detailFade * (1.0 - snowMask);
+         if (rockSlope > 0.01) {
+           float strata = sin(vTerrWPos.y * 1.35 + nMacro * 3.6 + nMid * 1.1) * 0.5 + 0.5;
+           float mineral = (terrNoise(vec2(wp.x * 0.45, vTerrWPos.y * 0.95) + vec2(nMacro * 1.8)) - 0.5) * 0.085;
+           float slopeGrain = (strata - 0.5) * 0.08 + mineral + (nFine - 0.5) * 0.045;
+           diffuseColor.rgb *= (1.0 + slopeGrain * rockSlope);
+         }
+         // Crisp alpine wind-ripples & sunlit snow crystal micro-variation
+         float snowWave = (terrNoise(wp * vec2(0.18, 0.42) + vec2(0.0, nMacro * 1.6)) - 0.5) * 0.065 * snowMask * detailFade;
+         diffuseColor.rgb += vec3(snowWave * 0.85, snowWave * 0.92, snowWave * 1.08);
+         // Gentle sand ripple grain on beaches
+         float sandWave = (terrNoise(wp * 0.75) - 0.5) * 0.065 * sandMask * detailFade;
+         diffuseColor.rgb *= (1.0 + sandWave);
+         // Living shoreline surf & seafoam wash on warm wet sand right along the waterline (SEA_LEVEL = 0.18)
+         float sandRimBand = (1.0 - smoothstep(0.05, 0.92, vTerrWPos.y - 0.18)) * smoothstep(-0.35, 0.05, vTerrWPos.y);
+         if (sandRimBand > 0.01) {
+           vec3 beachSand = mix(vec3(0.79, 0.72, 0.52), vec3(0.92, 0.85, 0.65), smoothstep(0.16, 0.75, vTerrWPos.y));
+           diffuseColor.rgb = mix(diffuseColor.rgb, beachSand, sandRimBand * 0.68);
+         }
+         float shoreBand = (1.0 - smoothstep(0.02, 0.34, abs(vTerrWPos.y - 0.22))) * smoothstep(-0.18, 0.06, vTerrWPos.y);
+         if (shoreBand > 0.01) {
+           float wave = sin(uTime * 1.75 - vTerrWPos.y * 15.0 + nMacro * 5.2 + nMid * 2.4) * 0.5 + 0.5;
+           float foam = smoothstep(0.56, 0.92, wave) * shoreBand * detailFade;
+           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.98, 1.0), foam * 0.58);
+         }
+       }`
+     )
+     .replace(
+      '#include <roughnessmap_fragment>',
+      `#include <roughnessmap_fragment>
+       {
+         float camDistR = length(vViewPosition);
+         float rFade = 1.0 - smoothstep(200.0, 520.0, camDistR);
+         float rNoise = terrNoise(vTerrWPos.xz * 0.55);
+         float lumR = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+         float snowR = smoothstep(0.58, 0.78, lumR) * smoothstep(-0.02, 0.08, diffuseColor.b - diffuseColor.g * 0.86);
+         float slopeR = 1.0 - clamp(vTerrWNorm.y, 0.0, 1.0);
+         float wetShore = (1.0 - smoothstep(0.0, 0.55, abs(vTerrWPos.y - 0.24))) * smoothstep(-0.2, 0.1, vTerrWPos.y);
+         roughnessFactor = clamp(roughnessFactor + (rNoise - 0.5) * 0.08 * rFade + slopeR * 0.05 - snowR * 0.14 * rFade - wetShore * 0.36 * rFade, 0.42, 0.99);
+       }`
+     );
+  };
+  groundMat.customProgramCacheKey = () => 'anphim-aaa-terrain-surface-v3';
+ }
  shade();
  world.paint(basePosArray,baseColorArray,geo.attributes.normal.array,materials[0].color);
  // The ground colours as designed, for the Studio to go back to when it clears its paint.
@@ -125,7 +243,7 @@ export function createTerrain(scene,P,L){
  geo.setAttribute("uv", new T.Float32BufferAttribute(uvs, 2));
  geo.clearGroups();let start=0;index.forEach((arr,i)=>{geo.addGroup(start,arr.length,i);start+=arr.length;});const data=new Uint32Array(start);let offset=0;for(const arr of index){data.set(arr,offset);offset+=arr.length;}geo.setIndex(new T.BufferAttribute(data,1));shade();surfaces.splice(0,surfaces.length,...index.map((a,i)=>({material:i,triangles:a.length/3})));}
  const wg=new T.PlaneGeometry(GW,1,320,1);wg.rotateX(-Math.PI/2);const wp=wg.attributes.position;for(let i=0;i<wp.count;i++){let x=wp.getX(i)+(GX0+GX1)/2,s=wp.getZ(i)>0?1:-1;wp.setXYZ(i,x,.18,riverZ(x)+s*riverR(x));}wg.computeVertexNormals();const water=new T.Mesh(wg,new T.MeshStandardMaterial({color:P.colors.water,roughness:0.04,metalness:0.25,transparent:true,opacity:0.90}));water.name='river-only';scene.add(water);
- return {world,seam,grid:{x0:GX0,z0:GZ0,nx,nz,stepX,stepZ,legacy:[506,453],land:12,kept:(rev,x,z,channel)=>landKept(rev,Math.round((x-GX0)/stepX),Math.round((z-GZ0)/stepZ),channel)},designColorArray,designHeight,height,surfaceHeight,stairs,stairDefs,pads,zones,terrain,courts,rebuild,surfaces,riverZ,riverR,waterNormalY:1,riverWidth:[4.6,8.2],materials,baseCount,basePosArray,origHeights,baseColorArray,syncLiveBuffers,onHeightSync(listener){heightSyncListeners.push(listener);}};
+ return {world,seam,grid:{x0:GX0,z0:GZ0,nx,nz,stepX,stepZ,legacy:[506,453],land:12,kept:(rev,x,z,channel)=>landKept(rev,Math.round((x-GX0)/stepX),Math.round((z-GZ0)/stepZ),channel)},designColorArray,designHeight,height,surfaceHeight,stairs,stairDefs,pads,zones,terrain,courts,rebuild,surfaces,riverZ,riverR,waterNormalY:1,riverWidth:[4.6,8.2],materials,baseCount,basePosArray,origHeights,baseColorArray,syncLiveBuffers,tick(t){terrainShaderUniforms.uTime.value=t;},onHeightSync(listener){heightSyncListeners.push(listener);}};
 }
 export function ribbon(){throw Error('Art C surfaces must be part of continuous ground');}
 import {districtGroundPads} from './district-layout.js';

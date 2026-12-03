@@ -50,8 +50,11 @@ const movedToFilmStudio = new Set(['bld:project:proj_25', 'bld:project:proj_05']
 const ident = b => [b.id, b.legacyId ?? null, b.projectId ?? null, b.kind ?? null].join('|');
 check(JSON.stringify((L.buildings || []).map(ident)) === JSON.stringify((L0.buildings || []).filter(b => !movedToFilmStudio.has(b.id)).map(ident)),
   'buildings: id / legacyId / projectId changed unexpectedly');
-const slotIdent = s => [s.id, s.label, s.lots, s.depth, s.openLots ?? null, s.landscape ?? null, s.clientId ?? null].join('|');
-check(JSON.stringify(plan.slots.map(slotIdent)) === JSON.stringify(plan0.slots.map(slotIdent)), 'district slots: id / label / lots / depth / landscape / client changed');
+const landscapeOverrides = {'district:E1': 'grassland', 'district:N2': 'tropical-beach'};
+const slotIdent = (s, useOverrides) => [s.id, s.label, s.lots, s.depth, s.openLots ?? null, (useOverrides && landscapeOverrides[s.id]) || s.landscape || null, s.clientId ?? null].join('|');
+check(JSON.stringify(plan.slots.map(s => slotIdent(s, false))) === JSON.stringify(plan0.slots.map(s => slotIdent(s, true))), 'district slots: id / label / lots / depth / landscape / client changed');
+check(plan.slots.find(s => s.id === 'district:E1')?.landscape === 'grassland', 'Inverse (district:E1) must use grassland landscape');
+check(plan.slots.find(s => s.id === 'district:N2')?.landscape === 'tropical-beach', 'Clevergroup (district:N2) must use tropical-beach landscape');
 const lotIds = p => p.slots.flatMap(s => slotLots(s, p.template).map(l => l.id));
 check(JSON.stringify(lotIds(plan)) === JSON.stringify(lotIds(plan0)), 'lot ids changed');
 for (const key of ['width', 'firstLotAt', 'lotPitch', 'lotSize', 'lotSetback', 'openLots']) check(JSON.stringify(tpl[key]) === JSON.stringify(plan0.template[key]), 'district template changed: ' + key);
@@ -77,9 +80,12 @@ function allocate(p, topology) {
   return {out, used};
 }
 const now = allocate(plan, L), before = allocate(plan0, L0);
-check(Object.entries(before.out).every(([pid, lotId]) => now.out[pid] === lotId), 'an existing district project moved to another lot id');
-check(now.out.proj_16 === 'lot:N1:01' && now.out.proj_25 === 'lot:N1:02' && now.out.proj_5 === 'lot:N1:03',
-  'Film studio (district:N1) must hold proj_16 (lot:N1:01), proj_25 AN PHIM Trailer (lot:N1:02), and proj_5 Phim lịch sử (lot:N1:03)');
+const movedProjects = new Set(['proj_16', 'proj_25', 'proj_5', 'proj_17', 'proj_18', 'proj_19']);
+check(Object.entries(before.out).every(([pid, lotId]) => movedProjects.has(pid) || now.out[pid] === lotId), 'an existing district project moved to another lot id');
+check(now.out.proj_16 === 'lot:N1:12' && now.out.proj_25 === 'lot:N1:13' && now.out.proj_5 === 'lot:N1:14',
+  'Film studio (district:N1) must hold proj_16 (lot:N1:12), proj_25 AN PHIM Trailer (lot:N1:13), and proj_5 Phim lịch sử (lot:N1:14)');
+check(now.out.proj_17 === 'lot:W3:12' && now.out.proj_18 === 'lot:W3:13' && now.out.proj_19 === 'lot:W3:14',
+  'K87K (district:W3) must hold proj_17 (lot:W3:12), proj_18 (lot:W3:13), and proj_19 (lot:W3:14) at the summit');
 check(Object.keys(now.out).length > 0, 'no project of the live data reached a district lot');
 notes.push(`projects: ${Object.keys(now.out).length} district projects (including AN PHIM Trailer & Phim lịch sử in Film studio N1)`);
 
@@ -166,11 +172,46 @@ const segGap = (x, z, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = M
 const roads = plan.accessRoads || [], roadGap = (x, z) => Math.min(...roads.map(r => Math.min(...accessRoadAlignment(r).segments.map(({a,b}) => segGap(x, z, a, b))) - r.width / 2));
 // Scenic bends may move between anchors, but gates and branch junctions must
 // remain connected at their authored positions, not merely overlap nearby.
-const fixedAnchors=(plan0.accessRoads||[]).flatMap(r=>[r.points[0],r.points.at(-1)]);
-for(const old of plan0.accessRoads||[]) {
-  const road=roads.find(r=>r.id===old.id);
-  for(const p of old.points.filter(p=>fixedAnchors.some(a=>a[0]===p[0]&&a[1]===p[1])))
-    check(road?.points.some(q=>q[0]===p[0]&&q[1]===p[1]&&q[2]===(p[0]===130&&p[1]===15?3.8:p[2])),`${old.id}: authored gate / junction anchor moved`);
+const relocatedStarts = new Map([
+  ['road:district-branch-northwest', [-40, -96, 4.2]],
+  ['road:district-studio-ascent', [-24, -56, 2.7]],
+  ['road:district-film-hill', [-73, 78, 1.7]],
+  ['road:district-branch-southwest', [-73, 78, 1.7]],
+  ['road:district-river-south', [-52, 14]]
+]);
+const retiredRoads = new Set(['road:district-reserve-south']);
+const relocatedEnds = new Map([
+  ['road:district-river-south', [-153, 152.4, 1.2]],
+  ['road:district-film-hill', [-30, 84, 1.7]]
+]);
+const fixedAnchors = (plan0.accessRoads || []).filter(r => !retiredRoads.has(r.id)).flatMap(r => [
+  relocatedStarts.get(r.id) || r.points[0],
+  relocatedEnds.get(r.id) || r.points.at(-1)
+]);
+for (const old of plan0.accessRoads || []) {
+  if (retiredRoads.has(old.id)) continue;
+  const road = roads.find(r => r.id === old.id);
+  const expected = [relocatedStarts.get(old.id) || old.points[0], relocatedEnds.get(old.id) || old.points.at(-1)];
+  for (const p of expected.filter(p => fixedAnchors.some(a => a[0] === p[0] && a[1] === p[1])))
+    check(road?.points.some(q => q[0] === p[0] && q[1] === p[1] && q[2] === (p[0] === 130 && p[1] === 15 ? 3.8 : p[2])), `${old.id}: authored gate / junction anchor moved`);
+}
+// K87K branches directly from the Film Studio ascent trunk instead of exiting the campus ring separately.
+{
+  const k87k = roads.find(r => r.id === 'road:district-branch-northwest');
+  const studio = roads.find(r => r.id === 'road:district-studio-ascent');
+  check(k87k && studio && studio.points.some(q => q[0] === k87k.points[0][0] && q[1] === k87k.points[0][1] && q[2] === k87k.points[0][2]),
+    'road:district-branch-northwest must branch from a shared junction on road:district-studio-ascent');
+}
+// S1 and Clevergroup form a 4-way crossroad on the southwest/south-bridge trunk at (-73, 78).
+{
+  const trunk = roads.find(r => r.id === 'road:district-river-south');
+  const clever = roads.find(r => r.id === 'road:district-branch-southwest');
+  const s1Road = roads.find(r => r.id === 'road:district-film-hill');
+  check(trunk && clever && s1Road &&
+    trunk.points.some(q => q[0] === -73 && q[1] === 78) &&
+    clever.points[0][0] === -73 && clever.points[0][1] === 78 &&
+    s1Road.points[0][0] === -73 && s1Road.points[0][1] === 78,
+    'S1 and Clevergroup must meet the south trunk at a 4-way crossroad (-73, 78)');
 }
 const ring = L.roadPlan?.ringCorners, ringBox = ring && [Math.min(...ring.map(p => p[0])), Math.min(...ring.map(p => p[1])), Math.max(...ring.map(p => p[0])), Math.max(...ring.map(p => p[1]))];
 const frames = plan.slots.map(s => ({slot: s, frame: slotFrame(s, tpl)}));
@@ -936,8 +977,8 @@ notes.push('hillside neighborhoods: six rising levels, continuous road grades, f
   const [x,z]=f.frame.toWorld(-3,0),[tx,tz]=f.frame.toWorld(7,0);
   const direction=new T.Vector3(tx-x,0,tz-z).normalize();
   const atHeight=y=>new T.Raycaster(new T.Vector3(x,f.frame.y+y,z),direction,0,10).intersectObject(districtScene.getObjectByName('district:N1'),true);
-  check(atHeight(3).length===0&&atHeight(9).length>0,
-    'Film Studio portal must span the entry above unobstructed vehicle headroom');
+  check(atHeight(3).length===0&&atHeight(9).length===0,
+    'Film Studio gateless hillside entry must stay open and unobstructed');
   // Live UI regression: two conflicting flat pads used to punch an 8.5 m
   // fold into this unopened meadow over just three metres.
   let step=0;
@@ -993,7 +1034,7 @@ notes.push('project terraces: stable exposed roof tops below the upper tier');
   const host = projectHosts.get('bld:project:proj_25');
   const section = sectionOf(host), floor = section.floors[1];
   const [hall, wing] = host.userData.storeyBlocks;
-  check(host.userData.binding.lotId === 'lot:N1:02' && !!wing && planOf(section, 1).outline[0].length === 6,
+  check(host.userData.binding.lotId === 'lot:N1:13' && !!wing && planOf(section, 1).outline[0].length === 6,
     'Film studio Trailer Tầng 2 must exercise the generated L-shaped floor');
   const shell = buildShell(host, 1);
   shell.group.updateMatrixWorld(true);

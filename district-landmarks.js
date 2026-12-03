@@ -162,26 +162,88 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
       const text = String(mark.text || client?.name || '').toUpperCase().trim(), chars = [...text];
       if (!chars.length || !mark.path) return null;
       const g = new T.Group(), b = batch(), curve = new T.CatmullRomCurve3(mark.path.map(p => new T.Vector3(p[0], 0, p[1])), false, 'catmullrom', 0.5);
-      const len = curve.getLength(), pitch = Math.min(len / chars.length, 5.4), wide = pitch * 0.84, tall = Math.min(pitch * 1.55, 7.6), deep = 0.3, lamps = [];
+      const len = curve.getLength(), pitch = Math.min(len / chars.length, 5.4), wide = pitch * 0.80, tall = Math.min(pitch * 1.72, 8.6), deep = 0.34, lamps = [];
       const faces = mark.faces || [0, -1], rand = seeded(text);
       const made = new Map();
+      // Authentic Mount Lee Hollywood Sign tall condensed grotesque vector glyphs.
+      const drawHollywoodGlyph = (ctx, letter, w, h) => {
+        if (typeof ctx.beginPath !== 'function' || typeof ctx.arcTo !== 'function') return false;
+        ctx.fillStyle = '#ffffff';
+        const poly = pts => {
+          ctx.beginPath();
+          pts.forEach(([x, y], idx) => (idx ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+          ctx.closePath();
+          ctx.fill();
+        };
+        const pill = (x, y, pw, ph, r) => {
+          ctx.moveTo(x + r, y);
+          ctx.arcTo(x + pw, y, x + pw, y + ph, r);
+          ctx.arcTo(x + pw, y + ph, x, y + ph, r);
+          ctx.arcTo(x, y + ph, x, y, r);
+          ctx.arcTo(x, y, x + pw, y, r);
+          ctx.closePath();
+        };
+        if (letter === 'H') {
+          ctx.fillRect(14, 10, 34, 280);
+          ctx.fillRect(132, 10, 34, 280);
+          ctx.fillRect(48, 130, 84, 34);
+          return true;
+        }
+        if (letter === 'O') {
+          ctx.beginPath();
+          pill(14, 10, 152, 280, 68);
+          pill(48, 44, 84, 212, 36);
+          ctx.fill('evenodd');
+          return true;
+        }
+        if (letter === 'L') {
+          ctx.fillRect(18, 10, 34, 280);
+          ctx.fillRect(18, 256, 146, 34);
+          return true;
+        }
+        if (letter === 'Y') {
+          poly([[10, 10], [48, 10], [90, 122], [132, 10], [170, 10], [107, 162], [107, 290], [73, 290], [73, 162]]);
+          return true;
+        }
+        if (letter === 'W') {
+          poly([[6, 10], [36, 10], [54, 206], [76, 24], [104, 24], [126, 206], [144, 10], [174, 10], [144, 290], [114, 290], [90, 120], [66, 290], [36, 290]]);
+          return true;
+        }
+        if (letter === 'D') {
+          const halfD = (x, y, pw, ph, r) => {
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + pw - r, y);
+            ctx.arcTo(x + pw, y, x + pw, y + ph, r);
+            ctx.arcTo(x + pw, y + ph, x, y + ph, r);
+            ctx.lineTo(x, y + ph);
+            ctx.closePath();
+          };
+          ctx.beginPath();
+          halfD(14, 10, 152, 280, 72);
+          halfD(48, 44, 84, 212, 40);
+          ctx.fill('evenodd');
+          return true;
+        }
+        return false;
+      };
       const glyph = letter => {
         if (made.has(letter)) return made.get(letter);
-        const tex = signTexture('hill-letter:' + letter, 160, 256, (ctx, w, h) => {
+        const tex = signTexture('hollywood-letter:' + letter, 180, 300, (ctx, w, h) => {
           ctx.clearRect(0, 0, w, h);
-          ctx.fillStyle = '#ffffff';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'alphabetic';
-          ctx.font = '900 250px "Arial Black", "Be Vietnam Pro", Arial, sans-serif';
-          const m = ctx.measureText(letter), tw = m.actualBoundingBoxLeft + m.actualBoundingBoxRight, th = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-          // Every letter fills its panel, as the letters of a hillside sign are all one size.
-          ctx.translate(w / 2, h);
-          ctx.scale(Math.min(1.25, (w - 6) / tw), (h - 4) / th);
-          ctx.fillText(letter, (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, -m.actualBoundingBoxDescent - 2 / ((h - 4) / th));
+          if (!drawHollywoodGlyph(ctx, letter, w, h)) {
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'alphabetic';
+            ctx.font = '900 260px Impact, "Arial Black", "Be Vietnam Pro", Arial, sans-serif';
+            const m = ctx.measureText(letter), tw = m.actualBoundingBoxLeft + m.actualBoundingBoxRight, th = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+            ctx.translate(w / 2, h);
+            ctx.scale(Math.min(1.25, (w - 10) / tw), (h - 10) / th);
+            ctx.fillText(letter, (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, -m.actualBoundingBoxDescent - 5 / ((h - 10) / th));
+          }
         });
-        const material = new T.MeshStandardMaterial({map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.7, alphaTest: 0.5, roughness: 0.8});
-        // The same letter in grey, for the thickness between its two faces.
-        material.userData.side = new T.MeshStandardMaterial({map: tex, color: 0xaeb6c2, alphaTest: 0.5, roughness: 0.9});
+        const material = new T.MeshStandardMaterial({map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.72, alphaTest: 0.5, roughness: 0.75});
+        // The same letter in steel-grey, for the thickness between its two faces.
+        material.userData.side = new T.MeshStandardMaterial({map: tex, color: 0xb6beca, alphaTest: 0.5, roughness: 0.88});
         made.set(letter, material);
         return material;
       };
@@ -191,7 +253,7 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
         if (nx * faces[0] + nz * faces[1] < 0) { nx = -nx; nz = -nz; }
         // Read from the front, the letters run to the reader's right: (nz, -nx).
         const order = t.x * nz - t.z * nx < 0 ? chars.length - 1 - i : i;
-        const p = curve.getPointAt(along / len), base = ground(p.x, p.z) + 0.5 + rand() * 0.5;
+        const p = curve.getPointAt(along / len), base = ground(p.x, p.z) + 0.55 + rand() * 0.45;
         // Two faces back to back, the far one lettered the other way round, so the name reads right from both sides.
         [[chars[order], 1], [chars[chars.length - 1 - order], -1]].forEach(([letter, side]) => {
           if (letter === ' ') return;
@@ -200,7 +262,7 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
           face.rotation.y = Math.atan2(nx * side, nz * side);
           g.add(face);
           // Slices between the faces make the letter a solid block when seen from the side.
-          for (const o of [0.2, 0.6]) {
+          for (const o of [0.25, 0.65]) {
             const slice = new T.Mesh(face.geometry, glyph(letter).userData.side);
             slice.position.set(p.x + nx * deep * side * o, base + tall / 2, p.z + nz * deep * side * o);
             slice.rotation.y = face.rotation.y;
@@ -208,13 +270,15 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
           }
         });
         if (chars[order] === ' ' && chars[chars.length - 1 - order] === ' ') return;
-        // Each letter stands on two short legs.
-        for (const o of [-0.3, 0.3]) {
-          const x = p.x + t.x * o * wide, z = p.z + t.z * o * wide, y = ground(x, z) - 0.3;
-          b.box(M.pole, 0.2, base + 0.1 - y, 0.2, x, y, z);
+        // Each letter stands on steel support posts plus angled rear truss braces like Mount Lee.
+        for (const o of [-0.28, 0.28]) {
+          const x = p.x + t.x * o * wide, z = p.z + t.z * o * wide, y = ground(x, z) - 0.35;
+          b.box(M.pole, 0.2, base + 0.18 - y, 0.2, x, y, z);
+          const bx = x - nx * 2.4, bz = z - nz * 2.4, by = ground(bx, bz) - 0.25;
+          beam(b, M.pole, [x - nx * 0.28, base + tall * 0.68, z - nz * 0.28], [bx, by, bz], 0.14);
         }
-        // A low lamp at the foot of each letter, on the side the sign is read from.
-        const lx = p.x + nx * 2.4, lz = p.z + nz * 2.4, ly = ground(lx, lz);
+        // A low uplight at the foot of each letter, on the side the sign is read from.
+        const lx = p.x + nx * 2.5, lz = p.z + nz * 2.5, ly = ground(lx, lz);
         b.box(M.pole, 0.14, 0.7, 0.14, lx, ly - 0.1, lz);
         lamps.push([lx, ly + 0.66, lz]);
       });

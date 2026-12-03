@@ -53,7 +53,7 @@ export class CockpitHUD {
 
     this.container.innerHTML = `
       <!-- TOP MACRO BAR -->
-      <header class="pointer-events-auto bg-[#121418]/90 backdrop-blur-md rounded-xl px-5 py-3 mb-3 flex flex-wrap items-center justify-between gap-4 border border-white/10 shadow-2xl">
+      <header class="pointer-events-auto bg-[#131f27]/85 backdrop-blur-md rounded-2xl px-5 py-3 mb-3 flex flex-wrap items-center justify-between gap-4 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_34px_rgba(0,0,0,0.34)]">
         <div class="flex items-center space-x-3">
           <div class="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center font-bold text-emerald-400 text-sm">
             AP
@@ -91,7 +91,7 @@ export class CockpitHUD {
         <aside class="lg:col-span-3 pointer-events-auto flex flex-col gap-3 overflow-y-auto pr-1">
           
           <!-- KPI Box -->
-          <div class="bg-[#121418]/90 backdrop-blur-md rounded-xl p-3.5 border border-white/10 shadow-2xl flex flex-col gap-2.5">
+          <div class="bg-[#131f27]/85 backdrop-blur-md rounded-2xl p-3.5 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_34px_rgba(0,0,0,0.34)] flex flex-col gap-2.5">
             <div class="flex items-center justify-between pb-1.5 border-b border-neutral-800">
               <span class="text-[11px] font-mono uppercase tracking-wider text-neutral-400">Chỉ Số Vĩ Mô (CEO)</span>
               <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
@@ -122,7 +122,7 @@ export class CockpitHUD {
           </div>
 
           <!-- Quick Jump Buttons -->
-          <div class="bg-[#121418]/90 backdrop-blur-md rounded-xl p-3 border border-white/10 shadow-2xl flex flex-col gap-1.5 text-xs">
+          <div class="bg-[#131f27]/85 backdrop-blur-md rounded-2xl p-3 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_34px_rgba(0,0,0,0.34)] flex flex-col gap-1.5 text-xs">
             <span class="text-[11px] font-mono uppercase tracking-wider text-neutral-400 mb-1">Điều Hướng Nhanh (Jump)</span>
             <button data-jump="bld:facility:hq" class="w-full py-1.5 px-2.5 bg-neutral-900/80 hover:bg-emerald-500/10 border border-neutral-800 hover:border-emerald-500/40 rounded-lg text-left flex items-center justify-between transition ${viewType === 'hq' ? 'border-emerald-500 text-emerald-400 font-bold' : 'text-neutral-300'}">
               <span class="flex items-center gap-1.5">🏛️ <span>Trụ Sở Chính (HQ)</span></span>
@@ -179,7 +179,7 @@ export class CockpitHUD {
   _renderHQView(kpi, recentExp, briefing) {
     return `
       <!-- Recent 3-Day Expenses -->
-      <div class="bg-[#121418]/90 backdrop-blur-md rounded-xl p-3.5 border border-white/10 shadow-2xl flex flex-col gap-2">
+      <div class="bg-[#131f27]/85 backdrop-blur-md rounded-2xl p-3.5 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_34px_rgba(0,0,0,0.34)] flex flex-col gap-2">
         <div class="flex items-center justify-between pb-1.5 border-b border-neutral-800">
           <span class="text-[11px] font-mono uppercase tracking-wider text-neutral-400">Chi Phí 3 Ngày Gần Nhất</span>
           <span class="text-[10px] text-emerald-400 font-mono">Đã đối soát</span>
@@ -198,7 +198,7 @@ export class CockpitHUD {
       </div>
 
       <!-- Daily Briefing Feed -->
-      <div class="bg-[#121418]/90 backdrop-blur-md rounded-xl p-3.5 border border-white/10 shadow-2xl flex flex-col gap-2.5">
+      <div class="bg-[#131f27]/85 backdrop-blur-md rounded-2xl p-3.5 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_34px_rgba(0,0,0,0.34)] flex flex-col gap-2.5">
         <div class="flex items-center justify-between pb-1.5 border-b border-neutral-800">
           <span class="text-[11px] font-mono uppercase tracking-wider text-neutral-400">Báo Cáo Hàng Ngày</span>
           <div class="flex gap-1 text-[10px]">
@@ -255,7 +255,7 @@ export class CockpitHUD {
     const formattedSum = totalSum.toLocaleString('vi-VN') + ' đ';
 
     return `
-      <div class="bg-[#121418]/95 backdrop-blur-md rounded-xl p-3.5 border border-white/10 shadow-2xl flex flex-col gap-2.5 max-h-[calc(100vh-6rem)]">
+      <div class="bg-[#131f27]/88 backdrop-blur-md rounded-2xl p-3.5 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_34px_rgba(0,0,0,0.34)] flex flex-col gap-2.5 max-h-[calc(100vh-6rem)]">
         
         <!-- Top Tabs & Total Filtered Sum -->
         <div class="flex items-center justify-between pb-1.5 border-b border-neutral-800">
@@ -317,14 +317,14 @@ export class CockpitHUD {
   _renderProjectCard(proj) {
     if (!proj) {
       return `
-        <div class="bg-[#121418]/90 backdrop-blur-md rounded-xl p-4 border border-white/10 shadow-2xl text-xs text-neutral-400">
+        <div class="bg-[#131f27]/85 backdrop-blur-md rounded-2xl p-4 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_34px_rgba(0,0,0,0.34)] text-xs text-neutral-400">
           Chọn một dự án để xem chi tiết.
         </div>
       `;
     }
 
     return `
-      <div class="bg-[#121418]/90 backdrop-blur-md rounded-xl p-4 border border-white/10 shadow-2xl flex flex-col gap-3 text-xs">
+      <div class="bg-[#131f27]/85 backdrop-blur-md rounded-2xl p-4 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_34px_rgba(0,0,0,0.34)] flex flex-col gap-3 text-xs">
         <div class="flex justify-between items-center pb-2 border-b border-neutral-800">
           <div>
             <h2 class="font-bold text-white text-sm">${proj.name}</h2>

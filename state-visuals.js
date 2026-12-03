@@ -764,7 +764,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
       if (circulation && o.state?.mode && (o.placement !== placementKey(g) || o.walkRevision !== walkRevision)) buildOverlay(o, o.state);
       const group = o.group;
       if (!group) continue;
-      group.visible = g.visible && !!g.parent;
+      group.visible = g.visible && !!g.parent && !g.userData.buildAnimating;
       group.position.copy(g.position);
       group.rotation.y = g.rotation.y;
       const k = g.scale.x / o.dim.scale;   // the editor can resize a building after it was measured

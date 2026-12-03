@@ -4,7 +4,7 @@ import {createGamePostProcessing} from './game-postprocessing.js?rev=2';
 import {createCampusEditor} from './campus-editor.js?rev=131';
 import {createLandscapePolish} from './landscape-polish.js?rev=121';
 import {createCampusGreenery} from './campus-greenery.js?rev=13';
-import {createCozyNature} from './cozy-nature.js?rev=1';
+import {createCozyNature} from './cozy-nature.js?rev=2';
 import {createCampusAudio} from './campus-audio.js?rev=1';
 import {createGroundDebug} from './ground-debug.js?rev=20';
 import {createPedestrianRouter} from './pedestrian-router.js?rev=20';
@@ -22,7 +22,7 @@ import {createAdapter, nightWindowGlow} from './materials.js?rev=10';
 import {createAssetRegistry} from './asset-registry.js?rev=8';
 import {createTerrain} from './terrain.js?rev=hq30';
 import {createRoads} from './roads.js?rev=9';
-import {districtRoadCurve} from './road-surfaces.js?rev=1';
+import {districtRoadCurve} from './road-surfaces.js?rev=2';
 import {createLandscape} from './landscape.js?rev=up4';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js?rev=median3';
 import {dataConnector} from './data-connector.js';
@@ -32,7 +32,8 @@ import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
 import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
-import {createClientDistricts} from './client-districts.js?rev=6';
+import {createClientDistricts} from './client-districts.js?rev=12';
+import {createBuildAnimator} from './build-animator.js?rev=3';
 import {createClientMapLabels} from './client-map-labels.js';
 import {createWorldBackdrop} from './world-landscape.js';
 import {accessRoadAlignment} from './access-roads.js';
@@ -100,7 +101,7 @@ async function main() {
       } catch (_) {}
     })),
     Promise.all([
-      fetchJSON('./physical-topology.json?rev=sep_master_plan_v14'),
+      fetchJSON('./physical-topology.json?rev=sep_master_plan_v19'),
       fetchJSON('./campus-palette.json?rev=finalPaletteV10'),
       fetchJSON('./operational-graph.json'),
       fetchJSON('./system-graph.json')
@@ -114,7 +115,7 @@ async function main() {
 
   const scene = new T.Scene();
   scene.background = new T.Color(P.colors.sky);
-  scene.fog = new T.Fog(P.colors.sky, 420, 950);
+  scene.fog = new T.Fog(P.colors.sky, 460, 1180);
 
   const renderer = new T.WebGLRenderer({antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance'});
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -129,6 +130,76 @@ async function main() {
   renderer.shadowMap.type = urlShadow === 'vsm' ? T.VSMShadowMap : (urlShadow === 'soft' ? T.PCFSoftShadowMap : T.PCFShadowMap);
   renderer.outputColorSpace = T.SRGBColorSpace;
   document.querySelector('#scene').append(renderer.domElement);
+
+  // AAA Outdoor Sky + Sun IBL (1 PMREM bake at startup, zero per-frame cost; brings glass, water & metallic trims alive).
+  {
+    const pmrem = new T.PMREMGenerator(renderer);
+    const envScene = new T.Scene();
+    envScene.background = new T.Color(0x9ecae8);
+    const skyPanel = new T.Mesh(
+      new T.SphereGeometry(40, 16, 12),
+      new T.MeshBasicMaterial({color: 0xdceef8, side: T.BackSide})
+    );
+    const sunCard = new T.Mesh(
+      new T.PlaneGeometry(16, 16),
+      new T.MeshBasicMaterial({color: 0xfff5dc})
+    );
+    sunCard.position.set(-18, 28, 16);
+    sunCard.lookAt(0, 0, 0);
+    const groundBounce = new T.Mesh(
+      new T.PlaneGeometry(80, 80).rotateX(-Math.PI / 2),
+      new T.MeshBasicMaterial({color: 0x6f9658})
+    );
+    groundBounce.position.y = -12;
+    envScene.add(skyPanel, sunCard, groundBounce);
+    scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+    scene.environmentIntensity = 0.34;
+    skyPanel.geometry.dispose(); skyPanel.material.dispose();
+    sunCard.geometry.dispose(); sunCard.material.dispose();
+    groundBounce.geometry.dispose(); groundBounce.material.dispose();
+    pmrem.dispose();
+  }
+
+  // Atmospheric Gradient Sky Dome (1 draw call, synced with day-night.js for Day / Dusk / Night transitions).
+  const skyDomeUniforms = {
+    uTop: {value: new T.Color(0x5fa6dc)},
+    uHorizon: {value: new T.Color(P.colors.sky)},
+    uSunColor: {value: new T.Color(0xfff1cc)},
+    uSunDir: {value: new T.Vector3(...P.lighting.sunPosition).normalize()},
+    uSunStrength: {value: 0.28}
+  };
+  const skyDome = new T.Mesh(
+    new T.SphereGeometry(1800, 32, 16),
+    new T.ShaderMaterial({
+      side: T.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: skyDomeUniforms,
+      vertexShader: `varying vec3 vDir;
+        void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `varying vec3 vDir;
+        uniform vec3 uTop, uHorizon, uSunColor, uSunDir;
+        uniform float uSunStrength;
+        void main(){
+          float h = clamp(vDir.y * 0.85 + 0.15, 0.0, 1.0);
+          vec3 col = mix(uHorizon, uTop, pow(max(0.0001, h), 0.62));
+          float d = clamp(dot(normalize(vDir + vec3(1e-5)), normalize(uSunDir + vec3(1e-5))), 0.0, 1.0);
+          col += uSunColor * (pow(max(0.0001, d), 420.0) * 0.9 + pow(max(0.0001, d), 7.0) * uSunStrength);
+          gl_FragColor = vec4(col, 1.0);
+        }`
+    })
+  );
+  skyDome.name = 'sky-dome';
+  skyDome.frustumCulled = false;
+  skyDome.raycast = () => {};
+  scene.add(skyDome);
+  window.__renderStats = () => ({
+    calls: renderer.info.render.calls,
+    triangles: renderer.info.render.triangles,
+    geometries: renderer.info.memory.geometries,
+    textures: renderer.info.memory.textures,
+    dpr: renderer.getPixelRatio()
+  });
 
   // Ánh sáng lấy từ campus-palette.json (lighting): hemisphere trời xanh nhạt / đất ấm + sun ấm.
   // Cân chỉnh để cỏ ngoài nắng ra ~#74ab47 và cỏ trong bóng ~#3c6944 (ảnh tham chiếu) với NeutralToneMapping exposure 1.0
@@ -1127,7 +1198,7 @@ async function main() {
 
   // Client districts around the ring road: land from the topology, clients and projects from the data (đã nạp song song).
   const clientDistricts = createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, circulation});
-  createWorldBackdrop({scene, terrain, camera, controls, circulation});
+  const worldBackdrop = createWorldBackdrop({scene, terrain, camera, controls, circulation});
   clientDistricts.clearLand();
   urbanEngine.enforceUrbanSpatialClearance(scene);
   markShadowsDirty();
@@ -1194,7 +1265,7 @@ async function main() {
 
   // Day and night: sky, sun and sky light, lamps and windows (day-night.js); switched from the cockpit frame
   const dayNight = createDayNight({
-    scene, sun, hemi, palette: P, groundHeight: terrain.height, windowGlow: nightWindowGlow,
+    scene, sun, hemi, palette: P, groundHeight: terrain.height, windowGlow: nightWindowGlow, skyDomeUniforms,
     onChange: () => { report.dayNight = dayNight.mode; cockpitFrame?.renderDayNight(); window.requestRender?.(); sync(); }
   });
   report.dayNight = dayNight.mode;
@@ -1203,15 +1274,103 @@ async function main() {
   const campusAudio = createCampusAudio();
   window.__campusAudio = campusAudio;
 
-  // Campus-view frame: resource bar, missions, hovered building, quick jump
+  const anchorCache = new Map();
+  const anchorProj = new T.Vector3();
+  const anchorBox = new T.Box3();
+  function projectBuildingAnchor(target) {
+    let pt = null;
+    if (target && typeof target === 'object' && Array.isArray(target.worldPos)) {
+      pt = anchorProj.set(...target.worldPos);
+    } else {
+      const buildingId = typeof target === 'string' ? target : target?.id;
+      const obj = buildingObjects.get(buildingId);
+      if (!obj || !obj.visible) return null;
+      let cached = anchorCache.get(buildingId);
+      if (!cached) {
+        obj.updateWorldMatrix(true, true);
+        anchorBox.setFromObject(obj);
+        if (!isFinite(anchorBox.max.y)) return null;
+        cached = new T.Vector3(
+          (anchorBox.min.x + anchorBox.max.x) / 2,
+          anchorBox.max.y + 0.9,
+          (anchorBox.min.z + anchorBox.max.z) / 2
+        );
+        anchorCache.set(buildingId, cached);
+      }
+      pt = anchorProj.copy(cached);
+    }
+    pt.project(camera);
+    if (pt.z < -1 || pt.z > 1) return {x: 0, y: 0, visible: false};
+    const rect = renderer.domElement.getBoundingClientRect();
+    return {
+      x: rect.left + (pt.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-pt.y * 0.5 + 0.5) * rect.height,
+      visible: true
+    };
+  }
+
+  // Campus-view frame: resource bar, missions, world-anchored building card, quick jump
   const frameBuildings = () => [...L.buildings, {...L.schedule, kind: 'facility'}, ...marketingRoom, ...clientDistricts.buildings];
-  clientDistricts.onChange = () => { cockpitFrame.setBuildings(frameBuildings()); syncDistrictRoads(); };
+  clientDistricts.onChange = () => { anchorCache.clear(); cockpitFrame.setBuildings(frameBuildings()); syncDistrictRoads(); markShadowsDirty(); };
+  const buildAnimator = createBuildAnimator({
+    scene,
+    audio: campusAudio,
+    onProgress: info => cockpitFrame?.showBuildProgress?.(info),
+    onShadowDirty: markShadowsDirty
+  });
+  window.__buildAnimator = buildAnimator;
   cockpitFrame = new CockpitFrame({
     dataConnector,
     buildings: frameBuildings(),
     onMoneyToggle: () => refreshInside(),
     dayNight,
     audio: campusAudio,
+    projectAnchor: projectBuildingAnchor,
+    onCreateProject: info => {
+      const created = dataConnector.addProject(info);
+      if (created) {
+        const target = clientDistricts.getProjectBuildTarget?.(created.id);
+        if (target?.group) {
+          buildAnimator.animateProject({
+            ...target,
+            stateOverlayName: 'state:' + target.binding.id,
+            label: created.name,
+            duration: 4.0,
+            onComplete: () => {
+              markShadowsDirty();
+              window.requestRender?.();
+            }
+          });
+          const [px, py, pz] = target.binding.position;
+          director.flyTo({target: [px, py + 2.5, pz], position: [px + 26, py + 28, pz + 32], span: 28});
+        } else {
+          campusAudio.playChime();
+        }
+        markShadowsDirty();
+        window.requestRender?.();
+      }
+    },
+    onCreateClient: info => {
+      const created = dataConnector.addClient(info);
+      if (created) {
+        const target = clientDistricts.getDistrictBuildTarget?.(created.slotId || info.slotId || created.id);
+        if (target?.group) {
+          buildAnimator.animateDistrict({
+            ...target,
+            label: created.name,
+            duration: 4.8,
+            onComplete: () => { markShadowsDirty(); window.requestRender?.(); }
+          });
+          const [cx, cz] = target.frame.center;
+          const cy = target.frame.y;
+          director.flyTo({target: [cx, cy + 1, cz], position: [cx + 58, cy + 72, cz + 78], span: Math.max(target.frame.depth, 60) * 1.05});
+        } else {
+          campusAudio.playChime();
+        }
+        markShadowsDirty();
+        window.requestRender?.();
+      }
+    },
     onEnterBuilding: b => { campusAudio.playCutaway(true); inspector(buildingObjects.get(b.id)?.userData.binding || b); },
     getDistricts: () => clientDistricts.districts,
     onEnterDistrict: d => {
@@ -1329,6 +1488,14 @@ async function main() {
         return;
       }
 
+      let newLot = o;
+      while (newLot && !newLot.userData.newLotSlot && !newLot.userData.newClientSlot) newLot = newLot.parent;
+      if (newLot && !editor?.isEditMode()) {
+        if (newLot.userData.newClientSlot) cockpitFrame.openNewClientModal(newLot.userData.newClientSlot);
+        else cockpitFrame.openNewProjectModal(newLot.userData.newLotSlot);
+        return;
+      }
+
       while (o && !o.userData.binding) o = o.parent;
       if (o) {
         if (editor && editor.isEditMode()) {
@@ -1340,22 +1507,24 @@ async function main() {
     }
   });
 
-  // Hover: the building under the pointer shows its summary card in the cockpit frame
+  // Hover: the building or NEW empty lot under the pointer shows its world-anchored card
   let hoverAt = 0;
   renderer.domElement.addEventListener('pointermove', e => {
     if (e.buttons || performance.now() - hoverAt < 60) return;
     hoverAt = performance.now();
     if (editor.isEditMode()) return;
-    let binding = null;
+    let hoveredTarget = null;
     if (!cutawayAnimator.isInspecting) {
       const rect = renderer.domElement.getBoundingClientRect();
       mouse.set((e.clientX - rect.left) / rect.width * 2 - 1, -(e.clientY - rect.top) / rect.height * 2 + 1);
       ray.setFromCamera(mouse, camera);
       let o = ray.intersectObjects(clickable, true)[0]?.object;
-      while (o && !o.userData.binding) o = o.parent;
-      binding = o?.userData.binding || null;
+      let cur = o;
+      while (cur && !cur.userData.binding && !cur.userData.newLotSlot && !cur.userData.newClientSlot) cur = cur.parent;
+      hoveredTarget = cur?.userData.newLotSlot || cur?.userData.newClientSlot || cur?.userData.binding || null;
     }
-    cockpitFrame.setHovered(binding);
+    cockpitFrame.setHovered(hoveredTarget);
+    clientDistricts.setHoveredPlot?.(hoveredTarget && (hoveredTarget.lotNumber != null || hoveredTarget.kind === 'new-client') ? hoveredTarget.id : null);
     let overFocus = false;
     if (cutawayAnimator.isInspecting) {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -1363,9 +1532,12 @@ async function main() {
       ray.setFromCamera(mouse, camera);
       overFocus = !!cutawayAnimator.pick(ray);
     }
-    renderer.domElement.style.cursor = overFocus || (binding && buildingClickEnabled) ? 'pointer' : '';
+    renderer.domElement.style.cursor = overFocus || (hoveredTarget && (hoveredTarget.lotNumber != null || hoveredTarget.kind === 'new-client' || buildingClickEnabled)) ? 'pointer' : '';
   });
-  renderer.domElement.addEventListener('pointerleave', () => cockpitFrame.setHovered(null));
+  renderer.domElement.addEventListener('pointerleave', () => {
+    cockpitFrame.setHovered(null);
+    clientDistricts.setHoveredPlot?.(null);
+  });
 
   // Massing Review toggle implementation
   const massingToggle = document.querySelector('#massing-review');
@@ -1602,19 +1774,24 @@ async function main() {
     const insideMoving = !!cutawayAnimator && cutawayAnimator.update(performance.now());
     const networkMoving = network?.tick(now * 0.001) === true;
     const biomesMoving = updateBiomeAnimations();
+    const plotHoverMoving = clientDistricts.tickHover?.(now * 0.001) === true;
+    const buildMoving = buildAnimator.tick(now * 0.001);
     const statesMoving = stateVisuals.tick(now * 0.001);
     campusGreenery?.tick?.(now * 0.001);
     cozyNature?.tick(now * 0.001);
+    terrain?.tick?.(now * 0.001);
+    worldBackdrop?.userData?.tick?.(now * 0.001, dayNight.amount);
     const skyMoving = dayNight.tick(now);
-    if (skyMoving || insideMoving || inEdit || (statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
+    if (skyMoving || insideMoving || inEdit || (buildMoving && now - lastShadowUpdate >= 120) || (statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
       renderer.shadowMap.needsUpdate = true;
       lastShadowUpdate = now;
     }
-    const active = skyMoving || cameraMoving || networkMoving || biomesMoving || insideMoving || now < activeUntil;
+    const active = skyMoving || cameraMoving || networkMoving || biomesMoving || plotHoverMoving || buildMoving || insideMoving || now < activeUntil;
     if (active || now - lastRender >= IDLE_RENDER_MS) {
       lastRender = now;
       clientMapLabels.update({span, enabled: !inEdit && !cutawayAnimator.isInspecting && layers.labels.visible});
       drawFrame();
+      cockpitFrame?.updateAnchor?.();
     }
     frameTimes.push(now - previous);
     previous = now;

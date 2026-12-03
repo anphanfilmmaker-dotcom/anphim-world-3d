@@ -41,27 +41,32 @@ const STYLE = `
 .bp-sec small{font-size:10.5px;letter-spacing:0;text-transform:none;color:var(--cf-mute);font-weight:700}
 .bp-tiles{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .bp-tiles.bp-3{grid-template-columns:1fr 1fr 1fr}
-.bp-tile{padding:7px 9px;border-radius:10px;background:var(--cf-bg2);border:1px solid var(--cf-line);min-width:0;container-type:inline-size}
+.bp-tile{padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.065);border:1px solid rgba(255,255,255,.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.10);min-width:0;container-type:inline-size}
 .bp-tile small{display:block;font-size:8.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--cf-mute)}
-.bp-tile b{display:block;font-size:min(15px,calc(100cqw / var(--bp-len,1)));font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.bp-tile b{display:block;font-size:min(15px,calc(100cqw / var(--bp-len,1)));font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;margin-top:2px}
 .bp-tile[data-tone=warn] small,.bp-tile[data-tone=warn] b{color:var(--cf-warn)}
 .bp-tile[data-tone=alert] small,.bp-tile[data-tone=alert] b{color:var(--cf-alert)}
 .bp-none{color:var(--cf-mute);font-weight:700;font-size:11px}
-.bp-box{padding:8px 10px;border-radius:10px;background:var(--cf-bg2);border:1px solid var(--cf-line);font-size:12px;line-height:1.35}
-.bp-box[data-tone=warn]{border-color:rgba(247,148,29,.7)}
-.bp-rowbtn{display:block;width:100%;padding:7px 9px;margin-bottom:5px;border-radius:10px;background:var(--cf-bg2);border:1px solid var(--cf-line);font-size:12px}
-button.bp-rowbtn:hover,.bp-rowbtn[aria-pressed=true]{border-color:rgba(247,148,29,.7)}
-.bp-rowbtn small{display:block;color:var(--cf-mute);font-size:10.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bp-box{padding:9px 11px;border-radius:12px;background:rgba(255,255,255,.065);border:1px solid rgba(255,255,255,.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.09);font-size:12px;line-height:1.38}
+.bp-box[data-tone=warn]{border-color:rgba(255,179,71,.65);background:rgba(247,148,29,.10)}
+.bp-rowbtn{display:block;width:100%;padding:8px 10px;margin-bottom:6px;border-radius:12px;background:rgba(255,255,255,.065);border:1px solid rgba(255,255,255,.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.09);font-size:12px;transition:background .14s ease,border-color .14s ease,transform .14s ease}
+button.bp-rowbtn:hover{background:rgba(255,255,255,.13);border-color:rgba(255,179,71,.62);transform:translateX(2px)}
+.bp-rowbtn[aria-pressed=true]{border-color:rgba(255,179,71,.78);background:rgba(247,148,29,.14)}
+.bp-rowbtn small{display:block;color:var(--cf-mute);font-size:10.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 .bp-amt{font-weight:900;white-space:nowrap;font-variant-numeric:tabular-nums}
-.bp-amt[data-tone=out]{color:var(--cf-accent)}
+.bp-amt[data-tone=out]{color:var(--cf-accent-hi)}
 .bp-amt[data-tone=in]{color:var(--cf-ok)}
-.bp-chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:7px}
-.bp-chip,.bp-chips select{height:25px;padding:0 9px;border-radius:99px;background:var(--cf-bg2);border:1px solid var(--cf-line);font:inherit;font-size:11px;color:var(--cf-text);max-width:100%}
+.bp-chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+.bp-chip,.bp-chips select{height:27px;padding:0 10px;border-radius:99px;background:rgba(255,255,255,.075);border:1px solid rgba(255,255,255,.14);font:inherit;font-size:11px;font-weight:800;color:var(--cf-text);max-width:100%;transition:background .14s ease,border-color .14s ease,color .14s ease}
+.bp-chip:hover,.bp-chips select:hover{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.26)}
 .bp-chips select option{color:#111}
-.bp-storeys{position:absolute;z-index:5;top:74px;left:50%;transform:translateX(-50%);justify-content:center;max-width:calc(100% - 32px)}
-.bp-storeys button{pointer-events:auto;background:rgba(19,46,57,.82);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 16px rgba(0,0,0,.24)}
+/* Floating Spatial Glass Segmented Floor Switcher */
+.bp-storeys{position:absolute;z-index:5;top:72px;left:50%;transform:translateX(-50%);justify-content:center;max-width:calc(100% - 32px);gap:4px;padding:4px;border-radius:99px;background:rgba(16,25,32,.84);background-image:linear-gradient(168deg,rgba(31,47,58,.80) 0%,rgba(14,22,29,.90) 100%);border:1px solid rgba(255,255,255,.18);box-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 12px 30px rgba(0,0,0,.36);backdrop-filter:blur(12px) saturate(160%);-webkit-backdrop-filter:blur(12px) saturate(160%);pointer-events:auto}
+.bp-storeys:empty{display:none}
+.bp-storeys button{pointer-events:auto;height:30px;padding:0 14px;border-radius:99px;background:transparent;border:1px solid transparent;box-shadow:none;font-size:11.5px;font-weight:800;letter-spacing:.02em;color:var(--cf-text)}
+.bp-storeys button:hover:not([aria-pressed=true]){background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.14)}
 #cockpit-frame-root.cf-building .bp-storeys{display:none}
-.bp-chip[aria-pressed=true]{background:var(--cf-accent);color:#1b2428;border-color:transparent}
+.bp-chip[aria-pressed=true]{background:linear-gradient(155deg,#ffae42 0%,#f08214 100%);color:#172125;border-color:rgba(255,255,255,.38);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 4px 14px rgba(247,148,29,.34);text-shadow:none}
 .bp-table{width:100%;border-collapse:collapse;font-size:11px}
 .bp-table th{font-size:9px;color:var(--cf-mute);font-weight:800;padding:2px 0;text-align:center}
 .bp-table th:first-child,.bp-table td:first-child{text-align:left;max-width:128px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:800}

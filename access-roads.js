@@ -11,7 +11,13 @@ export function accessRoadAlignment(road) {
   const tangent = points.map((p, i) => {
     if (bridge(i)) return points[i + 1].clone().sub(p).normalize();
     if (bridge(i - 1)) return p.clone().sub(points[i - 1]).normalize();
-    return points[Math.min(i + 1, points.length - 1)].clone().sub(points[Math.max(0, i - 1)]).normalize();
+    if (i === 0) return points[1].clone().sub(p).normalize();
+    if (i === points.length - 1) return p.clone().sub(points[i - 1]).normalize();
+    // Symmetric unit-bisector tangent prevents short segments from pinching into sharp corners.
+    const dIn = p.clone().sub(points[i - 1]).normalize();
+    const dOut = points[i + 1].clone().sub(p).normalize();
+    const sum = dIn.add(dOut);
+    return sum.lengthSq() > 1e-6 ? sum.normalize() : dOut;
   });
   // Monotone vertical tangents keep crests gentle without overshooting a gate
   // height or putting the road below its bridge deck at either abutment.
@@ -28,8 +34,8 @@ export function accessRoadAlignment(road) {
   const curve = new T.CurvePath(), segments = [];
   for (let i = 0; i < points.length - 1; i++) {
     const a = points[i], b = points[i + 1], len = lengths[i];
-    const handleA = Math.min(len, lengths[i - 1] ?? len) / 3;
-    const handleB = Math.min(len, lengths[i + 1] ?? len) / 3;
+    const handleA = Math.min(len * 0.36, (lengths[i - 1] ?? len) * 0.52);
+    const handleB = Math.min(len * 0.36, (lengths[i + 1] ?? len) * 0.52);
     const part = bridge(i) ? new T.LineCurve3(a, b) : new T.CubicBezierCurve3(a,
       a.clone().addScaledVector(tangent[i], handleA), b.clone().addScaledVector(tangent[i + 1], -handleB), b);
     curve.add(part);

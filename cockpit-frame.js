@@ -135,156 +135,217 @@ const paneClose = pane => `<button data-pane="${pane}" aria-label="Thu gọn">${
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
 const CSS = `
-#cockpit-frame-root{--cf-bg:rgba(19,28,34,.80);--cf-bg2:rgba(255,255,255,.07);--cf-line:rgba(255,255,255,.14);--cf-text:#f5f8f6;--cf-mute:#a7bbb5;--cf-accent:#f7941d;--cf-teal:#4fc9bb;--cf-ok:#5fd68a;--cf-warn:#ffc440;--cf-alert:#ff6a5a;--cf-info:#7cc4f5;--cf-pad:14px;--cf-top:52px;--cf-side:308px;
-  position:fixed;inset:0;z-index:45;pointer-events:none;color:var(--cf-text);font:600 12px/1.35 ui-rounded,"SF Pro Rounded","Nunito","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased;user-select:none}
+#cockpit-frame-root{
+  --cf-bg:rgba(16,25,32,.84);
+  --cf-glass:linear-gradient(168deg,rgba(31,47,58,.78) 0%,rgba(14,22,29,.88) 100%);
+  --cf-glass-hover:linear-gradient(168deg,rgba(40,60,73,.84) 0%,rgba(19,30,39,.92) 100%);
+  --cf-bg2:rgba(255,255,255,.075);
+  --cf-bg2-hover:rgba(255,255,255,.14);
+  --cf-line:rgba(255,255,255,.17);
+  --cf-line-hi:rgba(255,255,255,.26);
+  --cf-text:#f7fbf9;
+  --cf-mute:#b8ccc5;
+  --cf-accent:#f7941d;
+  --cf-accent-hi:#ffb347;
+  --cf-teal:#56d6c7;
+  --cf-ok:#62de90;
+  --cf-warn:#ffcb47;
+  --cf-alert:#ff6f61;
+  --cf-info:#82cbff;
+  --cf-pad:14px;--cf-top:48px;--cf-side:312px;
+  position:fixed;inset:0;z-index:45;pointer-events:none;color:var(--cf-text);
+  font:600 12px/1.38 ui-rounded,"SF Pro Rounded","Nunito","Segoe UI",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;user-select:none}
 #cockpit-frame-root{
 *{box-sizing:border-box}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0;text-align:left}
-button:disabled{cursor:not-allowed;opacity:.5}
-.cf-chip,.cf-panel{background:var(--cf-bg);border:1px solid var(--cf-line);border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.13),0 4px 0 rgba(0,0,0,.20),0 14px 34px rgba(0,0,0,.30);backdrop-filter:blur(10px) saturate(140%);-webkit-backdrop-filter:blur(10px) saturate(140%);pointer-events:auto}
+button:disabled,[aria-disabled=true]{cursor:not-allowed;opacity:.42}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{
+  outline:2px solid var(--cf-accent-hi);outline-offset:2px;
+  box-shadow:0 0 0 4px rgba(247,148,29,.28)!important}
+.cf-chip,.cf-panel{
+  background:var(--cf-bg);background-image:var(--cf-glass);
+  border:1px solid var(--cf-line);border-radius:18px;
+  box-shadow:inset 0 1px 0 var(--cf-line-hi),inset 0 -1px 0 rgba(255,255,255,.05),0 14px 36px rgba(0,0,0,.34),0 2px 8px rgba(0,0,0,.18);
+  backdrop-filter:blur(12px) saturate(160%);-webkit-backdrop-filter:blur(12px) saturate(160%);
+  pointer-events:auto;text-shadow:0 1px 1px rgba(0,0,0,.28)}
 .cf-ico{flex:none}
 .cf-top{z-index:2;position:absolute;top:var(--cf-pad);left:var(--cf-pad);right:calc(var(--cf-pad) + var(--cf-aside,0px));height:var(--cf-top);display:flex;gap:8px;align-items:center}
-.cf-brand{display:flex;align-items:center;gap:10px;height:100%;padding:0 18px 0 8px;flex:none}
-.cf-brand-mark{width:38px;height:38px;border-radius:12px;background:var(--cf-accent);color:#1b2428;display:grid;place-items:center;font-weight:900;font-size:15px;letter-spacing:-.5px;box-shadow:inset 0 -3px 0 rgba(0,0,0,.18)}
-.cf-brand b{display:block;font-size:15px;font-weight:900;letter-spacing:.06em;line-height:1.1}
-.cf-brand span{display:block;font-size:9px;letter-spacing:.42em;color:var(--cf-mute)}
+.cf-brand{display:flex;align-items:center;gap:10px;height:100%;padding:0 18px 0 6px;border-radius:99px;flex:none}
+.cf-brand-mark{width:36px;height:36px;border-radius:50%;background:linear-gradient(155deg,#ffae42 0%,#f08214 100%);color:#192226;display:grid;place-items:center;font-weight:900;font-size:14.5px;letter-spacing:-.5px;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 3px 10px rgba(247,148,29,.35);text-shadow:none}
+.cf-brand b{display:block;font-size:14px;font-weight:900;letter-spacing:.07em;line-height:1.1}
+.cf-brand span{display:block;font-size:8.5px;letter-spacing:.42em;color:var(--cf-mute)}
 .cf-gap{flex:1}
-.cf-data{display:flex;align-items:center;gap:7px;height:34px;padding:0 13px 0 10px;border-radius:99px;min-width:0;font-size:12px;font-weight:800;white-space:nowrap;color:var(--cf-warn);border-color:rgba(255,196,64,.5)}
-.cf-data[data-tone=alert]{color:var(--cf-alert);border-color:rgba(255,106,90,.6)}
+.cf-data{display:flex;align-items:center;gap:7px;height:34px;padding:0 14px 0 10px;border-radius:99px;min-width:0;font-size:12px;font-weight:800;white-space:nowrap;color:var(--cf-warn);border-color:rgba(255,203,71,.48)}
+.cf-data[data-tone=alert]{color:var(--cf-alert);border-color:rgba(255,111,97,.58)}
 .cf-data>span{overflow:hidden;text-overflow:ellipsis}
 .cf-data[aria-busy=true]{opacity:.6}
-.cf-res{display:flex;align-items:center;gap:8px;height:42px;padding:0 15px 0 6px;border-radius:99px;flex:none;transition:transform .15s ease,border-color .15s ease}
-.cf-res:hover{transform:translateY(-1px);border-color:rgba(247,148,29,.6)}
-.cf-res-ico{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:#1b2428;background:var(--cf-res-c,var(--cf-accent));box-shadow:inset 0 -3px 0 rgba(0,0,0,.2);flex:none}
-.cf-res strong{font-size:15px;font-weight:900;white-space:nowrap;font-variant-numeric:tabular-nums}
+.cf-res{display:flex;align-items:center;gap:8px;height:40px;padding:0 15px 0 5px;border-radius:99px;flex:none;transition:transform .16s cubic-bezier(.22,1,.36,1),border-color .16s ease,box-shadow .16s ease}
+.cf-res:hover{transform:translateY(-1px);border-color:rgba(255,179,71,.58);box-shadow:inset 0 1px 0 var(--cf-line-hi),0 10px 24px rgba(0,0,0,.32),0 0 0 1px rgba(247,148,29,.18)}
+.cf-res-ico{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:#172125;background:var(--cf-res-c,var(--cf-accent));box-shadow:inset 0 1px 0 rgba(255,255,255,.4),inset 0 -2px 0 rgba(0,0,0,.18);flex:none;text-shadow:none}
+.cf-res strong{font-size:14.5px;font-weight:900;white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .cf-res[data-tone=warn] strong{color:var(--cf-warn)}
-.cf-dock{position:absolute;z-index:3;left:var(--cf-pad);top:calc(var(--cf-pad) + var(--cf-top) + 12px);display:flex;flex-direction:column;gap:6px;padding:6px;border-radius:18px;transition:opacity .25s ease,transform .35s cubic-bezier(.22,1,.36,1)}
-.cf-ib{position:relative;width:44px;height:44px;border-radius:13px;display:grid;place-items:center;color:var(--cf-text);background:rgba(255,255,255,.06);text-align:center;text-decoration:none;transition:background .15s ease,color .15s ease}
-.cf-ib:hover:not([aria-disabled=true]){background:rgba(255,255,255,.15)}
-.cf-ib[aria-pressed=true],.cf-menu.cf-open>.cf-ib{background:var(--cf-accent);color:#1b2428}
-.cf-ib[aria-disabled=true]{opacity:.4;cursor:not-allowed}
+.cf-dock{position:absolute;z-index:3;left:var(--cf-pad);top:calc(var(--cf-pad) + var(--cf-top) + 12px);display:flex;flex-direction:column;gap:5px;padding:6px;border-radius:20px;transition:opacity .25s ease,transform .35s cubic-bezier(.22,1,.36,1)}
+.cf-dock-sep{height:1px;margin:2px 6px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.18),transparent)}
+.cf-ib{position:relative;width:42px;height:42px;border-radius:13px;display:grid;place-items:center;color:var(--cf-text);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.06);text-align:center;text-decoration:none;transition:background .15s ease,color .15s ease,border-color .15s ease,transform .15s ease,box-shadow .15s ease}
+.cf-ib:hover:not([aria-disabled=true]){background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.20);transform:translateY(-1px)}
+.cf-ib[aria-pressed=true],.cf-menu.cf-open>.cf-ib{background:linear-gradient(155deg,#ffae42 0%,#f08214 100%);color:#172125;border-color:rgba(255,255,255,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 18px rgba(247,148,29,.36);text-shadow:none}
+.cf-ib[aria-disabled=true]{opacity:.38;cursor:not-allowed}
 .cf-ib .cf-badge{position:absolute;top:-5px;right:-5px}
-.cf-dock .cf-menu-list{bottom:auto;top:0;left:calc(100% + 16px);right:auto}
-.cf-pop-search{width:360px}
-.cf-search{display:flex;align-items:center;gap:8px;padding:4px 6px 6px;color:var(--cf-mute)}
-.cf-search input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--cf-text);font:inherit;font-size:13px;user-select:text}
+.cf-dock .cf-menu-list{bottom:auto;top:0;left:calc(100% + 14px);right:auto}
+.cf-pop-search{width:360px;max-width:calc(100vw - 88px)}
+.cf-search{display:flex;align-items:center;gap:8px;padding:6px 8px;color:var(--cf-mute)}
+.cf-search input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--cf-text);font:inherit;font-size:13px;user-select:text;border-radius:8px;padding:2px 4px}
 .cf-search input::placeholder{color:var(--cf-mute)}
-.cf-pop-search .cf-results{position:static;min-width:0;max-height:320px;padding:0;border:0;border-top:1px solid var(--cf-line);border-radius:0;background:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.cf-pop-search .cf-results{position:static;min-width:0;max-height:320px;padding:4px 0 0;border:0;border-top:1px solid var(--cf-line);border-radius:0;background:none;background-image:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 .cf-pop-search .cf-results:empty{display:none}
-.cf-set{min-width:250px}
-.cf-set .cf-row-btn{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:10px;font-size:12px;font-weight:700;color:var(--cf-text);text-decoration:none}
-.cf-set button.cf-row-btn:hover,.cf-set a.cf-row-btn:hover{background:var(--cf-bg2)}
-.cf-set .cf-row-btn[aria-pressed=true]{color:var(--cf-accent)}
-.cf-set .cf-row-btn em{margin-left:auto;font-style:normal;color:var(--cf-mute);font-size:10.5px;font-weight:600}
+.cf-set{min-width:258px}
+.cf-set .cf-row-btn{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:11px;font-size:12px;font-weight:700;color:var(--cf-text);text-decoration:none;transition:background .14s ease}
+.cf-set button.cf-row-btn:hover,.cf-set a.cf-row-btn:hover{background:var(--cf-bg2-hover)}
+.cf-set .cf-row-btn[aria-pressed=true]{color:var(--cf-accent-hi);background:rgba(247,148,29,.12)}
+.cf-set .cf-row-btn em{margin-left:auto;font-style:normal;color:var(--cf-mute);font-size:10.5px;font-weight:700}
 .cf-results{z-index:3;position:absolute;top:calc(100% + 8px);left:0;right:0;min-width:300px;max-height:320px;overflow:auto;padding:6px}
-.cf-results button{display:block;width:100%;padding:7px 10px;border-radius:10px}
-.cf-results button:hover,.cf-results button:focus-visible{background:var(--cf-bg2);outline:0}
+.cf-results button{display:block;width:100%;padding:8px 10px;border-radius:10px;transition:background .14s ease}
+.cf-results button:hover{background:var(--cf-bg2-hover)}
 .cf-results b{display:block;color:var(--cf-text);font-size:12.5px}
 .cf-results span{display:block;font-size:11px;color:var(--cf-mute)}
 .cf-results em{font-style:normal;color:var(--cf-teal)}
-.cf-empty{padding:8px 10px;color:var(--cf-mute);font-size:11.5px}
-.cf-btn{display:flex;align-items:center;gap:7px;padding:0 13px;white-space:nowrap;font-weight:800;font-size:12px;text-decoration:none;color:var(--cf-text);transition:transform .15s ease,background .15s ease}
-.cf-btn:hover:not(:disabled):not([aria-disabled=true]){transform:translateY(-1px);background:rgba(40,54,60,.96)}
-.cf-btn[aria-pressed=true]{background:var(--cf-accent);color:#1b2428;border-color:transparent}
-.cf-btn[aria-pressed=true]:hover:not(:disabled):not([aria-disabled=true]){background:var(--cf-accent)}
-.cf-btn[aria-disabled=true]{opacity:.55;cursor:not-allowed}
+.cf-empty{padding:9px 10px;color:var(--cf-mute);font-size:11.5px;line-height:1.45}
+.cf-btn{display:flex;align-items:center;gap:7px;padding:0 14px;white-space:nowrap;font-weight:800;font-size:12px;text-decoration:none;color:var(--cf-text);transition:transform .15s ease,background .15s ease,border-color .15s ease,box-shadow .15s ease}
+.cf-btn:hover:not(:disabled):not([aria-disabled=true]){transform:translateY(-1px);background-image:var(--cf-glass-hover);border-color:rgba(255,255,255,.26)}
+.cf-btn[aria-pressed=true]{background:linear-gradient(155deg,#ffae42 0%,#f08214 100%);color:#172125;border-color:rgba(255,255,255,.35);text-shadow:none}
+.cf-btn[aria-pressed=true]:hover:not(:disabled):not([aria-disabled=true]){filter:brightness(1.06)}
+.cf-btn[aria-disabled=true]{opacity:.45;cursor:not-allowed}
 .cf-dot{width:8px;height:8px;border-radius:50%;background:var(--cf-mute);flex:none}
-[data-tone=ok]>.cf-dot,.cf-dot[data-tone=ok]{background:var(--cf-ok);box-shadow:0 0 0 3px rgba(95,214,138,.18)}
-[data-tone=warn]>.cf-dot,.cf-dot[data-tone=warn]{background:var(--cf-warn)}
-[data-tone=alert]>.cf-dot,.cf-dot[data-tone=alert]{background:var(--cf-alert)}
+[data-tone=ok]>.cf-dot,.cf-dot[data-tone=ok]{background:var(--cf-ok);box-shadow:0 0 0 3px rgba(98,222,144,.22)}
+[data-tone=warn]>.cf-dot,.cf-dot[data-tone=warn]{background:var(--cf-warn);box-shadow:0 0 0 3px rgba(255,203,71,.18)}
+[data-tone=alert]>.cf-dot,.cf-dot[data-tone=alert]{background:var(--cf-alert);box-shadow:0 0 0 3px rgba(255,111,97,.22)}
 [data-tone=info]>.cf-dot,.cf-dot[data-tone=info]{background:var(--cf-info)}
-.cf-side{position:absolute;top:calc(var(--cf-pad) + var(--cf-top) + 12px);width:var(--cf-side);max-height:calc(100vh - var(--cf-top) - var(--cf-bh,72px) - 62px);display:flex;flex-direction:column;gap:10px;transition:transform .35s cubic-bezier(.22,1,.36,1),opacity .25s ease}
-.cf-left{left:calc(var(--cf-pad) + 72px)}
+.cf-side{position:absolute;top:calc(var(--cf-pad) + var(--cf-top) + 12px);width:var(--cf-side);max-height:calc(100vh - var(--cf-top) - var(--cf-bh,72px) - 58px);display:flex;flex-direction:column;gap:10px;transition:transform .32s cubic-bezier(.22,1,.36,1),opacity .22s ease}
+.cf-left{left:calc(var(--cf-pad) + 68px)}
 .cf-left:not(.cf-open){opacity:0;transform:translateX(-12px);pointer-events:none}
 .cf-left:not(.cf-open) *{pointer-events:none}
 .cf-right{right:calc(var(--cf-pad) + var(--cf-aside,0px));width:auto;flex-direction:row;align-items:flex-start}
-.cf-panes{display:flex;flex-direction:column;gap:10px;min-height:0;max-height:calc(100vh - var(--cf-top) - var(--cf-bh,72px) - 62px)}
+.cf-panes{display:flex;flex-direction:column;gap:10px;min-height:0;max-height:calc(100vh - var(--cf-top) - var(--cf-bh,72px) - 58px)}
 .cf-right .cf-panel{width:var(--cf-side)}
 .cf-right [data-slot=building]{flex:none}
 .cf-right .cf-panel:not(.cf-open){display:none}
-.cf-rail{display:flex;flex-direction:column;gap:6px;padding:6px;border-radius:18px;flex:none}
-.cf-panel{padding:12px;min-height:0;display:flex;flex-direction:column}
+.cf-rail{display:flex;flex-direction:column;gap:5px;padding:6px;border-radius:20px;flex:none}
+.cf-panel{padding:13px;min-height:0;display:flex;flex-direction:column}
 .cf-panel.cf-grow{flex:0 1 auto;overflow:hidden}
-.cf-scroll{overflow-y:auto;min-height:0;margin-right:-6px;padding-right:6px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
-.cf-h{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;font-weight:900;letter-spacing:.16em;text-transform:uppercase;color:var(--cf-teal);margin-bottom:8px}
+.cf-scroll{overflow-y:auto;min-height:0;margin-right:-6px;padding-right:6px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+.cf-h{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10.5px;font-weight:900;letter-spacing:.15em;text-transform:uppercase;color:var(--cf-teal);margin-bottom:9px;padding-bottom:7px;border-bottom:1px solid rgba(255,255,255,.09)}
 .cf-h small{font-size:10.5px;letter-spacing:0;text-transform:none;color:var(--cf-mute);font-weight:700}
-.cf-h button{color:var(--cf-mute);display:grid;place-items:center;width:22px;height:22px;border-radius:7px;transition:transform .2s ease}
-.cf-h button:hover{background:var(--cf-bg2);color:var(--cf-text)}
-.cf-sub{margin:12px 0 6px;font-size:10px;font-weight:900;letter-spacing:.16em;text-transform:uppercase;color:var(--cf-mute)}
-.cf-mission{display:block;width:100%;padding:9px 10px;margin-bottom:7px;border-radius:12px;background:var(--cf-bg2);border:1px solid var(--cf-line);transition:transform .15s ease,border-color .15s ease}
-.cf-mission:hover:not(:disabled){transform:translateX(2px);border-color:rgba(247,148,29,.7)}
+.cf-h button{color:var(--cf-mute);display:grid;place-items:center;width:24px;height:24px;border-radius:8px;transition:background .15s ease,color .15s ease}
+.cf-h button:hover{background:var(--cf-bg2-hover);color:var(--cf-text)}
+.cf-sub{margin:12px 0 6px;font-size:10px;font-weight:900;letter-spacing:.15em;text-transform:uppercase;color:var(--cf-mute)}
+.cf-mission{display:block;width:100%;padding:9px 11px;margin-bottom:7px;border-radius:13px;background:var(--cf-bg2);border:1px solid rgba(255,255,255,.11);box-shadow:inset 0 1px 0 rgba(255,255,255,.08);transition:transform .15s ease,border-color .15s ease,background .15s ease}
+.cf-mission:hover:not(:disabled){transform:translateX(2px);background:var(--cf-bg2-hover);border-color:rgba(255,179,71,.62)}
 .cf-mission[data-tone=alert]{border-left:3px solid var(--cf-alert)}
 .cf-mission[data-tone=warn]{border-left:3px solid var(--cf-warn)}
 .cf-mission[data-tone=info]{border-left:3px solid var(--cf-info)}
 .cf-row{display:flex;align-items:center;gap:6px;min-width:0}
 .cf-row .cf-fill{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cf-tag{font-size:9.5px;font-weight:900;padding:1px 6px;border-radius:6px;border:1px solid currentColor;white-space:nowrap;letter-spacing:.03em}
-.cf-tag[data-tone=alert]{color:var(--cf-alert)}
-.cf-tag[data-tone=warn]{color:var(--cf-warn)}
-.cf-tag[data-tone=ok]{color:var(--cf-ok)}
-.cf-tag[data-tone=info]{color:var(--cf-info)}
-.cf-tag[data-tone=done]{color:var(--cf-teal)}
+.cf-tag{font-size:9.5px;font-weight:900;padding:2px 7px;border-radius:99px;border:1px solid currentColor;background:rgba(255,255,255,.05);white-space:nowrap;letter-spacing:.04em}
+.cf-tag[data-tone=alert]{color:var(--cf-alert);background:rgba(255,111,97,.12)}
+.cf-tag[data-tone=warn]{color:var(--cf-warn);background:rgba(255,203,71,.12)}
+.cf-tag[data-tone=ok]{color:var(--cf-ok);background:rgba(98,222,144,.12)}
+.cf-tag[data-tone=info]{color:var(--cf-info);background:rgba(130,203,255,.12)}
+.cf-tag[data-tone=done]{color:var(--cf-teal);background:rgba(86,214,199,.12)}
 .cf-tag[data-tone=idle]{color:var(--cf-mute)}
 .cf-proj{color:var(--cf-teal);font-size:11px}
 .cf-time{color:var(--cf-mute);font-size:10.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.cf-title{display:block;margin:5px 0 4px;font-size:12.5px;font-weight:700;line-height:1.3;white-space:normal}
-.cf-go{display:block;font-size:11px;font-weight:800;color:var(--cf-accent)}
+.cf-title{display:block;margin:5px 0 4px;font-size:12.5px;font-weight:700;line-height:1.35;white-space:normal}
+.cf-go{display:block;font-size:11px;font-weight:800;color:var(--cf-accent-hi)}
 .cf-done{padding:6px 10px;border-radius:10px;border:1px dashed var(--cf-line);color:var(--cf-mute);text-decoration:line-through;font-size:11.5px;margin-bottom:5px}
-.cf-note{display:flex;gap:8px;align-items:flex-start;width:100%;padding:5px 6px;border-radius:9px;font-size:11.5px;color:#d5dfdb;font-weight:600}
+.cf-note{display:flex;gap:8px;align-items:flex-start;width:100%;padding:6px 7px;border-radius:10px;font-size:11.5px;color:#dbe6e2;font-weight:600;transition:background .14s ease}
 .cf-note .cf-dot{margin-top:4px}
-button.cf-note:hover{background:var(--cf-bg2)}
-.cf-card{border-radius:12px;background:var(--cf-bg2);border:1px solid var(--cf-line);padding:11px}
-.cf-card h3{margin:0;font-size:15px;font-weight:900;line-height:1.2}
-.cf-card-sub{color:var(--cf-mute);font-size:11px;margin-top:2px}
-.cf-bar{height:6px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden;margin-top:8px}
-.cf-bar i{display:block;height:100%;border-radius:99px;background:var(--cf-accent);transition:width .5s cubic-bezier(.22,1,.36,1)}
-.cf-bar[data-tone=ok] i{background:var(--cf-ok)}
+button.cf-note:hover{background:var(--cf-bg2-hover)}
+.cf-card{border-radius:14px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.10);padding:12px}
+.cf-card h3{margin:0;font-size:15px;font-weight:900;line-height:1.22}
+.cf-card-sub{color:var(--cf-mute);font-size:11px;margin-top:3px}
+.cf-bar{height:6px;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:8px}
+.cf-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--cf-accent),var(--cf-accent-hi));transition:width .45s cubic-bezier(.22,1,.36,1)}
+.cf-bar[data-tone=ok] i{background:linear-gradient(90deg,#48c978,var(--cf-ok))}
 .cf-facts{margin:9px 0 0;padding:0;list-style:none}
-.cf-facts li{display:flex;justify-content:space-between;gap:10px;padding:3px 0;font-size:11.5px;border-top:1px solid rgba(255,255,255,.06)}
-.cf-facts span{color:var(--cf-mute);min-width:0}
+.cf-facts li{display:flex;justify-content:space-between;gap:10px;padding:4px 0;font-size:11.5px;border-top:1px solid rgba(255,255,255,.08)}
+.cf-facts span{color:var(--cf-mute);min-width:0;overflow:hidden;text-overflow:ellipsis}
 .cf-facts b{font-weight:800;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-.cf-next{margin-top:8px;font-size:11.5px;color:#d5dfdb}
+.cf-next{margin-top:8px;font-size:11.5px;color:#dce7e3}
 .cf-next b{color:var(--cf-mute);font-weight:700}
-.cf-actions{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
-.cf-actions .cf-btn{height:30px;border-radius:10px;background:rgba(255,255,255,.08);border:1px solid var(--cf-line);font-size:11.5px}
-.cf-actions .cf-btn[aria-disabled=true]{height:auto;min-height:30px;padding:5px 11px;white-space:normal;flex-wrap:wrap;row-gap:3px;line-height:1.25}
-.cf-unlinked{padding:1px 6px;border-radius:6px;border:1px solid var(--cf-line);font-size:9.5px;font-weight:800;color:var(--cf-mute);white-space:nowrap}
-.cf-actions .cf-primary{background:var(--cf-accent);color:#1b2428;border-color:transparent}
-.cf-actions .cf-primary:hover:not(:disabled):not([aria-disabled=true]){background:#ffa53c}
-.cf-agent{padding:6px 0;border-top:1px solid rgba(255,255,255,.06)}
+.cf-actions{display:flex;gap:7px;margin-top:11px;flex-wrap:wrap}
+.cf-actions .cf-btn{height:32px;border-radius:10px;background:rgba(255,255,255,.09);border:1px solid var(--cf-line);font-size:11.5px}
+.cf-actions .cf-btn[aria-disabled=true]{height:auto;min-height:32px;padding:5px 11px;white-space:normal;flex-wrap:wrap;row-gap:3px;line-height:1.25}
+.cf-unlinked{padding:1px 6px;border-radius:99px;border:1px solid var(--cf-line);font-size:9.5px;font-weight:800;color:var(--cf-mute);white-space:nowrap}
+.cf-actions .cf-primary{background:linear-gradient(155deg,#ffae42 0%,#f08214 100%);color:#172125;border-color:rgba(255,255,255,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 4px 14px rgba(247,148,29,.28);text-shadow:none}
+.cf-actions .cf-primary:hover:not(:disabled):not([aria-disabled=true]){filter:brightness(1.06)}
+.cf-agent{padding:7px 0;border-top:1px solid rgba(255,255,255,.08)}
 .cf-agent:first-child{border-top:0;padding-top:0}
 .cf-agent b{font-size:12.5px;font-weight:800}
-.cf-agent p{margin:1px 0 0;font-size:11px;color:var(--cf-mute)}
-.cf-agent .cf-bar{height:4px;margin-top:5px}
+.cf-agent p{margin:2px 0 0;font-size:11px;color:var(--cf-mute)}
+.cf-agent .cf-bar{height:4px;margin-top:6px}
 .cf-place{position:absolute;z-index:4;left:var(--cf-pad);bottom:var(--cf-pad);display:flex;gap:8px;align-items:flex-end;transition:opacity .25s ease}
-.cf-place .cf-btn{height:50px;border-radius:15px;padding:0 14px 0 12px;gap:10px;font-size:13px;letter-spacing:.08em;text-transform:uppercase}
+.cf-place .cf-btn{height:48px;border-radius:99px;padding:0 16px 0 13px;gap:9px;font-size:12.5px;letter-spacing:.08em;text-transform:uppercase}
 .cf-place .cf-lbl{max-width:220px;overflow:hidden;text-overflow:ellipsis}
 .cf-place .cf-menu-list{left:0;right:auto}
-.cf-tiles{position:absolute;z-index:4;right:calc(var(--cf-pad) + var(--cf-aside,0px));bottom:var(--cf-pad);display:flex;gap:6px;padding:6px;border-radius:18px;transition:opacity .25s ease}
-.cf-tile{position:relative;width:74px;height:60px;border-radius:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;background:rgba(255,255,255,.07);border:1px solid var(--cf-line);font-size:9px;font-weight:900;letter-spacing:.05em;text-transform:uppercase;color:var(--cf-text);text-decoration:none;text-align:center;transition:transform .15s ease,background .15s ease}
-.cf-tile:hover:not([aria-disabled=true]){transform:translateY(-2px);background:rgba(255,255,255,.14)}
-.cf-tile[aria-pressed=true],.cf-menu.cf-open>.cf-tile{background:var(--cf-accent);color:#1b2428;border-color:transparent}
-.cf-tile[aria-disabled=true]{opacity:.45;cursor:not-allowed}
-.cf-tile>span{max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cf-tile .cf-badge{position:absolute;top:-6px;right:-6px}
-.cf-badge{min-width:17px;height:17px;padding:0 4px;border-radius:99px;background:var(--cf-alert);color:#fff;font-size:10px;font-weight:900;display:inline-grid;place-items:center}
+.cf-tiles{position:absolute;z-index:4;right:calc(var(--cf-pad) + var(--cf-aside,0px));bottom:var(--cf-pad);display:flex;gap:6px;padding:6px;border-radius:20px;transition:opacity .25s ease}
+.cf-tile{position:relative;width:70px;height:56px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.10);box-shadow:inset 0 1px 0 rgba(255,255,255,.12);font-size:9px;font-weight:900;letter-spacing:.05em;text-transform:uppercase;color:var(--cf-text);text-decoration:none;text-align:center;transition:transform .16s cubic-bezier(.22,1,.36,1),background .15s ease,border-color .15s ease,box-shadow .16s ease}
+.cf-tile:hover:not([aria-disabled=true]){transform:translateY(-2px);background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.26);box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 8px 18px rgba(0,0,0,.24)}
+.cf-tile[aria-pressed=true],.cf-menu.cf-open>.cf-tile{background:linear-gradient(155deg,#ffae42 0%,#f08214 100%);color:#172125;border-color:rgba(255,255,255,.38);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 18px rgba(247,148,29,.35);text-shadow:none}
+.cf-tile[aria-disabled=true]{opacity:.38;cursor:not-allowed}
+.cf-tile>span{max-width:66px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-tile .cf-badge{position:absolute;top:-5px;right:-5px}
+.cf-badge{min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--cf-alert);color:#fff;font-size:10px;font-weight:900;display:inline-grid;place-items:center;box-shadow:0 0 0 2px rgba(15,24,31,.9),0 2px 6px rgba(255,111,97,.45);text-shadow:none}
 .cf-menu{position:relative}
-.cf-menu-list{position:absolute;bottom:calc(100% + 12px);right:0;min-width:230px;max-height:min(62vh,560px);overflow-y:auto;padding:6px;display:none}
-.cf-menu-list small{display:block;padding:8px 10px 3px;color:var(--cf-mute);font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.cf-menu-list{position:absolute;bottom:calc(100% + 12px);right:0;min-width:236px;max-width:min(320px,calc(100vw - 28px));max-height:min(62vh,560px);overflow-y:auto;padding:7px;display:none}
+.cf-menu-list small{display:block;padding:8px 10px 3px;color:var(--cf-teal);font-size:9.5px;font-weight:900;letter-spacing:.12em;text-transform:uppercase}
 .cf-menu.cf-open .cf-menu-list{display:block}
-.cf-menu-list button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:7px 10px;border-radius:10px;font-size:12px;font-weight:700}
-.cf-menu-list button:hover{background:var(--cf-bg2)}
-.cf-menu-list span{color:var(--cf-mute);font-size:10.5px;white-space:nowrap}
-.cf-tip{position:fixed;z-index:46;pointer-events:none;padding:5px 10px;border-radius:10px;font-size:12px;font-weight:800;white-space:nowrap;opacity:0;transition:opacity .12s ease}
-.cf-tip.cf-show{opacity:1}
-&.cf-inside .cf-right,&.cf-building .cf-side,&.cf-building .cf-dock,&.cf-building .cf-place,&.cf-building .cf-tiles,&.cf-building .cf-tip,&.bp-open>.cf-dock{opacity:0;pointer-events:none}
+.cf-menu-list button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:7px 10px;border-radius:10px;font-size:12px;font-weight:700;transition:background .14s ease}
+.cf-menu-list button:hover{background:var(--cf-bg2-hover)}
+.cf-menu-list span{color:var(--cf-mute);font-size:10.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+/* World-Anchored Floating Glass Card (design-glass-game-hud: projects 3D anchor, clamps viewport & flips below near top) */
+.cf-anchor{position:fixed;z-index:46;pointer-events:none;width:288px;max-width:calc(100vw - 32px);padding:10px 12px;border-radius:16px;opacity:0;transform:translate3d(0,4px,0) scale(.97);transition:opacity .15s ease,transform .18s cubic-bezier(.22,1,.36,1);will-change:left,top,opacity,transform}
+.cf-anchor.cf-show{opacity:1;transform:translate3d(0,0,0) scale(1)}
+.cf-anchor::after{content:"";position:absolute;left:var(--cf-arrow,50%);bottom:-6px;width:10px;height:10px;background:rgba(16,25,32,.92);border-right:1px solid var(--cf-line);border-bottom:1px solid var(--cf-line);transform:translateX(-50%) rotate(45deg)}
+.cf-anchor[data-flip=below]::after{bottom:auto;top:-6px;border-right:0;border-bottom:0;border-left:1px solid var(--cf-line-hi);border-top:1px solid var(--cf-line-hi)}
+.cf-anchor-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.cf-anchor-head b{font-size:13px;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-anchor-sub{font-size:10.5px;color:var(--cf-mute);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-anchor-facts{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:7px;padding-top:6px;border-top:1px solid rgba(255,255,255,.09);font-size:11px}
+.cf-anchor-facts span{color:var(--cf-mute)}
+.cf-anchor-facts strong{color:var(--cf-text);font-weight:800;font-variant-numeric:tabular-nums;margin-left:4px}
+.cf-anchor-cta{margin-top:6px;font-size:10.5px;font-weight:800;color:var(--cf-accent-hi);display:flex;align-items:center;gap:4px}
+/* Spatial Glass Modal for adding a new project on a NEW lot */
+.cf-modal-bg{position:fixed;inset:0;z-index:60;display:none;place-items:center;padding:16px;background:rgba(7,12,16,.56);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);pointer-events:auto}
+.cf-modal-bg.cf-open{display:grid}
+.cf-modal{width:min(420px,calc(100vw - 28px));padding:18px 20px;border-radius:20px}
+.cf-modal h3{margin:0;font-size:16px;font-weight:900;letter-spacing:.01em}
+.cf-modal-sub{margin:3px 0 14px;font-size:11.5px;color:var(--cf-mute)}
+.cf-field{margin-bottom:11px}
+.cf-field label{display:block;margin-bottom:5px;font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--cf-teal)}
+.cf-field input,.cf-field select{width:100%;height:38px;padding:0 12px;border-radius:11px;background:rgba(255,255,255,.08);border:1px solid var(--cf-line);color:var(--cf-text);font:inherit;font-size:13px;user-select:text}
+.cf-field select option{color:#111}
+.cf-modal-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cf-modal-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.cf-modal-foot .cf-btn{height:38px;padding:0 16px;border-radius:12px;background:rgba(255,255,255,.09);border:1px solid var(--cf-line)}
+.cf-modal-foot .cf-primary{background:linear-gradient(155deg,#ffae42 0%,#f08214 100%);color:#172125;border-color:rgba(255,255,255,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 18px rgba(247,148,29,.34);text-shadow:none}
+/* Construction progress pill (top-center during 3D build assembly) */
+.cf-build-toast{position:fixed;z-index:52;top:14px;left:50%;transform:translate3d(-50%,-10px,0) scale(.96);min-width:290px;max-width:min(420px,calc(100vw - 32px));padding:10px 14px;border-radius:16px;pointer-events:none;opacity:0;transition:opacity .2s ease,transform .24s cubic-bezier(.22,1,.36,1)}
+.cf-build-toast.cf-show{opacity:1;transform:translate3d(-50%,0,0) scale(1)}
+.cf-build-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px}
+.cf-build-row b{font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-build-pct{font-size:11px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--cf-accent-hi)}
+.cf-build-toast[data-tone=ok] .cf-build-pct{color:var(--cf-ok)}
+.cf-build-stage{margin-top:2px;font-size:10.5px;color:var(--cf-mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-build-toast .cf-bar{margin-top:6px;height:5px}
+&.cf-inside .cf-right,&.cf-building .cf-side,&.cf-building .cf-dock,&.cf-building .cf-place,&.cf-building .cf-tiles,&.cf-building .cf-anchor,&.bp-open>.cf-dock{opacity:0;pointer-events:none}
 &.cf-inside .cf-right,&.cf-building .cf-right{transform:translateX(24px)}
 &.cf-building .cf-left,&.cf-building .cf-dock,&.bp-open>.cf-dock{transform:translateX(-24px)}
 &.cf-inside .cf-right *,&.cf-building .cf-side *,&.cf-building .cf-dock *,&.cf-building .cf-place *,&.cf-building .cf-tiles *,&.bp-open>.cf-dock *{pointer-events:none}
-@media (max-width:1280px){--cf-side:272px}
-@media (max-width:1100px){.cf-brand>div:last-child{display:none}.cf-brand{padding:0 6px}.cf-res{padding-right:11px}.cf-res strong{font-size:13.5px}}
-@media (max-width:900px){.cf-tile{width:48px;height:48px}.cf-tile>span{display:none}.cf-place .cf-lbl{display:none}}
-@media (max-width:640px){.cf-tiles{bottom:calc(var(--cf-pad) + 62px);gap:4px}.cf-tile{width:36px;height:40px;flex:none}}
+@media (max-width:1280px){--cf-side:276px}
+@media (max-width:1100px){.cf-brand>div:last-child{display:none}.cf-brand{padding:0 5px}.cf-res{padding-right:11px;height:36px}.cf-res strong{font-size:13px}}
+@media (max-width:900px){.cf-tile{width:46px;height:46px}.cf-tile>span{display:none}.cf-place .cf-lbl{max-width:110px}}
+@media (max-width:640px){.cf-top{gap:5px}.cf-res{padding:0 9px 0 4px;gap:5px}.cf-res-ico{width:24px;height:24px}.cf-place .cf-lbl{display:none}.cf-tiles{bottom:calc(var(--cf-pad) + 58px);gap:4px;padding:4px}.cf-tile{width:38px;height:38px;flex:none}}
 }
 
 /* Builder tools (old top nav and shader dock) only show in "Công cụ" mode. */
@@ -316,9 +377,12 @@ export class CockpitFrame {
    * @param {() => object[]} [o.getDistricts]  client districts ({id, client, landscape, projects, lots})
    * @param {(d: object) => void} [o.onEnterDistrict]  fly to a client district
    */
-  constructor({dataConnector, buildings, onEnterBuilding, onOverview, onMoneyToggle, getDistricts, onEnterDistrict, dayNight, audio}) {
+  constructor({dataConnector, buildings, onEnterBuilding, onOverview, onMoneyToggle, getDistricts, onEnterDistrict, dayNight, audio, projectAnchor, onCreateProject, onCreateClient}) {
     this.dayNight = dayNight;
     this.audio = audio;
+    this.projectAnchor = projectAnchor || null;
+    this.onCreateProject = onCreateProject || null;
+    this.onCreateClient = onCreateClient || null;
     this.onMoneyToggle = onMoneyToggle;
     this.getDistricts = getDistricts || (() => []);
     this.onEnterDistrict = onEnterDistrict;
@@ -370,6 +434,7 @@ export class CockpitFrame {
           </div>
         </div>
         <div data-slot="dashboard" style="display:contents"></div>
+        <div class="cf-dock-sep" aria-hidden="true"></div>
         <div data-slot="daynight" style="display:contents"></div>
         <div data-slot="sound" style="display:contents"></div>
         <div class="cf-menu" data-menu="settings">
@@ -387,7 +452,9 @@ export class CockpitFrame {
       </div>
       <div class="cf-place" role="navigation" aria-label="Khu vực" data-slot="place"></div>
       <div class="cf-chip cf-tiles" role="navigation" aria-label="Đi nhanh" data-slot="jump"></div>
-      <div class="cf-chip cf-tip" data-slot="tip"></div>`;
+      <div class="cf-chip cf-anchor" data-slot="tip" aria-live="polite"></div>
+      <div class="cf-chip cf-build-toast" data-slot="buildToast" aria-live="polite"></div>
+      <div class="cf-modal-bg" data-slot="newModal" role="dialog" aria-modal="true" aria-label="Thêm dự án mới"></div>`;
     document.body.appendChild(root);
     this.root = root;
     this.slot = Object.fromEntries([...root.querySelectorAll('[data-slot]')].map(el => [el.dataset.slot, el]));
@@ -396,7 +463,9 @@ export class CockpitFrame {
     root.addEventListener('click', e => this.onClick(e));
     const input = root.querySelector('[data-search]');
     input.addEventListener('input', () => { this.query = input.value; this.renderResults(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') this.closeMenus(); });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { this.closeMenus(); this.closeNewProjectModal(); }
+    });
     input.addEventListener('keydown', e => {
       e.stopPropagation(); // typing must not trigger camera or editor shortcuts
       if (e.key === 'Enter') this.slot.results.querySelector('button')?.click();
@@ -415,27 +484,220 @@ export class CockpitFrame {
     if (this.builderToolbar) settingsObserver.observe(this.builderToolbar);
     const details = document.getElementById('main-aside-panel');
     if (details) new MutationObserver(() => this.layoutTools()).observe(details, {attributes: true, attributeFilter: ['style']});
-    addEventListener('resize', () => { this.layoutTools(); this.fitPanes(); });
+    addEventListener('resize', () => { this.layoutTools(); this.fitPanes(); this.updateAnchor(); });
     addEventListener('pointermove', e => {
-      const tip = this.slot.tip;
-      tip.style.left = Math.min(e.clientX + 16, innerWidth - tip.offsetWidth - 8) + 'px';
-      tip.style.top = (e.clientY + 18) + 'px';
+      this._pointer = {x: e.clientX, y: e.clientY};
+      if (this.tipId && !this.projectAnchor) this.updateAnchor();
     }, {passive: true});
   }
 
   // ---- state coming from the 3D scene ---------------------------------------
 
-  /** Building under the pointer (topology entry) or null. The card keeps the last one. */
-  setHovered(building) {
-    const id = building?.id || null;
+  /** Project hovered building or NEW empty plot's 3D anchor into CSS viewport coords, clamp & flip below near top. */
+  updateAnchor() {
+    const tip = this.slot.tip;
+    if (!this.tipId || this.inside || this.root.classList.contains('cf-building')) {
+      tip.classList.remove('cf-show');
+      return;
+    }
+    const pt = this.projectAnchor?.(this.tipTarget || this.tipId) || (this._pointer ? {...this._pointer, visible: true} : null);
+    if (!pt || !pt.visible) {
+      tip.classList.remove('cf-show');
+      return;
+    }
+    const w = tip.offsetWidth || 248;
+    const h = tip.offsetHeight || 96;
+    const pad = 16;
+    const topSafe = 74;
+    const left = Math.max(pad, Math.min(innerWidth - w - pad, pt.x - w / 2));
+    const flipBelow = pt.y - h - 16 < topSafe;
+    const top = flipBelow
+      ? Math.min(innerHeight - h - pad, pt.y + 18)
+      : Math.max(topSafe, pt.y - h - 14);
+    const arrowX = Math.max(18, Math.min(w - 18, pt.x - left));
+    tip.dataset.flip = flipBelow ? 'below' : 'above';
+    tip.style.setProperty('--cf-arrow', arrowX.toFixed(0) + 'px');
+    tip.style.left = left.toFixed(1) + 'px';
+    tip.style.top = top.toFixed(1) + 'px';
+    tip.classList.add('cf-show');
+  }
+
+  /** Building or clickable NEW lot under the pointer, or null. */
+  setHovered(target) {
+    const id = target?.id || null;
     if (id === (this.tipId || null)) return;
     this.tipId = id;
+    this.tipTarget = target || null;
     const tip = this.slot.tip;
-    tip.classList.toggle('cf-show', !!id && !this.inside);
-    if (!id) return;
-    this.hovered = this.byId.get(id) || building;
-    tip.textContent = this.label(this.hovered);
+    if (!id || this.inside) {
+      tip.classList.remove('cf-show');
+      return;
+    }
+    if (target.kind === 'new-client') {
+      tip.innerHTML = `
+        <div class="cf-anchor-head">
+          <b>+ Thêm khách hàng mới</b>
+          <span class="cf-tag" data-tone="ok">NEW CLIENT</span>
+        </div>
+        <div class="cf-anchor-sub">Khu đất dự trữ · ${esc(target.slotLabel)}</div>
+        <div class="cf-anchor-cta">Bấm để mở quận khách hàng tại đây →</div>`;
+      this.updateAnchor();
+      return;
+    }
+    if (target.lotNumber != null && target.clientName) {
+      const lotStr = String(target.lotNumber).padStart(2, '0');
+      tip.innerHTML = `
+        <div class="cf-anchor-head">
+          <b>+ Thêm dự án mới</b>
+          <span class="cf-tag" data-tone="warn">NEW</span>
+        </div>
+        <div class="cf-anchor-sub">Quận ${esc(target.clientName)} · Lô ${lotStr}</div>
+        <div class="cf-anchor-cta">Bấm để tạo &amp; xây dự án tại đây →</div>`;
+      this.updateAnchor();
+      return;
+    }
+    this.hovered = this.byId.get(id) || target;
+    const c = this.data.getBuildingSummary(this.hovered);
+    const title = c?.title || this.label(this.hovered);
+    const tone = c?.status?.tone || 'info';
+    const facts = (c?.facts || []).slice(0, 2);
+    tip.innerHTML = `
+      <div class="cf-anchor-head">
+        <b>${esc(title)}</b>
+        ${c?.status ? `<span class="cf-tag" data-tone="${esc(tone)}">${esc(String(c.status.label).toUpperCase())}</span>` : ''}
+      </div>
+      ${c?.subtitle ? `<div class="cf-anchor-sub">${esc(c.subtitle)}${c.progress != null ? ` · ${c.progress}%` : ''}</div>` : ''}
+      ${c?.progress != null ? `<div class="cf-bar" data-tone="${tone === 'done' ? 'ok' : ''}"><i style="width:${c.progress}%"></i></div>` : ''}
+      ${facts.length ? `<div class="cf-anchor-facts">${facts.map(f => `<div><span>${this.text(f.label)}:</span><strong>${f.money ? esc(this.money(f.value)) : this.text(f.value)}</strong></div>`).join('')}</div>` : ''}
+      <div class="cf-anchor-cta">Bấm để vào xem bên trong →</div>`;
+    this.updateAnchor();
     this.renderBuilding();
+  }
+
+  openNewProjectModal(slotInfo) {
+    if (!slotInfo || !this.slot.newModal) return;
+    this.audio?.playClick();
+    this.slot.tip.classList.remove('cf-show');
+    const lotStr = String(slotInfo.lotNumber).padStart(2, '0');
+    const bg = this.slot.newModal;
+    bg.innerHTML = `
+      <form class="cf-panel cf-modal" data-new-project-form>
+        <div class="cf-h"><span>+ Thêm dự án mới</span><small>Lô ${lotStr}</small><button type="button" data-close-modal aria-label="Đóng">${icon('close', 14)}</button></div>
+        <h3>Quận ${esc(slotInfo.clientName)}</h3>
+        <div class="cf-modal-sub">Xây dựng dự án mới ngay tại Lô ${lotStr} (${esc(slotInfo.lotId)})</div>
+        <div class="cf-field">
+          <label for="cf-np-name">Tên dự án</label>
+          <input id="cf-np-name" name="name" type="text" required placeholder="VD: Phim Tết 2027, TVC Ra mắt..." autocomplete="off">
+        </div>
+        <div class="cf-modal-grid">
+          <div class="cf-field">
+            <label for="cf-np-type">Loại dự án</label>
+            <select id="cf-np-type" name="type">
+              <option value="AI Film">AI Film</option>
+              <option value="TVC">TVC / Commercial</option>
+              <option value="Trailer">Trailer / Motion</option>
+              <option value="3D Animation">3D Animation</option>
+              <option value="Graphic">Graphic / Interactive</option>
+            </select>
+          </div>
+          <div class="cf-field">
+            <label for="cf-np-status">Trạng thái</label>
+            <select id="cf-np-status" name="status">
+              <option value="Đang làm">Đang làm</option>
+              <option value="Chờ feedback">Chờ feedback</option>
+              <option value="Tạm dừng">Tạm dừng</option>
+            </select>
+          </div>
+        </div>
+        <div class="cf-field">
+          <label for="cf-np-budget">Ngân sách dự kiến (VNĐ)</label>
+          <input id="cf-np-budget" name="budget" type="number" min="0" step="1000000" value="100000000">
+        </div>
+        <div class="cf-modal-foot">
+          <button type="button" class="cf-btn" data-close-modal>Hủy</button>
+          <button type="submit" class="cf-btn cf-primary">✓ Xây dự án tại Lô ${lotStr}</button>
+        </div>
+      </form>`;
+    bg.classList.add('cf-open');
+    const form = bg.querySelector('form');
+    const nameInput = bg.querySelector('#cf-np-name');
+    bg.onclick = e => { if (e.target === bg || e.target.closest('[data-close-modal]')) this.closeNewProjectModal(); };
+    form.addEventListener('keydown', e => e.stopPropagation());
+    form.onsubmit = e => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const name = String(fd.get('name') || '').trim();
+      if (!name) return;
+      this.onCreateProject?.({
+        name,
+        clientId: slotInfo.clientId,
+        clientName: slotInfo.clientName,
+        lot: slotInfo.lotNumber,
+        type: String(fd.get('type') || 'AI Film'),
+        status: String(fd.get('status') || 'Đang làm'),
+        budget: Number(fd.get('budget') || 0)
+      });
+      this.closeNewProjectModal();
+    };
+    setTimeout(() => nameInput?.focus(), 30);
+  }
+
+  openNewClientModal(slotInfo) {
+    if (!slotInfo || !this.slot.newModal) return;
+    this.audio?.playClick();
+    this.slot.tip.classList.remove('cf-show');
+    const bg = this.slot.newModal;
+    bg.innerHTML = `
+      <form class="cf-panel cf-modal" data-new-client-form>
+        <div class="cf-h"><span>+ Thêm khách hàng mới</span><small>Khu ${esc(slotInfo.slotLabel)}</small><button type="button" data-close-modal aria-label="Đóng">${icon('close', 14)}</button></div>
+        <h3>Mở quận mới · ${esc(slotInfo.slotLabel)}</h3>
+        <div class="cf-modal-sub">Khởi tạo phân khu khách hàng ngay trên khu đất dự trữ ${esc(slotInfo.slotLabel)}</div>
+        <div class="cf-field">
+          <label for="cf-nc-name">Tên khách hàng / Thương hiệu</label>
+          <input id="cf-nc-name" name="name" type="text" required placeholder="VD: Vinamilk, Sun Group, VNG..." autocomplete="off">
+        </div>
+        <div class="cf-field">
+          <label for="cf-nc-land">Phong cách cảnh quan</label>
+          <select id="cf-nc-land" name="landscape">
+            <option value="grassland">Đồng cỏ xanh</option>
+            <option value="tropical-beach">Bãi biển nhiệt đới</option>
+            <option value="flower-hills">Đồi hoa</option>
+            <option value="pine-forest">Rừng thông</option>
+            <option value="film-set">Phim trường</option>
+            <option value="snow-mountain">Núi tuyết</option>
+            <option value="red-canyon">Hẻm núi đỏ</option>
+          </select>
+        </div>
+        <div class="cf-modal-foot">
+          <button type="button" class="cf-btn" data-close-modal>Hủy</button>
+          <button type="submit" class="cf-btn cf-primary">✓ Mở quận tại khu ${esc(slotInfo.slotLabel)}</button>
+        </div>
+      </form>`;
+    bg.classList.add('cf-open');
+    const form = bg.querySelector('form');
+    const nameInput = bg.querySelector('#cf-nc-name');
+    bg.onclick = e => { if (e.target === bg || e.target.closest('[data-close-modal]')) this.closeNewProjectModal(); };
+    form.addEventListener('keydown', e => e.stopPropagation());
+    form.onsubmit = e => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const name = String(fd.get('name') || '').trim();
+      if (!name) return;
+      this.onCreateClient?.({
+        name,
+        slotId: slotInfo.slotId,
+        slotLabel: slotInfo.slotLabel,
+        landscape: String(fd.get('landscape') || 'grassland')
+      });
+      this.closeNewProjectModal();
+    };
+    setTimeout(() => nameInput?.focus(), 30);
+  }
+
+  closeNewProjectModal() {
+    if (!this.slot?.newModal) return;
+    this.slot.newModal.classList.remove('cf-open');
+    this.slot.newModal.innerHTML = '';
   }
 
   /** Building the camera is inside (topology entry) or null for the campus view. */
@@ -759,6 +1021,23 @@ export class CockpitFrame {
 
   closeMenus() {
     this.root.querySelectorAll('.cf-menu.cf-open').forEach(m => m.classList.remove('cf-open'));
+  }
+
+  /** Spatial Glass progress pill while a newly created client district or project building is assembling. */
+  showBuildProgress({label = '', stageLabel = '', progress = 0, kind = 'project', done = false} = {}) {
+    const el = this.slot?.buildToast;
+    if (!el) return;
+    if (this._buildHideTimer) { clearTimeout(this._buildHideTimer); this._buildHideTimer = null; }
+    const pct = Math.max(0, Math.min(100, Math.round(progress * 100)));
+    const prefix = kind === 'district' ? 'Khởi tạo quận' : 'Thi công dự án';
+    el.dataset.tone = done ? 'ok' : (kind === 'district' ? 'teal' : 'warn');
+    el.innerHTML = `<div class="cf-build-row"><b>${done ? '✓ Hoàn tất · ' : prefix + ' · '}${esc(label)}</b><span class="cf-build-pct">${pct}%</span></div>
+      <div class="cf-build-stage">${esc(done ? 'Đã bàn giao vào bản đồ campus' : stageLabel)}</div>
+      <div class="cf-bar" data-tone="${done ? 'ok' : ''}"><i style="width:${pct}%"></i></div>`;
+    el.classList.add('cf-show');
+    if (done) {
+      this._buildHideTimer = setTimeout(() => { el.classList.remove('cf-show'); this._buildHideTimer = null; }, 1800);
+    }
   }
 
   onClick(e) {

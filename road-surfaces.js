@@ -24,7 +24,7 @@ export function campusRingCurve(plan) {
 
 export function districtRoadCurve(points, closed = false) {
   const v = points.map(([x, z]) => new T.Vector3(x, 0, z));
-  return v.length > 2 ? new T.CatmullRomCurve3(v, closed, 'catmullrom', 0.15) : new T.LineCurve3(v[0], v[1]);
+  return v.length > 2 ? new T.CatmullRomCurve3(v, closed, 'centripetal') : new T.LineCurve3(v[0], v[1]);
 }
 
 function roadEdge(arm, reach, side) {
