@@ -1,30 +1,21 @@
 import * as T from 'three';
 export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,layers,report,A){
- const courts=[
-  ['HQ Forecourt',0,6.1,23,7.8,0.6],
-  ['Central Commons',0,-21,21,9,2],
-  ['Administration',-21.75,-19.75,9.5,12.5,1.5],
-  ['Documents Forecourt',-29.6,-12.3,9.4,3.4,1.2],
-  ['Finance',-26.75,16,18.5,4.2,0.65],
-  ['IT Technical Court',33.5,12,23,4.2,1.2],
-  ['IT Link',32,5.6,3.6,9,0.8],
-  ['Finance Plaza',-30.5,21.4,11.5,6.2,1.2],
-  ['Internal Upper',23,-20.9,11,3.8,1],
-  ['Internal Middle',35.5,-23.5,7,3,1],
-  ['Internal Lower',30,-11,21,5,1],
-  ['Internal Level 1',47,-18,7,3,1]
-];
- for(const [id,x,z,w,d,r]of courts)terrain.courts.push({id,x,z,w,d,r,useGroundTriangles:id==='Finance'});
+ // The former terracotta courts are lawn again. Keep the connected footpaths
+ // and the small stone threshold at HQ, not a coloured rectangle per building.
+ // Old Studio saves must not silently put the retired seed courts back.
+ terrain.retiredCourtIds=new Set(['HQ Forecourt','Central Commons','Administration',
+  'Documents Forecourt','Finance','IT Technical Court','IT Link','Finance Plaza',
+  'Internal Upper','Internal Middle','Internal Lower','Internal Level 1']);
   // (arrival-low-curb cu da go bo hoan toan de triet tieu 4 rau go da tho ra nga ba duong chinh)
  // Grounded stair assemblies with bottom and top landings. Adjacent paths remain ramps.
- // The central stone apron sits on the same triangulated terrain as the orange court.
+ // The central stone threshold follows the same triangulated terrain.
  terrain.courts.push({id:'HQ Stone Apron',x:0,z:7.25,w:10.5,d:5.5,r:.18,kind:5,useGroundTriangles:true});
  terrain.rebuild(roads.paths);
  const stairDefs=terrain.stairDefs;
  // Chiếu nghỉ đầu/cuối bậc thang cùng tông đá với bậc (vật liệu địa hình cần vertex attribute riêng nên lên khối hộp bị đen)
  const landingMat=new T.MeshStandardMaterial({color:'#beb6a3',roughness:.9,polygonOffset:true,polygonOffsetFactor:-5,polygonOffsetUnits:-5});
- const hqRiser=new T.MeshStandardMaterial({color:'#b89a73',roughness:.9});
- const hqTread=new T.MeshStandardMaterial({color:'#e2c393',roughness:.9});
+ const hqRiser=new T.MeshStandardMaterial({color:'#aaa99d',roughness:.9});
+ const hqTread=new T.MeshStandardMaterial({color:'#e1dece',roughness:.9});
  const hqStairMat=[hqRiser,hqRiser,hqTread,hqRiser,hqRiser,hqRiser];
  report.stairs=[];
  for(const def of stairDefs){const s={...def,rise:(def.high-def.low)/def.count};terrain.stairs.push(s);

@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "serve": "npx serve .",
     "check:layout": "node check-world-layout.mjs",
+    "check:terrain": "node check-terrain-migration.mjs",
     "check:data": "node check-data-contract.mjs"
   },
   "keywords": [

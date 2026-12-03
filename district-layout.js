@@ -128,6 +128,87 @@ export function slotFrame(slot, template) {
     halfExtent: [Math.abs(a[0] - b[0]) / 2, Math.abs(a[1] - b[1]) / 2]
   };
   frames.set(slot, frame);
+  // One grade field drives the road mesh, level house pads and landscaping.
+  // A rising road is not a tilted building: each lot gets a horizontal shelf.
+  let levels, lots, homes;
+  const lift=slot.road?.tierRise||0,profile=slot.road?.heightProfile;
+  road.elevation=s=>{
+    if(!lift&&!profile)return 0;
+    if(!levels) {
+      const rows=[...new Set(slotLots(slot,template).map(l=>l.s))];
+      // Reserve land can climb continuously from its unchanged low gate to
+      // the adjoining hill, instead of forcing two flat pads to meet in a wall.
+      levels=profile||[[0,0],[Math.min(10,rows[0]),0],...rows.map((at,i)=>[at,i*lift])];
+    }
+    for(let i=1;i<levels.length;i++)if(s<levels[i][0]) {
+      const [a,h]=levels[i-1],[b,k]=levels[i],t=Math.max(0,Math.min(1,(s-a)/(b-a)));
+      return h+(k-h)*t*t*(3-2*t);
+    }
+    return levels.at(-1)[1];
+  };
+  const station=(u,v)=>{
+    let total=0,along=0;
+    for(let i=0;i<road.pts.length-1;i+=3) {
+      const j=Math.min(i+3,road.pts.length-1),a=road.pts[i],b=road.pts[j],du=b[0]-a[0],dv=b[1]-a[1];
+      const t=Math.max(0,Math.min(1,((u-a[0])*du+(v-a[1])*dv)/(du*du+dv*dv||1)));
+      const d=(u-a[0]-du*t)**2+(v-a[1]-dv*t)**2;
+      const at=(i+(j-i)*t)*road.step;
+      if(d<1e-10)return at;
+      // Nearest-chord ownership jumps at hairpin bisectors. Its singular
+      // inverse-distance blend is exact on the road and continuous off it.
+      const w=1/(d*d);
+      total+=w;along+=w*at;
+    }
+    return along/total;
+  };
+  // Scenic chalets / studio villa sets occupy the spaces BETWEEN project
+  // plots. They are landscape props, never destinations or assigned projects.
+  frame.homes=()=>{
+    if(homes)return homes;
+    homes=[];
+    if(!lift)return homes;
+    lots ||= slotLots(slot,template);
+    const rows=[...new Set(lots.map(l=>l.s))];
+    const separated=(a,b)=>[a,b].some(poly=>poly.some((p,i)=>{
+      const q=poly[(i+1)%poly.length],nx=q[1]-p[1],nz=p[0]-q[0],len=Math.hypot(nx,nz);
+      return (poly===a?b:a).every(c=>((c[0]-p[0])*nx+(c[1]-p[1])*nz)/len>1.3);
+    }));
+    for(let i=1;i<rows.length-1;i++) {
+      const s=(rows[i]+rows[i+1])/2;
+      for(const side of [i%2?1:-1,i%2?-1:1]) {
+        const [u,v,tu,tv]=road.at(s),o=side*12.3,x=u-tv*o,z=v+tu*o;
+        const c=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>[x+a*3.7*tu-b*3.8*tv,z+a*3.7*tv+b*3.8*tu]);
+        if(c.some(([x,z])=>road.gapTo(x,z)<6||road.land(x,z)>0)||lots.some(l=>!separated(c,l.c)))continue;
+        if(homes.some(h=>!separated(c,h.c)))continue;
+        homes.push({s,u:x,v:z,tu,tv,side,c,w:7.4,d:7.6});
+        break;
+      }
+    }
+    return homes;
+  };
+  frame.localHeight=(u,v)=>{
+    if(!lift&&!profile)return 0;
+    const h=road.elevation(station(u,v));
+    let best=Infinity,target=h,weight=0;
+    lots ||= slotLots(slot,template);
+    for(const l of lots) {
+      const du=u-l.u,dv=v-l.v;
+      const a=Math.abs(du*l.tu+dv*l.tv)-template.lotSize[0]/2,b=Math.abs(-du*l.tv+dv*l.tu)-template.lotSize[1]/2;
+      const actual=Math.hypot(Math.max(0,a),Math.max(0,b)),d=Math.hypot(Math.max(0,a-.9),Math.max(0,b-.6));
+      if(d>=.8||actual>=best)continue;
+      const t=d/.8,w=1-t*t*(3-2*t);
+      best=actual;target=road.elevation(l.s);weight=w;
+    }
+    for(const home of frame.homes()) {
+      const du=u-home.u,dv=v-home.v,a=Math.abs(du*home.tu+dv*home.tv)-home.w/2,b=Math.abs(-du*home.tv+dv*home.tu)-home.d/2;
+      const actual=Math.hypot(Math.max(0,a),Math.max(0,b)),d=Math.max(0,actual-.4);
+      if(d>=.8||actual>=best)continue;
+      const t=d/.8;best=actual;target=road.elevation(home.s);weight=1-t*t*(3-2*t);
+    }
+    return h+(target-h)*weight;
+  };
+  road.grade=lift||profile?frame.localHeight:null;
+  frame.height=(x,z)=>frame.y+frame.localHeight(...toLocal(x,z));
   return frame;
 }
 
@@ -139,7 +220,7 @@ export function districtGroundPads(L, margin = 4) {
     const f = slotFrame(slot, plan.template);
     // `path` (world [x, z] along a curved road) and `half` say where inside the box the ground really is.
     const path = f.road.curved ? f.road.pts.filter((_, i, all) => i % 4 === 0 || i === all.length - 1).map(([u, v]) => f.toWorld(u, v)) : null;
-    return {id: slot.id, x: f.center[0], z: f.center[1], hx: f.halfExtent[0] + margin, hz: f.halfExtent[1] + margin, y: f.y, path, half: f.half + margin, gap: (x, z) => Math.max(0, f.gap(x, z) - margin)};
+    return {id: slot.id, x: f.center[0], z: f.center[1], hx: f.halfExtent[0] + margin, hz: f.halfExtent[1] + margin, y: f.y, height:f.height, path, half: f.half + margin, gap: (x, z) => Math.max(0, f.gap(x, z) - margin)};
   });
 }
 
