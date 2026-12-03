@@ -25,6 +25,7 @@ const {migrateHQForecourt} = await import('./hq-forecourt-state.js');
 const {createPedestrianRouter} = await import('./pedestrian-router.js');
 const {createPlayerGroundHeight} = await import('./player-controller.js');
 const {analyseRoadNetwork} = await import('./road-markings.js');
+const {createGridRoadGrassMask} = await import('./grid-road-grass.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 const {approachGeometry} = await import('./district-approach.js');
 const {accessRoadAlignment, isAccessRoadBridgeNode, isAccessRoadBridgeSegment, shiftAccessRoadBridgeIndices, straightenRoadApproaches} = await import('./access-roads.js');
@@ -46,6 +47,24 @@ const L = json('./physical-topology.json'), L0 = JSON.parse(execFileSync('git', 
 const live = json('./live_campus_data.json'), plan = districtPlan(L), plan0 = districtPlan(L0), tpl = plan.template;
 const fails = [], notes = [];
 const check = (ok, text) => { if (!ok) fails.push(text); };
+
+{
+  const grass = new T.InstancedMesh(new T.BoxGeometry(0.4, 1, 0.4), new T.MeshBasicMaterial(), 2);
+  grass.setMatrixAt(0, new T.Matrix4().makeTranslation(0.76, 0.5, 0));
+  grass.setMatrixAt(1, new T.Matrix4().makeTranslation(2, 0.5, 0));
+  const mask = createGridRoadGrassMask();
+  mask.addLayer(grass, 0.16, 0);
+  const covered = grass.geometry.getAttribute('gridRoadCovered');
+  const ray = new T.Raycaster(new T.Vector3(0.76, 2, 0), new T.Vector3(0, -1, 0));
+  mask.setTile('0,0', 0, 0, 0.515);
+  check(covered.getX(0) === 1 && covered.getX(1) === 0, 'Grid asphalt covers wind-swept grass over the tile edge but leaves nearby grass alone');
+  check(ray.intersectObject(grass).length === 0, 'Grass covered by grid asphalt is not selectable');
+  mask.setTile('1,0', 1, 0, 0.515);
+  mask.removeTile('0,0');
+  check(covered.getX(0) === 1, 'Grass stays covered where another asphalt tile still overlaps it');
+  mask.clear();
+  check(covered.getX(0) === 0 && ray.intersectObject(grass).length > 0, 'Grass is restored and selectable when the asphalt is cleared');
+}
 
 // ---- 1. identity ----
 const movedToFilmStudio = new Set(['bld:project:proj_25', 'bld:project:proj_05']);
