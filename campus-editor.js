@@ -47,7 +47,8 @@ export function createCampusEditor({
   layers = null,
   router = null,
   network = null,
-  onWalkwaysRebuilt = null
+  onWalkwaysRebuilt = null,
+  gridRoadGrassMask = null
 }) {
   let editModeActive = false;
   let activeTab = 'buildings'; // 'buildings' | 'props' | 'foliage' | 'roads' | 'terrain' | 'bulldoze'
@@ -1417,6 +1418,16 @@ export function createCampusEditor({
   // =========================================================================
   // Map key: `${gx},${gz}` -> { key, gx, gz, step, type, mesh }
   const gridRoadsMap = new Map();
+  const gridRoadEdgeOverlap = 0.015;
+  const isGridAsphalt = type => type === 'road_asphalt' || type === 'road_car';
+
+  function updateGridRoadGrass({key, gx, gz, step, type}) {
+    if (isGridAsphalt(type)) {
+      gridRoadGrassMask?.setTile(key, gx * step, gz * step, step / 2 + gridRoadEdgeOverlap);
+    } else {
+      gridRoadGrassMask?.removeTile(key);
+    }
+  }
 
   function makeTerrainConformingQuad(x0, z0, x1, z1, yOffset, mat, minSubdiv = 4) {
     const spanX = Math.abs(x1 - x0);
@@ -1478,12 +1489,12 @@ export function createCampusEditor({
     const cx = gx * stepSize;
     const cz = gz * stepSize;
     // Slight 0.015m overlap eliminates hairline gaps between adjacent tiles on slopes
-    const hs = stepSize / 2 + 0.015;
+    const hs = stepSize / 2 + gridRoadEdgeOverlap;
 
     let baseMat = roadMaterials.campusYellow;
     if (type === 'road_yellow' || type === 'road_walk') baseMat = roadMaterials.campusYellow;
     else if (type === 'road_orange') baseMat = roadMaterials.campusOrange;
-    else if (type === 'road_asphalt' || type === 'road_car') baseMat = roadMaterials.asphalt;
+    else if (isGridAsphalt(type)) baseMat = roadMaterials.asphalt;
     else if (type === 'road_concrete') baseMat = roadMaterials.concrete;
     else if (type === 'road_brick') baseMat = roadMaterials.brickTerracotta;
     else if (type === 'plaza_park') baseMat = roadMaterials.plazaGranite;
@@ -1531,13 +1542,13 @@ export function createCampusEditor({
       }
     } else {
       // Standard single-surface slab for Orange / Asphalt / Concrete / Brick / Plaza tiles
-      const drivable = type === 'road_asphalt' || type === 'road_car';
+      const drivable = isGridAsphalt(type);
       const baseSlab = makeTerrainConformingQuad(cx - hs, cz - hs, cx + hs, cz + hs, drivable ? 0.085 : 0.038, baseMat, 6);
       tileGroup.add(baseSlab);
     }
 
     // 2. Smart Auto-Connecting Road Lane Markings ONLY for Asphalt Car Roads
-    if (type === 'road_asphalt' || type === 'road_car') {
+    if (isGridAsphalt(type)) {
       const sw = Math.min(0.09, stepSize * 0.045);
       const stripeY = 0.1;
       const deg = (top ? 1 : 0) + (bottom ? 1 : 0) + (left ? 1 : 0) + (right ? 1 : 0);
@@ -1583,7 +1594,7 @@ export function createCampusEditor({
     const isOnCourt = getCourtSurfaceY(cx, cz) > 0;
     const baseRenderOrder = isOnCourt ? 6 : (
       (type === 'plaza_park') ? 5 :
-      (type === 'road_asphalt' || type === 'road_car') ? 4 :
+      isGridAsphalt(type) ? 4 :
       (type === 'road_orange') ? 3 : 2
     );
     tileGroup.traverse(m => {
@@ -1631,6 +1642,7 @@ export function createCampusEditor({
 
     const newEntry = { key, gx, gz, step: stepSize, type, mesh: null };
     gridRoadsMap.set(key, newEntry);
+    updateGridRoadGrass(newEntry);
     refreshGridRoadNeighbors(gx, gz);
 
     if (recordUndo) {
@@ -1669,6 +1681,7 @@ export function createCampusEditor({
       existing.mesh.traverse(c => { if (c.isMesh) c.geometry?.dispose(); });
     }
     gridRoadsMap.delete(key);
+    gridRoadGrassMask?.removeTile(key);
     refreshGridRoadNeighbors(gx, gz);
 
     if (recordUndo) {
@@ -2767,6 +2780,7 @@ export function createCampusEditor({
       }
     }
     gridRoadsMap.clear();
+    gridRoadGrassMask?.clear();
     if (currentRoadMesh) {
       roadsGroup.remove(currentRoadMesh);
       currentRoadMesh = null;
@@ -3908,6 +3922,7 @@ export function createCampusEditor({
         }
         for (const [, tile] of gridRoadsMap) {
           refreshGridRoadTile(tile.gx, tile.gz);
+          updateGridRoadGrass(tile);
         }
         renderRoadsDynamicList();
       }

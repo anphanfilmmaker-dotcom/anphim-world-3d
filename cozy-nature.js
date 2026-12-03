@@ -3,6 +3,7 @@ import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {SEA_LEVEL} from './world-landscape.js';
 import {slotFrame, slotLots} from './district-layout.js';
 import {accessRoadAlignment, roadSegmentIndex} from './access-roads.js';
+import {createGridRoadGrassMask} from './grid-road-grass.js';
 
 /**
  * cozy-nature.js (GPU-Batched High-FPS Edition)
@@ -17,6 +18,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
   const root = new T.Group();
   root.name = 'cozy-nature-layer';
   scene.add(root);
+  const gridRoadGrassMask = createGridRoadGrassMask();
 
   const hash = (n) => {
     let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
@@ -454,6 +456,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
   grassMesh.instanceMatrix.needsUpdate = true;
   if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
   root.add(grassMesh);
+  gridRoadGrassMask.addLayer(grassMesh, 0.16 + 0.07, (0.16 + 0.07) * 0.55);
 
   // ---- 4. VIBRANT WILDFLOWER CARPETS (1 InstancedMesh Draw Call) ----
   const wfGeos = [];
@@ -772,6 +775,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
       tuftM.forEach((m, i) => im.setMatrixAt(i, m));
       im.instanceMatrix.needsUpdate = true;
       root.add(im);
+      gridRoadGrassMask.addLayer(im, 0.036, 0.024);
     }
     if (flwM.length) {
       const flwMat = hillWindMat.clone();
@@ -878,5 +882,5 @@ export function createCozyNature(scene, terrain, L, circulation) {
 
   tick(0);
 
-  return {group: root, tick};
+  return {group: root, tick, gridRoadGrassMask};
 }
