@@ -985,8 +985,8 @@ notes.push('hillside neighborhoods: six rising levels, continuous road grades, f
   for(let x=-2;x<16;x+=.25)step=Math.max(step,Math.abs(terrain.height(x+.25,-156.78)-terrain.height(x,-156.78)));
   check(step<.25,`Film Studio reserve: gentle shared shoulder, not a hard pad bisector (${step.toFixed(2)} m / 25 cm)`);
   const reserve=frames.find(f=>f.slot.id==='district:E2').frame;
-  check(reserve.height(33,-64)===1.5&&reserve.height(33,-154)===10,
-    'Unopened reserve: keep its low campus gate and rise to the shared studio shelf');
+  check(reserve.height(33,-64)===1.5&&reserve.height(33,-154)===1.5,
+    'Unopened reserve E2: keep flat plain elevation 1.5 m across the entire slot');
 }
 
 for (const [number, index] of [[2, 1], [3, 1], [6, 1], [8, 1], [10, 1], [15, 2], [17, 3], [27, 2]]) {

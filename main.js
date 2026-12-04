@@ -101,7 +101,7 @@ async function main() {
       } catch (_) {}
     })),
     Promise.all([
-      fetchJSON('./physical-topology.json?rev=sep_master_plan_v19'),
+      fetchJSON('./physical-topology.json?rev=sep_master_plan_v20'),
       fetchJSON('./campus-palette.json?rev=finalPaletteV10'),
       fetchJSON('./operational-graph.json'),
       fetchJSON('./system-graph.json')

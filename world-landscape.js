@@ -271,7 +271,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         near[i] = d < limit ? (tier?smooth((d-5-e*.75)/48):smooth(rim/10)) : 1;
         if (d >= limit) continue;
         // The nearer a district, the more its level counts: on its own ground it is the only one, whatever lies next door.
-        const w = (1 - near[i]) / (d * d + 1e-4);
+        const w = (1 - near[i]) / (d * d + 9);
         wild *= near[i];
         const baseTarget = slots[i].height(x, z);
         const drops = tier ? 2.2 * tier * smooth((d - 4) / 52) : 0;
