@@ -377,12 +377,13 @@ export class CockpitFrame {
    * @param {() => object[]} [o.getDistricts]  client districts ({id, client, landscape, projects, lots})
    * @param {(d: object) => void} [o.onEnterDistrict]  fly to a client district
    */
-  constructor({dataConnector, buildings, onEnterBuilding, onOverview, onMoneyToggle, getDistricts, onEnterDistrict, dayNight, audio, projectAnchor, onCreateProject, onCreateClient}) {
+  constructor({dataConnector, buildings, onEnterBuilding, onOverview, onViewpoint, onMoneyToggle, getDistricts, onEnterDistrict, dayNight, audio, projectAnchor, onCreateProject, onCreateClient}) {
     this.dayNight = dayNight;
     this.audio = audio;
     this.projectAnchor = projectAnchor || null;
     this.onCreateProject = onCreateProject || null;
     this.onCreateClient = onCreateClient || null;
+    this.onViewpoint = onViewpoint || null;
     this.onMoneyToggle = onMoneyToggle;
     this.getDistricts = getDistricts || (() => []);
     this.onEnterDistrict = onEnterDistrict;
@@ -986,6 +987,7 @@ export class CockpitFrame {
         <button class="cf-chip cf-btn" data-act="menu" aria-haspopup="true" title="Khu vực: toàn cảnh, quận, hạ tầng">${icon('cube', 20)}<span class="cf-lbl">${esc(this.inside ? this.label(this.inside) : 'Campus')}</span>${icon('up', 14)}</button>
         <div class="cf-chip cf-menu-list">
           <button data-act="overview">Toàn cảnh campus</button>
+          ${this.onViewpoint ? `<button data-act="viewpoint">Góc nhìn Hollywood<span>Đồi tiền cảnh</span></button>` : ''}
           ${districts.length ? `<small>Quận</small>${districts.map(d => `<button data-district="${esc(d.id)}">${esc(d.client.name)}<span>${esc(d.landscape || '')} · ${d.projects}/${d.lots} lô</span></button>`).join('')}` : ''}
           ${infra.length ? `<small>Hạ tầng</small>${infra.map(b => `<button data-enter="${esc(b.id)}">${esc(this.label(b))}<span>${esc(this.data.getBuildingSummary(b)?.status?.label || 'Chưa kết nối')}${badge(b.id)}</span></button>`).join('')}` : ''}
         </div>
@@ -1067,6 +1069,9 @@ export class CockpitFrame {
     if (act === 'overview') {
       this.closeMenus();
       this.onOverview();
+    } else if (act === 'viewpoint') {
+      this.closeMenus();
+      this.onViewpoint?.();
     } else if (act === 'missions') {
       this.missionsOpen = !this.missionsOpen;
       localStorage.setItem(MISSIONS_KEY, this.missionsOpen ? '1' : '0');

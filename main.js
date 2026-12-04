@@ -34,6 +34,7 @@ import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js?rev=12';
 import {createBuildAnimator} from './build-animator.js?rev=3';
+import {createOverlookExplorer} from './overlook-explorer.js?rev=5';
 import {createClientMapLabels} from './client-map-labels.js';
 import {createWorldBackdrop} from './world-landscape.js';
 import {accessRoadAlignment} from './access-roads.js';
@@ -1312,6 +1313,9 @@ async function main() {
   // Campus-view frame: resource bar, missions, world-anchored building card, quick jump
   const frameBuildings = () => [...L.buildings, {...L.schedule, kind: 'facility'}, ...marketingRoom, ...clientDistricts.buildings];
   clientDistricts.onChange = () => { anchorCache.clear(); cockpitFrame.setBuildings(frameBuildings()); syncDistrictRoads(); markShadowsDirty(); };
+  const overlookExplorer = createOverlookExplorer({scene, terrain});
+  overlookExplorer.clearOverlappingTrees();
+  window.__overlookExplorer = overlookExplorer;
   const buildAnimator = createBuildAnimator({
     scene,
     audio: campusAudio,
@@ -1384,6 +1388,11 @@ async function main() {
     onOverview: () => {
       if (cutawayAnimator.isInspecting) { campusAudio.playCutaway(false); exitInspect(); }
       else { campusAudio.playClick(); view('overview'); }
+    },
+    onViewpoint: () => {
+      campusAudio.playChime();
+      if (cutawayAnimator.isInspecting) exitInspect();
+      director.flyTo(overlookExplorer.viewpoint);
     }
   });
   window.__cockpitFrame = cockpitFrame;
@@ -1779,6 +1788,7 @@ async function main() {
     const statesMoving = stateVisuals.tick(now * 0.001);
     campusGreenery?.tick?.(now * 0.001);
     cozyNature?.tick(now * 0.001);
+    overlookExplorer?.tick?.(now * 0.001);
     terrain?.tick?.(now * 0.001);
     worldBackdrop?.userData?.tick?.(now * 0.001, dayNight.amount);
     const skyMoving = dayNight.tick(now);
