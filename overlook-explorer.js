@@ -373,10 +373,10 @@ export function createOverlookExplorer({scene, terrain}) {
   scene.add(envGroup);
 
   const viewpoint = {
-    // Exact reference framing: HOLLYWOOD on upper-left (~12-42%), lookout ~68%, Explorer & trail in bottom 1/3 right (~78%)
-    target: [x - 48, groundY + 19.5, z],
-    position: [x - 50.8, groundY + 27.5, z + 105],
-    span: 102
+    // Exact 4-step view: low pitch (~0.475*PI), orbited left, panned down so Explorer & trail sit in bottom 1/3 right (~70%, 74%) and HOLLYWOOD at (27%, 34%)
+    target: [x - 36, groundY + 27, z],
+    position: [x - 38.8, groundY + 35.4, z + 105],
+    span: 110
   };
 
   /** Hide stray tiny instanced trees overlapping the rock outcrop and rear trail corridor. */
