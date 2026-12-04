@@ -1382,7 +1382,7 @@ async function main() {
       if (cutawayAnimator.isInspecting) exitInspect();
       const customViews = {
         'district:N1': {target: [-28.9, 52.4, -226.6], position: [-6.2, 108.8, -95.2], span: 94.5},
-        'district:W1': {target: [280.7, -6.1, -2.1], position: [287.9, 63.7, 90.1], span: 180},
+        'district:W1': {target: [234.6, 21.2, -1.5], position: [314, 79, 59.9], span: 83.4},
         'district:E1': {target: [-122.2, 9.1, -9.5], position: [-150.5, 75.4, 116], span: 69.5},
         'district:W3': {target: [-172.6, 24.6, -137.1], position: [-5.5, 78.4, -68], span: 66}
       };
