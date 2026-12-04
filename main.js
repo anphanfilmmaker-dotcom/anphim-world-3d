@@ -1380,6 +1380,14 @@ async function main() {
     onEnterDistrict: d => {
       campusAudio.playChime();
       if (cutawayAnimator.isInspecting) exitInspect();
+      const customViews = {
+        'district:N1': {target: [-28.9, 52.4, -226.6], position: [-6.2, 108.8, -95.2], span: 94.5},
+        'district:W1': {target: [280.7, -6.1, -2.1], position: [287.9, 63.7, 90.1], span: 180}
+      };
+      if (customViews[d.id]) {
+        director.flyTo(customViews[d.id]);
+        return;
+      }
       const [x, y, z] = d.center;
       // A higher view keeps the snow valley's summit lodge from hiding its road and lots.
       const [dx, dy, dz] = d.id === 'district:W3' ? [25, 170, 80] : [70, 86, 94];
