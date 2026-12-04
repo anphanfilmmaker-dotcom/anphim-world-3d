@@ -448,6 +448,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   };
 
   const hoverOverlays = new Map(); // plotId -> {group, fillMat, ringMat, signGroup, signBaseY, target, cur, fillMax, ringMax}
+  const reservePlanRules = new Map();
+  const reservePlanTrees = new Map();
   let hoveredPlotId = null;
 
   /** Builds a soft rounded-corner 3D terrain-hugging hover highlight (glowing translucent fill + bright perimeter ring). */
@@ -1065,6 +1067,27 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       {mat: bldGhostMat, max: 0.26},
       {mat: edgeGhostMat, max: 0.78}
     ];
+
+    // Register spatial rule so trees overlapping planned road or lots hide while hovering this reserve
+    const roadPtsLocal = [];
+    for (let s = 0; s <= roadEndS + 2; s += 3) roadPtsLocal.push(frame.road.map(Math.min(roadEndS, s), 0));
+    const roadHitR = tpl.roadWidth / 2 + tpl.sidewalkWidth + 1.6;
+    const lotHitHW = lotW / 2 + 1.8, lotHitHD = lotD / 2 + 1.8;
+    reservePlanRules.set(plotId, (wx, wz) => {
+      if (frame.gap(wx, wz) > 6) return false;
+      const [u, v] = frame.toLocal(wx, wz);
+      for (let i = 0; i < roadPtsLocal.length; i++) {
+        if (Math.hypot(u - roadPtsLocal[i][0], v - roadPtsLocal[i][1]) <= roadHitR) return true;
+      }
+      for (let i = 0; i < lots.length; i++) {
+        const lot = lots[i];
+        const du = u - lot.u, dv = v - lot.v;
+        const along = Math.abs(du * lot.tu + dv * lot.tv);
+        const across = Math.abs(-du * lot.tv + dv * lot.tu);
+        if (along <= lotHitHW && across <= lotHitHD) return true;
+      }
+      return false;
+    });
     const [wx, wz] = frame.toWorld(cu, 0);
     const wy = frame.y + frame.localHeight(cu, 0);
     const hit = new T.Mesh(new T.BoxGeometry(insetU1 - insetU0, 5.0, halfW * 2), new T.MeshBasicMaterial({visible: false}));
@@ -1618,6 +1641,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       return false;
     };
     scene.updateMatrixWorld(true);
+    reservePlanTrees.clear();
+    for (const pid of reservePlanRules.keys()) reservePlanTrees.set(pid, {instanced: [], meshes: []});
     scene.traverse(o => {
       if (!o.isMesh || mine(o)) return;
       if (o.isInstancedMesh) {
@@ -1625,9 +1650,21 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         for (let i = 0; i < o.count; i++) {
           o.getMatrixAt(i, m);
           w.multiplyMatrices(o.matrixWorld, m);
-          if (!taken(w.elements[12], w.elements[14], o.userData.shoreline)) continue;
-          o.setMatrixAt(i, gone);
-          changed = true;
+          const wx = w.elements[12], wz = w.elements[14];
+          if (taken(wx, wz, o.userData.shoreline)) {
+            o.setMatrixAt(i, gone);
+            changed = true;
+            continue;
+          }
+          // Track surviving sparse trees inside reserve planned footprints
+          if (m.elements[0] !== 0 || m.elements[5] !== 0 || m.elements[10] !== 0) {
+            for (const [pid, hitFn] of reservePlanRules) {
+              if (hitFn(wx, wz)) {
+                reservePlanTrees.get(pid).instanced.push({mesh: o, index: i, origMatrix: m.clone()});
+                break;
+              }
+            }
+          }
         }
         if (changed) o.instanceMatrix.needsUpdate = true;
         return;
@@ -1636,16 +1673,44 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
       if (o.geometry.boundingSphere.radius * o.getWorldScale(p).x > 12) return;
       o.getWorldPosition(p);
-      if (taken(p.x, p.z, false, placed(o))) o.visible = false;
+      if (taken(p.x, p.z, false, placed(o))) {
+        o.visible = false;
+      } else {
+        for (const [pid, hitFn] of reservePlanRules) {
+          if (hitFn(p.x, p.z)) {
+            reservePlanTrees.get(pid).meshes.push(o);
+            break;
+          }
+        }
+      }
     });
+  }
+
+  function applyReserveTreeVisibility(pid, visible) {
+    const bucket = pid && reservePlanTrees.get(pid);
+    if (!bucket) return;
+    const gone = new T.Matrix4().makeScale(0, 0, 0);
+    const dirtyMeshes = new Set();
+    for (const item of bucket.instanced) {
+      item.mesh.setMatrixAt(item.index, visible ? item.origMatrix : gone);
+      dirtyMeshes.add(item.mesh);
+    }
+    for (const mesh of dirtyMeshes) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of bucket.meshes) mesh.visible = visible;
   }
 
   api.setHoveredPlot = id => {
     const next = id || null;
     if (next === hoveredPlotId) return;
-    if (hoveredPlotId && hoverOverlays.has(hoveredPlotId)) hoverOverlays.get(hoveredPlotId).target = 0;
+    if (hoveredPlotId) {
+      if (hoverOverlays.has(hoveredPlotId)) hoverOverlays.get(hoveredPlotId).target = 0;
+      applyReserveTreeVisibility(hoveredPlotId, true);
+    }
     hoveredPlotId = next;
-    if (hoveredPlotId && hoverOverlays.has(hoveredPlotId)) hoverOverlays.get(hoveredPlotId).target = 1;
+    if (hoveredPlotId) {
+      if (hoverOverlays.has(hoveredPlotId)) hoverOverlays.get(hoveredPlotId).target = 1;
+      applyReserveTreeVisibility(hoveredPlotId, false);
+    }
   };
   api.tickHover = (t = 0) => {
     let moving = false;
