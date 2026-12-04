@@ -173,8 +173,9 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
   const slots = (plan?.slots || []).map(slot => {
     const f = slotFrame(slot, tpl), [cx, cz] = f.center, [hx, hz] = f.halfExtent;
     const land = LAND[slot.landscape] ? slot.landscape : 'meadow';
+    const occupied = Boolean(slot.clientId);
     // `core` is how far a point lies outside the district's land (the strip along its road), `pad` the same for its level ground.
-    return {land, named: !!LAND[slot.landscape], core: f.gap, gap: f.gap, pad: (x,z) => Math.max(0,f.gap(x,z)-4), box: [cx-hx-4,cz-hz-4,cx+hx+4,cz+hz+4], y:f.y, height:f.height, tier:slot.road?.tierRise||0};
+    return {land, named: !!LAND[slot.landscape], occupied, core: f.gap, gap: f.gap, pad: (x,z) => Math.max(0,f.gap(x,z)-4), box: [cx-hx-4,cz-hz-4,cx+hx+4,cz+hz+4], y:f.y, height:f.height, tier:slot.road?.tierRise||0};
   });
   const anchors = [{land: 'plain', rect: CAMPUS}, ...slots, ...FAR.map(([land, ...rect]) => ({land, rect}))];
   // How far a point is from open sea: inside the island's rectangle the sea is as far as the nearest side.
@@ -381,7 +382,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         const w = weights[k];
         if (w < 0.01) continue;
         const a = anchors[k], name = a.land, set = colour[name];
-        const inside = a.pad && a.named ? 1 - smooth(a.core(x, z) / 9) : 0;
+        const inside = a.pad && a.named && a.occupied ? 1 - smooth(a.core(x, z) / 9) : 0;
         if (!set.wild && !(set.pad && inside)) continue;
         t.copy(set.wild || set.pad);
         if (name === 'snow-mountain') snowAt(t);
@@ -513,7 +514,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
     const blossom = allowPink ? Math.max(land.blossom || 0, roadside * .26) : 0;
     return {kind: land.trees[0], biome:kind, density: Math.min(.95,land.trees[1]*(.3+1.35*grove)+roadside*.36), colors, blossom, rocky: ['snow-mountain','red-canyon','highland'].includes(kind)};
   }
-  const onPad = (x, z, margin = 0) => slots.some(s => s.pad(x, z) <= margin);
+  const onPad = (x, z, margin = 0, includeReserve = true) => slots.some(s => (includeReserve || s.occupied) && s.pad(x, z) <= margin);
   const onRoad = (x, z, margin = 0) => roadGap(x,z) < margin;
   return {shape, paint, growth, isSea, deck, onPad, onRoad, landformDetail:sculpted.detail, campus: CAMPUS};
 }
@@ -643,7 +644,8 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     for (let x = -hi; x <= hi; x += step) for (let z = -hi; z <= hi; z += step) {
       if (Math.max(Math.abs(x), Math.abs(z)) < lo) continue;
       const i = Math.round(x / step), j = Math.round(z / step), px = x + (hash(i, j + 91) - 0.5) * step, pz = z + (hash(i + 57, j) - 0.5) * step;
-      if (skip(px, pz) || rectGap(px, pz, world.campus) < 14 || world.onPad(px, pz, 2) || world.onRoad(px, pz, 4) || Math.abs(pz - terrain.riverZ(px)) < 11) continue;
+      if (skip(px, pz) || rectGap(px, pz, world.campus) < 14 || world.onPad(px, pz, 2, false) || world.onRoad(px, pz, 4) || Math.abs(pz - terrain.riverZ(px)) < 11) continue;
+      if (world.onPad(px, pz, 0, true) && hash(i + 31, j + 17) > 0.42) continue;
       const g = world.growth(px, pz);
       if (!g || hash(i + 13, j + 29) > g.density) continue;
       const scale = 0.8 + hash(i + 3, j + 71) * 0.7 + (lo ? 0.5 : 0);

@@ -981,7 +981,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     // Terrain-hugging rounded 3D hover highlight & clickable hit volume for New Client reserve
     const plotId = 'newclient:' + slot.id;
     const cu = (insetU0 + insetU1) / 2;
-    createPlotHighlight(group, {
+    const hlEntry = createPlotHighlight(group, {
       id: plotId,
       x0: insetU0, z0: -halfW,
       x1: insetU1, z1: halfW,
@@ -994,6 +994,77 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       center: [cu, 0],
       signGroup
     });
+
+    // Translucent blueprint preview of planned road & buildings shown on hover
+    const previewGroup = new T.Group();
+    previewGroup.name = 'reserve-blueprint:' + slot.id;
+    previewGroup.visible = false;
+    const roadGhostMat = new T.MeshBasicMaterial({color: 0x5eead4, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5});
+    const lineGhostMat = new T.MeshBasicMaterial({color: 0xe0fdfa, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6});
+    const bldGhostMat = new T.MeshBasicMaterial({color: 0x2dd4bf, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide});
+    const edgeGhostMat = new T.LineBasicMaterial({color: 0x99f6e4, transparent: true, opacity: 0, depthWrite: false});
+
+    const roadEndS = spineEnd(slot, tpl, slot.lots || 8);
+    const stepS = 2.5, nSeg = Math.max(4, Math.ceil(roadEndS / stepS));
+    const rwHalf = tpl.roadWidth / 2;
+    const roadPos = [], roadIdx = [];
+    for (let i = 0; i <= nSeg; i++) {
+      const s = Math.min(roadEndS, i * (roadEndS / nSeg));
+      const [ru, rv] = frame.road.map(s, 0);
+      const hdg = frame.road.heading(s);
+      const nx = -Math.sin(hdg) * rwHalf, nz = Math.cos(hdg) * rwHalf;
+      const yL = frame.localHeight(ru + nx, rv + nz) + 0.24;
+      const yR = frame.localHeight(ru - nx, rv - nz) + 0.24;
+      roadPos.push(ru + nx, yL, rv + nz, ru - nx, yR, rv - nz);
+      if (i > 0) {
+        const b0 = (i - 1) * 2;
+        roadIdx.push(b0, b0 + 1, b0 + 2, b0 + 1, b0 + 3, b0 + 2);
+      }
+      if (i % 2 === 1 && i < nSeg) {
+        const dash = new T.Mesh(new T.BoxGeometry(1.5, 0.04, 0.28), lineGhostMat);
+        dash.position.set(ru, frame.localHeight(ru, rv) + 0.28, rv);
+        dash.rotation.y = hdg;
+        dash.raycast = () => {};
+        previewGroup.add(dash);
+      }
+    }
+    const roadGeo = new T.BufferGeometry();
+    roadGeo.setAttribute('position', new T.Float32BufferAttribute(roadPos, 3));
+    roadGeo.setIndex(roadIdx);
+    const roadMesh = new T.Mesh(roadGeo, roadGhostMat);
+    roadMesh.raycast = () => {};
+    roadMesh.renderOrder = 16;
+    previewGroup.add(roadMesh);
+
+    // Translucent building massing silhouettes on planned lots
+    const lots = slotLots(slot, tpl);
+    const [lotW, lotD] = tpl.lotSize;
+    for (let i = 0; i < lots.length; i++) {
+      const lot = lots[i];
+      const turn = Math.atan2(-lot.tv, lot.tu);
+      const ly = frame.localHeight(lot.u, lot.v) + 0.22;
+      const bw = lotW * 0.72, bd = lotD * 0.64, bh = 2.6 + (i % 3) * 1.15;
+      const bGeo = new T.BoxGeometry(bw, bh, bd);
+      const bMesh = new T.Mesh(bGeo, bldGhostMat);
+      bMesh.position.set(lot.u, ly + bh / 2, lot.v);
+      bMesh.rotation.y = turn;
+      bMesh.raycast = () => {};
+      bMesh.renderOrder = 17;
+      const edges = new T.LineSegments(new T.EdgesGeometry(bGeo), edgeGhostMat);
+      edges.position.copy(bMesh.position);
+      edges.rotation.copy(bMesh.rotation);
+      edges.raycast = () => {};
+      edges.renderOrder = 18;
+      previewGroup.add(bMesh, edges);
+    }
+    group.add(previewGroup);
+    hlEntry.previewGroup = previewGroup;
+    hlEntry.ghostMats = [
+      {mat: roadGhostMat, max: 0.44},
+      {mat: lineGhostMat, max: 0.72},
+      {mat: bldGhostMat, max: 0.26},
+      {mat: edgeGhostMat, max: 0.78}
+    ];
     const [wx, wz] = frame.toWorld(cu, 0);
     const wy = frame.y + frame.localHeight(cu, 0);
     const hit = new T.Mesh(new T.BoxGeometry(insetU1 - insetU0, 5.0, halfW * 2), new T.MeshBasicMaterial({visible: false}));
@@ -1589,9 +1660,13 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       }
       const vis = o.cur > 0.01;
       o.group.visible = vis;
+      if (o.previewGroup) o.previewGroup.visible = vis;
       if (vis) {
         o.fillMat.opacity = o.cur * o.fillMax * pulse;
         o.ringMat.opacity = o.cur * o.ringMax;
+        if (o.ghostMats) {
+          for (const gm of o.ghostMats) gm.mat.opacity = o.cur * gm.max * pulse;
+        }
         if (o.target > 0) moving = true;
       }
       if (o.signGroup) o.signGroup.position.y = o.signBaseY + o.cur * 0.22;
