@@ -177,7 +177,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
     // `core` is how far a point lies outside the district's land (the strip along its road), `pad` the same for its level ground.
     return {land, named: !!LAND[slot.landscape], occupied, core: f.gap, gap: f.gap, pad: (x,z) => Math.max(0,f.gap(x,z)-4), box: [cx-hx-4,cz-hz-4,cx+hx+4,cz+hz+4], y:f.y, height:f.height, tier:slot.road?.tierRise||0};
   });
-  const anchors = [{land: 'plain', rect: CAMPUS}, ...slots, ...FAR.map(([land, ...rect]) => ({land, rect}))];
+  const anchors = [{land: 'plain', rect: CAMPUS}, ...slots.filter(s => s.occupied), ...FAR.map(([land, ...rect]) => ({land, rect}))];
   // How far a point is from open sea: inside the island's rectangle the sea is as far as the nearest side.
   const seaGap = (x, z) => Math.max(rectGap(x, z, anchors[seaAnchor].rect), Math.min(x - ISLAND[0], ISLAND[2] - x, z - ISLAND[1], ISLAND[3] - z));
   // Water on the land. A lagoon is a basin below the water line, with a shore that is not an ellipse.
