@@ -11,18 +11,20 @@ export function createOverlookExplorer({scene, terrain}) {
   const x = -4, z = 636;
   const targetX = -42, targetZ = -336;
 
-  // Winding hiking trail climbing the north slope from lower forest up to the overlook
+  // Winding hiking trail behind the Explorer (rising from bottom screen edge z=845 up to the overlook z=640)
   const trailControlPts = [
-    [8, 445],
-    [-18, 490],
-    [14, 535],
-    [-22, 585],
-    [-6, 622]
+    [8, 845],
+    [-10, 800],
+    [6, 755],
+    [-14, 722],
+    [8, 690],
+    [-12, 662],
+    [-4, 640]
   ];
   const trailCurve = new T.CatmullRomCurve3(
     trailControlPts.map(([px, pz]) => new T.Vector3(px, 0, pz))
   );
-  const trailSamples = trailCurve.getSpacedPoints(72);
+  const trailSamples = trailCurve.getSpacedPoints(96);
 
   const sampleMeshY = (px, pz) => {
     const ray = new T.Raycaster(new T.Vector3(px, 250, pz), new T.Vector3(0, -1, 0));
@@ -53,11 +55,11 @@ export function createOverlookExplorer({scene, terrain}) {
 
     // Sample baseline heights along the trail before modifying vertices
     const trailHeights = trailSamples.map(pt => sampleMeshY(pt.x, pt.z) ?? 48);
-    // Smooth the trail height profile gently so switchbacks climb evenly
-    for (let pass = 0; pass < 3; pass++) {
-      for (let i = 1; i < trailHeights.length - 1; i++) {
-        trailHeights[i] = trailHeights[i - 1] * 0.25 + trailHeights[i] * 0.5 + trailHeights[i + 1] * 0.25;
-      }
+    // Smooth the trail height profile gently so switchbacks climb evenly from z=845 to z=640
+    for (let i = 0; i < trailSamples.length; i++) {
+      const t = i / (trailSamples.length - 1);
+      const targetH = 44.0 * (1 - t) + 56.7 * t;
+      trailHeights[i] = trailHeights[i] * 0.3 + targetH * 0.7;
     }
     const plateauY = sampleMeshY(x, z) ?? 56.7;
     const pathR = 0.76, pathG = 0.63, pathB = 0.44;
@@ -67,7 +69,7 @@ export function createOverlookExplorer({scene, terrain}) {
       const vx = posAttr.getX(i);
       const vy = posAttr.getY(i);
       const vz = posAttr.getZ(i);
-      if (vz < 425 || vz > 670 || vx < -65 || vx > 55) continue;
+      if (vz < 610 || vz > 880 || vx < -75 || vx > 55) continue;
 
       const dOverlook = Math.hypot(vx - x, vz - z);
       let newY = vy;
@@ -111,6 +113,12 @@ export function createOverlookExplorer({scene, terrain}) {
             colAttr.getZ(i) * (1 - cw) + pathB * cw
           );
         }
+      }
+
+      // Gently lower any tall hills behind z=745 so the rear hiking trail stays cleanly visible
+      if (vz > 745 && newY > 47.5) {
+        const bw = Math.min(1, (vz - 745) / 35);
+        newY = newY * (1 - bw * 0.75) + 46.0 * (bw * 0.75);
       }
 
       if (newY !== vy) posAttr.setY(i, newY);
@@ -380,31 +388,30 @@ export function createOverlookExplorer({scene, terrain}) {
     envGroup.add(bush);
   };
 
-  // Frame the left, right, and rear-sides of the overlook + upper trailhead while keeping the HQ sightline wide open
+  // Frame the left & right flanks of the overlook + rear trailhead while keeping the HQ/HOLLYWOOD sightline and trail open
   const groveSpecs = [
     [-26, 646, 26, 0], [-36, 634, 23, 1], [-22, 624, 19, 2], [-34, 610, 22, 0],
     [18, 644, 25, 1],  [28, 632, 27, 2],  [19, 618, 20, 0],  [32, 608, 23, 1],
-    [-28, 592, 21, 2], [-38, 574, 24, 0], [26, 566, 22, 1],  [30, 544, 20, 2],
-    [-32, 530, 21, 0], [-28, 502, 19, 1], [24, 496, 20, 2]
+    [-30, 676, 22, 2], [-34, 704, 24, 0], [24, 678, 22, 1],  [28, 708, 21, 2]
   ];
   for (const [gx, gz, gh, gv] of groveSpecs) addHeroPine(gx, gz, gh, gv);
 
   const bushSpecs = [
     [-16, 638, 2.2], [11, 640, 2.4], [-14, 625, 1.9], [10, 624, 2.1],
-    [-20, 606, 2.0], [12, 602, 2.3], [-15, 570, 2.1], [20, 540, 2.2]
+    [-22, 668, 2.1], [15, 672, 2.2], [-20, 702, 2.0], [18, 706, 2.2]
   ];
   for (const [bx, bz, br] of bushSpecs) addBush(bx, bz, br);
 
   scene.add(envGroup);
 
   const viewpoint = {
-    // High-vantage telephoto framing from the last tree row on the southern ridge, aligned straight on axis with HQ and HOLLYWOOD
-    target: [-10, 35, 235],
-    position: [8, groundY + 72, 670],
-    span: 340
+    // Low-angle telephoto framing orbiting directly around the Explorer, with rear trail and crisp HOLLYWOOD ridge
+    target: [x - 12, groundY + 14, z],
+    position: [x - 6, groundY + 21, z + 100],
+    span: 148
   };
 
-  /** Hide stray tiny instanced trees overlapping the overlook grove and trail corridor. */
+  /** Hide stray tiny instanced trees overlapping the overlook grove and rear trail corridor. */
   function clearOverlappingTrees() {
     const m = new T.Matrix4(), w = new T.Matrix4(), gone = new T.Matrix4().makeScale(0, 0, 0);
     scene.updateMatrixWorld(true);
@@ -419,9 +426,9 @@ export function createOverlookExplorer({scene, terrain}) {
         w.multiplyMatrices(o.matrixWorld, m);
         const tx = w.elements[12], tz = w.elements[14];
         let clear = Math.hypot(tx - x, tz - z) < 34.0;
-        if (!clear && tz > 435 && tz < 645 && tx > -45 && tx < 35) {
+        if (!clear && tz > 625 && tz < 860 && tx > -45 && tx < 35) {
           for (let j = 0; j < trailSamples.length; j += 2) {
-            if (Math.hypot(tx - trailSamples[j].x, tz - trailSamples[j].z) < 10.5) {
+            if (Math.hypot(tx - trailSamples[j].x, tz - trailSamples[j].z) < 11.0) {
               clear = true;
               break;
             }

@@ -12,7 +12,7 @@ const DAMPING_AT_60HZ = 0.1;
 const SPAN_MIN = 6, SPAN_MAX = 460;
 // The inhabited Film Studio terraces now extend north of the editable grid,
 // to z ≈ -337. Presets and project cutaways must be able to target them too.
-const TARGET_MIN = new T.Vector3(-200, -30, -380), TARGET_MAX = new T.Vector3(295, 120, 258);
+const TARGET_MIN = new T.Vector3(-200, -30, -380), TARGET_MAX = new T.Vector3(295, 120, 720);
 const ZOOM_SMOOTH_S = 0.09, KEY_SMOOTH_S = 0.1;
 const WHEEL_STEP = 0.95; // same step per notch as OrbitControls
 const NAV_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];

@@ -34,7 +34,7 @@ import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js?rev=12';
 import {createBuildAnimator} from './build-animator.js?rev=3';
-import {createOverlookExplorer} from './overlook-explorer.js?rev=14';
+import {createOverlookExplorer} from './overlook-explorer.js?rev=16';
 import {createClientMapLabels} from './client-map-labels.js';
 import {createWorldBackdrop} from './world-landscape.js';
 import {accessRoadAlignment} from './access-roads.js';
@@ -1789,6 +1789,16 @@ async function main() {
     campusGreenery?.tick?.(now * 0.001);
     cozyNature?.tick(now * 0.001);
     overlookExplorer?.tick?.(now * 0.001);
+    if (scene.fog) {
+      const dHolly = Math.hypot(camera.position.x - (-42), camera.position.z - (-336));
+      if (dHolly > 550) {
+        scene.fog.near = dHolly + 150;
+        scene.fog.far = scene.fog.near + 850;
+      } else {
+        scene.fog.near = 460;
+        scene.fog.far = 1180;
+      }
+    }
     terrain?.tick?.(now * 0.001);
     worldBackdrop?.userData?.tick?.(now * 0.001, dayNight.amount);
     const skyMoving = dayNight.tick(now);
