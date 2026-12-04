@@ -1,4 +1,4 @@
-import {createModularRoadSystem} from './modular-roads.js?rev=17';
+import {createModularRoadSystem} from './modular-roads.js?rev=18';
 import {createHQGardens} from './hq-gardens.js?rev=66';
 import {createGamePostProcessing} from './game-postprocessing.js?rev=2';
 import {createCampusEditor} from './campus-editor.js?rev=131';
@@ -32,7 +32,7 @@ import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
 import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
-import {createClientDistricts} from './client-districts.js?rev=13';
+import {createClientDistricts} from './client-districts.js?rev=14';
 import {createBuildAnimator} from './build-animator.js?rev=3';
 import {createClientMapLabels} from './client-map-labels.js';
 import {createWorldBackdrop} from './world-landscape.js';
@@ -101,7 +101,7 @@ async function main() {
       } catch (_) {}
     })),
     Promise.all([
-      fetchJSON('./physical-topology.json?rev=sep_master_plan_v19'),
+      fetchJSON('./physical-topology.json?rev=sep_master_plan_v21'),
       fetchJSON('./campus-palette.json?rev=finalPaletteV10'),
       fetchJSON('./operational-graph.json'),
       fetchJSON('./system-graph.json')

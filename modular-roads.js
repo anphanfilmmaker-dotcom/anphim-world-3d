@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { getStudioModelById } from './asset-pack-extractor.js?rev=146';
 import { analyseRoadNetwork, sideOpenings, isInside, buildMarkingBoxes, createMarkingMesh } from './road-markings.js?rev=11';
-import { junctionReturns, RING_ASPHALT_COLOR, RING_ASPHALT_LIFT, RING_SURFACE_HALF_WIDTH } from './road-surfaces.js?rev=2';
+import { junctionReturns, roadAsphaltColor, RING_ASPHALT_LIFT, RING_SURFACE_HALF_WIDTH } from './road-surfaces.js?rev=3';
 import { APPROACH_CURB_WIDTH } from './district-approach.js';
 
 /**
@@ -22,7 +22,7 @@ export async function createModularRoadSystem(scene, terrain, roads) {
   scene.add(roadRoot);
 
   // --- VẬT LIỆU CHUẨN ĐÔ THỊ ---
-  const asphaltMat   = new T.MeshStandardMaterial({ color: RING_ASPHALT_COLOR, roughness: 0.86 }); // Mặt đường nhựa xám xanh slate
+  const asphaltMat   = new T.MeshStandardMaterial({ color: roadAsphaltColor(terrain), roughness: 0.86 }); // Mặt đường nhựa đồng nhất với đường nối các quận
   const whiteLineMat  = new T.MeshBasicMaterial({ color: 0xf8fafc, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });                    // Vạch sơn trắng mép đường & zebra
   const curbMat       = new T.MeshStandardMaterial({ color: 0xb4bcc6, roughness: 0.78 }); // Bó vỉa bê tông đô thị
   const sidewalkMat   = new T.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 0.85 }); // Vỉa hè đá kem ấm áp

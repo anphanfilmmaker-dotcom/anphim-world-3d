@@ -4,7 +4,7 @@ export const APPROACH_LIFT = 0.075;
 export const APPROACH_CURB_WIDTH = 0.18;
 const KERB = APPROACH_CURB_WIDTH, VERGE = 1.05;
 
-export function approachGeometry(curve, {width, sidewalk, surface, shoulder = () => true, verge = shoulder, asphaltAt}) {
+export function approachGeometry(curve, {width, sidewalk, surface, shoulder = () => true, verge = shoulder, asphaltLift}) {
   const length = curve.getLength(), half = width / 2;
   const geometry = new T.BufferGeometry();
   if (!length || width <= 0 || sidewalk <= KERB) return {geometry, syncHeight() {}};
@@ -33,10 +33,8 @@ export function approachGeometry(curve, {width, sidewalk, surface, shoulder = ()
     const [o, lift, alpha] = profile[j], [x, z] = at(i * length / steps, o), k = i * cols + j;
     pos[k * 3] = x;
     pos[k * 3 + 2] = z;
-    const asphalt = j >= edges && j < cols - edges ? asphaltAt?.(x, z) : null;
-    const color = asphalt?.color ?? tint;
-    lifts[k] = asphalt?.lift ?? lift;
-    rgba.set([color.r, color.g, color.b, asphalt ? 1 : alpha], k * 4);
+    lifts[k] = j >= edges && j < cols - edges ? asphaltLift?.(x, z) ?? lift : lift;
+    rgba.set([tint.r, tint.g, tint.b, alpha], k * 4);
   }
   for (let i = 0; i < steps; i++) {
     const d = (i + 0.5) * length / steps;

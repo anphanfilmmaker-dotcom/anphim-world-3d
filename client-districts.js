@@ -12,7 +12,7 @@
  */
 import * as T from 'three';
 import {buildHillsideHomes} from './hillside-homes.js';
-import {districtRoadCurve,campusRingCurve,RING_ASPHALT_COLOR,RING_ASPHALT_LIFT,RING_SURFACE_HALF_WIDTH} from './road-surfaces.js?rev=2';
+import {districtRoadCurve,campusRingCurve,roadAsphaltColor,RING_ASPHALT_LIFT,RING_SURFACE_HALF_WIDTH} from './road-surfaces.js?rev=3';
 import {accessRoadAlignment} from './access-roads.js';
 import {APPROACH_LIFT, approachGeometry} from './district-approach.js';
 import {createCampusCirculation, sampleCirculationCurve} from './circulation.js';
@@ -76,7 +76,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     return mats.get(key);
   };
   const M = {
-    asphalt: mat(terrain.materials?.[1]?.color?.getHex?.() ?? 0x383f44, {roughness: 0.86}),
+    asphalt: mat(roadAsphaltColor(terrain), {roughness: 0.86}),
     walk: mat(terrain.materials?.[2]?.color?.getHex?.() ?? 0xdca658),
     plaza: mat(0xe9c9a0),
     curb: mat(0xb9bec4),
@@ -247,23 +247,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   /** Height a road runs at: the ground, or the deck of a bridge where one carries it over water. */
   const roadHeight = (x, z) => Math.max(terrain.height(x, z), terrain.world?.deck?.(x, z) ?? -Infinity);
   const approachMaterials = [M.asphalt, M.curb, mat(0xc3bdb0), mat(0xffffff, {vertexColors: true, transparent: true, depthWrite: false})];
-  const ringApproachMaterials = [M.asphalt.clone(), ...approachMaterials.slice(1)];
-  ringApproachMaterials[0].vertexColors = true;
-  const districtAsphalt = M.asphalt.color;
-  const ringAsphalt = new T.Color(RING_ASPHALT_COLOR), approachTint = new T.Color();
-  ringAsphalt.setRGB(ringAsphalt.r / districtAsphalt.r, ringAsphalt.g / districtAsphalt.g, ringAsphalt.b / districtAsphalt.b);
-  const districtTint = new T.Color(0xffffff);
-  const ringAsphaltAt = (x, z) => {
-    const gap = ringGap(x, z);
-    return {
-      color: approachTint.copy(ringAsphalt).lerp(districtTint, T.MathUtils.smoothstep(gap, RING_SURFACE_HALF_WIDTH + 3, RING_SURFACE_HALF_WIDTH + 9)),
-      lift: T.MathUtils.lerp(RING_ASPHALT_LIFT - 0.018, APPROACH_LIFT, T.MathUtils.smoothstep(gap, RING_SURFACE_HALF_WIDTH - 1.4, RING_SURFACE_HALF_WIDTH + 1))
-    };
-  };
+  const ringApproachLift = (x, z) => T.MathUtils.lerp(RING_ASPHALT_LIFT - 0.018, APPROACH_LIFT,
+    T.MathUtils.smoothstep(ringGap(x, z), RING_SURFACE_HALF_WIDTH - 1.4, RING_SURFACE_HALF_WIDTH + 1));
   function approach(curve, width, shoulder, verge, meetsRing) {
     const {geometry, syncHeight, at} = approachGeometry(curve, {width, sidewalk: tpl.sidewalkWidth, surface: roadHeight, shoulder, verge,
-      asphaltAt: meetsRing ? ringAsphaltAt : undefined});
-    const mesh = new T.Mesh(geometry, meetsRing ? ringApproachMaterials : approachMaterials);
+      asphaltLift: meetsRing ? ringApproachLift : undefined});
+    const mesh = new T.Mesh(geometry, approachMaterials);
     mesh.name = 'district-approach-surface';
     mesh.receiveShadow = true;
     mesh.userData.studioPassThrough = true;

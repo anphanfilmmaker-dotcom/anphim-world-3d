@@ -5,7 +5,7 @@ const smooth = t => {t = Math.max(0,Math.min(1,t)); return t*t*(3-2*t);};
 const SHELVES = [
   {kind:'meadow', top:1.7, foot:1.1, points:[[-64,85],[-55,61],[-10,48],[51,50],[83,63],[96,91],[83,116],[48,126],[8,121],[-21,132],[-52,115]]},
   {kind:'snow-mountain', top:7, foot:1.3, points:[[-82,-127],[-84,-151],[-122,-180],[-193,-164],[-229,-125],[-220,-77],[-177,-68],[-134,-87],[-100,-109]]},
-  {kind:'red-canyon', top:6, foot:1.5, points:[[74,-145],[108,-174],[176,-181],[227,-161],[241,-121],[211,-91],[156,-90],[108,-100],[80,-113]]}
+  {kind:'red-canyon', top:6, foot:1.5, points:[[80,-145],[112,-174],[176,-181],[227,-161],[241,-121],[211,-91],[156,-90],[108,-100],[84,-116]]}
 ];
 
 // Elliptical, rotated massifs overlap into saddles; distinct summits replace
@@ -18,7 +18,7 @@ const MASSIFS = [
   ['red-canyon',238,-153,39,42,33,.4,'mesa'],
   ['red-canyon',110,-183,26,26,27,-.1,'mesa'],
   ['red-canyon',282,-109,23,27,24,.5,'mesa'],
-  ['red-canyon',91,-88,20,14,16,-.3,'mesa'],
+  ['red-canyon',98,-88,16,12,13,-.3,'mesa'],
   ['film-set',-42,-342,94,58,46,.04,'ridge'],
   ['film-set',30,-297,30,23,18,-.3,'ridge'],
   ['pine-forest',-215,77,36,34,27,-.4,'ridge'],

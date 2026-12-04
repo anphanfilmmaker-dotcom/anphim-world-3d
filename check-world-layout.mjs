@@ -24,7 +24,7 @@ const {buildCourtFurniture} = await import('./court-furniture.js');
 const {migrateHQForecourt} = await import('./hq-forecourt-state.js');
 const {createPedestrianRouter} = await import('./pedestrian-router.js');
 const {analyseRoadNetwork} = await import('./road-markings.js');
-const {districtRoadCurve, junctionReturns, RING_ASPHALT_COLOR, RING_ASPHALT_LIFT, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
+const {districtRoadCurve, junctionReturns, roadAsphaltColor, RING_ASPHALT_LIFT, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 const {approachGeometry} = await import('./district-approach.js');
 const {accessRoadAlignment} = await import('./access-roads.js');
 const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
@@ -968,7 +968,7 @@ for(const [pid,lotId] of Object.entries(now.out)) {
       .map(id => roads.find(r => r.id === 'road:district-' + id).points[0])
   ];
   const meshes = districtScene.getObjectsByProperty('name', 'district-approach-surface');
-  const ringTint = new T.Color(RING_ASPHALT_COLOR);
+  const ringTint = new T.Color(roadAsphaltColor(terrain));
   for (const [x, z] of spurs) {
     const mesh = meshes.find(m => {
       const [px, pz] = m.userData.approachAt(0, 0);
@@ -976,13 +976,11 @@ for(const [pid,lotId] of Object.entries(now.out)) {
     });
     check(mesh, `ring spur at (${x}, ${z}) must have an approach surface`);
     if (!mesh) continue;
-    const {position, color} = mesh.geometry.attributes;
+    const {position} = mesh.geometry.attributes;
     const asphalt = mesh.geometry.groups.find(g => g.materialIndex === 0);
     const i = mesh.geometry.index.getX(asphalt.start);
     const [px, py, pz] = [position.getX(i), position.getY(i), position.getZ(i)];
-    const material = mesh.material[0];
-    const tint = material.color.clone().multiply(new T.Color().setRGB(color.getX(i), color.getY(i), color.getZ(i)));
-    check(material.vertexColors && Math.hypot(tint.r - ringTint.r, tint.g - ringTint.g, tint.b - ringTint.b) < 1e-5,
+    check(mesh.material[0].color.equals(ringTint),
       `ring spur at (${x}, ${z}) must match the ring asphalt inside the join`);
     check(py > terrain.height(px, pz) && py < terrain.height(px, pz) + RING_ASPHALT_LIFT,
       `ring spur at (${x}, ${z}) must stay above ground and tuck beneath the ring at its cap`);
@@ -1029,8 +1027,8 @@ notes.push('hillside neighborhoods: six rising levels, continuous road grades, f
   for(let x=-2;x<16;x+=.25)step=Math.max(step,Math.abs(terrain.height(x+.25,-156.78)-terrain.height(x,-156.78)));
   check(step<.25,`Film Studio reserve: gentle shared shoulder, not a hard pad bisector (${step.toFixed(2)} m / 25 cm)`);
   const reserve=frames.find(f=>f.slot.id==='district:E2').frame;
-  check(reserve.height(33,-64)===1.5&&reserve.height(33,-154)===10,
-    'Unopened reserve: keep its low campus gate and rise to the shared studio shelf');
+  check(reserve.height(33,-64)===1.5&&reserve.height(33,-154)===1.5,
+    'Unopened reserve E2: keep flat plain elevation 1.5 m across the entire slot');
 }
 
 for (const [number, index] of [[2, 1], [3, 1], [6, 1], [8, 1], [10, 1], [15, 2], [17, 3], [27, 2]]) {

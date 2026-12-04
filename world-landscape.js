@@ -266,12 +266,12 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         // An irregular grassy shoulder, a steeper rock face, then a lower
         // planted shelf: not the same broad, inflated slope around every plot.
         const rim = d - 2 - e*.4;
-        const tier=slots[i].tier,limit=tier?58:16;
+        const tier=slots[i].tier,limit=tier?38:16;
         // Blend hillside districts smoothly into the natural surrounding hills without carving a rectangular cliff wall or harsh stair moat.
-        near[i] = d < limit ? (tier?smooth((d-5-e*.75)/48):smooth(rim/10)) : 1;
+        near[i] = d < limit ? (tier?smooth((d-4-e*.55)/30):smooth(rim/10)) : 1;
         if (d >= limit) continue;
         // The nearer a district, the more its level counts: on its own ground it is the only one, whatever lies next door.
-        const w = (1 - near[i]) / (d * d + 1e-4);
+        const w = (1 - near[i]) / (d * d + 9);
         wild *= near[i];
         const baseTarget = slots[i].height(x, z);
         const drops = tier ? 2.2 * tier * smooth((d - 4) / 52) : 0;
@@ -427,12 +427,21 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
       if (cover > 0) c.multiplyScalar(1 / cover);
       // Keep named tropical-beach districts (e.g. Clevergroup) fully carpeted in warm beach sand across all lots, unaffected by ±70 m biome warp.
       for (const s of slots) {
-        if (s.land !== 'tropical-beach' || !s.named) continue;
-        const beach = 1 - smooth((s.core(x, z) - 5) / 14);
-        if (beach > 0) {
-          if (!cover) c.copy(b);
-          c.lerp(colour['tropical-beach'].pad, beach);
-          cover = Math.max(cover, beach);
+        if (s.land === 'tropical-beach' && s.named) {
+          const beach = 1 - smooth((s.core(x, z) - 5) / 14);
+          if (beach > 0) {
+            if (!cover) c.copy(b);
+            c.lerp(colour['tropical-beach'].pad, beach);
+            cover = Math.max(cover, beach);
+          }
+        } else if (!s.named && s.y <= 2.0) {
+          // Unopened plain reserves (like E2 north of HQ) keep clean natural meadow green without red-canyon bleed.
+          const plainKeep = 1 - smooth((s.core(x, z) - 2) / 14);
+          if (plainKeep > 0) {
+            if (!cover) c.copy(b);
+            c.lerp(colour.grassland.wild, plainKeep);
+            cover = Math.max(cover, plainKeep);
+          }
         }
       }
       // Give authored geology clear material boundaries: orange sandstone
