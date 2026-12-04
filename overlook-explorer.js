@@ -373,10 +373,10 @@ export function createOverlookExplorer({scene, terrain}) {
   scene.add(envGroup);
 
   const viewpoint = {
-    // Zoomed-in low-angle over-the-shoulder view: HOLLYWOOD on the left, Explorer 3/4 on the right, orbiting around Explorer
-    target: [x - 28, groundY + 11, z],
-    position: [x - 22, groundY + 18.5, z + 105],
-    span: 112
+    // Zoomed-in low-angle over-the-shoulder view: camera orbited left, Explorer & ridge in bottom 1/3 right (3/4), HOLLYWOOD on left
+    target: [x - 38, groundY + 20, z],
+    position: [x - 35, groundY + 28, z + 105],
+    span: 96
   };
 
   /** Hide stray tiny instanced trees overlapping the rock outcrop and rear trail corridor. */
