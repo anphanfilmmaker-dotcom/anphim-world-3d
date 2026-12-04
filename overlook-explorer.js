@@ -5,6 +5,7 @@
  * overlooking AN PHIM HQ, the campus bay, and the HOLLYWOOD ridge.
  */
 import * as T from 'three';
+import {GLTFLoader} from './vendor/GLTFLoader.js';
 
 export function createOverlookExplorer({scene, terrain}) {
   // Far southern mountain ridge shifted slightly right so Explorer sits 3/4 right & HOLLYWOOD on left
@@ -304,8 +305,35 @@ export function createOverlookExplorer({scene, terrain}) {
   torsoPivot.add(headPivot);
 
   char.add(torsoPivot);
+  char.visible = false;
   root.add(char);
   scene.add(root);
+
+  let mixer = null, lastT = 0;
+  new GLTFLoader().load('./assets/hiker_round3.glb', gltf => {
+    const model = gltf.scene;
+    model.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      o.receiveShadow = true;
+    });
+    model.updateMatrixWorld(true);
+    const box = new T.Box3().setFromObject(model);
+    const size = box.getSize(new T.Vector3());
+    const center = box.getCenter(new T.Vector3());
+    const scale = 12.2 / (size.y || 1.75);
+    model.scale.setScalar(scale);
+    model.position.set(-center.x * scale, -box.min.y * scale + 0.06, -center.z * scale - 0.3);
+    root.add(model);
+    if (gltf.animations?.length) {
+      mixer = new T.AnimationMixer(model);
+      const idleClip = gltf.animations.find(a => /idle/i.test(a.name)) || gltf.animations[0];
+      mixer.clipAction(idleClip).play();
+    }
+    window.requestRender?.();
+  }, undefined, () => {
+    char.visible = true;
+  });
 
   // --- Visible winding hiking trail & human-scale mountain grove ---
   const envGroup = new T.Group();
@@ -412,10 +440,15 @@ export function createOverlookExplorer({scene, terrain}) {
   }
 
   function tick(t) {
-    torsoPivot.position.y = 0.90 + Math.sin(t * 1.7) * 0.012;
-    torsoPivot.rotation.x = 0.08 + Math.sin(t * 1.7) * 0.012;
-    headPivot.rotation.y = 0.08 + Math.sin(t * 0.65) * 0.14;
-    headPivot.rotation.x = -0.05 + Math.sin(t * 0.9) * 0.03;
+    const dt = lastT ? Math.min(t - lastT, 0.05) : 0;
+    lastT = t;
+    if (mixer) mixer.update(dt);
+    if (char.visible) {
+      torsoPivot.position.y = 0.90 + Math.sin(t * 1.7) * 0.012;
+      torsoPivot.rotation.x = 0.08 + Math.sin(t * 1.7) * 0.012;
+      headPivot.rotation.y = 0.08 + Math.sin(t * 0.65) * 0.14;
+      headPivot.rotation.x = -0.05 + Math.sin(t * 0.9) * 0.03;
+    }
   }
 
   return {root, viewpoint, clearOverlappingTrees, tick};
