@@ -124,7 +124,8 @@ const ICONS = {
   alert: '<path d="M12 3.5 2.5 20h19zM12 10v4.5M12 17.4v.2"/>',
   robot: '<rect x="4.5" y="8" width="15" height="11" rx="3.5"/><path d="M12 8V4.5M9 13v1.5M15 13v1.5M2 12.5v3M22 12.5v3"/><circle cx="12" cy="3.5" r="1"/>',
   volume: '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a9.5 9.5 0 0 1 0 14"/>',
-  volumeOff: '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M22 9l-6 6M16 9l6 6"/>'
+  volumeOff: '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M22 9l-6 6M16 9l6 6"/>',
+  pin: '<path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>'
 };
 
 const icon = (name, size = 16) =>
@@ -377,13 +378,14 @@ export class CockpitFrame {
    * @param {() => object[]} [o.getDistricts]  client districts ({id, client, landscape, projects, lots})
    * @param {(d: object) => void} [o.onEnterDistrict]  fly to a client district
    */
-  constructor({dataConnector, buildings, onEnterBuilding, onOverview, onViewpoint, onMoneyToggle, getDistricts, onEnterDistrict, dayNight, audio, projectAnchor, onCreateProject, onCreateClient}) {
+  constructor({dataConnector, buildings, onEnterBuilding, onOverview, onViewpoint, onPinView, onMoneyToggle, getDistricts, onEnterDistrict, dayNight, audio, projectAnchor, onCreateProject, onCreateClient}) {
     this.dayNight = dayNight;
     this.audio = audio;
     this.projectAnchor = projectAnchor || null;
     this.onCreateProject = onCreateProject || null;
     this.onCreateClient = onCreateClient || null;
     this.onViewpoint = onViewpoint || null;
+    this.onPinView = onPinView || null;
     this.onMoneyToggle = onMoneyToggle;
     this.getDistricts = getDistricts || (() => []);
     this.onEnterDistrict = onEnterDistrict;
@@ -993,6 +995,7 @@ export class CockpitFrame {
         </div>
       </div>
       ${!this.inside && this.onViewpoint ? `<button class="cf-chip cf-btn" data-act="viewpoint" title="Đứng trên đỉnh núi phía Nam nhìn thẳng về HQ & HOLLYWOOD">${icon('eye', 18)}<span class="cf-lbl">Góc nhìn Hollywood</span></button>` : ''}
+      ${!this.inside && this.onPinView ? `<button class="cf-chip cf-btn" data-act="pinview" title="Đánh dấu & copy tọa độ góc nhìn hiện tại (phím P)">${icon('pin', 17)}</button>` : ''}
       ${this.inside ? `<button class="cf-chip cf-btn" data-act="overview" title="Esc">${icon('close', 13)} Thoát</button>` : ''}`;
 
     const tile = (b, t) => `<button class="cf-tile" data-enter="${esc(b.id)}" aria-pressed="${String(this.inside?.id === b.id)}" title="${esc(b.name)}">${icon(t.icon, 22)}<span>${esc(t.short || b.name)}</span>${badge(b.id)}</button>`;
@@ -1073,6 +1076,8 @@ export class CockpitFrame {
     } else if (act === 'viewpoint') {
       this.closeMenus();
       this.onViewpoint?.();
+    } else if (act === 'pinview') {
+      this.onPinView?.();
     } else if (act === 'missions') {
       this.missionsOpen = !this.missionsOpen;
       localStorage.setItem(MISSIONS_KEY, this.missionsOpen ? '1' : '0');

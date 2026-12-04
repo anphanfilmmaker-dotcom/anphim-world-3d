@@ -1393,6 +1393,39 @@ async function main() {
       campusAudio.playChime();
       if (cutawayAnimator.isInspecting) exitInspect();
       director.flyTo(overlookExplorer.viewpoint);
+    },
+    onPinView: () => {
+      campusAudio.playClick();
+      const r = v => Math.round(v * 10) / 10;
+      const viewData = {
+        target: [r(controls.target.x), r(controls.target.y), r(controls.target.z)],
+        position: [r(camera.position.x), r(camera.position.y), r(camera.position.z)],
+        span: r(span)
+      };
+      const snippet = `target: [${viewData.target.join(', ')}], position: [${viewData.position.join(', ')}], span: ${viewData.span}`;
+      try { localStorage.setItem('anphim_pinned_viewpoint', JSON.stringify(viewData)); } catch {}
+      navigator.clipboard?.writeText(snippet).catch(() => {});
+      console.info('[CameraView]', snippet);
+      let toast = document.getElementById('anphim-pin-toast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'anphim-pin-toast';
+        toast.style.cssText = 'position:fixed;bottom:76px;left:14px;z-index:9999;background:rgba(15,20,28,.92);color:#eef3f8;border:1px solid rgba(255,184,77,.45);border-radius:12px;padding:10px 14px;font:12px/1.45 ui-monospace,Consolas,monospace;box-shadow:0 8px 24px rgba(0,0,0,.35);backdrop-filter:blur(10px);max-width:520px;';
+        document.body.appendChild(toast);
+      }
+      toast.innerHTML = `<div style="color:#ffb84d;font-weight:700;margin-bottom:4px">📍 Đã đánh dấu & copy tọa độ góc nhìn:</div><div style="user-select:all">${snippet}</div>`;
+      toast.style.display = 'block';
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => { toast.style.display = 'none'; }, 7000);
+      return viewData;
+    }
+  });
+  window.getCameraView = () => cockpitFrame.onPinView?.();
+  window.addEventListener('keydown', e => {
+    const tag = document.activeElement?.tagName?.toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'p' || e.key === 'P')) {
+      cockpitFrame.onPinView?.();
     }
   });
   window.__cockpitFrame = cockpitFrame;
