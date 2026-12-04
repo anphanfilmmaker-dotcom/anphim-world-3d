@@ -6,9 +6,28 @@
 import * as T from 'three';
 
 export function createOverlookExplorer({scene, terrain}) {
-  const x = 12, z = -166;
-  const targetX = -36, targetZ = -285;
-  const groundY = terrain ? terrain.height(x, z) : 7.0;
+  // Distant southern mountain promontory well in front of HQ (south across the bay), overlooking the entire campus & HOLLYWOOD ridge
+  const x = 87, z = 403;
+  const targetX = -42, targetZ = -336;
+  const sampleMeshY = (px, pz) => {
+    const ray = new T.Raycaster(new T.Vector3(px, 250, pz), new T.Vector3(0, -1, 0));
+    const hits = [];
+    scene.updateMatrixWorld(true);
+    const land = scene.getObjectByName('world-land');
+    if (land && land.isMesh) {
+      T.Mesh.prototype.raycast.call(land, ray, hits);
+    }
+    if (!hits.length) {
+      scene.traverse(o => {
+        if (!o.isMesh) return;
+        if (o.name === 'world-sea' || o.userData?.isWater || o.name.includes('cloud')) return;
+        T.Mesh.prototype.raycast.call(o, ray, hits);
+      });
+    }
+    hits.sort((a, b) => a.distance - b.distance);
+    return hits.length ? hits[0].point.y : null;
+  };
+  const groundY = sampleMeshY(x, z) ?? (terrain ? terrain.height(x, z) : 16.0);
 
   const root = new T.Group();
   root.name = 'hollywood-overlook-explorer';
@@ -56,7 +75,7 @@ export function createOverlookExplorer({scene, terrain}) {
 
   // --- Scenic rocky outcrop & foreground nature ---
   const rocks = new T.Group();
-  rocks.scale.setScalar(1.35);
+  rocks.scale.setScalar(2.6);
   const mainRock = cast(new T.Mesh(new T.DodecahedronGeometry(1.15, 0), M.rock));
   mainRock.scale.set(1.35, 0.72, 1.15);
   mainRock.position.set(0.18, 0.24, 0.35);
@@ -100,10 +119,10 @@ export function createOverlookExplorer({scene, terrain}) {
   }
   root.add(rocks);
 
-  // --- Explorer / Director Character (scaled cleanly for diorama readability in overlook framing) ---
+  // --- Explorer / Director Character (scaled cleanly for diorama readability in distant telephoto overlook framing) ---
   const char = new T.Group();
-  char.scale.setScalar(2.6);
-  char.position.set(0, 0.04, -0.2);
+  char.scale.setScalar(5.0);
+  char.position.set(0, 0.06, -0.3);
 
   // Left leg: planted firmly on the ground behind rock
   const legL = new T.Group();
@@ -184,13 +203,13 @@ export function createOverlookExplorer({scene, terrain}) {
   scene.add(root);
 
   const viewpoint = {
-    // Cinematic framing: Explorer stands cleanly above bottom dock; full HOLLYWOOD & lookout sit cleanly below top KPI pills
-    target: [-14, 38, -268],
-    position: [44, groundY + 36, -112],
-    span: 96
+    // High-vantage telephoto framing from behind the distant southern mountain peak (in front of HQ) looking across bay + campus to HOLLYWOOD
+    target: [8, 28, 5],
+    position: [110, groundY + 82.5, 428],
+    span: 210
   };
 
-  /** Hide stray instanced conifers overlapping the overlook rock outcrop. */
+  /** Hide stray instanced trees overlapping the mountain overlook rock outcrop. */
   function clearOverlappingTrees() {
     const m = new T.Matrix4(), w = new T.Matrix4(), gone = new T.Matrix4().makeScale(0, 0, 0);
     scene.updateMatrixWorld(true);
@@ -204,7 +223,7 @@ export function createOverlookExplorer({scene, terrain}) {
         o.getMatrixAt(i, m);
         w.multiplyMatrices(o.matrixWorld, m);
         const tx = w.elements[12], tz = w.elements[14];
-        if (Math.hypot(tx - x, tz - z) < 9.5 || Math.hypot(tx - (x - 8), tz - (z - 10)) < 7.0) {
+        if (Math.hypot(tx - x, tz - z) < 12.0 || Math.hypot(tx - (x - 4), tz - (z - 14)) < 9.0) {
           o.setMatrixAt(i, gone);
           dirty = true;
         }
