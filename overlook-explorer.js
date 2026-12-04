@@ -7,7 +7,7 @@ import * as T from 'three';
 
 export function createOverlookExplorer({scene, terrain}) {
   // Distant southern mountain promontory well in front of HQ (south across the bay), overlooking the entire campus & HOLLYWOOD ridge
-  const x = 87, z = 403;
+  const x = -4, z = 636;
   const targetX = -42, targetZ = -336;
   const sampleMeshY = (px, pz) => {
     const ray = new T.Raycaster(new T.Vector3(px, 250, pz), new T.Vector3(0, -1, 0));
@@ -75,7 +75,7 @@ export function createOverlookExplorer({scene, terrain}) {
 
   // --- Scenic rocky outcrop & foreground nature ---
   const rocks = new T.Group();
-  rocks.scale.setScalar(2.6);
+  rocks.scale.setScalar(3.4);
   const mainRock = cast(new T.Mesh(new T.DodecahedronGeometry(1.15, 0), M.rock));
   mainRock.scale.set(1.35, 0.72, 1.15);
   mainRock.position.set(0.18, 0.24, 0.35);
@@ -121,7 +121,7 @@ export function createOverlookExplorer({scene, terrain}) {
 
   // --- Explorer / Director Character (scaled cleanly for diorama readability in distant telephoto overlook framing) ---
   const char = new T.Group();
-  char.scale.setScalar(5.0);
+  char.scale.setScalar(6.8);
   char.position.set(0, 0.06, -0.3);
 
   // Left leg: planted firmly on the ground behind rock
@@ -203,10 +203,10 @@ export function createOverlookExplorer({scene, terrain}) {
   scene.add(root);
 
   const viewpoint = {
-    // High-vantage telephoto framing from behind the distant southern mountain peak (in front of HQ) looking across bay + campus to HOLLYWOOD
-    target: [8, 28, 5],
-    position: [110, groundY + 82.5, 428],
-    span: 210
+    // High-vantage telephoto framing from the last tree row on the southern ridge, aligned straight on axis with HQ and HOLLYWOOD
+    target: [-10, 35, 235],
+    position: [8, groundY + 72, 670],
+    span: 340
   };
 
   /** Hide stray instanced trees overlapping the mountain overlook rock outcrop. */
