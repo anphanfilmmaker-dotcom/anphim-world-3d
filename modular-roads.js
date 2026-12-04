@@ -21,7 +21,7 @@ export async function createModularRoadSystem(scene, terrain, roads) {
   scene.add(roadRoot);
 
   // --- VẬT LIỆU CHUẨN ĐÔ THỊ ---
-  const asphaltMat   = new T.MeshStandardMaterial({ color: 0x4f6078, roughness: 0.86 }); // Mặt đường nhựa xám xanh slate
+  const asphaltMat   = new T.MeshStandardMaterial({ color: terrain.materials?.[1]?.color?.getHex?.() ?? 0x59646a, roughness: 0.86 }); // Mặt đường nhựa đồng nhất với đường nối các quận
   const whiteLineMat  = new T.MeshBasicMaterial({ color: 0xf8fafc, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });                    // Vạch sơn trắng mép đường & zebra
   const curbMat       = new T.MeshStandardMaterial({ color: 0xb4bcc6, roughness: 0.78 }); // Bó vỉa bê tông đô thị
   const sidewalkMat   = new T.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 0.85 }); // Vỉa hè đá kem ấm áp
