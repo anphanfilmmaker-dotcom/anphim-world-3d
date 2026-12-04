@@ -12,7 +12,7 @@ import {validateCampusData} from './data-contract.js';
 import { createClient } from '@supabase/supabase-js';
 
 const SUPABASE_URL = import.meta.env?.VITE_SUPABASE_URL || 'https://oislnuutvszpziuzepuk.supabase.co';
-const SUPABASE_ANON_KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9pc2xudXV0dnN6cHppdXplcHVrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU0MjA3NjksImV4cCI6MjExMDk5Njc2OX0.MhjQ5q9hheoIO2XvgWKN162lpVvgMJRIc0ulwsnLZCg';
+const SUPABASE_ANON_KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY || 'sb_publishable_fhAaFixsuEy6ZiEoHfW91w_woDAfyKu';
 
 export const supabase = (SUPABASE_URL && SUPABASE_ANON_KEY)
   ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
@@ -136,13 +136,21 @@ export class DataConnector {
     const errors = [];
     const cachedLive = this.source === 'api' && this.cache && this.cache.sample !== true;
     const sources = [['api', '/api/db', raw => this._transformRawDb(raw)]];
+    if (supabase && typeof window !== 'undefined') {
+      sources.push(['api', 'supabase', null]);
+    }
     if (!cachedLive) sources.push(['snapshot', './live_campus_data.json?t=' + Date.now(), raw => raw]);
     for (const [source, url, shape] of sources) {
       let data;
       try {
-        const res = await fetch(url, {cache: 'no-store'});
-        if (!res.ok) { failures.push(`${source}: HTTP ${res.status}`); continue; }
-        data = shape(await res.json());
+        if (url === 'supabase') {
+          data = await this._loadFromSupabase();
+          if (!data) { failures.push('supabase: không có dữ liệu'); continue; }
+        } else {
+          const res = await fetch(url, {cache: 'no-store'});
+          if (!res.ok) { failures.push(`${source}: HTTP ${res.status}`); continue; }
+          data = shape(await res.json());
+        }
       } catch (err) {
         failures.push(`${source}: ${err?.name === 'SyntaxError' ? 'không phải JSON' : err?.message || err}`);
         continue;
@@ -160,6 +168,7 @@ export class DataConnector {
       const note = check.warnings.join('\n');
       if (note && note !== this._warned) console.debug(`[DataConnector] ${check.warnings.length} ghi chú về dữ liệu (không chặn):\n` + note);
       this._warned = note;
+      if (url === 'supabase') this._ensureRealtime();
       return this._store(data, source);
     }
     this._setProblem({state: errors.length ? 'invalid' : 'failed', detail: failures.join(' · '), errors});
@@ -876,6 +885,244 @@ export class DataConnector {
     return raw;
   }
 
+  _parseCampusMeta(notes) {
+    const m = String(notes || '').match(/\[campus:(\{[^}]*\})\]/);
+    if (!m) return null;
+    try { return JSON.parse(m[1]); } catch { return null; }
+  }
+
+  _encodeCampusMeta(meta, baseNotes = '') {
+    const clean = String(baseNotes || '').replace(/\[campus:\{[^}]*\}\]/g, '').trim();
+    const tag = `[campus:${JSON.stringify(meta)}]`;
+    return clean ? `${clean} ${tag}` : tag;
+  }
+
+  _fmtVnd(v) {
+    return Math.round(Number(v) || 0).toLocaleString('vi-VN') + ' đ';
+  }
+
+  _ensureRealtime() {
+    if (this._realtimeChannel || !supabase || typeof window === 'undefined') return;
+    try {
+      this._realtimeChannel = supabase
+        .channel('campus-staging-sync')
+        .on('postgres_changes', {event: '*', schema: 'public', table: 'clients'}, () => { this.load(true); })
+        .on('postgres_changes', {event: '*', schema: 'public', table: 'projects'}, () => { this.load(true); })
+        .subscribe();
+    } catch (err) {
+      console.warn('[DataConnector] Realtime init failed:', err);
+    }
+  }
+
+  async _loadFromSupabase() {
+    if (!supabase) return null;
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const [snapRes, cliRes, projRes, incRes, docRes] = await Promise.all([
+      fetch('./live_campus_data.json?t=' + Date.now(), {cache: 'no-store'}).catch(() => null),
+      supabase.from('clients').select('*'),
+      supabase.from('projects').select('*'),
+      supabase.from('incomes').select('*'),
+      supabase.from('documents').select('*')
+    ]);
+    if (cliRes.error) throw new Error(cliRes.error.message);
+    if (projRes.error) throw new Error(projRes.error.message);
+    const latencyMs = Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0));
+
+    let base = null;
+    if (snapRes?.ok) {
+      try { base = await snapRes.json(); } catch (_) {}
+    }
+    if (!base) base = this._getDefaults();
+
+    const baseClients = Array.isArray(base.clients) ? [...base.clients] : [];
+    const knownClientKey = new Set();
+    for (const c of baseClients) {
+      knownClientKey.add(plain(c.id));
+      knownClientKey.add(plain(c.name));
+      for (const al of c.aliases || []) knownClientKey.add(plain(al));
+    }
+    // Map existing core staging client IDs (e.g., VISTA_X, ENSURE, VN) so they don't spawn duplicate districts
+    for (const core of ['VN', 'F35STORY', 'ENSURE', 'K87K', 'VISTA_X', '9KOLOR', 'INVERSE', 'CLEVERGROUP']) {
+      knownClientKey.add(plain(core));
+    }
+
+    const clients = [...baseClients];
+    for (const row of cliRes.data || []) {
+      const meta = this._parseCampusMeta(row.notes);
+      const isCampusCustom = !!meta?.slotId;
+      if (!isCampusCustom && (knownClientKey.has(plain(row.id)) || knownClientKey.has(plain(row.name)))) continue;
+      clients.push({
+        id: String(row.id),
+        name: String(row.name || row.id).trim(),
+        aliases: [],
+        kind: 'client',
+        ...(meta?.slotId ? {slotId: meta.slotId} : {}),
+        ...(meta?.landscape ? {landscape: meta.landscape} : {})
+      });
+    }
+
+    const snapProjectsByNum = new Map();
+    for (const p of base.projects || []) {
+      const n = projectNumber(p.id);
+      if (n != null) snapProjectsByNum.set(n, p);
+    }
+
+    const docsByProj = new Map();
+    for (const d of docRes?.data || []) {
+      const pid = String(d.project || '').trim();
+      const n = projectNumber(pid);
+      const key = n != null ? `num:${n}` : pid;
+      if (!docsByProj.has(key)) docsByProj.set(key, []);
+      docsByProj.get(key).push({title: String(d.name || d.id || 'Document'), status: String(d.status || 'Draft')});
+    }
+
+    const validStatuses = new Set(['Đang làm', 'Chờ feedback', 'Cần revise', 'Tạm dừng', 'Hoàn thành']);
+    const projects = [];
+    const seenNums = new Set();
+    for (const row of projRes.data || []) {
+      const n = projectNumber(row.id);
+      if (n == null || String(row.status || '').toLowerCase() === 'hidden') continue;
+      if (!row.duedate || !/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(String(row.duedate).trim())) continue;
+      const snapP = snapProjectsByNum.get(n);
+      const meta = this._parseCampusMeta(row.notes);
+      const budget = Number(row.budget) || 0;
+      const received = Number(row.received) || 0;
+      const rawStatus = String(row.status || 'Đang làm').trim();
+      const status = validStatuses.has(rawStatus) ? rawStatus : 'Đang làm';
+      const milestones = Array.isArray(row.milestones) && row.milestones.length
+        ? row.milestones.map(m => {
+            const dStr = String(m.date || '').trim();
+            const validDate = /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(dStr) ? dStr : null;
+            return {date: validDate, name: String(m.name || 'Milestone'), completed: !!m.completed};
+          })
+        : (snapP?.milestones || [{date: String(row.duedate).trim(), name: 'Brief / Scope', completed: status === 'Hoàn thành'}]);
+      const dbDocs = docsByProj.get(`num:${n}`) || [];
+      const documents = dbDocs.length ? dbDocs : (snapP?.documents || []);
+      seenNums.add(n);
+      projects.push({
+        ...(snapP || {}),
+        id: snapP ? snapP.id : String(row.id),
+        name: String(row.name || snapP?.name || row.id).trim(),
+        // Preserve snapshot client assignment for existing projects (e.g. Film Studio N1) when not overridden by campus meta
+        client: meta?.lot ? String(row.client || '').trim() : (snapP?.client || String(row.client || 'Internal').trim()),
+        type: String(row.projecttype || snapP?.type || 'AI Film'),
+        status,
+        budget,
+        budgetFormatted: this._fmtVnd(budget),
+        received,
+        receivedFormatted: this._fmtVnd(received),
+        paymentd1: Number(row.paymentd1 ?? snapP?.paymentd1 ?? 0),
+        paymentd2: Number(row.paymentd2 ?? snapP?.paymentd2 ?? 0),
+        paymentd3: Number(row.paymentd3 ?? snapP?.paymentd3 ?? 0),
+        duedate: String(row.duedate).trim(),
+        nextaction: String(row.nextaction ?? snapP?.nextaction ?? ''),
+        driveUrl: snapP?.driveUrl || '',
+        milestones,
+        documents,
+        ...(meta?.lot ? {lot: Number(meta.lot)} : snapP?.lot ? {lot: snapP.lot} : {}),
+        ...(snapP?.paperwork ? {paperwork: snapP.paperwork} : {})
+      });
+    }
+    // Keep any snapshot project missing from DB so topology lots stay stable
+    for (const p of base.projects || []) {
+      const n = projectNumber(p.id);
+      if (n != null && !seenNums.has(n)) projects.push(p);
+    }
+    projects.sort((a, b) => (projectNumber(a.id) ?? 9999) - (projectNumber(b.id) ?? 9999));
+
+    const totalReceived = projects.reduce((s, p) => s + (Number(p.received) || 0), 0);
+    const totalBudget = projects.reduce((s, p) => s + (Number(p.budget) || 0), 0);
+    const receivable = Math.max(0, totalBudget - totalReceived);
+    const activeProjectsCount = projects.filter(p => p.status !== 'Hoàn thành').length;
+
+    const projIdByNum = new Map(projects.map(p => [projectNumber(p.id), p.id]));
+    const projIdSet = new Set(projects.map(p => p.id));
+    const resolveIncomeProjId = rawId => {
+      if (!rawId) return null;
+      const s = String(rawId).trim();
+      if (projIdSet.has(s)) return s;
+      const n = projectNumber(s);
+      return n != null ? (projIdByNum.get(n) || null) : null;
+    };
+    const allIncomes = Array.isArray(incRes?.data) && incRes.data.length
+      ? incRes.data.map(r => ({
+          id: String(r.id),
+          date: /^\d{4}-\d{2}-\d{2}/.test(String(r.date || ''))
+            ? String(r.date).slice(0, 10).split('-').reverse().join('/')
+            : String(r.date || '01/01/2026'),
+          description: String(r.notes || r.project || 'Thu tiền dự án'),
+          projectId: resolveIncomeProjId(r.projectid),
+          amount: Number(r.amount) || 0,
+          amountFormatted: this._fmtVnd(r.amount)
+        }))
+      : (base.allIncomes || []);
+
+    return {
+      ...base,
+      updatedAt: new Date().toISOString(),
+      sample: false,
+      kpi: {
+        ...(base.kpi || {}),
+        cashAvailable: base.kpi?.cashAvailable ?? totalReceived,
+        cashAvailableFormatted: base.kpi?.cashAvailableFormatted ?? this._fmtVnd(totalReceived),
+        receivable,
+        receivableFormatted: this._fmtVnd(receivable),
+        activeProjectsCount
+      },
+      clients,
+      projects,
+      allIncomes,
+      dailyBriefing: {
+        ...(base.dailyBriefing || {}),
+        hermes: {
+          ...(base.dailyBriefing?.hermes || {}),
+          systemStatus: 'Supabase Staging · Connected',
+          dbLatency: `${latencyMs} ms`,
+          backupStatus: 'anphim-campus-staging (Live)'
+        }
+      }
+    };
+  }
+
+  async _persistClientToSupabase(client) {
+    if (!supabase) return;
+    try {
+      const {error} = await supabase.from('clients').upsert({
+        id: client.id,
+        name: client.name,
+        notes: this._encodeCampusMeta({slotId: client.slotId, landscape: client.landscape})
+      }, {onConflict: 'id'});
+      if (error) console.error('[DataConnector] Lưu khách hàng lên Supabase thất bại:', error.message);
+    } catch (err) {
+      console.error('[DataConnector] Lỗi mạng khi lưu khách hàng lên Supabase:', err);
+    }
+  }
+
+  async _persistProjectToSupabase(project) {
+    if (!supabase) return;
+    try {
+      const {error} = await supabase.from('projects').upsert({
+        id: project.id,
+        name: project.name,
+        client: project.client,
+        status: project.status,
+        budget: project.budget,
+        received: project.received,
+        paymentd1: project.paymentd1,
+        paymentd2: project.paymentd2,
+        paymentd3: project.paymentd3,
+        duedate: project.duedate,
+        nextaction: project.nextaction,
+        projecttype: project.type,
+        milestones: project.milestones,
+        notes: this._encodeCampusMeta({lot: project.lot})
+      }, {onConflict: 'id'});
+      if (error) console.error('[DataConnector] Lưu dự án lên Supabase thất bại:', error.message);
+    } catch (err) {
+      console.error('[DataConnector] Lỗi mạng khi lưu dự án lên Supabase:', err);
+    }
+  }
+
   _loadCustomClients() {
     if (typeof localStorage === 'undefined') return [];
     try {
@@ -934,9 +1181,13 @@ export class DataConnector {
     const id = existing.some(c => c.id === slug) ? `${slug}-${existing.length + 1}` : slug;
     const client = {id, name: cleanName, aliases: [], kind: 'client', slotId: slotId || null, landscape};
     const custom = [...this._loadCustomClients(), client];
-    this._saveCustomClients(custom);
+    if (!supabase) this._saveCustomClients(custom);
+    this._persistClientToSupabase(client);
     const base = this.cache || this._getDefaults();
-    this.cache = this._mergeCustomProjects({...base, clients: [...(base.clients || []).filter(c => c.id !== id), client]});
+    const nextClients = [...(base.clients || []).filter(c => c.id !== id), client];
+    this.cache = this.source === 'api'
+      ? {...base, clients: nextClients}
+      : this._mergeCustomProjects({...base, clients: nextClients});
     this.listeners.forEach(fn => fn());
     return client;
   }
@@ -973,22 +1224,28 @@ export class DataConnector {
       driveUrl: '',
       milestones: [
         {date: `${dd}/${mm}/${yyyy}`, name: 'Brief / Scope', completed: true},
-        {date: '', name: 'Production', completed: false},
-        {date: '', name: 'Final Delivery', completed: false}
+        {date: null, name: 'Production', completed: false},
+        {date: null, name: 'Final Delivery', completed: false}
       ],
       documents: [],
       paperwork: {quote: true, contract: false, vat1: false, vat2: false, vat3: false, handover: false}
     };
     const custom = [...this._loadCustomProjects(), project];
-    this._saveCustomProjects(custom);
+    if (!supabase) this._saveCustomProjects(custom);
+    this._persistProjectToSupabase(project);
     const base = this.cache || this._getDefaults();
-    this.cache = this._mergeCustomProjects({...base, projects: [...(base.projects || []).filter(p => p.id !== id), project]});
+    const nextProjects = [...(base.projects || []).filter(p => p.id !== id), project];
+    const activeCount = nextProjects.filter(p => p.status !== 'Hoàn thành').length;
+    this.cache = this.source === 'api'
+      ? {...base, projects: nextProjects, kpi: base.kpi ? {...base.kpi, activeProjectsCount: activeCount} : base.kpi}
+      : this._mergeCustomProjects({...base, projects: nextProjects});
     this.listeners.forEach(fn => fn());
     return project;
   }
 
   _store(data, source) {
-    const merged = this._mergeCustomProjects(data);
+    // When connected to live DB ('api'), Supabase is the single source of truth across all browsers.
+    const merged = source === 'api' ? data : this._mergeCustomProjects(data);
     const changed = !!this.problem || source !== this.source || JSON.stringify(merged) !== JSON.stringify(this.cache);
     if (this.problem) console.info('[DataConnector] Đã nạp lại được dữ liệu.');
     this.problem = null;
