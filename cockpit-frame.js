@@ -992,6 +992,7 @@ export class CockpitFrame {
           ${infra.length ? `<small>Hạ tầng</small>${infra.map(b => `<button data-enter="${esc(b.id)}">${esc(this.label(b))}<span>${esc(this.data.getBuildingSummary(b)?.status?.label || 'Chưa kết nối')}${badge(b.id)}</span></button>`).join('')}` : ''}
         </div>
       </div>
+      ${!this.inside && this.onViewpoint ? `<button class="cf-chip cf-btn" data-act="viewpoint" title="Đứng trên đỉnh núi phía Nam nhìn thẳng về HQ & HOLLYWOOD">${icon('eye', 18)}<span class="cf-lbl">Góc nhìn Hollywood</span></button>` : ''}
       ${this.inside ? `<button class="cf-chip cf-btn" data-act="overview" title="Esc">${icon('close', 13)} Thoát</button>` : ''}`;
 
     const tile = (b, t) => `<button class="cf-tile" data-enter="${esc(b.id)}" aria-pressed="${String(this.inside?.id === b.id)}" title="${esc(b.name)}">${icon(t.icon, 22)}<span>${esc(t.short || b.name)}</span>${badge(b.id)}</button>`;

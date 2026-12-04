@@ -1,14 +1,29 @@
 /**
  * overlook-explorer.js
  * Low-poly 3D Explorer / Film Director standing on a scenic rocky outcrop
- * overlooking the HOLLYWOOD ridge & Film Studio valley.
+ * on the southern mountain ridge, with a graded hiking trail & human-scale grove
+ * overlooking AN PHIM HQ, the campus bay, and the HOLLYWOOD ridge.
  */
 import * as T from 'three';
 
 export function createOverlookExplorer({scene, terrain}) {
-  // Distant southern mountain promontory well in front of HQ (south across the bay), overlooking the entire campus & HOLLYWOOD ridge
+  // Far southern mountain ridge aligned straight on axis with HQ and HOLLYWOOD
   const x = -4, z = 636;
   const targetX = -42, targetZ = -336;
+
+  // Winding hiking trail climbing the north slope from lower forest up to the overlook
+  const trailControlPts = [
+    [8, 445],
+    [-18, 490],
+    [14, 535],
+    [-22, 585],
+    [-6, 622]
+  ];
+  const trailCurve = new T.CatmullRomCurve3(
+    trailControlPts.map(([px, pz]) => new T.Vector3(px, 0, pz))
+  );
+  const trailSamples = trailCurve.getSpacedPoints(72);
+
   const sampleMeshY = (px, pz) => {
     const ray = new T.Raycaster(new T.Vector3(px, 250, pz), new T.Vector3(0, -1, 0));
     const hits = [];
@@ -27,7 +42,88 @@ export function createOverlookExplorer({scene, terrain}) {
     hits.sort((a, b) => a.distance - b.distance);
     return hits.length ? hits[0].point.y : null;
   };
-  const groundY = sampleMeshY(x, z) ?? (terrain ? terrain.height(x, z) : 16.0);
+
+  // Sculpt a summit overlook terrace & graded dirt hiking trail corridor into world-land
+  function sculptOverlookAndTrail() {
+    const land = scene.getObjectByName('world-land');
+    if (!land || !land.isMesh || !land.geometry) return;
+    const posAttr = land.geometry.attributes.position;
+    const colAttr = land.geometry.attributes.color;
+    if (!posAttr) return;
+
+    // Sample baseline heights along the trail before modifying vertices
+    const trailHeights = trailSamples.map(pt => sampleMeshY(pt.x, pt.z) ?? 48);
+    // Smooth the trail height profile gently so switchbacks climb evenly
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = 1; i < trailHeights.length - 1; i++) {
+        trailHeights[i] = trailHeights[i - 1] * 0.25 + trailHeights[i] * 0.5 + trailHeights[i + 1] * 0.25;
+      }
+    }
+    const plateauY = sampleMeshY(x, z) ?? 56.7;
+    const pathR = 0.76, pathG = 0.63, pathB = 0.44;
+    const rockR = 0.62, rockG = 0.58, rockB = 0.47;
+
+    for (let i = 0; i < posAttr.count; i++) {
+      const vx = posAttr.getX(i);
+      const vy = posAttr.getY(i);
+      const vz = posAttr.getZ(i);
+      if (vz < 425 || vz > 670 || vx < -65 || vx > 55) continue;
+
+      const dOverlook = Math.hypot(vx - x, vz - z);
+      let newY = vy;
+
+      if (dOverlook < 26) {
+        const w = 1 - Math.min(1, dOverlook / 26);
+        const smooth = w * w * (3 - 2 * w);
+        newY = vy * (1 - smooth * 0.85) + plateauY * (smooth * 0.85);
+        if (colAttr && dOverlook < 14) {
+          const cw = (1 - dOverlook / 14) * 0.65;
+          colAttr.setXYZ(
+            i,
+            colAttr.getX(i) * (1 - cw) + rockR * cw,
+            colAttr.getY(i) * (1 - cw) + rockG * cw,
+            colAttr.getZ(i) * (1 - cw) + rockB * cw
+          );
+        }
+      }
+
+      // Nearest distance to trail polyline
+      let minD2 = Infinity;
+      let nearestIdx = 0;
+      for (let j = 0; j < trailSamples.length; j++) {
+        const dx = vx - trailSamples[j].x;
+        const dz = vz - trailSamples[j].z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < minD2) { minD2 = d2; nearestIdx = j; }
+      }
+      const dTrail = Math.sqrt(minD2);
+      if (dTrail < 14) {
+        const w = 1 - dTrail / 14;
+        const smooth = w * w * (3 - 2 * w);
+        const ty = trailHeights[nearestIdx];
+        newY = newY * (1 - smooth * 0.72) + ty * (smooth * 0.72);
+        if (colAttr && dTrail < 10.5) {
+          const cw = (1 - dTrail / 10.5) * 0.78;
+          colAttr.setXYZ(
+            i,
+            colAttr.getX(i) * (1 - cw) + pathR * cw,
+            colAttr.getY(i) * (1 - cw) + pathG * cw,
+            colAttr.getZ(i) * (1 - cw) + pathB * cw
+          );
+        }
+      }
+
+      if (newY !== vy) posAttr.setY(i, newY);
+    }
+
+    posAttr.needsUpdate = true;
+    if (colAttr) colAttr.needsUpdate = true;
+    land.geometry.computeVertexNormals();
+  }
+
+  sculptOverlookAndTrail();
+
+  const groundY = sampleMeshY(x, z) ?? (terrain ? terrain.height(x, z) : 56.7);
 
   const root = new T.Group();
   root.name = 'hollywood-overlook-explorer';
@@ -50,6 +146,14 @@ export function createOverlookExplorer({scene, terrain}) {
     rock: mat(0x90969c, {roughness: 0.92}),
     rockDark: mat(0x72787f, {roughness: 0.95}),
     grass: mat(0x6cae4a, {roughness: 0.9}),
+    pineA: mat(0x2f6b45, {roughness: 0.88}),
+    pineB: mat(0x3a7c50, {roughness: 0.88}),
+    pineC: mat(0x275738, {roughness: 0.9}),
+    trunk: mat(0x6b472d, {roughness: 0.9}),
+    trail: mat(0xc7a372, {roughness: 0.92}),
+    trailEdge: mat(0x9a896e, {roughness: 0.94}),
+    post: mat(0x6e4a2e, {roughness: 0.86}),
+    lantern: mat(0xffe19c, {roughness: 0.4, emissive: 0xffb84d, emissiveIntensity: 0.35}),
     flower: mat(0xfff6dc, {roughness: 0.7}),
     flowerCore: mat(0xf6c445, {roughness: 0.7}),
     skin: mat(0xf1b894, {roughness: 0.68}),
@@ -94,7 +198,6 @@ export function createOverlookExplorer({scene, terrain}) {
   subRockR.rotation.set(0.15, -0.6, 0.2);
   rocks.add(subRockR);
 
-  // Foreground grass tufts & wildflowers around the outcrop
   for (const [gx, gz, sc] of [[-1.5, -0.5, 1.0], [-0.8, 0.9, 0.85], [1.0, 0.85, 0.95], [1.7, 0.3, 0.8]]) {
     const tuft = new T.Group();
     tuft.position.set(gx, 0, gz);
@@ -119,80 +222,74 @@ export function createOverlookExplorer({scene, terrain}) {
   }
   root.add(rocks);
 
-  // --- Explorer / Director Character (scaled cleanly for diorama readability in distant telephoto overlook framing) ---
+  // --- Explorer / Director Character (~12m tall in diorama scale) ---
   const char = new T.Group();
   char.scale.setScalar(6.8);
   char.position.set(0, 0.06, -0.3);
 
-  // Left leg: planted firmly on the ground behind rock
-  const legL = new T.Group();
-  legL.position.set(-0.18, 0.88, -0.05);
-  legL.add(box(0.22, 0.44, 0.24, M.pants, 0, -0.22, 0, -0.06));
-  legL.add(box(0.20, 0.42, 0.22, M.pants, 0, -0.60, -0.02, 0.04));
-  legL.add(box(0.22, 0.16, 0.30, M.boots, 0, -0.80, 0.03));
-  legL.add(box(0.23, 0.05, 0.32, M.sole, 0, -0.87, 0.03));
-  char.add(legL);
+  const leftLeg = new T.Group();
+  leftLeg.position.set(-0.15, 0.88, 0);
+  leftLeg.add(box(0.22, 0.42, 0.22, M.pants, 0, -0.20, 0, 0.06, 0, 0));
+  leftLeg.add(box(0.20, 0.36, 0.20, M.pants, 0, -0.52, -0.02, -0.04, 0, 0));
+  leftLeg.add(box(0.22, 0.18, 0.30, M.boots, 0, -0.76, 0.03));
+  leftLeg.add(box(0.23, 0.06, 0.32, M.sole, 0, -0.84, 0.03));
+  char.add(leftLeg);
 
-  // Right leg: raised and resting heroically on the foreground rock
-  const legR = new T.Group();
-  legR.position.set(0.18, 0.88, 0.04);
-  // Thigh angled forward/up (~55 deg)
-  legR.add(box(0.22, 0.46, 0.24, M.pants, 0, -0.12, 0.18, -1.02));
-  // Shin dropping straight onto rock top
-  legR.add(box(0.20, 0.42, 0.22, M.pants, 0, -0.22, 0.38, 0.12));
-  legR.add(box(0.22, 0.16, 0.30, M.boots, 0, -0.40, 0.41));
-  legR.add(box(0.23, 0.05, 0.32, M.sole, 0, -0.47, 0.41));
-  char.add(legR);
+  const rightLeg = new T.Group();
+  rightLeg.position.set(0.15, 0.88, 0.02);
+  rightLeg.add(box(0.22, 0.42, 0.22, M.pants, 0, -0.10, 0.22, -1.05, 0, 0));
+  rightLeg.add(box(0.20, 0.38, 0.20, M.pants, 0, -0.24, 0.46, 0.15, 0, 0));
+  rightLeg.add(box(0.22, 0.18, 0.30, M.boots, 0, -0.44, 0.50));
+  rightLeg.add(box(0.23, 0.06, 0.32, M.sole, 0, -0.52, 0.50));
+  char.add(rightLeg);
 
-  // Upper body pivot (for subtle breathing)
   const torsoPivot = new T.Group();
-  torsoPivot.position.set(0, 0.90, 0);
-  torsoPivot.rotation.x = 0.08; // slight heroic lean forward
+  torsoPivot.position.set(0, 0.90, 0.02);
+  torsoPivot.rotation.x = 0.08;
+  torsoPivot.add(box(0.50, 0.14, 0.30, M.pants, 0, 0.02, 0));
+  torsoPivot.add(box(0.52, 0.07, 0.32, M.packStrap, 0, 0.08, 0));
+  torsoPivot.add(box(0.10, 0.08, 0.04, M.buckle, 0, 0.08, 0.16));
+  torsoPivot.add(box(0.52, 0.60, 0.30, M.shirt, 0, 0.38, 0));
+  torsoPivot.add(box(0.14, 0.50, 0.06, M.shirtDark, 0, 0.38, 0.14));
+  torsoPivot.add(box(0.24, 0.12, 0.26, M.shirtDark, 0, 0.68, 0.01));
 
-  // Belt + Torso shirt
-  torsoPivot.add(box(0.50, 0.10, 0.32, M.boots, 0, 0.03, 0));
-  torsoPivot.add(box(0.10, 0.09, 0.04, M.buckle, 0, 0.03, 0.17));
-  torsoPivot.add(box(0.54, 0.60, 0.34, M.shirt, 0, 0.36, 0));
-  // Collar
-  torsoPivot.add(box(0.28, 0.08, 0.26, M.shirtDark, 0, 0.67, 0));
-
-  // Rolled-sleeve Arms (left hand on hip, right hand resting near raised knee)
-  const armL = new T.Group();
-  armL.position.set(-0.34, 0.58, 0);
-  armL.add(box(0.17, 0.30, 0.17, M.shirt, -0.04, -0.12, 0, 0, 0, -0.25));
-  armL.add(box(0.13, 0.26, 0.13, M.skin, -0.02, -0.34, 0.06, -0.45, 0, 0.32));
-  torsoPivot.add(armL);
-
-  const armR = new T.Group();
-  armR.position.set(0.34, 0.58, 0);
-  armR.add(box(0.17, 0.30, 0.17, M.shirt, 0.04, -0.12, 0.04, -0.25, 0, 0.18));
-  armR.add(box(0.13, 0.26, 0.13, M.skin, 0.02, -0.34, 0.14, -0.65, 0, -0.16));
-  torsoPivot.add(armR);
-
-  // Explorer Backpack + Teal Sleeping Roll on top
   const pack = new T.Group();
-  pack.position.set(0, 0.36, -0.27);
-  pack.add(box(0.46, 0.54, 0.24, M.pack, 0, 0, 0));
-  pack.add(box(0.38, 0.22, 0.08, M.packStrap, 0, -0.10, -0.14)); // rear pocket
-  pack.add(box(0.48, 0.12, 0.26, M.packStrap, 0, 0.24, 0));     // top flap
-  pack.add(box(0.08, 0.08, 0.04, M.buckle, -0.11, 0.18, -0.14));
-  pack.add(box(0.08, 0.08, 0.04, M.buckle, 0.11, 0.18, -0.14));
-  // Shoulder straps wrapping torso
-  for (const sx of [-0.15, 0.15]) {
-    pack.add(box(0.07, 0.50, 0.36, M.packStrap, sx, 0.02, 0.24));
-  }
-  // Teal sleeping roll
-  const roll = cast(new T.Mesh(new T.CylinderGeometry(0.12, 0.12, 0.52, 8).rotateZ(Math.PI / 2), M.roll));
-  roll.position.set(0, 0.36, 0.01);
+  pack.position.set(0, 0.42, -0.24);
+  pack.add(box(0.42, 0.48, 0.22, M.pack, 0, 0, 0));
+  pack.add(box(0.44, 0.12, 0.24, M.packStrap, 0, 0.20, 0.01));
+  pack.add(box(0.14, 0.34, 0.10, M.packStrap, -0.24, -0.04, 0));
+  pack.add(box(0.14, 0.34, 0.10, M.packStrap, 0.24, -0.04, 0));
+  pack.add(box(0.08, 0.06, 0.04, M.buckle, -0.10, 0.14, -0.12));
+  pack.add(box(0.08, 0.06, 0.04, M.buckle, 0.10, 0.14, -0.12));
+  const roll = cast(new T.Mesh(new T.CylinderGeometry(0.10, 0.10, 0.46, 8), M.roll));
+  roll.rotation.z = Math.PI / 2;
+  roll.position.set(0, 0.30, 0);
   pack.add(roll);
   torsoPivot.add(pack);
 
-  // Head + Stylized Hair
+  torsoPivot.add(box(0.08, 0.52, 0.34, M.packStrap, -0.16, 0.40, 0.01));
+  torsoPivot.add(box(0.08, 0.52, 0.34, M.packStrap, 0.16, 0.40, 0.01));
+
+  const leftArm = new T.Group();
+  leftArm.position.set(-0.33, 0.62, 0);
+  leftArm.rotation.set(-0.18, 0, 0.16);
+  leftArm.add(box(0.16, 0.30, 0.16, M.shirt, 0, -0.13, 0));
+  leftArm.add(box(0.14, 0.26, 0.14, M.skin, 0, -0.37, 0.04, -0.32, 0, 0));
+  leftArm.add(box(0.13, 0.12, 0.13, M.skin, 0, -0.52, 0.10));
+  torsoPivot.add(leftArm);
+
+  const rightArm = new T.Group();
+  rightArm.position.set(0.33, 0.62, 0.04);
+  rightArm.rotation.set(-0.55, 0.12, -0.15);
+  rightArm.add(box(0.16, 0.30, 0.16, M.shirt, 0, -0.13, 0));
+  rightArm.add(box(0.14, 0.26, 0.14, M.skin, -0.04, -0.34, 0.14, -0.68, 0, 0.22));
+  rightArm.add(box(0.13, 0.12, 0.13, M.skin, -0.10, -0.46, 0.26));
+  torsoPivot.add(rightArm);
+
   const headPivot = new T.Group();
-  headPivot.position.set(0, 0.72, 0.02);
-  headPivot.add(box(0.16, 0.12, 0.16, M.skin, 0, 0.03, 0)); // neck
-  headPivot.add(box(0.34, 0.34, 0.34, M.skin, 0, 0.24, 0)); // head
-  // Hair cap + swept front tuft
+  headPivot.position.set(0, 0.74, 0.02);
+  headPivot.add(box(0.14, 0.12, 0.14, M.skin, 0, 0.04, 0));
+  headPivot.add(box(0.34, 0.34, 0.34, M.skin, 0, 0.24, 0.02));
   headPivot.add(box(0.37, 0.14, 0.37, M.hair, 0, 0.40, -0.01));
   headPivot.add(box(0.37, 0.26, 0.12, M.hair, 0, 0.28, -0.14));
   headPivot.add(box(0.22, 0.12, 0.16, M.hair, 0.04, 0.46, 0.12, -0.28, 0.18, 0));
@@ -202,6 +299,104 @@ export function createOverlookExplorer({scene, terrain}) {
   root.add(char);
   scene.add(root);
 
+  // --- Visible winding hiking trail & human-scale mountain grove ---
+  const envGroup = new T.Group();
+  envGroup.name = 'hollywood-overlook-trail-grove';
+  envGroup.userData.isCustomAsset = true;
+
+  // 1) Stepped earth & stone hiking trail hugging the sculpted slope
+  const ribbonPts = trailSamples.map(pt => new T.Vector3(pt.x, (sampleMeshY(pt.x, pt.z) ?? 48) + 0.22, pt.z));
+  for (let i = 0; i < ribbonPts.length - 1; i++) {
+    const a = ribbonPts[i], b = ribbonPts[i + 1];
+    const mid = a.clone().add(b).multiplyScalar(0.5);
+    const seg = b.clone().sub(a);
+    const len = seg.length();
+    if (len < 0.01) continue;
+    const yaw = Math.atan2(seg.x, seg.z);
+    const pitch = -Math.asin(T.MathUtils.clamp(seg.y / len, -0.9, 0.9));
+
+    const plank = cast(new T.Mesh(new T.BoxGeometry(4.8, 0.45, len + 0.9), M.trail));
+    plank.position.copy(mid);
+    plank.rotation.order = 'YXZ';
+    plank.rotation.set(pitch, yaw, 0);
+    envGroup.add(plank);
+
+    // Stepping stone & trail edge rocks every 2nd segment
+    if (i % 2 === 0) {
+      const side = (i % 4 === 0) ? 1 : -1;
+      const nx = Math.cos(yaw) * 2.85 * side;
+      const nz = -Math.sin(yaw) * 2.85 * side;
+      const rock = cast(new T.Mesh(new T.DodecahedronGeometry(0.85, 0), M.trailEdge));
+      rock.scale.set(1.2, 0.55, 1.0);
+      rock.position.set(mid.x + nx, mid.y + 0.05, mid.z + nz);
+      rock.rotation.y = i * 0.7;
+      envGroup.add(rock);
+    }
+
+    // Wooden trail marker posts with warm lantern caps every ~20m
+    if (i % 7 === 3) {
+      const side = (i % 14 === 3) ? -1 : 1;
+      const nx = Math.cos(yaw) * 3.1 * side;
+      const nz = -Math.sin(yaw) * 3.1 * side;
+      const post = new T.Group();
+      post.position.set(mid.x + nx, mid.y, mid.z + nz);
+      post.add(cast(box(0.55, 2.8, 0.55, M.post, 0, 1.3, 0)));
+      post.add(cast(box(0.82, 0.65, 0.82, M.lantern, 0, 2.85, 0)));
+      envGroup.add(post);
+    }
+  }
+
+  // 2) Proportional mountain pines & shrubs sized to match the 12m-scale Explorer (trees 18–29m tall)
+  const addHeroPine = (tx, tz, height, variant = 0) => {
+    const ty = sampleMeshY(tx, tz);
+    if (ty === null) return;
+    const pineMat = variant === 0 ? M.pineA : variant === 1 ? M.pineB : M.pineC;
+    const g = new T.Group();
+    g.position.set(tx, ty - 0.3, tz);
+    const trunkH = height * 0.24;
+    g.add(cast(new T.Mesh(new T.CylinderGeometry(height * 0.032, height * 0.05, trunkH, 6), M.trunk)));
+    g.children[0].position.y = trunkH * 0.5;
+    const tiers = [
+      [0.36, 0.44, 0.38],
+      [0.29, 0.38, 0.60],
+      [0.21, 0.32, 0.80]
+    ];
+    for (const [rw, rh, cy] of tiers) {
+      const cone = cast(new T.Mesh(new T.ConeGeometry(height * rw, height * rh, 6), pineMat));
+      cone.position.y = height * cy;
+      cone.rotation.y = (tx + tz) * 0.13;
+      g.add(cone);
+    }
+    envGroup.add(g);
+  };
+
+  const addBush = (bx, bz, radius) => {
+    const by = sampleMeshY(bx, bz);
+    if (by === null) return;
+    const bush = cast(new T.Mesh(new T.DodecahedronGeometry(radius, 0), M.grass));
+    bush.scale.set(1.25, 0.78, 1.15);
+    bush.position.set(bx, by + radius * 0.35, bz);
+    bush.rotation.y = (bx * 0.7 + bz) % 6.28;
+    envGroup.add(bush);
+  };
+
+  // Frame the left, right, and rear-sides of the overlook + upper trailhead while keeping the HQ sightline wide open
+  const groveSpecs = [
+    [-26, 646, 26, 0], [-36, 634, 23, 1], [-22, 624, 19, 2], [-34, 610, 22, 0],
+    [18, 644, 25, 1],  [28, 632, 27, 2],  [19, 618, 20, 0],  [32, 608, 23, 1],
+    [-28, 592, 21, 2], [-38, 574, 24, 0], [26, 566, 22, 1],  [30, 544, 20, 2],
+    [-32, 530, 21, 0], [-28, 502, 19, 1], [24, 496, 20, 2]
+  ];
+  for (const [gx, gz, gh, gv] of groveSpecs) addHeroPine(gx, gz, gh, gv);
+
+  const bushSpecs = [
+    [-16, 638, 2.2], [11, 640, 2.4], [-14, 625, 1.9], [10, 624, 2.1],
+    [-20, 606, 2.0], [12, 602, 2.3], [-15, 570, 2.1], [20, 540, 2.2]
+  ];
+  for (const [bx, bz, br] of bushSpecs) addBush(bx, bz, br);
+
+  scene.add(envGroup);
+
   const viewpoint = {
     // High-vantage telephoto framing from the last tree row on the southern ridge, aligned straight on axis with HQ and HOLLYWOOD
     target: [-10, 35, 235],
@@ -209,21 +404,30 @@ export function createOverlookExplorer({scene, terrain}) {
     span: 340
   };
 
-  /** Hide stray instanced trees overlapping the mountain overlook rock outcrop. */
+  /** Hide stray tiny instanced trees overlapping the overlook grove and trail corridor. */
   function clearOverlappingTrees() {
     const m = new T.Matrix4(), w = new T.Matrix4(), gone = new T.Matrix4().makeScale(0, 0, 0);
     scene.updateMatrixWorld(true);
     scene.traverse(o => {
       if (!o.isInstancedMesh) return;
       let own = false;
-      for (let q = o; q; q = q.parent) if (q === root) { own = true; break; }
+      for (let q = o; q; q = q.parent) if (q === root || q === envGroup) { own = true; break; }
       if (own) return;
       let dirty = false;
       for (let i = 0; i < o.count; i++) {
         o.getMatrixAt(i, m);
         w.multiplyMatrices(o.matrixWorld, m);
         const tx = w.elements[12], tz = w.elements[14];
-        if (Math.hypot(tx - x, tz - z) < 12.0 || Math.hypot(tx - (x - 4), tz - (z - 14)) < 9.0) {
+        let clear = Math.hypot(tx - x, tz - z) < 34.0;
+        if (!clear && tz > 435 && tz < 645 && tx > -45 && tx < 35) {
+          for (let j = 0; j < trailSamples.length; j += 2) {
+            if (Math.hypot(tx - trailSamples[j].x, tz - trailSamples[j].z) < 10.5) {
+              clear = true;
+              break;
+            }
+          }
+        }
+        if (clear) {
           o.setMatrixAt(i, gone);
           dirty = true;
         }
