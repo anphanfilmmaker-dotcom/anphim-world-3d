@@ -1,8 +1,8 @@
 import * as T from 'three';
 import { TransformControls } from './vendor/TransformControls.js';
-import { applyCampusPaving, applyWalkwayRibbonPaving } from './paving-pattern.js?rev=6';
-import { buildWalkwayGraphGeometry, buildHQPlazaGeometry } from './walkway-graph.js?rev=2';
-import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-2';
+import { applyCampusPaving, applyWalkwayRibbonPaving } from './paving-pattern.js?rev=7';
+import { buildWalkwayGraphGeometry, buildHQPlazaGeometry } from './walkway-graph.js?rev=3';
+import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-3';
 import { migrateHQForecourt } from './hq-forecourt-state.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { getStudioModelById, loadStudioCatalog } from './asset-pack-extractor.js?rev=146';
@@ -1357,7 +1357,7 @@ export function createCampusEditor({
   applyCampusPaving(P, roadMaterials.campusOrange, roadMaterials.campusYellow);
   applyWalkwayRibbonPaving(
     roadMaterials.campusWalkRibbon,
-    P?.colors?.walkBorder || '#f2eee0',
+    '#b3ac9a',
     0.72,
     0.24
   );
@@ -1852,13 +1852,13 @@ export function createCampusEditor({
         const hqStairClip = (hqStair && Number.isFinite(hqLandingEdge))
           ? { cross: hqStair.cross, start: hqStair.start, end: hqLandingEdge, width: hqStair.width }
           : null;
-        const hqPlazaClip = { minX: -7.40, maxX: 7.40, minZ: 3.75, maxZ: 9.85 };
+        const hqPlazaClip = { minX: -6.85, maxX: 6.85, minZ: 2.50, maxZ: 9.85 };
         const graphGeo = buildWalkwayGraphGeometry(nativeWalks, {
           sampleY: sampleGroundSurfaceY,
           sampleNormal: computeTerrainUpwardNormal,
           hqStairClip,
           hqPlazaClip,
-          roadYOffset: 0.080
+          roadYOffset: 0.095
         });
         if (graphGeo) {
           const wm = new T.Mesh(graphGeo, roadMaterials.campusWalkRibbon || roadMaterials.campusYellow);
@@ -1871,13 +1871,13 @@ export function createCampusEditor({
         }
         const plazaGeo = buildHQPlazaGeometry({
           cx: 0,
-          cz: 6.8,
-          w: 15.2,
-          d: 6.4,
+          cz: 6.55,
+          w: 14.0,
+          d: 6.9,
           r: 1.4,
           sampleY: sampleGroundSurfaceY,
           sampleNormal: computeTerrainUpwardNormal,
-          roadYOffset: 0.080
+          roadYOffset: 0.095
         });
         if (plazaGeo) {
           const pm = new T.Mesh(plazaGeo, roadMaterials.campusWalkRibbon || roadMaterials.campusYellow);

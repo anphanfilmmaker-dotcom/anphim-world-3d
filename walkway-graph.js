@@ -13,7 +13,7 @@ export function buildWalkwayGraphGeometry(walkPaths, options = {}) {
     sampleNormal = () => [0, 1, 0],
     hqStairClip = null,
     hqPlazaClip = null,
-    roadYOffset = 0.080
+    roadYOffset = 0.095
   } = options;
 
   if (!walkPaths || walkPaths.length === 0) return null;
@@ -126,12 +126,12 @@ export function buildWalkwayGraphGeometry(walkPaths, options = {}) {
           polySplits[best.p2].push({ segIdx: best.segIdx, t: best.t, x: best.x, z: best.z });
         }
       } else if (rawPolys[p1].id !== 'walk:commons-ring') {
-        // Free terminal endpoint (e.g. building threshold): extend subtly +0.28m so it meets steps cleanly
+        // Free terminal endpoint (e.g. building threshold): tiny +0.06m tuck so angled paths don't overshoot stairs
         const neighbor = endIdx === 0 ? pts1[1] : pts1[pts1.length - 2];
         const dx = ep.x - neighbor.x, dz = ep.z - neighbor.z;
         const l = Math.hypot(dx, dz);
         if (l > 1e-4) {
-          pts1[endIdx] = { x: ep.x + (dx / l) * 0.28, z: ep.z + (dz / l) * 0.28 };
+          pts1[endIdx] = { x: ep.x + (dx / l) * 0.06, z: ep.z + (dz / l) * 0.06 };
         }
       }
     }
@@ -249,9 +249,14 @@ export function buildWalkwayGraphGeometry(walkPaths, options = {}) {
     endNode.stubs.push({ segIdx, isStart: false, ...dEnd, halfW: seg.halfW });
   }
 
-  // --- Step 4: Trim Back (Setback) at Junction Nodes (degree >= 2) ---
+  // --- Step 4: Trim Back (Setback) at Junction Nodes (degree >= 3, or sharp degree == 2 corners < 135 deg) ---
   for (const node of nodes) {
     if (node.stubs.length < 2) continue;
+    if (node.stubs.length === 2) {
+      const a = node.stubs[0], b = node.stubs[1];
+      const dot = a.dx * b.dx + a.dz * b.dz;
+      if (dot < -0.70) continue; // Nearly straight continuation (>135 deg): meet directly without junction patch
+    }
     // Sort stubs counter-clockwise by polar angle
     node.stubs.sort((a, b) => a.angle - b.angle);
 
@@ -350,7 +355,7 @@ export function buildWalkwayGraphGeometry(walkPaths, options = {}) {
   };
 
   // --- Step 5: Emit Trimmed Segment Ribbons ---
-  const cols = 4;
+  const cols = 6;
   for (const seg of segments) {
     const tPts = trimPolyline(seg.pts, seg.trimStart, seg.trimEnd);
     if (tPts.length < 2) continue;
@@ -415,6 +420,10 @@ export function buildWalkwayGraphGeometry(walkPaths, options = {}) {
   // --- Step 6: Emit Junction Polygons with Quadratic Bezier Fillet Curb Corners ---
   for (const node of nodes) {
     if (node.stubs.length < 2) continue;
+    if (node.stubs.length === 2) {
+      const a = node.stubs[0], b = node.stubs[1];
+      if (a.dx * b.dx + a.dz * b.dz < -0.70) continue;
+    }
 
     // Gather valid cut frames for each stub (CCW sorted by polar angle)
     const stubFrames = [];
@@ -520,20 +529,20 @@ export function buildWalkwayGraphGeometry(walkPaths, options = {}) {
 export function buildHQPlazaGeometry(options = {}) {
   const {
     cx = 0,
-    cz = 6.8,
-    w = 15.2,
-    d = 6.4,
+    cz = 6.55,
+    w = 14.0,
+    d = 6.9,
     r = 1.4,
     sampleY = (x, z) => 0.08,
     sampleNormal = () => [0, 1, 0],
-    roadYOffset = 0.080
+    roadYOffset = 0.095
   } = options;
 
   const hw = w * 0.5;
   const hd = d * 0.5;
   const cr = Math.min(r, hw - 0.2, hd - 0.2);
 
-  // Sample outer rounded-rectangle perimeter CCW in (x, z)
+  // Sample outer rounded-rectangle perimeter densely in CCW order
   const perimeter = [];
   const pushArc = (acx, acz, startA, endA, segs) => {
     for (let i = 0; i <= segs; i++) {
@@ -548,21 +557,20 @@ export function buildHQPlazaGeometry(options = {}) {
     }
   };
 
-  // Bottom-right (+hw, +hd) -> Bottom-left (-hw, +hd) -> Top-left (-hw, -hd) -> Top-right (+hw, -hd)
-  pushArc(hw - cr, hd - cr, 0, Math.PI * 0.5, 8);
-  pushLine(hw - cr, hd, -(hw - cr), hd, 16);
-  pushArc(-(hw - cr), hd - cr, Math.PI * 0.5, Math.PI, 8);
-  pushLine(-hw, hd - cr, -hw, -(hd - cr), 8);
-  pushArc(-(hw - cr), -(hd - cr), Math.PI, Math.PI * 1.5, 8);
-  pushLine(-(hw - cr), -hd, hw - cr, -hd, 16);
-  pushArc(hw - cr, -(hd - cr), Math.PI * 1.5, Math.PI * 2, 8);
-  pushLine(hw, -(hd - cr), hw, hd - cr, 8);
+  pushArc(hw - cr, hd - cr, 0, Math.PI * 0.5, 10);
+  pushLine(hw - cr, hd, -(hw - cr), hd, 24);
+  pushArc(-(hw - cr), hd - cr, Math.PI * 0.5, Math.PI, 10);
+  pushLine(-hw, hd - cr, -hw, -(hd - cr), 14);
+  pushArc(-(hw - cr), -(hd - cr), Math.PI, Math.PI * 1.5, 10);
+  pushLine(-(hw - cr), -hd, hw - cr, -hd, 24);
+  pushArc(hw - cr, -(hd - cr), Math.PI * 1.5, Math.PI * 2, 10);
+  pushLine(hw, -(hd - cr), hw, hd - cr, 14);
 
   const isOpenMouth = (wx, wz) => {
-    if (Math.abs(wx) < 1.25 && wz < cz - hd + 0.35) return true; // North HQ door
-    if (Math.abs(wx) < 2.65 && wz > cz + hd - 0.35) return true; // South HQ arrival stair
-    if (wx < cx - hw + 0.35 && wz > 4.6 && wz < 8.4) return true; // West walkway
-    if (wx > cx + hw - 0.35 && wz > 4.6 && wz < 8.4) return true; // East walkway
+    if (Math.abs(wx) < 1.30 && wz < cz - hd + 0.45) return true; // North HQ door
+    if (Math.abs(wx) < 2.65 && wz > cz + hd - 0.45) return true; // South HQ arrival stair
+    if (wx < cx - hw + 0.45 && wz > 4.45 && wz < 6.55) return true; // West walkway
+    if (wx > cx + hw - 0.45 && wz > 4.45 && wz < 6.55) return true; // East walkway
     return false;
   };
 
@@ -581,7 +589,7 @@ export function buildHQPlazaGeometry(options = {}) {
     return idx;
   };
 
-  const curbBand = 0.28; // Physical curb width (~13.5% of a 2m walkway)
+  const curbBand = 0.28;
   const outerRing = [];
   const innerRing = [];
   let arcAcc = 0;
@@ -589,7 +597,6 @@ export function buildHQPlazaGeometry(options = {}) {
   for (let i = 0; i < perimeter.length; i++) {
     const p = perimeter[i];
     if (i > 0) arcAcc += Math.hypot(p.x - perimeter[i - 1].x, p.z - perimeter[i - 1].z);
-    // Inward normal toward center (cx, cz)
     const dx = cx - p.x, dz = cz - p.z;
     const l = Math.hypot(dx, dz) || 1;
     const inX = dx / l, inZ = dz / l;
@@ -599,24 +606,92 @@ export function buildHQPlazaGeometry(options = {}) {
     innerRing.push(pushV(p.x + inX * curbBand, p.z + inZ * curbBand, open ? 0.5 : 0.145, arcAcc));
   }
 
-  const centerIdx = pushV(cx, cz, 0.5, 0.0);
+  // Dense interior terrain-draping grid (eliminates grass poke-through on slopes)
+  const gxN = 14, gzN = 8;
+  const innerMargin = curbBand + 0.15;
+  const inHW = hw - innerMargin;
+  const inHD = hd - innerMargin;
+  const gridIdx = [];
+  for (let iz = 0; iz <= gzN; iz++) {
+    const row = [];
+    const wz = cz - inHD + (iz / gzN) * (2 * inHD);
+    for (let ix = 0; ix <= gxN; ix++) {
+      const wx = cx - inHW + (ix / gxN) * (2 * inHW);
+      // Clamp corners inside rounded inner boundary
+      const lx = wx - cx, lz = wz - cz;
+      const inR = Math.max(0.2, cr - innerMargin);
+      const ax = Math.abs(lx) - (inHW - inR);
+      const az = Math.abs(lz) - (inHD - inR);
+      let px = wx, pz = wz;
+      if (ax > 0 && az > 0) {
+        const dCorner = Math.hypot(ax, az);
+        if (dCorner > inR) {
+          const s = inR / dCorner;
+          px = cx + Math.sign(lx) * (inHW - inR + ax * s);
+          pz = cz + Math.sign(lz) * (inHD - inR + az * s);
+        }
+      }
+      row.push(pushV(px, pz, 0.5, 0.0));
+    }
+    gridIdx.push(row);
+  }
+
+  // Triangulate interior grid (CCW upward +Y)
+  for (let iz = 0; iz < gzN; iz++) {
+    for (let ix = 0; ix < gxN; ix++) {
+      const a = gridIdx[iz][ix];
+      const b = gridIdx[iz][ix + 1];
+      const c = gridIdx[iz + 1][ix];
+      const dIdx = gridIdx[iz + 1][ix + 1];
+      indices.push(a, c, b);
+      indices.push(b, c, dIdx);
+    }
+  }
+
+  // Stitch outer curb ring & connect innerRing to nearest grid border vertex
+  const borderVerts = [
+    ...gridIdx[0],
+    ...gridIdx.slice(1).map(r => r[gxN]),
+    ...gridIdx[gzN].slice(0, -1).reverse(),
+    ...gridIdx.slice(1, -1).reverse().map(r => r[0])
+  ];
+  const nearestBorder = (vx, vz) => {
+    let best = borderVerts[0], bestD = Infinity;
+    for (const bi of borderVerts) {
+      const dd = Math.hypot(positions[bi * 3] - vx, positions[bi * 3 + 2] - vz);
+      if (dd < bestD) { bestD = dd; best = bi; }
+    }
+    return best;
+  };
+
   const n = perimeter.length;
   for (let i = 0; i < n; i++) {
     const nxt = (i + 1) % n;
-    // Curb band quad (check orientation: center -> outer -> inner)
     const o0 = outerRing[i], o1 = outerRing[nxt];
     const i0 = innerRing[i], i1 = innerRing[nxt];
     const ax = positions[o0 * 3] - cx, az = positions[o0 * 3 + 2] - cz;
     const bx = positions[o1 * 3] - cx, bz = positions[o1 * 3 + 2] - cz;
     const crossY = az * bx - ax * bz;
+    const b0 = nearestBorder(positions[i0 * 3], positions[i0 * 3 + 2]);
+    const b1 = nearestBorder(positions[i1 * 3], positions[i1 * 3 + 2]);
     if (crossY >= 0) {
       indices.push(o0, o1, i0);
       indices.push(o1, i1, i0);
-      indices.push(centerIdx, i0, i1);
+      if (b0 === b1) {
+        indices.push(b0, i0, i1);
+      } else {
+        indices.push(b0, i0, i1);
+        indices.push(b0, i1, b1);
+      }
     } else {
       indices.push(o0, i0, o1);
       indices.push(o1, i0, i1);
-      indices.push(centerIdx, i1, i0);
+      if (b0 === b1) {
+        indices.push(b0, i1, i0);
+      } else {
+        indices.push(b0, i1, i0);
+        indices.push(b0, b1, i1);
+      }
     }
   }
 

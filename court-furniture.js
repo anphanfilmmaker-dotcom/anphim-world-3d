@@ -117,7 +117,7 @@ export function buildCourtFurniture(c, {roads, terrain, levelY, sampleY}) {
     // Thềm đá (kind khác 0) chỉ là lớp sơn nằm dưới mặt sân, đầu bậc thang đã được chừa ở trên: không tính là vật cản
     for (const o of terrain?.courts || []) if (o !== c && !o.hidden && !o.kind && inRect(x, z, o, r * .5)) return true;
     // Không đặt lên lối đi bộ đang dẫn vào sân
-    return overlapsWalk(walks, (wx, wz) => Math.hypot(x - wx, z - wz), walkPad);
+    return overlapsWalk(walks, (wx, wz) => Math.hypot(x - wx, z - wz), Math.max(walkPad, r + 0.35));
   }
   const geos = [], m = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), one = new T.Vector3(1, 1, 1);
   function place(geo, lx, lz, yawLocal, r, walkPad) {

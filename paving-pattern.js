@@ -105,26 +105,26 @@ float walkNoise2(vec2 p) {
 
           // Two-sided depth profile across curb width (0 = outer grass edge, 1 = inner walkway edge)
           float cPos = clamp(edgeDist / curbW, 0.0, 1.0);
-          float outerDrop = smoothstep(0.0, 0.30, cPos);
-          float topCrown = 1.0 + 0.045 * smoothstep(0.25, 0.55, cPos) * (1.0 - smoothstep(0.75, 1.0, cPos));
-          float curbRelief = mix(0.74, 1.0, outerDrop) * topCrown;
+          float outerDrop = smoothstep(0.0, 0.34, cPos);
+          float topCrown = 1.0 + 0.04 * smoothstep(0.25, 0.55, cPos) * (1.0 - smoothstep(0.75, 1.0, cPos));
+          float curbRelief = mix(0.66, 1.0, outerDrop) * topCrown;
 
           vec3 curbCol = vec3(${r}, ${g}, ${b})
-            * mix(1.0, stoneTex, 0.65)
-            * (0.94 + 0.11 * curbStoneId)
-            * (1.0 - 0.24 * curbJoint)
+            * mix(1.0, stoneTex, 0.70)
+            * (0.93 + 0.12 * curbStoneId)
+            * (1.0 - 0.30 * curbJoint)
             * curbRelief;
 
           // Inner walkway preserves exact base color (#d4d2c5) with natural speckled stone grain
           vec3 innerCol = diffuseColor.rgb * stoneTex;
 
           // Deep shadow groove where curb steps down onto the inner walkway
-          float innerSeam = exp(-pow((edgeDist - curbW) / 0.009, 2.0)) * 0.24;
-          float innerCastShadow = exp(-pow(max(0.0, edgeDist - curbW) / 0.026, 2.0)) * step(curbW, edgeDist) * 0.14;
+          float innerSeam = exp(-pow((edgeDist - curbW) / 0.010, 2.0)) * 0.30;
+          float innerCastShadow = exp(-pow(max(0.0, edgeDist - curbW) / 0.028, 2.0)) * step(curbW, edgeDist) * 0.16;
           diffuseColor.rgb = mix(curbCol, innerCol, inInner) * (1.0 - innerSeam - innerCastShadow);
         }`);
   };
-  material.customProgramCacheKey = () => 'walkway-ribbon-stone-v2-' + hexNum;
+  material.customProgramCacheKey = () => 'walkway-ribbon-stone-v3-' + hexNum;
   material.needsUpdate = true;
   return material;
 }
