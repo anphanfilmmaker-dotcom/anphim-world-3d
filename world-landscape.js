@@ -472,11 +472,13 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
       }
       // Every coastal & lagoon shoreline with waves gets a warm golden sandy beach rim transitioning into wet sand & shallows.
       const still = waters.reduce((m, w) => Math.max(m, 1 - smooth((basin(x, z, w) - 1.38) / 0.48)), 0);
-      const nearCoast = isSea(x, z) || weights[seaAnchor] > 0.008 || still > 0;
+      const seaDist = seaGap(x, z);
+      const seaProx = 1 - smooth((seaDist - 2) / 15);
+      const nearCoast = isSea(x, z) || seaDist < 17 || still > 0;
       const depth = SEA_LEVEL - y;
       if (depth > -3.1 && nearCoast) {
         const fringe = 0.42 * (noise(x * 0.08, z * 0.08) - 0.5);
-        const coastWeight = Math.max(smooth(weights[seaAnchor] / 0.035), isSea(x, z) ? 1 : 0, still);
+        const coastWeight = Math.max(seaProx, isSea(x, z) ? 1 : 0, still);
         const shore = (1 - smooth((-depth - 0.85 - fringe) / 2.15)) * coastWeight;
         if (!cover) c.copy(b);
         const damp = (1 - smooth((Math.abs(depth) - 0.08) / 0.52)) * 0.54;
