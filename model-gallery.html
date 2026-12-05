@@ -3298,17 +3298,15 @@
 
     function computeExactVertexBox(root) {
       root.updateMatrixWorld(true);
-      const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
-      const rel = new THREE.Matrix4();
+      const rootPos = new THREE.Vector3().setFromMatrixPosition(root.matrixWorld);
       const v = new THREE.Vector3();
       const box = new THREE.Box3();
       root.traverse(o => {
         if (!o.isMesh || !o.visible || !o.geometry) return;
         const pos = o.geometry.attributes?.position;
         if (!pos || pos.count === 0) return;
-        rel.multiplyMatrices(invRoot, o.matrixWorld);
         for (let i = 0; i < pos.count; i++) {
-          v.fromBufferAttribute(pos, i).applyMatrix4(rel);
+          v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).sub(rootPos);
           box.expandByPoint(v);
         }
       });
@@ -3316,32 +3314,37 @@
       return box;
     }
 
-    function autoDetectFrontRotY(innerGroup, exactBox) {
-      const sz = new THREE.Vector3();
-      exactBox.getSize(sz);
-      let baseRot = (sz.z > sz.x * 1.18) ? -Math.PI / 2 : 0;
-
-      // Compare vertex density between front (+Z) and back (-Z) after baseRot to avoid facing backwards
-      innerGroup.updateMatrixWorld(true);
-      const inv = new THREE.Matrix4().copy(innerGroup.matrixWorld).invert();
-      const rel = new THREE.Matrix4();
+    function ensureFrontFacesCamera(wrapper, baseRot) {
+      wrapper.rotation.y = baseRot;
+      wrapper.updateMatrixWorld(true);
+      const exact = computeExactVertexBox(wrapper);
+      const zFrontThresh = exact.max.z * 0.45;
+      const zBackThresh = exact.min.z * 0.45;
+      const rootPos = new THREE.Vector3().setFromMatrixPosition(wrapper.matrixWorld);
       const v = new THREE.Vector3();
-      let posZCount = 0, negZCount = 0;
-      const cosR = Math.cos(baseRot), sinR = Math.sin(baseRot);
-      innerGroup.traverse(o => {
+      let frontSkin = 0, backSkin = 0;
+      wrapper.traverse(o => {
         if (!o.isMesh || !o.visible || !o.geometry) return;
         const pos = o.geometry.attributes?.position;
         if (!pos) return;
-        rel.multiplyMatrices(inv, o.matrixWorld);
         for (let i = 0; i < pos.count; i++) {
-          v.fromBufferAttribute(pos, i).applyMatrix4(rel);
-          const rz = -v.x * sinR + v.z * cosR;
-          if (rz > 0.05) posZCount++;
-          else if (rz < -0.05) negZCount++;
+          v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).sub(rootPos);
+          if (v.z > zFrontThresh) frontSkin++;
+          else if (v.z < zBackThresh) backSkin++;
         }
       });
-      if (negZCount > posZCount * 1.18) baseRot += Math.PI;
-      return baseRot;
+      if (backSkin > frontSkin * 1.12) {
+        wrapper.rotation.y = baseRot + Math.PI;
+        wrapper.updateMatrixWorld(true);
+      }
+      return wrapper.rotation.y;
+    }
+
+    function autoDetectFrontRotY(wrapper, exactBox) {
+      const sz = new THREE.Vector3();
+      exactBox.getSize(sz);
+      const baseRot = (sz.z > sz.x * 1.18) ? -Math.PI / 2 : 0;
+      return ensureFrontFacesCamera(wrapper, baseRot);
     }
 
     // 6. BUILD & NORMALIZE MODEL INSTANCE (BẢO TỒN 100% TRỤC ĐỨNG WORLD MATRIX Y-UP & MẶT CỬA TRƯỚC)
@@ -3413,9 +3416,9 @@
 
           // Căn chỉnh Mặt Cửa Trước (Front Facade) quay thẳng về phía Camera (+Z)
           if (typeof item.frontRotY === 'number') {
-            wrapper.rotation.y = item.frontRotY;
+            ensureFrontFacesCamera(wrapper, item.frontRotY);
           } else {
-            wrapper.rotation.y = autoDetectFrontRotY(innerGroup, box);
+            autoDetectFrontRotY(wrapper, box);
           }
           wrapper.updateMatrixWorld(true);
 
@@ -3547,9 +3550,9 @@
     function autoFitCameraToBoundingBox(box, size) {
       const fitDim = Math.max(size.x, size.y, size.z, 2.0);
       const fovRad = camera.fov * (Math.PI / 180);
-      let targetDist = Math.abs(fitDim / 2 / Math.tan(fovRad / 2)) * 1.55;
-      targetDist = Math.max(targetDist, 7.5); // Tối thiểu 7.5m để luôn thấy trọn vẹn tòa nhà
-      targetDist = Math.min(targetDist, 35.0);
+      let targetDist = Math.abs(fitDim / 2 / Math.tan(fovRad / 2)) * 1.95;
+      targetDist = Math.max(targetDist, 9.5);
+      targetDist = Math.min(targetDist, 38.0);
 
       const targetLookY = 0.36 + Math.max(size.y * 0.42, 1.0);
       const targetCamY = targetLookY + targetDist * 0.24;
