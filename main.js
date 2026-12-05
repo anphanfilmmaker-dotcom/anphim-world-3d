@@ -35,7 +35,7 @@ import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js?rev=12';
 import {createBuildAnimator} from './build-animator.js?rev=3';
 import {createOverlookExplorer} from './overlook-explorer.js?rev=27';
-import {createPlayerController} from './player-controller.js?rev=5';
+import {createPlayerController} from './player-controller.js?rev=6';
 import {createClientMapLabels} from './client-map-labels.js';
 import {createWorldBackdrop} from './world-landscape.js';
 import {accessRoadAlignment} from './access-roads.js';
@@ -1868,8 +1868,7 @@ async function main() {
     const skyMoving = dayNight.tick(now);
     const playerMoving = playerController?.tick?.(Math.min((now - previous) / 1000, 0.05));
     const insideTransition = !!cutawayAnimator?.isTransitioning?.();
-    const playerWalking = !!playerController?.isMoving?.();
-    if (skyMoving || insideTransition || inEdit || (playerWalking && now - lastShadowUpdate >= 120) || (buildMoving && now - lastShadowUpdate >= 120) || (statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
+    if (skyMoving || insideTransition || inEdit || (buildMoving && now - lastShadowUpdate >= 120) || (statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
       renderer.shadowMap.needsUpdate = true;
       lastShadowUpdate = now;
     }

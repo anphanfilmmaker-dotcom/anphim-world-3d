@@ -227,12 +227,34 @@ export function createPlayerController({
     playerRoot.traverse(o => o.layers.set(layer));
   }
 
+  function createContactShadow() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    g.addColorStop(0, 'rgba(10, 14, 18, 0.42)');
+    g.addColorStop(0.55, 'rgba(10, 14, 18, 0.18)');
+    g.addColorStop(1, 'rgba(10, 14, 18, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    const tex = new T.CanvasTexture(c);
+    const mat = new T.MeshBasicMaterial({map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1});
+    const disc = new T.Mesh(new T.CircleGeometry(0.85, 20), mat);
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.y = 0.03;
+    return disc;
+  }
+
   function applyPlayerScale(s) {
     if (!playerModel) return;
     const c = playerModel.userData.center;
     const minY = playerModel.userData.minY ?? 0;
     playerModel.scale.setScalar(s);
     if (c) playerModel.position.set(-c.x * s, -minY * s, -c.z * s);
+    if (playerRoot?.userData?.shadowDisc) {
+      const ds = s / (outdoorScale || 1);
+      playerRoot.userData.shadowDisc.scale.setScalar(ds);
+    }
   }
 
   function enterPlayMode(character) {
@@ -251,6 +273,9 @@ export function createPlayerController({
     playerRoot = new T.Group();
     playerRoot.name = 'active-player-character';
     playerRoot.position.set(sx, sy, sz);
+    const shadowDisc = createContactShadow();
+    playerRoot.userData.shadowDisc = shadowDisc;
+    playerRoot.add(shadowDisc);
     scene.add(playerRoot);
 
     new GLTFLoader().load(character.modelUrl || './assets/hiker_round3.glb', gltf => {
@@ -258,8 +283,9 @@ export function createPlayerController({
       playerModel = gltf.scene;
       playerModel.traverse(o => {
         if (!o.isMesh) return;
-        o.castShadow = true;
-        o.receiveShadow = true;
+        // Contact shadow disc handles character grounding at 0ms GPU cost (avoids campus shadow-map spikes)
+        o.castShadow = false;
+        o.receiveShadow = false;
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of mats) {
           if (m?.color && m.color.r > 0.35 && m.color.r > m.color.g * 1.6 && m.color.r > m.color.b * 1.6) {

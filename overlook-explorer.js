@@ -317,7 +317,7 @@ export function createOverlookExplorer({scene, terrain}) {
     model.traverse(o => {
       if (!o.isMesh) return;
       o.castShadow = true;
-      o.receiveShadow = true;
+      o.receiveShadow = false;
       const matList = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of matList) {
         if (!m || !m.color) continue;
