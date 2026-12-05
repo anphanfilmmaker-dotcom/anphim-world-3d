@@ -250,7 +250,7 @@ export function createPlayerController({
       const box = new T.Box3().setFromObject(playerModel);
       const size = box.getSize(new T.Vector3());
       const center = box.getCenter(new T.Vector3());
-      const scale = 3.6 / (size.y || 1.75);
+      const scale = 2.52 / (size.y || 1.75);
       playerModel.scale.setScalar(scale);
       playerModel.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
       playerRoot.add(playerModel);

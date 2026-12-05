@@ -331,7 +331,7 @@ export function createOverlookExplorer({scene, terrain}) {
     const box = new T.Box3().setFromObject(model);
     const size = box.getSize(new T.Vector3());
     const center = box.getCenter(new T.Vector3());
-    const scale = 12.2 / (size.y || 1.75);
+    const scale = 8.5 / (size.y || 1.75);
     model.scale.setScalar(scale);
     model.position.set(-center.x * scale, -box.min.y * scale + 0.06, -center.z * scale - 0.3);
     root.add(model);
