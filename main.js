@@ -1585,6 +1585,14 @@ async function main() {
         return;
       }
 
+      let newLot = o;
+      while (newLot && !newLot.userData.newLotSlot && !newLot.userData.newClientSlot) newLot = newLot.parent;
+      if (newLot && !editor?.isEditMode()) {
+        if (newLot.userData.newClientSlot) cockpitFrame.openNewClientModal(newLot.userData.newClientSlot);
+        else cockpitFrame.openNewProjectModal(newLot.userData.newLotSlot);
+        return;
+      }
+
       while (o && !o.userData.binding) o = o.parent;
       if (o) {
         if (editor && editor.isEditMode()) {
@@ -1596,7 +1604,7 @@ async function main() {
     }
   });
 
-  // Hover: only buildings under the pointer show their world-anchored card
+  // Hover: NEW empty lots/areas and non-facility project buildings show hover feedback; central campus facility zones stay clean
   let hoverAt = 0;
   renderer.domElement.addEventListener('pointermove', e => {
     if (e.buttons || performance.now() - hoverAt < 60) return;
@@ -1609,10 +1617,11 @@ async function main() {
       ray.setFromCamera(mouse, camera);
       let o = ray.intersectObjects(clickable, true)[0]?.object;
       let cur = o;
-      while (cur && !cur.userData.binding) cur = cur.parent;
-      hoveredTarget = cur?.userData.binding || null;
+      while (cur && !cur.userData.binding && !cur.userData.newLotSlot && !cur.userData.newClientSlot) cur = cur.parent;
+      hoveredTarget = cur?.userData.newLotSlot || cur?.userData.newClientSlot || cur?.userData.binding || null;
     }
     cockpitFrame.setHovered(hoveredTarget);
+    clientDistricts.setHoveredPlot?.(hoveredTarget && (hoveredTarget.lotNumber != null || hoveredTarget.kind === 'new-client') ? hoveredTarget.id : null);
     let overFocus = false;
     if (cutawayAnimator.isInspecting) {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -1620,10 +1629,11 @@ async function main() {
       ray.setFromCamera(mouse, camera);
       overFocus = !!cutawayAnimator.pick(ray);
     }
-    renderer.domElement.style.cursor = overFocus || (hoveredTarget && buildingClickEnabled) ? 'pointer' : '';
+    renderer.domElement.style.cursor = overFocus || (hoveredTarget && (hoveredTarget.lotNumber != null || hoveredTarget.kind === 'new-client' || buildingClickEnabled)) ? 'pointer' : '';
   });
   renderer.domElement.addEventListener('pointerleave', () => {
     cockpitFrame.setHovered(null);
+    clientDistricts.setHoveredPlot?.(null);
   });
 
   // Massing Review toggle implementation
