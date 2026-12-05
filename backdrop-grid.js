@@ -7,8 +7,8 @@ export function buildBackdropGrid(terrain, reach, hash) {
   const x0=base[0],z0=base[2],x1=base[g.nx*3],z1=base[g.nz*cols*3+2];
   const axis=(nodes,lo,hi)=>{
     const a=[...nodes];a[0]=lo;a[a.length-1]=hi;
-    for(let v=lo,step=4.48;v>-reach;step=Math.min(22,step*1.12))a.unshift(v-=step);
-    for(let v=hi,step=4.48;v<reach;step=Math.min(22,step*1.12))a.push(v+=step);
+    for(let v=lo,step=6.0;v>-reach;step=Math.min(36,step*1.18))a.unshift(v-=step);
+    for(let v=hi,step=6.0;v<reach;step=Math.min(36,step*1.18))a.push(v+=step);
     return a.map(Math.fround);
   };
   const xs=axis(terrain.seam.xs,x0,x1),zs=axis(terrain.seam.zs,z0,z1),nx=xs.length-1,nz=zs.length-1;
@@ -80,7 +80,7 @@ export function buildBackdropGrid(terrain, reach, hash) {
     } else if(refined(i,j)===1) {
       // Three-metre summit detail; only edges next to an occupied hill or the
       // Studio ground need sub-metre nodes. Other edges share the medium grid.
-      const mx=fineLines(a,b,g.x0,g.stepX,g.nx,0,4),mz=fineLines(c,d,g.z0,g.stepZ,g.nz,2,4);
+      const mx=fineLines(a,b,g.x0,g.stepX,g.nx,0,6),mz=fineLines(c,d,g.z0,g.stepZ,g.nz,2,6);
       const dl=refined(i-1,j)===2||vertical(a),dr=refined(i+1,j)===2||vertical(b),db=refined(i,j-1)===2||horizontal(c),dt=refined(i,j+1)===2||horizontal(d);
       for(let v=0;v<mz.length-1;v++)for(let u=0;u<mx.length-1;u++) {
         const x=mx[u],y=mx[u+1],z=mz[v],w=mz[v+1];
@@ -88,7 +88,7 @@ export function buildBackdropGrid(terrain, reach, hash) {
         emit(x,y,z,w,u===0&&dl?fz():[z,w],u===mx.length-2&&dr?fz():[z,w],v===0&&db?fx():[x,y],v===mz.length-2&&dt?fx():[x,y]);
       }
     } else {
-      const mz=()=>fineLines(c,d,g.z0,g.stepZ,g.nz,2,4),mx=()=>fineLines(a,b,g.x0,g.stepX,g.nx,0,4);
+      const mz=()=>fineLines(c,d,g.z0,g.stepZ,g.nz,2,6),mx=()=>fineLines(a,b,g.x0,g.stepX,g.nx,0,6);
       const left=refined(i-1,j)===2||vertical(a)?zz:refined(i-1,j)?mz():[c,d],right=refined(i+1,j)===2||vertical(b)?zz:refined(i+1,j)?mz():[c,d];
       const bottom=refined(i,j-1)===2||horizontal(c)?xx:refined(i,j-1)?mx():[a,b],top=refined(i,j+1)===2||horizontal(d)?xx:refined(i,j+1)?mx():[a,b];
       emit(a,b,c,d,left,right,bottom,top);

@@ -1,7 +1,6 @@
 import {createModularRoadSystem} from './modular-roads.js?rev=16';
 import {createHQGardens} from './hq-gardens.js?rev=66';
 import {createGamePostProcessing} from './game-postprocessing.js?rev=2';
-import {createCampusEditor} from './campus-editor.js?rev=131';
 import {createLandscapePolish} from './landscape-polish.js?rev=121';
 import {createCampusGreenery} from './campus-greenery.js?rev=13';
 import {createCozyNature} from './cozy-nature.js?rev=2';
@@ -34,7 +33,7 @@ import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js?rev=12';
 import {createBuildAnimator} from './build-animator.js?rev=3';
-import {createOverlookExplorer} from './overlook-explorer.js?rev=28';
+import {createOverlookExplorer} from './overlook-explorer.js?rev=29';
 import {createPlayerController} from './player-controller.js?rev=7';
 import {createClientMapLabels} from './client-map-labels.js?rev=2';
 import {createWorldBackdrop} from './world-landscape.js';
@@ -119,8 +118,12 @@ async function main() {
   scene.background = new T.Color(P.colors.sky);
   scene.fog = new T.Fog(P.colors.sky, 460, 1180);
 
-  const renderer = new T.WebGLRenderer({antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance'});
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  const isMobileOrTablet = /iPad|iPhone|iPod|Android/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const pixelRatioCap = isMobileOrTablet ? 1.25 : 1.5;
+
+  const renderer = new T.WebGLRenderer({antialias: !isMobileOrTablet, preserveDrawingBuffer: true, powerPreference: 'high-performance'});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap));
   renderer.shadowMap.enabled = true;
   // Smart Shadow Caching: mặt trời tĩnh nên không cần render lại shadow map mỗi khung hình (giảm ~50-70% tải GPU).
   renderer.shadowMap.autoUpdate = false;
@@ -232,7 +235,8 @@ async function main() {
   setToneMappingMode(urlTone);
   sun.position.set(...LR.sunPosition);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(LR.shadowMapSize, LR.shadowMapSize);
+  const shadowRes = isMobileOrTablet ? Math.min(LR.shadowMapSize, 1024) : LR.shadowMapSize;
+  sun.shadow.mapSize.set(shadowRes, shadowRes);
   // The shadow box covers the campus and, seen from the sun, every district that has a client.
   {
     const box = [-130, 130, -130, 130, 380], view = new T.Matrix4().lookAt(sun.position, sun.target.position, sun.up).setPosition(sun.position).invert(), p = new T.Vector3();
@@ -277,6 +281,8 @@ async function main() {
   });
 
   let postPipeline = null;
+  let usePostPipeline = !isMobileOrTablet;
+  window.__setPostProcessing = v => { usePostPipeline = !!v; window.requestRender?.(); };
   let span = 95, currentView = 'overview';
   function size() {
     const w = innerWidth, h = innerHeight;
@@ -292,6 +298,7 @@ async function main() {
 
   postPipeline = createGamePostProcessing(renderer, scene, camera);
   postPipeline.buildHUDControls();
+  if (isMobileOrTablet) console.info('[Perf] Mobile/iPad profile active (shadow 1024, pixelRatio <= 1.25, direct render)');
 
   function setSpan(newSpan) {
     span = newSpan;
@@ -1165,8 +1172,55 @@ async function main() {
   report.pedestrianRoutes = [...opGraph.edges, ...sysGraph.edges].map(e => ({...router.route(e.source, e.target), relationId: e.id, type: e.type}));
   network = createNetwork(scene, P, L, buildingObjects, opGraph, sysGraph, report, sync, router);
   console.log('[STEP 8] network created');
-  const editor = createCampusEditor({ scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks });
-  console.log('[STEP 9] campus editor created');
+  // Lazy-load SIM STUDIO Editor + Turf.js only when user actually enters Edit Mode
+  let realEditor = null;
+  let editorLoading = null;
+  const editorOpts = { scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks };
+  function loadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+  async function ensureEditorLoaded() {
+    if (realEditor) return realEditor;
+    if (editorLoading) return editorLoading;
+    editorLoading = (async () => {
+      if (!window.turf) await loadScriptOnce('./vendor/turf.min.js');
+      const {createCampusEditor} = await import('./campus-editor.js?rev=131');
+      realEditor = createCampusEditor(editorOpts);
+      window.__campusEditor = realEditor;
+      return realEditor;
+    })();
+    return editorLoading;
+  }
+  const editor = {
+    isEditMode: () => realEditor ? realEditor.isEditMode() : false,
+    toggleEditMode: () => realEditor ? realEditor.toggleEditMode() : ensureEditorLoaded().then(ed => ed.toggleEditMode()),
+    selectCustomObject: o => realEditor?.selectCustomObject?.(o),
+    selectBuilding: id => realEditor?.selectBuilding?.(id)
+  };
+  const hudToggleBtn = document.querySelector('#btn-toggle-editor-hud');
+  const onPreEditorClick = () => {
+    if (realEditor) return;
+    hudToggleBtn?.removeEventListener('click', onPreEditorClick);
+    ensureEditorLoaded().then(() => document.querySelector('#btn-toggle-editor-hud')?.click());
+  };
+  hudToggleBtn?.addEventListener('click', onPreEditorClick);
+  window.addEventListener('keydown', e => {
+    if (realEditor) return;
+    if ((e.key === 'e' || e.key === 'E') && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+      if (window.__playerController?.isPlaying?.()) return;
+      ensureEditorLoaded().then(() => {
+        hudToggleBtn?.removeEventListener('click', onPreEditorClick);
+        document.querySelector('#btn-toggle-editor-hud')?.click();
+      });
+    }
+  });
+  console.log('[STEP 9] campus editor lazy proxy ready');
 
   // P1: Run Spatial Lint
   const spatialLintResult = runSpatialLint(report.buildings, roads, terrain, buildingObjects, scene);
@@ -1839,7 +1893,7 @@ async function main() {
 
   const frameTimes = [];
   let previous = performance.now();
-  const drawCampus = () => postPipeline ? postPipeline.render() : renderer.render(scene, camera);
+  const drawCampus = () => (postPipeline && usePostPipeline) ? postPipeline.render() : renderer.render(scene, camera);
   // While a building is open the animator draws the frame: the campus as a sketch, the room on top
   const drawFrame = () => { if (!cutawayAnimator?.render(renderer, drawCampus)) drawCampus(); };
   function frame(now) {

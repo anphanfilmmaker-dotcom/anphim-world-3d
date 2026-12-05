@@ -310,41 +310,48 @@ export function createOverlookExplorer({scene, terrain}) {
   root.visible = false;
   scene.add(root);
 
-  let mixer = null, lastT = 0, glbModel = null;
+  let mixer = null, lastT = 0, glbModel = null, modelRequested = false, pendingTint = null;
   const jacketMaterials = [];
-  new GLTFLoader().load('./assets/hiker_round3.glb', gltf => {
-    const model = gltf.scene;
-    glbModel = model;
-    model.traverse(o => {
-      if (!o.isMesh) return;
-      o.castShadow = true;
-      o.receiveShadow = false;
-      const matList = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of matList) {
-        if (!m || !m.color) continue;
-        // Identify reddish jacket/shirt material so character selection tints the outfit
-        if (m.color.r > 0.35 && m.color.r > m.color.g * 1.6 && m.color.r > m.color.b * 1.6) {
-          jacketMaterials.push(m);
+  function ensureModelLoaded() {
+    if (modelRequested) return;
+    modelRequested = true;
+    new GLTFLoader().load('./assets/hiker_round3.glb', gltf => {
+      const model = gltf.scene;
+      glbModel = model;
+      model.traverse(o => {
+        if (!o.isMesh) return;
+        o.castShadow = true;
+        o.receiveShadow = false;
+        const matList = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of matList) {
+          if (!m || !m.color) continue;
+          // Identify reddish jacket/shirt material so character selection tints the outfit
+          if (m.color.r > 0.35 && m.color.r > m.color.g * 1.6 && m.color.r > m.color.b * 1.6) {
+            jacketMaterials.push(m);
+          }
         }
+      });
+      model.updateMatrixWorld(true);
+      const box = new T.Box3().setFromObject(model);
+      const size = box.getSize(new T.Vector3());
+      const center = box.getCenter(new T.Vector3());
+      const scale = 8.5 / (size.y || 1.75);
+      model.scale.setScalar(scale);
+      model.position.set(-center.x * scale, -box.min.y * scale + 0.06, -center.z * scale - 0.3);
+      root.add(model);
+      if (pendingTint != null) {
+        for (const m of jacketMaterials) m.color.set(pendingTint);
       }
+      if (gltf.animations?.length) {
+        mixer = new T.AnimationMixer(model);
+        const idleClip = gltf.animations.find(a => /idle/i.test(a.name)) || gltf.animations[0];
+        mixer.clipAction(idleClip).play();
+      }
+      window.requestRender?.();
+    }, undefined, () => {
+      char.visible = true;
     });
-    model.updateMatrixWorld(true);
-    const box = new T.Box3().setFromObject(model);
-    const size = box.getSize(new T.Vector3());
-    const center = box.getCenter(new T.Vector3());
-    const scale = 8.5 / (size.y || 1.75);
-    model.scale.setScalar(scale);
-    model.position.set(-center.x * scale, -box.min.y * scale + 0.06, -center.z * scale - 0.3);
-    root.add(model);
-    if (gltf.animations?.length) {
-      mixer = new T.AnimationMixer(model);
-      const idleClip = gltf.animations.find(a => /idle/i.test(a.name)) || gltf.animations[0];
-      mixer.clipAction(idleClip).play();
-    }
-    window.requestRender?.();
-  }, undefined, () => {
-    char.visible = true;
-  });
+  }
 
   // --- Visible winding hiking trail & human-scale mountain grove ---
   const envGroup = new T.Group();
@@ -453,6 +460,7 @@ export function createOverlookExplorer({scene, terrain}) {
 
   function setVisible(visible) {
     const v = !!visible;
+    if (v) ensureModelLoaded();
     root.visible = v;
     envGroup.visible = v;
     window.requestRender?.();
@@ -473,6 +481,7 @@ export function createOverlookExplorer({scene, terrain}) {
 
   function setCharacterTint(hex) {
     if (hex == null) return;
+    pendingTint = hex;
     M.shirt.color.set(hex);
     for (const m of jacketMaterials) m.color.set(hex);
     window.requestRender?.();
