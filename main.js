@@ -36,7 +36,7 @@ import {createClientDistricts} from './client-districts.js?rev=12';
 import {createBuildAnimator} from './build-animator.js?rev=3';
 import {createOverlookExplorer} from './overlook-explorer.js?rev=27';
 import {createPlayerController} from './player-controller.js?rev=6';
-import {createClientMapLabels} from './client-map-labels.js';
+import {createClientMapLabels} from './client-map-labels.js?rev=2';
 import {createWorldBackdrop} from './world-landscape.js';
 import {accessRoadAlignment} from './access-roads.js';
 import {districtPlan, districtGroundPads} from './district-layout.js';
@@ -1205,7 +1205,28 @@ async function main() {
   urbanEngine.enforceUrbanSpatialClearance(scene);
   markShadowsDirty();
   window.__clientDistricts = clientDistricts;
-  const clientMapLabels = createClientMapLabels({camera, canvas: renderer.domElement, getDistricts: () => clientDistricts.districts});
+  const clientMapLabels = createClientMapLabels({
+    camera,
+    canvas: renderer.domElement,
+    getDistricts: () => clientDistricts.districts,
+    onSelectDistrict: d => cockpitFrame?.onEnterDistrict?.(d),
+    getExtraMarkers: () => [
+      {
+        id: 'marker:hq',
+        label: 'AN PHIM HQ',
+        center: [0, 14, 0],
+        kind: 'hq',
+        onClick: () => cockpitFrame?.onOverview?.()
+      },
+      {
+        id: 'marker:hollywood',
+        label: 'GÓC NHÌN HOLLYWOOD',
+        center: [8, 82, 636],
+        kind: 'hollywood',
+        onClick: () => cockpitFrame?.onViewpoint?.()
+      }
+    ]
+  });
   // Where a district's gate road or a branch road leaves the ring, the ring opens its curb and sidewalk and gets
   // its junction markings; the district draws its own road, so its lines are left to it.
   const syncDistrictRoads = () => {
@@ -1561,14 +1582,6 @@ async function main() {
         return;
       }
 
-      let newLot = o;
-      while (newLot && !newLot.userData.newLotSlot && !newLot.userData.newClientSlot) newLot = newLot.parent;
-      if (newLot && !editor?.isEditMode()) {
-        if (newLot.userData.newClientSlot) cockpitFrame.openNewClientModal(newLot.userData.newClientSlot);
-        else cockpitFrame.openNewProjectModal(newLot.userData.newLotSlot);
-        return;
-      }
-
       while (o && !o.userData.binding) o = o.parent;
       if (o) {
         if (editor && editor.isEditMode()) {
@@ -1580,7 +1593,7 @@ async function main() {
     }
   });
 
-  // Hover: the building or NEW empty lot under the pointer shows its world-anchored card
+  // Hover: only buildings under the pointer show their world-anchored card
   let hoverAt = 0;
   renderer.domElement.addEventListener('pointermove', e => {
     if (e.buttons || performance.now() - hoverAt < 60) return;
@@ -1593,11 +1606,10 @@ async function main() {
       ray.setFromCamera(mouse, camera);
       let o = ray.intersectObjects(clickable, true)[0]?.object;
       let cur = o;
-      while (cur && !cur.userData.binding && !cur.userData.newLotSlot && !cur.userData.newClientSlot) cur = cur.parent;
-      hoveredTarget = cur?.userData.newLotSlot || cur?.userData.newClientSlot || cur?.userData.binding || null;
+      while (cur && !cur.userData.binding) cur = cur.parent;
+      hoveredTarget = cur?.userData.binding || null;
     }
     cockpitFrame.setHovered(hoveredTarget);
-    clientDistricts.setHoveredPlot?.(hoveredTarget && (hoveredTarget.lotNumber != null || hoveredTarget.kind === 'new-client') ? hoveredTarget.id : null);
     let overFocus = false;
     if (cutawayAnimator.isInspecting) {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -1605,11 +1617,10 @@ async function main() {
       ray.setFromCamera(mouse, camera);
       overFocus = !!cutawayAnimator.pick(ray);
     }
-    renderer.domElement.style.cursor = overFocus || (hoveredTarget && (hoveredTarget.lotNumber != null || hoveredTarget.kind === 'new-client' || buildingClickEnabled)) ? 'pointer' : '';
+    renderer.domElement.style.cursor = overFocus || (hoveredTarget && buildingClickEnabled) ? 'pointer' : '';
   });
   renderer.domElement.addEventListener('pointerleave', () => {
     cockpitFrame.setHovered(null);
-    clientDistricts.setHoveredPlot?.(null);
   });
 
   // Massing Review toggle implementation

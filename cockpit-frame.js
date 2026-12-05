@@ -532,31 +532,8 @@ export class CockpitFrame {
     this.tipId = id;
     this.tipTarget = target || null;
     const tip = this.slot.tip;
-    if (!id || this.inside) {
+    if (!id || this.inside || target.kind === 'new-client' || (target.lotNumber != null && target.clientName)) {
       tip.classList.remove('cf-show');
-      return;
-    }
-    if (target.kind === 'new-client') {
-      tip.innerHTML = `
-        <div class="cf-anchor-head">
-          <b>+ Thêm khách hàng mới</b>
-          <span class="cf-tag" data-tone="ok">NEW CLIENT</span>
-        </div>
-        <div class="cf-anchor-sub">Khu đất dự trữ · ${esc(target.slotLabel)}</div>
-        <div class="cf-anchor-cta">Bấm để mở quận khách hàng tại đây →</div>`;
-      this.updateAnchor();
-      return;
-    }
-    if (target.lotNumber != null && target.clientName) {
-      const lotStr = String(target.lotNumber).padStart(2, '0');
-      tip.innerHTML = `
-        <div class="cf-anchor-head">
-          <b>+ Thêm dự án mới</b>
-          <span class="cf-tag" data-tone="warn">NEW</span>
-        </div>
-        <div class="cf-anchor-sub">Quận ${esc(target.clientName)} · Lô ${lotStr}</div>
-        <div class="cf-anchor-cta">Bấm để tạo &amp; xây dự án tại đây →</div>`;
-      this.updateAnchor();
       return;
     }
     this.hovered = this.byId.get(id) || target;
