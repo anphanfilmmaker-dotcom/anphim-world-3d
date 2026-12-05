@@ -284,3 +284,130 @@ float sdfNoise2(vec2 p) {
   material.needsUpdate = true;
   return material;
 }
+
+/**
+ * Unified 2D Smooth-Min SDF Car Road Shader:
+ * - Outer sidewalk + raised stone curb lip (0..0.95m) with 0.65m slab joints
+ * - Tactile World-XZ speckled asphalt roadway (> 0.95m)
+ * - Continuous white edge lines + dashed white center lane stripes that auto-hide inside junctions
+ */
+export function applyCarRoadSDFMaterial(material, sdfTexture, sdfRange = 3.5, sidewalkW = 0.95, opts = {}) {
+  if (!material) return material;
+  const parseLin = (hexStr, fallback) => {
+    let n = fallback;
+    if (typeof hexStr === 'number' && Number.isFinite(hexStr)) n = hexStr;
+    else if (typeof hexStr === 'string') {
+      const p = parseInt(hexStr.replace('#', ''), 16);
+      if (Number.isFinite(p)) n = p;
+    }
+    return [
+      Math.pow(((n >> 16) & 255) / 255, 2.2).toFixed(4),
+      Math.pow(((n >> 8) & 255) / 255, 2.2).toFixed(4),
+      Math.pow((n & 255) / 255, 2.2).toFixed(4)
+    ];
+  };
+  const sw = parseLin(opts.sidewalkColor, 0xd8d3c5);
+  const cb = parseLin(opts.curbColor, 0xb3ac9a);
+  const mk = parseLin(opts.markingColor, 0xefe7d1);
+
+  if (material.userData.carRoadSdfUniforms) {
+    material.userData.carRoadSdfUniforms.uCarSdfMap.value = sdfTexture;
+    material.userData.carRoadSdfUniforms.uCarSdfRange.value = sdfRange;
+    material.userData.carRoadSdfUniforms.uCarSidewalkW.value = sidewalkW;
+    return material;
+  }
+
+  const uniforms = {
+    uCarSdfMap: { value: sdfTexture },
+    uCarSdfRange: { value: sdfRange },
+    uCarSidewalkW: { value: sidewalkW }
+  };
+  material.userData.carRoadSdfUniforms = uniforms;
+
+  const prev = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    prev?.call(material, shader, renderer);
+    shader.uniforms.uCarSdfMap = uniforms.uCarSdfMap;
+    shader.uniforms.uCarSdfRange = uniforms.uCarSdfRange;
+    shader.uniforms.uCarSidewalkW = uniforms.uCarSidewalkW;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vCarSdfUv;\nvarying vec2 vCarWorldXZ;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvCarSdfUv = uv;\nvCarWorldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform sampler2D uCarSdfMap;
+uniform float uCarSdfRange;
+uniform float uCarSidewalkW;
+varying vec2 vCarSdfUv;
+varying vec2 vCarWorldXZ;
+float carHash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+float carNoise2(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(carHash21(i), carHash21(i + vec2(1.0, 0.0)), u.x),
+    mix(carHash21(i + vec2(0.0, 1.0)), carHash21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec4 sdfTex = texture2D(uCarSdfMap, vCarSdfUv);
+          float sdf = (sdfTex.r * 2.0 - 1.0) * uCarSdfRange;
+          if (sdf > 0.0) discard;
+
+          float distFromEdge = -sdf;
+          float swW = uCarSidewalkW;
+          float curbLipStart = swW - 0.22;
+          float aaDist = max(fwidth(distFromEdge), 0.012);
+
+          // World-XZ speckled asphalt & concrete grain
+          float fw = fwidth(vCarWorldXZ.x) + fwidth(vCarWorldXZ.y);
+          float detailFade = clamp(1.0 - fw * 2.2, 0.25, 1.0);
+          float cloud = carNoise2(vCarWorldXZ * 0.55) * 0.6 + carNoise2(vCarWorldXZ * 1.8) * 0.4;
+          float medG = carNoise2(vCarWorldXZ * 9.0);
+          float fineG = carNoise2(vCarWorldXZ * 26.0);
+          float microG = carHash21(floor(vCarWorldXZ * 46.0));
+          float grain = 0.98
+            + 0.09 * (cloud - 0.5)
+            + 0.13 * (medG - 0.5) * clamp(0.45 + 0.55 * detailFade, 0.0, 1.0)
+            + 0.14 * (fineG - 0.5) * detailFade
+            + 0.10 * (microG - 0.5) * detailFade;
+
+          // Wrap-free sin/cos phase (2.6m lane dash period; 4x = 0.65m sidewalk slab joints)
+          float sAng = sdfTex.g * 2.0 - 1.0;
+          float cAng = sdfTex.b * 2.0 - 1.0;
+          float dashPhase = atan(sAng, cAng) / 6.2831853 + 0.5;
+          float slabPhase = fract(dashPhase * 4.0);
+          float deriv = clamp((fwidth(sAng) + fwidth(cAng)) * 0.35, 0.015, 0.20);
+          float slabDist = min(slabPhase, 1.0 - slabPhase);
+          float slabJoint = (1.0 - smoothstep(0.045 - deriv, 0.045 + deriv, slabDist)) * clamp(1.0 - deriv * 3.0, 0.0, 1.0);
+
+          // 1. Sidewalk & raised curb lip (0 .. swW)
+          float outerDrop = smoothstep(0.0, 0.14, distFromEdge);
+          float inCurbLip = smoothstep(curbLipStart - aaDist, curbLipStart + aaDist, distFromEdge);
+          vec3 swBase = mix(vec3(${sw[0]}, ${sw[1]}, ${sw[2]}), vec3(${cb[0]}, ${cb[1]}, ${cb[2]}), inCurbLip);
+          vec3 sidewalkCol = swBase * mix(1.0, grain, 0.72) * (1.0 - 0.22 * slabJoint) * mix(0.72, 1.0, outerDrop);
+
+          // 2. Asphalt roadway (> swW)
+          vec3 asphaltCol = diffuseColor.rgb * grain;
+          // White continuous edge line along roadway shoulder
+          float edgeLine = smoothstep(swW + 0.14 - aaDist, swW + 0.14 + aaDist, distFromEdge)
+            * (1.0 - smoothstep(swW + 0.24 - aaDist, swW + 0.24 + aaDist, distFromEdge));
+          // Dashed white center lane stripe (auto-hidden inside junctions via channel A!)
+          float laneMask = sdfTex.a;
+          float dashOn = smoothstep(0.06, 0.10, dashPhase) * (1.0 - smoothstep(0.52, 0.56, dashPhase));
+          float centerStripe = smoothstep(0.35, 0.65, laneMask) * dashOn;
+          vec3 markCol = vec3(${mk[0]}, ${mk[1]}, ${mk[2]});
+          asphaltCol = mix(asphaltCol, markCol, clamp(edgeLine * 0.82 + centerStripe * 0.92, 0.0, 1.0));
+
+          // 3. Blend sidewalk -> asphalt with curb drop shadow
+          float inAsphalt = smoothstep(swW - aaDist, swW + aaDist, distFromEdge);
+          float curbGroove = exp(-pow((distFromEdge - swW) / 0.035, 2.0)) * 0.34;
+          float curbCast = exp(-pow(max(0.0, distFromEdge - swW) / 0.11, 2.0)) * step(swW, distFromEdge) * 0.20;
+          diffuseColor.rgb = mix(sidewalkCol, asphaltCol, inAsphalt) * (1.0 - curbGroove - curbCast);
+        }`);
+  };
+  material.customProgramCacheKey = () => 'car-road-sdf-v1';
+  material.needsUpdate = true;
+  return material;
+}

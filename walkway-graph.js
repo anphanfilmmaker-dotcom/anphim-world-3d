@@ -335,3 +335,291 @@ export function buildWalkwaySDFNetwork(walkPaths, options = {}) {
 
   return { geometry, sdfTexture, sdfRange };
 }
+
+/**
+ * Unified 2D Smooth-Min SDF Car Road Engine (Asphalt + Sidewalks + Curbs + Auto-Dashed Lanes)
+ * - Merges all custom car roads (road_asphalt / road_car) with smooth-min (k = 1.55m) Fillet
+ *   junctions and automatically flares into existing boulevard reference curves (campus-ring).
+ * - Single terrain-draped 0.65m grid mesh => ZERO overlapping triangles, ZERO z-fighting.
+ * - Auto-hides dashed center stripes inside T-junctions & 4-way intersections.
+ */
+export function buildCarRoadSDFNetwork(carRoads, options = {}) {
+  const {
+    referenceCurves = [],
+    sampleY = (x, z) => 0.08,
+    sampleNormal = () => [0, 1, 0],
+    roadYOffset = 0.088,
+    sidewalkW = 0.95,
+    texSize = 512,
+    filletK = 1.55,
+    sdfRange = 3.5
+  } = options;
+
+  if (!carRoads || carRoads.length === 0) return null;
+
+  const polys = [];
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+
+  // 1. Sample custom car roads
+  for (const cr of carRoads) {
+    if (!cr.points || cr.points.length < 2) continue;
+    const clean = [cr.points[0]];
+    for (let i = 1; i < cr.points.length; i++) {
+      const prev = clean[clean.length - 1];
+      if (Math.hypot(cr.points[i][0] - prev[0], cr.points[i][1] - prev[1]) >= 0.25) {
+        clean.push(cr.points[i]);
+      }
+    }
+    if (clean.length < 2) continue;
+    const curve = new T.CatmullRomCurve3(clean.map(p => new T.Vector3(p[0], 0, p[1])), false, 'centripetal');
+    const len = curve.getLength();
+    if (len < 0.3) continue;
+    const steps = Math.max(8, Math.ceil(len / 0.75));
+    const pts = [];
+    for (let i = 0; i <= steps; i++) {
+      const v = curve.getPointAt(i / steps);
+      pts.push({ x: v.x, z: v.z });
+    }
+    const halfW = Math.max(2.0, (cr.width || 6.0) * 0.5) + sidewalkW;
+    polys.push({ isRef: false, halfW, totalLen: len, pts, segs: [] });
+  }
+  if (polys.length === 0) return null;
+
+  // Compute tight bounds around custom car roads first
+  for (const poly of polys) {
+    for (const p of poly.pts) {
+      minX = Math.min(minX, p.x - poly.halfW);
+      maxX = Math.max(maxX, p.x + poly.halfW);
+      minZ = Math.min(minZ, p.z - poly.halfW);
+      maxZ = Math.max(maxZ, p.z + poly.halfW);
+    }
+  }
+  const pad = 5.5;
+  minX -= pad; maxX += pad; minZ -= pad; maxZ += pad;
+  const spanX = maxX - minX;
+  const spanZ = maxZ - minZ;
+
+  // 2. Sample nearby reference boulevard curves (e.g. campus-ring) for smooth junction flares
+  for (const rc of referenceCurves) {
+    if (!rc || !rc.curve) continue;
+    const len = rc.curve.getLength();
+    if (len < 1) continue;
+    const steps = Math.max(24, Math.ceil(len / 1.0));
+    const pts = [];
+    for (let i = 0; i <= steps; i++) {
+      const v = rc.curve.getPointAt(i / steps);
+      pts.push({ x: v.x, z: v.z });
+    }
+    const halfW = Math.max(2.0, (rc.width || 8.0) * 0.5) + sidewalkW;
+    polys.push({ isRef: true, halfW, totalLen: len, pts, segs: [] });
+  }
+
+  // Build segment arrays
+  for (let pIdx = 0; pIdx < polys.length; pIdx++) {
+    const poly = polys[pIdx];
+    let acc = 0;
+    for (let i = 0; i < poly.pts.length - 1; i++) {
+      const a = poly.pts[i], b = poly.pts[i + 1];
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 1e-4) continue;
+      // Skip reference segments far outside custom bounding box
+      if (poly.isRef) {
+        if (Math.max(a.x, b.x) < minX - 6 || Math.min(a.x, b.x) > maxX + 6 ||
+            Math.max(a.z, b.z) < minZ - 6 || Math.min(a.z, b.z) > maxZ + 6) {
+          acc += len;
+          continue;
+        }
+      }
+      poly.segs.push({ pIdx, isRef: poly.isRef, ax: a.x, az: a.z, bx: b.x, bz: b.z, dx, dz, l2: len * len, len, halfW: poly.halfW, totalLen: poly.totalLen, arc0: acc });
+      acc += len;
+    }
+  }
+
+  // 3. Spatial acceleration grid (6m cells)
+  const cellSize = 6.0;
+  const gxCols = Math.max(1, Math.ceil(spanX / cellSize));
+  const gzRows = Math.max(1, Math.ceil(spanZ / cellSize));
+  const spatialGrid = new Array(gxCols * gzRows);
+  const margin = sdfRange + filletK + 1.5;
+
+  for (const poly of polys) {
+    for (const seg of poly.segs) {
+      const r = seg.halfW + margin;
+      const x0 = Math.max(0, Math.floor((Math.min(seg.ax, seg.bx) - r - minX) / cellSize));
+      const x1 = Math.min(gxCols - 1, Math.floor((Math.max(seg.ax, seg.bx) + r - minX) / cellSize));
+      const z0 = Math.max(0, Math.floor((Math.min(seg.az, seg.bz) - r - minZ) / cellSize));
+      const z1 = Math.min(gzRows - 1, Math.floor((Math.max(seg.az, seg.bz) + r - minZ) / cellSize));
+      for (let gz = z0; gz <= z1; gz++) {
+        for (let gx = x0; gx <= x1; gx++) {
+          const idx = gz * gxCols + gx;
+          if (!spatialGrid[idx]) spatialGrid[idx] = [];
+          spatialGrid[idx].push(seg);
+        }
+      }
+    }
+  }
+
+  const smin = (a, b, k) => {
+    const h = Math.max(k - Math.abs(a - b), 0.0) / k;
+    return Math.min(a, b) - h * h * k * 0.25;
+  };
+
+  // 4. Rasterize 512x512 RGBA8 SDF Texture
+  const texData = new Uint8Array(texSize * texSize * 4);
+  const customSdfField = new Float32Array(texSize * texSize);
+  const polyMinD = new Float32Array(polys.length).fill(1e9);
+  const polyCenterD = new Float32Array(polys.length).fill(1e9);
+  const polyMinArc = new Float32Array(polys.length);
+  const touchedPolys = [];
+  const twoPiOverDash = (Math.PI * 2) / 2.6; // 2.6m lane dash period (4x = 0.65m sidewalk slabs!)
+
+  for (let iz = 0; iz < texSize; iz++) {
+    const wz = minZ + ((iz + 0.5) / texSize) * spanZ;
+    const gz = Math.min(gzRows - 1, Math.max(0, Math.floor((wz - minZ) / cellSize)));
+    for (let ix = 0; ix < texSize; ix++) {
+      const wx = minX + ((ix + 0.5) / texSize) * spanX;
+      const gx = Math.min(gxCols - 1, Math.max(0, Math.floor((wx - minX) / cellSize)));
+
+      let dTotal = sdfRange + 1.0;
+      let dCustomOnly = sdfRange + 1.0;
+      let bestHardD = sdfRange + 1.0;
+      let secondHardD = sdfRange + 1.0;
+      let bestArc = 0.0;
+      let bestCenterD = 1e9;
+      let bestIsRef = false;
+      let bestTotalLen = 0.0;
+
+      const cellSegs = spatialGrid[gz * gxCols + gx];
+      if (cellSegs) {
+        touchedPolys.length = 0;
+        for (let s = 0; s < cellSegs.length; s++) {
+          const seg = cellSegs[s];
+          const px = wx - seg.ax, pz = wz - seg.az;
+          const t = Math.max(0, Math.min(1, (px * seg.dx + pz * seg.dz) / seg.l2));
+          const cDist = Math.hypot(px - t * seg.dx, pz - t * seg.dz);
+          const dist = cDist - seg.halfW;
+          const pIdx = seg.pIdx;
+          if (polyMinD[pIdx] > 1e8) {
+            touchedPolys.push(pIdx);
+            polyMinD[pIdx] = dist;
+            polyCenterD[pIdx] = cDist;
+            polyMinArc[pIdx] = seg.arc0 + t * seg.len;
+          } else if (dist < polyMinD[pIdx]) {
+            polyMinD[pIdx] = dist;
+            polyCenterD[pIdx] = cDist;
+            polyMinArc[pIdx] = seg.arc0 + t * seg.len;
+          }
+        }
+        for (let k = 0; k < touchedPolys.length; k++) {
+          const pIdx = touchedPolys[k];
+          const dp = polyMinD[pIdx];
+          const isRef = polys[pIdx].isRef;
+          if (!isRef) dCustomOnly = smin(dCustomOnly, dp, filletK);
+          if (dp < bestHardD) {
+            secondHardD = bestHardD;
+            bestHardD = dp;
+            bestArc = polyMinArc[pIdx];
+            bestCenterD = polyCenterD[pIdx];
+            bestIsRef = isRef;
+            bestTotalLen = polys[pIdx].totalLen;
+          } else if (dp < secondHardD) {
+            secondHardD = dp;
+          }
+          dTotal = smin(dTotal, dp, filletK);
+          polyMinD[pIdx] = 1e9;
+        }
+      }
+
+      // Dashed center stripe mask (1.0 along centerline, 0.0 inside junctions & near road ends)
+      let laneMask = 0.0;
+      if (!bestIsRef && dTotal < -sidewalkW - 0.5 && secondHardD > 1.2) {
+        const nearEnd = bestArc < 1.1 || (bestTotalLen - bestArc) < 1.1;
+        if (!nearEnd && bestCenterD < 0.24) {
+          laneMask = Math.max(0, Math.min(1, 1.0 - (bestCenterD - 0.07) / 0.14));
+        }
+      }
+
+      const pOffset = iz * texSize + ix;
+      customSdfField[pOffset] = dCustomOnly;
+
+      const normSdf = Math.max(0, Math.min(1, (dTotal / sdfRange) * 0.5 + 0.5));
+      const ang = bestArc * twoPiOverDash;
+      const o4 = pOffset * 4;
+      texData[o4] = Math.round(normSdf * 255);
+      texData[o4 + 1] = Math.round((Math.sin(ang) * 0.5 + 0.5) * 255);
+      texData[o4 + 2] = Math.round((Math.cos(ang) * 0.5 + 0.5) * 255);
+      texData[o4 + 3] = Math.round(laneMask * 255);
+    }
+  }
+
+  const sdfTexture = new T.DataTexture(texData, texSize, texSize, T.RGBAFormat, T.UnsignedByteType);
+  sdfTexture.minFilter = T.LinearFilter;
+  sdfTexture.magFilter = T.LinearFilter;
+  sdfTexture.wrapS = T.ClampToEdgeWrapping;
+  sdfTexture.wrapT = T.ClampToEdgeWrapping;
+  sdfTexture.generateMipmaps = false;
+  sdfTexture.needsUpdate = true;
+
+  // 5. Build Single Terrain-Draped Grid Mesh (0.65m cells only around custom car roads & their flares)
+  const step = 0.65;
+  const nx = Math.ceil(spanX / step);
+  const nz = Math.ceil(spanZ / step);
+
+  const sampleCustomField = (wx, wz) => {
+    const u = Math.max(0, Math.min(1, (wx - minX) / spanX));
+    const v = Math.max(0, Math.min(1, (wz - minZ) / spanZ));
+    const ix = Math.min(texSize - 1, Math.floor(u * texSize));
+    const iz = Math.min(texSize - 1, Math.floor(v * texSize));
+    return customSdfField[iz * texSize + ix];
+  };
+
+  const vertMap = new Int32Array((nx + 1) * (nz + 1)).fill(-1);
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+  const indices = [];
+
+  const getVert = (ix, iz) => {
+    const key = iz * (nx + 1) + ix;
+    if (vertMap[key] !== -1) return vertMap[key];
+    const wx = minX + ix * step;
+    const wz = minZ + iz * step;
+    const wy = sampleY(wx, wz) + roadYOffset;
+    const [nmx, nmy, nmz] = sampleNormal(wx, wz);
+    const idx = positions.length / 3;
+    positions.push(wx, wy, wz);
+    normals.push(nmx, nmy, nmz);
+    uvs.push((wx - minX) / spanX, (wz - minZ) / spanZ);
+    vertMap[key] = idx;
+    return idx;
+  };
+
+  for (let iz = 0; iz < nz; iz++) {
+    const cz = minZ + (iz + 0.5) * step;
+    for (let ix = 0; ix < nx; ix++) {
+      const cx = minX + (ix + 0.5) * step;
+      if (sampleCustomField(cx, cz) > 1.8) continue;
+
+      const a = getVert(ix, iz);
+      const b = getVert(ix + 1, iz);
+      const c = getVert(ix, iz + 1);
+      const d = getVert(ix + 1, iz + 1);
+      indices.push(a, c, b);
+      indices.push(b, c, d);
+    }
+  }
+
+  if (indices.length === 0) {
+    sdfTexture.dispose();
+    return null;
+  }
+
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new T.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+
+  return { geometry, sdfTexture, sdfRange, sidewalkW };
+}

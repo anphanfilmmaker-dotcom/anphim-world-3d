@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { TransformControls } from './vendor/TransformControls.js';
-import { applyCampusPaving, applyWalkwayRibbonPaving, applyWalkwaySDFMaterial } from './paving-pattern.js?rev=9';
-import { buildWalkwaySDFNetwork } from './walkway-graph.js?rev=6';
+import { applyCampusPaving, applyWalkwayRibbonPaving, applyWalkwaySDFMaterial, applyCarRoadSDFMaterial } from './paving-pattern.js?rev=10';
+import { buildWalkwaySDFNetwork, buildCarRoadSDFNetwork } from './walkway-graph.js?rev=7';
 import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-3';
 import { migrateHQForecourt } from './hq-forecourt-state.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
@@ -1350,6 +1350,7 @@ export function createCampusEditor({
     campusYellowBorder: makeRoadMaterial(P?.colors?.walkBorder || 0xf2d99b, 0.86, -2),
     campusWalkRibbon:   makeRoadMaterial(P?.colors?.walk || 0xdca658, 0.90, -3),
     campusWalkSDF:      makeRoadMaterial(P?.colors?.walk || 0xdca658, 0.90, -3),
+    carRoadSDF:         makeRoadMaterial(P?.colors?.asphalt || 0x59646a, 0.88, -2),
     invisibleWalkHit:   new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, opacity: 0 }),
     campusOrange:       makeRoadMaterial(0xe09468, 0.90, -4)
   };
@@ -1736,6 +1737,10 @@ export function createCampusEditor({
   nativeWalkwaysGroup.name = 'native_campus_walkways_smooth';
   scene.add(nativeWalkwaysGroup);
 
+  const customCarRoadsSDFGroup = new T.Group();
+  customCarRoadsSDFGroup.name = 'custom_car_roads_sdf';
+  scene.add(customCarRoadsSDFGroup);
+
   const nativeCourtsSmoothGroup = new T.Group();
   nativeCourtsSmoothGroup.name = 'native_campus_courts_smooth';
   scene.add(nativeCourtsSmoothGroup);
@@ -1885,6 +1890,58 @@ export function createCampusEditor({
             r.mesh.material = roadMaterials.invisibleWalkHit;
           }
         }
+      }
+    }
+    rebuildCustomCarRoadsSDF();
+  }
+
+  function rebuildCustomCarRoadsSDF() {
+    while (customCarRoadsSDFGroup.children.length > 0) {
+      const ch = customCarRoadsSDFGroup.children.pop();
+      ch.traverse(o => {
+        if (o.isMesh) o.geometry?.dispose();
+        if (o.userData?.sdfTexture) o.userData.sdfTexture.dispose();
+      });
+    }
+    const carRoads = customRoadsList.filter(
+      r => (r.type === 'road_asphalt' || r.type === 'road_car') && r.points && r.points.length >= 2
+    );
+    if (carRoads.length === 0) return;
+
+    const referenceCurves = (roads?.paths || []).filter(
+      p => !p.hidden && !p.isCustomRoad && p.class >= 2 && p.curve
+    );
+    const sdfNet = buildCarRoadSDFNetwork(carRoads, {
+      referenceCurves,
+      sampleY: sampleGroundSurfaceY,
+      sampleNormal: computeTerrainUpwardNormal,
+      roadYOffset: 0.088,
+      sidewalkW: 0.95,
+      texSize: 512,
+      filletK: 1.55,
+      sdfRange: 3.5
+    });
+    if (!sdfNet) return;
+
+    applyCarRoadSDFMaterial(roadMaterials.carRoadSDF, sdfNet.sdfTexture, sdfNet.sdfRange, sdfNet.sidewalkW, {
+      sidewalkColor: P?.colors?.walk || '#d8d3c5',
+      curbColor: '#b3ac9a',
+      markingColor: P?.colors?.roadMarking || '#efe7d1'
+    });
+    const cm = new T.Mesh(sdfNet.geometry, roadMaterials.carRoadSDF);
+    cm.receiveShadow = true;
+    cm.renderOrder = 3;
+    cm.name = 'custom_car_roads_sdf_mesh';
+    cm.userData.sdfTexture = sdfNet.sdfTexture;
+    customCarRoadsSDFGroup.add(cm);
+
+    // Keep individual custom car road meshes as invisible hit-targets so Editor selection/deletion/undo work
+    for (const r of carRoads) {
+      if (r.mesh) {
+        r.mesh.material = roadMaterials.invisibleWalkHit;
+        r.mesh.children.forEach(ch => {
+          if (ch.name === 'road_lane_stripes') ch.visible = false;
+        });
       }
     }
   }
@@ -2617,6 +2674,7 @@ export function createCampusEditor({
       });
       terrain.rebuild(roads.paths);
       if (matKind === 2) rebuildNativeWalkwaysAndCourtsMeshes();
+      else if (matKind === 1) rebuildCustomCarRoadsSDF();
     }
 
     for (const h of currentControlHandles) {
@@ -2638,6 +2696,7 @@ export function createCampusEditor({
       else return;
       terrain.rebuild(roads.paths);
       if (createdPath.class === 1) rebuildNativeWalkwaysAndCourtsMeshes();
+      else rebuildCustomCarRoadsSDF();
     };
     pushUndo({
       type: 'road_create',
@@ -2758,6 +2817,7 @@ export function createCampusEditor({
     mesh.userData.roadId = roadRecord.id;
     roadsGroup.add(mesh);
     customRoadsList.push(roadRecord);
+    if (roadRecord.type === 'road_asphalt' || roadRecord.type === 'road_car') rebuildCustomCarRoadsSDF();
     if (routeLike && roads?.paths) {
       roadRecord.path = {
         ...routeLike,
@@ -2780,13 +2840,17 @@ export function createCampusEditor({
     // Tuyến có đăng ký trong roads.paths (vẽ bằng chuột) thì đi cùng: xóa, undo, redo đều giữ đồng bộ
     const path = roads?.paths?.find(p => p.id === roadId) || null;
     const setPath = attached => {
-      if (!path) return;
+      if (!path) {
+        rebuildCustomCarRoadsSDF();
+        return;
+      }
       const pIdx = roads.paths.indexOf(path);
       if (attached && pIdx === -1) roads.paths.push(path);
       else if (!attached && pIdx > -1) roads.paths.splice(pIdx, 1);
       else return;
       terrain.rebuild(roads.paths);
-      if (createdPath.class === 1) rebuildNativeWalkwaysAndCourtsMeshes();
+      if (path.class === 1) rebuildNativeWalkwaysAndCourtsMeshes();
+      else rebuildCustomCarRoadsSDF();
     };
     setPath(false);
 
@@ -4301,6 +4365,8 @@ export function createCampusEditor({
       customRoadsList.push(roadRecord);
       roadMesh.userData.roadId = roadRecord.id;
       syncRoadMarkings();
+      if (type === 'road_asphalt' || type === 'road_car') rebuildCustomCarRoadsSDF();
+      else if (type === 'road_yellow' || type === 'road_walk') rebuildNativeWalkwaysAndCourtsMeshes();
 
       pushUndo({
         type: 'agent_road_create',
@@ -4310,11 +4376,15 @@ export function createCampusEditor({
             customRoadsList.splice(idx, 1);
             roadsGroup.remove(roadMesh);
           }
+          if (type === 'road_asphalt' || type === 'road_car') rebuildCustomCarRoadsSDF();
+          else if (type === 'road_yellow' || type === 'road_walk') rebuildNativeWalkwaysAndCourtsMeshes();
           updateHierarchyUI();
         },
         redo: () => {
           roadsGroup.add(roadMesh);
           customRoadsList.push(roadRecord);
+          if (type === 'road_asphalt' || type === 'road_car') rebuildCustomCarRoadsSDF();
+          else if (type === 'road_yellow' || type === 'road_walk') rebuildNativeWalkwaysAndCourtsMeshes();
           updateHierarchyUI();
         }
       });
