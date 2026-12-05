@@ -153,16 +153,16 @@ float sgNoise(vec2 p) {
         {
           vec2 wp = vStoneWorldPos.xz + vStoneWorldPos.y * 0.37;
           float fw = fwidth(wp.x) + fwidth(wp.y);
-          float fade = clamp(1.0 - fw * 4.5, 0.0, 1.0);
+          float fade = clamp(1.0 - fw * 2.2, 0.25, 1.0);
           float cloud = sgNoise(wp * 0.75) * 0.62 + sgNoise(wp * 2.1) * 0.38;
-          float med = sgNoise(wp * 11.5);
-          float fine = sgNoise(wp * 34.0);
-          float micro = sgHash(floor(wp * 48.0));
-          float grain = 0.955 + ${strength.toFixed(2)} * (
-            0.075 * (cloud - 0.5)
-            + 0.085 * (med - 0.5) * clamp(0.35 + 0.65 * fade, 0.0, 1.0)
-            + 0.095 * (fine - 0.5) * fade
-            + 0.070 * (micro - 0.5) * fade
+          float med = sgNoise(wp * 9.5);
+          float fine = sgNoise(wp * 24.0);
+          float micro = sgHash(floor(wp * 42.0));
+          float grain = 0.98 + ${strength.toFixed(2)} * (
+            0.11 * (cloud - 0.5)
+            + 0.15 * (med - 0.5) * clamp(0.45 + 0.55 * fade, 0.0, 1.0)
+            + 0.16 * (fine - 0.5) * fade
+            + 0.12 * (micro - 0.5) * fade
           );
           diffuseColor.rgb *= grain;
         }`);
@@ -238,18 +238,18 @@ float sdfNoise2(vec2 p) {
           float aaEdge = max(fwidth(distFromEdge), 0.008);
           float inInner = smoothstep(curbW - aaEdge, curbW + aaEdge, distFromEdge);
 
-          // Seamless World-XZ speckled stone/concrete grain
+          // Seamless World-XZ speckled stone/concrete grain (crisp at both close & medium zoom)
           float fw = fwidth(vSdfWorldXZ.x) + fwidth(vSdfWorldXZ.y);
-          float detailFade = clamp(1.0 - fw * 4.5, 0.0, 1.0);
+          float detailFade = clamp(1.0 - fw * 2.2, 0.25, 1.0);
           float cloud = sdfNoise2(vSdfWorldXZ * 0.75) * 0.62 + sdfNoise2(vSdfWorldXZ * 2.1) * 0.38;
-          float medGrain = sdfNoise2(vSdfWorldXZ * 11.5);
-          float fineSpeck = sdfNoise2(vSdfWorldXZ * 34.0);
-          float microDot = sdfHash21(floor(vSdfWorldXZ * 48.0));
-          float stoneTex = 0.955
-            + 0.075 * (cloud - 0.5)
-            + 0.085 * (medGrain - 0.5) * clamp(0.35 + 0.65 * detailFade, 0.0, 1.0)
-            + 0.095 * (fineSpeck - 0.5) * detailFade
-            + 0.070 * (microDot - 0.5) * detailFade;
+          float medGrain = sdfNoise2(vSdfWorldXZ * 9.5);
+          float fineSpeck = sdfNoise2(vSdfWorldXZ * 24.0);
+          float microDot = sdfHash21(floor(vSdfWorldXZ * 42.0));
+          float stoneTex = 0.98
+            + 0.11 * (cloud - 0.5)
+            + 0.15 * (medGrain - 0.5) * clamp(0.45 + 0.55 * detailFade, 0.0, 1.0)
+            + 0.16 * (fineSpeck - 0.5) * detailFade
+            + 0.12 * (microDot - 0.5) * detailFade;
 
           // Curb stones (0.42m) from wrap-free sin/cos phase
           float sAng = sdfTex.g * 2.0 - 1.0;

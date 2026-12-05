@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { applyStoneGrain } from './paving-pattern.js?rev=6';
+import { applyStoneGrain } from './paving-pattern.js?rev=9';
 export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,layers,report,A){
  // The former terracotta courts are lawn again. Keep the connected footpaths
  // and the small stone threshold at HQ, not a coloured rectangle per building.

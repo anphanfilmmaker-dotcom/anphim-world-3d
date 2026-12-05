@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { TransformControls } from './vendor/TransformControls.js';
-import { applyCampusPaving, applyWalkwayRibbonPaving, applyWalkwaySDFMaterial } from './paving-pattern.js?rev=8';
+import { applyCampusPaving, applyWalkwayRibbonPaving, applyWalkwaySDFMaterial } from './paving-pattern.js?rev=9';
 import { buildWalkwaySDFNetwork } from './walkway-graph.js?rev=6';
 import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-3';
 import { migrateHQForecourt } from './hq-forecourt-state.js';
@@ -1350,6 +1350,7 @@ export function createCampusEditor({
     campusYellowBorder: makeRoadMaterial(P?.colors?.walkBorder || 0xf2d99b, 0.86, -2),
     campusWalkRibbon:   makeRoadMaterial(P?.colors?.walk || 0xdca658, 0.90, -3),
     campusWalkSDF:      makeRoadMaterial(P?.colors?.walk || 0xdca658, 0.90, -3),
+    invisibleWalkHit:   new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, opacity: 0 }),
     campusOrange:       makeRoadMaterial(0xe09468, 0.90, -4)
   };
 
@@ -1847,16 +1848,16 @@ export function createCampusEditor({
       });
     }
     if (roads && roads.paths) {
-      const nativeWalks = roads.paths.filter(
-        p => !p.hidden && p.class === 1 && !p.isCustomRoad && p.points && p.points.length >= 2
+      const allWalks = roads.paths.filter(
+        p => !p.hidden && p.class === 1 && p.points && p.points.length >= 2
       );
-      if (nativeWalks.length > 0) {
+      if (allWalks.length > 0) {
         const hqStair = terrain?.stairDefs?.find(s => s.id === 'HQ arrival stair');
         const hqLandingEdge = hqStair && (L.roadPlan.arrival.dropoffXZ[1] - L.roadPlan.arrival.width / 2);
         const hqStairClip = (hqStair && Number.isFinite(hqLandingEdge))
           ? { cross: hqStair.cross, start: hqStair.start, end: hqLandingEdge, width: hqStair.width }
           : null;
-        const sdfNet = buildWalkwaySDFNetwork(nativeWalks, {
+        const sdfNet = buildWalkwaySDFNetwork(allWalks, {
           sampleY: sampleGroundSurfaceY,
           sampleNormal: computeTerrainUpwardNormal,
           hqStairClip,
@@ -1876,6 +1877,13 @@ export function createCampusEditor({
           wm.userData.keepInArrivalZone = true;
           wm.userData.sdfTexture = sdfNet.sdfTexture;
           nativeWalkwaysGroup.add(wm);
+        }
+        // Custom walkways (road_yellow / road_walk) are visually merged into the SDF network;
+        // keep their meshes as invisible hit-targets so selection/deletion/undo still work seamlessly.
+        for (const r of customRoadsList) {
+          if ((r.type === 'road_yellow' || r.type === 'road_walk') && r.mesh) {
+            r.mesh.material = roadMaterials.invisibleWalkHit;
+          }
         }
       }
     }
@@ -2608,6 +2616,7 @@ export function createCampusEditor({
         curve
       });
       terrain.rebuild(roads.paths);
+      if (matKind === 2) rebuildNativeWalkwaysAndCourtsMeshes();
     }
 
     for (const h of currentControlHandles) {
@@ -2628,6 +2637,7 @@ export function createCampusEditor({
       else if (!attached && pIdx > -1) roads.paths.splice(pIdx, 1);
       else return;
       terrain.rebuild(roads.paths);
+      if (createdPath.class === 1) rebuildNativeWalkwaysAndCourtsMeshes();
     };
     pushUndo({
       type: 'road_create',
@@ -2776,6 +2786,7 @@ export function createCampusEditor({
       else if (!attached && pIdx > -1) roads.paths.splice(pIdx, 1);
       else return;
       terrain.rebuild(roads.paths);
+      if (createdPath.class === 1) rebuildNativeWalkwaysAndCourtsMeshes();
     };
     setPath(false);
 
@@ -2817,6 +2828,7 @@ export function createCampusEditor({
     customRoadsList.length = 0;
     if (roads && roads.paths && terrain && typeof terrain.rebuild === 'function') {
       terrain.rebuild(roads.paths);
+      rebuildNativeWalkwaysAndCourtsMeshes();
     }
     for (const [, tile] of gridRoadsMap) {
       if (tile.mesh) {
