@@ -8061,6 +8061,7 @@ agentAPI.placeGridRoadTile = (gx, gz, type, stepSize) => placeGridRoadTile(gx, g
   window.addEventListener('keydown', (e) => {
     if (e.key === 'e' || e.key === 'E') {
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+      if (window.__playerController?.isPlaying?.()) return;
       document.querySelector('#btn-toggle-editor-hud')?.click();
     }
   });

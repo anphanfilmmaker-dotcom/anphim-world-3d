@@ -36,6 +36,11 @@ export function createPlayerController({
   let activeAction = null;
   let yaw = 0;
   let nearestTarget = null;
+  let outdoorScale = 1;
+  let indoorScale = 1;
+  let activeRoomPose = null;
+  let outsideReturnPos = null;
+  let outsideReturnYaw = 0;
   const keys = new Set();
   const _fwd = new T.Vector3();
   const _right = new T.Vector3();
@@ -214,6 +219,19 @@ export function createPlayerController({
     return terrain.surfaceHeight ? terrain.surfaceHeight(x, z) : terrain.height(x, z);
   }
 
+  function setPlayerLayer(layer) {
+    if (!playerRoot) return;
+    playerRoot.traverse(o => o.layers.set(layer));
+  }
+
+  function applyPlayerScale(s) {
+    if (!playerModel) return;
+    const c = playerModel.userData.center;
+    const minY = playerModel.userData.minY ?? 0;
+    playerModel.scale.setScalar(s);
+    if (c) playerModel.position.set(-c.x * s, -minY * s, -c.z * s);
+  }
+
   function enterPlayMode(character) {
     hideLobby();
     playing = true;
@@ -250,9 +268,12 @@ export function createPlayerController({
       const box = new T.Box3().setFromObject(playerModel);
       const size = box.getSize(new T.Vector3());
       const center = box.getCenter(new T.Vector3());
-      const scale = 2.52 / (size.y || 1.75);
-      playerModel.scale.setScalar(scale);
-      playerModel.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+      outdoorScale = 2.52 / (size.y || 1.75);
+      indoorScale = 1.78 / (size.y || 1.75);
+      playerModel.userData.center = center.clone();
+      playerModel.userData.minY = box.min.y;
+      applyPlayerScale(activeRoomPose ? indoorScale : outdoorScale);
+      setPlayerLayer(activeRoomPose ? 1 : 0);
       playerRoot.add(playerModel);
 
       if (gltf.animations?.length) {
@@ -278,7 +299,10 @@ export function createPlayerController({
 
   function exitPlayMode() {
     if (!playing) return;
+    if (cutawayAnimator?.isInspecting) cutawayAnimator.exit({restoreCamera: false});
     playing = false;
+    activeRoomPose = null;
+    outsideReturnPos = null;
     keys.clear();
     nearestTarget = null;
     actionPill.classList.remove('show');
@@ -305,7 +329,7 @@ export function createPlayerController({
   }
 
   function findNearestInteractable(px, pz) {
-    let best = null, bestD = 14.5;
+    let best = null, bestD = 18;
     if (buildingObjects) {
       for (const obj of buildingObjects.values()) {
         const b = obj?.userData?.binding;
@@ -348,6 +372,83 @@ export function createPlayerController({
   function tick(dt) {
     if (!playing || !playerRoot) return false;
     if (mixer) mixer.update(dt);
+
+    const inBuilding = !!(cutawayAnimator?.isInspecting && cutawayAnimator?.staged);
+    if (inBuilding) {
+      const pose = cutawayAnimator.getPlayerRoomPose?.();
+      if (pose && (!activeRoomPose || activeRoomPose.key !== pose.key)) {
+        if (!activeRoomPose) {
+          outsideReturnPos = playerRoot.position.clone();
+          outsideReturnYaw = yaw;
+          setPlayerLayer(1);
+          applyPlayerScale(indoorScale);
+        }
+        activeRoomPose = pose;
+        playerRoot.position.copy(pose.pos);
+        yaw = pose.yaw;
+        playerRoot.rotation.y = yaw;
+      }
+      if (activeRoomPose) {
+        let f = 0, s = 0;
+        if (keys.has('KeyW')) f += 1;
+        if (keys.has('KeyS')) f -= 1;
+        if (keys.has('KeyD')) s += 1;
+        if (keys.has('KeyA')) s -= 1;
+
+        if (f !== 0 || s !== 0) {
+          camera.getWorldDirection(_fwd);
+          _fwd.y = 0;
+          if (_fwd.lengthSq() < 1e-4) _fwd.set(0, 0, -1); else _fwd.normalize();
+          _right.crossVectors(_fwd, camera.up).normalize();
+          _move.set(0, 0, 0).addScaledVector(_fwd, f).addScaledVector(_right, s).normalize();
+
+          const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? 6.8 : 4.2;
+          const nx = playerRoot.position.x + _move.x * speed * dt;
+          const nz = playerRoot.position.z + _move.z * speed * dt;
+          const {pos: rPos, rot: rRot} = activeRoomPose.section;
+          const dx = nx - rPos.x, dz = nz - rPos.z;
+          const cos = Math.cos(rRot), sin = Math.sin(rRot);
+          let lx = T.MathUtils.clamp(dx * cos - dz * sin, activeRoomPose.bounds.x0, activeRoomPose.bounds.x1);
+          let lz = T.MathUtils.clamp(dx * sin + dz * cos, activeRoomPose.bounds.z0, activeRoomPose.bounds.z1);
+          playerRoot.position.set(rPos.x + lx * cos + lz * sin, activeRoomPose.floorY, rPos.z - lx * sin + lz * cos);
+
+          const targetYaw = Math.atan2(_move.x, _move.z);
+          let diff = ((targetYaw - yaw + Math.PI) % (Math.PI * 2)) - Math.PI;
+          if (diff < -Math.PI) diff += Math.PI * 2;
+          yaw += diff * Math.min(1, dt * 12);
+          playerRoot.rotation.y = yaw;
+          switchAnim(walkAction);
+        } else {
+          switchAnim(idleAction);
+        }
+        actionPill.innerHTML = `<kbd>ESC</kbd> Ra khỏi tòa nhà`;
+        actionPill.classList.add('show');
+      }
+      window.requestRender?.();
+      return true;
+    }
+
+    if (activeRoomPose && !cutawayAnimator?.isInspecting) {
+      setPlayerLayer(0);
+      applyPlayerScale(outdoorScale);
+      const secPos = activeRoomPose.section?.pos;
+      if (outsideReturnPos && (!secPos || Math.hypot(outsideReturnPos.x - secPos.x, outsideReturnPos.z - secPos.z) < 22)) {
+        playerRoot.position.copy(outsideReturnPos);
+        yaw = outsideReturnYaw;
+        playerRoot.rotation.y = yaw;
+      } else if (secPos) {
+        const [gx = 0, gz = 1] = activeRoomPose.section.gate || [0, 1];
+        const rot = activeRoomPose.section.rot || 0;
+        const gLen = Math.hypot(gx, gz) || 1;
+        const lx = (gx / gLen) * 11, lz = (gz / gLen) * 11;
+        const ox = secPos.x + lx * Math.cos(rot) + lz * Math.sin(rot);
+        const oz = secPos.z - lx * Math.sin(rot) + lz * Math.cos(rot);
+        const oy = groundY(ox, oz) ?? secPos.y;
+        playerRoot.position.set(ox, oy, oz);
+      }
+      activeRoomPose = null;
+      outsideReturnPos = null;
+    }
     if (cutawayAnimator?.isInspecting) return true;
 
     let f = 0, s = 0;

@@ -136,6 +136,55 @@ export class CutawayAnimator {
     return out.set(pos.x + x * Math.cos(rot) + z * Math.sin(rot), y, pos.z - x * Math.sin(rot) + z * Math.cos(rot));
   }
 
+  /** World-space entrance pose, floor height, and walkable bounds for the player inside the open room. */
+  getPlayerRoomPose() {
+    const {room} = this;
+    if (!room) return null;
+    const {section, floor, floors} = room;
+    const [gx = 0, gz = 1] = section.gate || [0, 1];
+    if (!floors.length) {
+      const {box, pos} = section;
+      const floorY = pos.y + 0.05;
+      const cx = (box.x0 + box.x1) / 2;
+      const cz = (box.z0 + box.z1) / 2;
+      const ax = cx + Math.sign(gx) * Math.max(0.8, (box.x1 - box.x0) * 0.25);
+      const az = cz + Math.sign(gz) * Math.max(0.8, (box.z1 - box.z0) * 0.25);
+      const world = this.place(ax, floorY, az);
+      const centerWorld = this.place(cx, floorY, cz);
+      return {
+        key: `${this.currentInspectedId}:0`,
+        buildingId: this.currentInspectedId,
+        pos: world,
+        yaw: Math.atan2(centerWorld.x - world.x, centerWorld.z - world.z),
+        bounds: {x0: box.x0 + 0.6, x1: box.x1 - 0.6, z0: box.z0 + 0.6, z1: box.z1 - 0.6},
+        floorY,
+        section
+      };
+    }
+    const {inner} = planOf(section, floor);
+    const floorY = cutawayFloorY(section, floor) + 0.02;
+    const cx = (inner.x0 + inner.x1) / 2;
+    const cz = (inner.z0 + inner.z1) / 2;
+    const ax = cx + Math.sign(gx) * (inner.x1 - inner.x0) * 0.32;
+    const az = cz + Math.sign(gz) * (inner.z1 - inner.z0) * 0.32;
+    const world = this.place(ax, floorY, az);
+    const centerWorld = this.place(cx, floorY, cz);
+    return {
+      key: `${this.currentInspectedId}:${floor}`,
+      buildingId: this.currentInspectedId,
+      pos: world,
+      yaw: Math.atan2(centerWorld.x - world.x, centerWorld.z - world.z),
+      bounds: {
+        x0: inner.x0 + 0.65,
+        x1: inner.x1 - 0.65,
+        z0: inner.z0 + 0.65,
+        z1: inner.z1 - 0.65
+      },
+      floorY,
+      section
+    };
+  }
+
   entryOffset() {
     const {view, section, floors, floor} = this.room;
     const {x0,x1,z0,z1} = floors.length ? planOf(section, floor).inner : section.box;
