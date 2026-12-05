@@ -232,15 +232,24 @@ function createProjectRig(bounds, centerWorld) {
   return {rig, update, dispose};
 }
 
-/** Temporary 20s multi-stage construction FX: falling clearing trees, bulldozer & earth excavation mounds, paving dust, and completion ring. */
+/** Temporary 20s 5-stage construction FX: survey stakes, falling trees with leaf/dust puffs, excavator + bulldozer grading, gravel roadbed, paving dust, and launch celebration particles. */
 function createDistrictFx(slotFrameObj, roadEnd) {
   const fx = new T.Group();
   fx.name = 'temp-district-build-fx';
   const disposables = [];
   const track = o => { disposables.push(o); return o; };
 
-  // 1. Clearing trees that tilt and fall down during Stage 0 (p = 0.00 -> 0.24)
-  const treeCount = 14;
+  // 0. Survey stakes & orange caution tape posts along both sides (Stage 0: 0.00 -> 0.55)
+  const stakeCount = 12;
+  const stakeGeo = track(new T.CylinderGeometry(0.08, 0.08, 1.35, 6));
+  stakeGeo.translate(0, 0.675, 0);
+  const stakeMat = track(new T.MeshStandardMaterial({color: 0xf97316, roughness: 0.6, transparent: true, opacity: 1}));
+  const stakes = new T.InstancedMesh(stakeGeo, stakeMat, stakeCount);
+  stakes.frustumCulled = false;
+  fx.add(stakes);
+
+  // 1. Clearing trees that wobble, fall 88 deg, and puff leaves/dust on impact (Stage 0: 0.02 -> 0.24)
+  const treeCount = 16;
   const trunkMat = track(new T.MeshStandardMaterial({color: 0x6b4c35, roughness: 0.92}));
   const crownMat = track(new T.MeshStandardMaterial({color: 0x4b8f44, roughness: 0.88}));
   const trunkGeo = track(new T.CylinderGeometry(0.18, 0.28, 1.8, 7));
@@ -250,9 +259,9 @@ function createDistrictFx(slotFrameObj, roadEnd) {
 
   const clearingTrees = [];
   for (let i = 0; i < treeCount; i++) {
-    const s = ((i + 0.5) / treeCount) * Math.max(24, roadEnd * 0.95);
+    const s = ((i + 0.4) / treeCount) * Math.max(24, roadEnd * 0.96);
     const [u, v, tu, tv] = slotFrameObj.road.at(s);
-    const side = (i % 2 === 0 ? 1 : -1) * (3.2 + (i % 3) * 2.1);
+    const side = (i % 2 === 0 ? 1 : -1) * (3.0 + (i % 3) * 2.2);
     const lu = u + tu * 0.5;
     const lv = v + tv * 0.5 + side;
     const [wx, wz] = slotFrameObj.toWorld(lu, lv);
@@ -262,113 +271,215 @@ function createDistrictFx(slotFrameObj, roadEnd) {
     tg.position.set(wx, wy, wz);
     const tr = new T.Mesh(trunkGeo, trunkMat);
     const cr = new T.Mesh(crownGeo, crownMat);
-    const sc = 0.85 + (i % 4) * 0.16;
+    const sc = 0.82 + (i % 4) * 0.18;
     tg.scale.setScalar(sc);
     tg.add(tr, cr);
     fx.add(tg);
     clearingTrees.push({
       group: tg,
+      wx, wy, wz,
       origScale: sc,
-      start: (i / treeCount) * 0.13,
+      start: 0.01 + (i / treeCount) * 0.13,
       dir: (i % 2 === 0 ? 1 : -1),
-      yaw: (i * 1.1) % (Math.PI * 2)
+      yaw: (i * 1.15) % (Math.PI * 2)
     });
   }
 
-  // 2. Dirt excavation mounds & mini bulldozer for Stage 1 (p = 0.20 -> 0.50)
-  const moundCount = 16;
+  // Impact leaf/dust puffs at falling tree sites
+  const impactPuffs = new T.InstancedMesh(
+    track(new T.DodecahedronGeometry(0.65, 0)),
+    track(new T.MeshStandardMaterial({color: 0xb89f74, roughness: 0.95, transparent: true, opacity: 0.75, depthWrite: false})),
+    treeCount * 2
+  );
+  impactPuffs.frustumCulled = false;
+  fx.add(impactPuffs);
+
+  // 2. Dirt excavation mounds & gravel roadbed patches (Stage 1: 0.20 -> 0.54)
+  const moundCount = 18;
   const dirtMat = track(new T.MeshStandardMaterial({color: 0x8c6239, roughness: 0.96, transparent: true, opacity: 0.95}));
   const moundGeo = track(new T.DodecahedronGeometry(1.15, 0));
   const mounds = new T.InstancedMesh(moundGeo, dirtMat, moundCount);
   mounds.frustumCulled = false;
   fx.add(mounds);
 
-  const dozer = new T.Group();
-  const bodyMat = track(new T.MeshStandardMaterial({color: 0xf59e0b, roughness: 0.55}));
+  // 2a. Yellow Excavator (leads the grading crew, swinging boom & bucket)
+  const excavator = new T.Group();
+  const excBodyMat = track(new T.MeshStandardMaterial({color: 0xeab308, roughness: 0.5}));
   const darkMat = track(new T.MeshStandardMaterial({color: 0x1e293b, roughness: 0.75}));
-  const bladeMat = track(new T.MeshStandardMaterial({color: 0x94a3b8, roughness: 0.45, metalness: 0.35}));
-  const dozerBody = new T.Mesh(track(new T.BoxGeometry(2.6, 1.1, 1.8)), bodyMat);
+  const metalMat = track(new T.MeshStandardMaterial({color: 0x94a3b8, roughness: 0.45, metalness: 0.35}));
+  const excTracks = new T.Mesh(track(new T.BoxGeometry(2.6, 0.55, 2.0)), darkMat);
+  excTracks.position.y = 0.28;
+  const excTurret = new T.Group();
+  excTurret.position.y = 0.75;
+  const excCab = new T.Mesh(track(new T.BoxGeometry(1.7, 1.15, 1.55)), excBodyMat);
+  excCab.position.set(-0.2, 0.45, 0);
+  const excGlass = new T.Mesh(track(new T.BoxGeometry(0.75, 0.7, 1.25)), darkMat);
+  excGlass.position.set(0.32, 0.55, 0);
+  const boomPivot = new T.Group();
+  boomPivot.position.set(0.65, 0.4, 0);
+  const boomArm = new T.Mesh(track(new T.BoxGeometry(2.1, 0.32, 0.32)), excBodyMat);
+  boomArm.position.set(0.95, 0.65, 0);
+  boomArm.rotation.z = 0.45;
+  const bucket = new T.Mesh(track(new T.BoxGeometry(0.75, 0.55, 0.85)), metalMat);
+  bucket.position.set(2.05, 0.15, 0);
+  boomPivot.add(boomArm, bucket);
+  excTurret.add(excCab, excGlass, boomPivot);
+  excavator.add(excTracks, excTurret);
+  excavator.visible = false;
+  fx.add(excavator);
+
+  // 2b. Orange Bulldozer / Road Paver (trails excavator, levels mounds & leads asphalt paving)
+  const dozer = new T.Group();
+  const bodyMat = track(new T.MeshStandardMaterial({color: 0xf97316, roughness: 0.55}));
+  const dozerBody = new T.Mesh(track(new T.BoxGeometry(2.6, 1.05, 1.8)), bodyMat);
   dozerBody.position.y = 0.75;
   const dozerCab = new T.Mesh(track(new T.BoxGeometry(1.2, 0.95, 1.35)), darkMat);
-  dozerCab.position.set(-0.3, 1.65, 0);
-  const dozerBlade = new T.Mesh(track(new T.BoxGeometry(0.35, 1.0, 2.35)), bladeMat);
-  dozerBlade.position.set(1.65, 0.55, 0);
+  dozerCab.position.set(-0.3, 1.6, 0);
+  const dozerBlade = new T.Mesh(track(new T.BoxGeometry(0.35, 1.0, 2.45)), metalMat);
+  dozerBlade.position.set(1.65, 0.52, 0);
   dozer.add(dozerBody, dozerCab, dozerBlade);
   dozer.visible = false;
   fx.add(dozer);
 
   // 3. Travelling earth/paving dust cloud
-  const dustCount = 22;
+  const dustCount = 24;
   const dustMat = track(new T.MeshStandardMaterial({color: 0xe6d4b3, roughness: 0.95, transparent: true, opacity: 0.68, depthWrite: false}));
   const dustGeo = track(new T.DodecahedronGeometry(0.95, 0));
   const dust = new T.InstancedMesh(dustGeo, dustMat, dustCount);
   dust.frustumCulled = false;
   fx.add(dust);
 
-  // 4. Completion beacon ring (p = 0.93 -> 1.00)
+  // 4. Completion beacon rings & celebratory sparkles (Stage 4: 0.92 -> 1.00)
   const ringMat = track(new T.MeshBasicMaterial({color: 0x2dd4bf, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false}));
   const ringGeo = track(new T.RingGeometry(4.2, 5.6, 36).rotateX(-Math.PI / 2));
   const ring = new T.Mesh(ringGeo, ringMat);
   fx.add(ring);
 
+  const ring2Mat = track(new T.MeshBasicMaterial({color: 0xfbbf24, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false}));
+  const ring2 = new T.Mesh(ringGeo, ring2Mat);
+  fx.add(ring2);
+
+  const sparkCount = 24;
+  const sparkMat = track(new T.MeshBasicMaterial({color: 0xfcd34d, transparent: true, opacity: 0, depthWrite: false}));
+  const sparkGeo = track(new T.OctahedronGeometry(0.42, 0));
+  const sparks = new T.InstancedMesh(sparkGeo, sparkMat, sparkCount);
+  sparks.frustumCulled = false;
+  fx.add(sparks);
+
   const dummy = new T.Object3D();
+  function placeAlongRoad(obj, s, sideOffset = 0, bob = 0) {
+    const [u, v, tu, tv] = slotFrameObj.road.at(Math.max(0, Math.min(roadEnd, s)));
+    const [wx, wz] = slotFrameObj.toWorld(u, v + sideOffset);
+    const wy = slotFrameObj.y + slotFrameObj.localHeight(u, v + sideOffset);
+    const [wx2, wz2] = slotFrameObj.toWorld(u + tu, v + tv + sideOffset);
+    obj.position.set(wx, wy + bob, wz);
+    obj.rotation.y = Math.atan2(-(wz2 - wz), wx2 - wx);
+  }
+
   function update(p) {
-    // Stage 0: Clearing trees tilt & fall (p = 0.00 -> 0.24)
-    for (const ct of clearingTrees) {
-      const fk = span(p, ct.start, ct.start + 0.09);
-      if (p > ct.start + 0.14) {
-        ct.group.visible = false;
-        continue;
+    // 0. Survey stakes pop up early (0.00 -> 0.08) and fade out during Stage 3 (0.64 -> 0.74)
+    const stakeFade = 1 - span(p, 0.64, 0.74);
+    stakes.visible = stakeFade > 0.01;
+    if (stakes.visible) {
+      stakeMat.opacity = stakeFade;
+      for (let i = 0; i < stakeCount; i++) {
+        const s = ((i + 0.5) / stakeCount) * roadEnd;
+        const [u, v] = slotFrameObj.road.at(s);
+        const side = (i % 2 === 0 ? 1 : -1) * 5.6;
+        const [wx, wz] = slotFrameObj.toWorld(u, v + side);
+        const wy = slotFrameObj.y + slotFrameObj.localHeight(u, v + side);
+        const pop = easeOutBack(span(p, (i / stakeCount) * 0.06, (i / stakeCount) * 0.06 + 0.05));
+        dummy.position.set(wx, wy, wz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, Math.max(0.001, pop * stakeFade), 1);
+        dummy.updateMatrix();
+        stakes.setMatrixAt(i, dummy.matrix);
       }
-      ct.group.visible = true;
-      ct.group.rotation.y = ct.yaw;
-      if (fk <= 0) {
-        ct.group.rotation.z = 0;
-        ct.group.scale.setScalar(ct.origScale);
-      } else {
-        // Quick wobble then accelerate into a timber fall (88 deg)
-        const wobble = fk < 0.22 ? Math.sin(fk * 45) * 0.08 : 0;
-        const fall = fk < 0.2 ? 0 : Math.pow((fk - 0.2) / 0.8, 1.8);
-        ct.group.rotation.z = ct.dir * (wobble + fall * (Math.PI * 0.48));
-        const shrink = span(p, ct.start + 0.09, ct.start + 0.14);
-        ct.group.scale.setScalar(ct.origScale * Math.max(0.001, 1 - shrink));
-      }
+      stakes.instanceMatrix.needsUpdate = true;
     }
 
-    // Stage 1: Bulldozer grading & excavation dirt mounds (p = 0.20 -> 0.50)
-    const gk = span(p, 0.20, 0.50);
-    dozer.visible = gk > 0.01 && gk < 0.99;
-    mounds.visible = p >= 0.18 && p <= 0.54;
-    if (dozer.visible) {
-      const s = easeOutCubic(gk) * roadEnd;
-      const [u, v, tu, tv] = slotFrameObj.road.at(s);
-      const [wx, wz] = slotFrameObj.toWorld(u, v);
-      const wy = slotFrameObj.y + slotFrameObj.localHeight(u, v);
-      const [wx2, wz2] = slotFrameObj.toWorld(u + tu, v + tv);
-      dozer.position.set(wx, wy + Math.abs(Math.sin(p * 65)) * 0.06, wz);
-      dozer.rotation.y = Math.atan2(-(wz2 - wz), wx2 - wx);
+    // 1. Clearing trees wobble, fall, and trigger impact puffs (p = 0.00 -> 0.25)
+    let anyPuff = false;
+    for (let i = 0; i < treeCount; i++) {
+      const ct = clearingTrees[i];
+      const fk = span(p, ct.start, ct.start + 0.085);
+      if (p > ct.start + 0.135) {
+        ct.group.visible = false;
+      } else {
+        ct.group.visible = true;
+        ct.group.rotation.y = ct.yaw;
+        if (fk <= 0) {
+          ct.group.rotation.z = 0;
+          ct.group.scale.setScalar(ct.origScale);
+        } else {
+          const wobble = fk < 0.24 ? Math.sin(fk * 48) * 0.09 : 0;
+          const fall = fk < 0.22 ? 0 : Math.pow((fk - 0.22) / 0.78, 1.85);
+          ct.group.rotation.z = ct.dir * (wobble + fall * (Math.PI * 0.48));
+          const shrink = span(p, ct.start + 0.085, ct.start + 0.135);
+          ct.group.scale.setScalar(ct.origScale * Math.max(0.001, 1 - shrink));
+        }
+      }
+      // Impact puff right as tree hits ground
+      const pk = span(p, ct.start + 0.065, ct.start + 0.13);
+      for (let j = 0; j < 2; j++) {
+        const idx = i * 2 + j;
+        if (pk > 0.01 && pk < 0.99) {
+          anyPuff = true;
+          const sc = Math.sin(pk * Math.PI) * (0.7 + j * 0.4);
+          dummy.position.set(ct.wx + ct.dir * (1.2 + j * 0.9), ct.wy + 0.35 + pk * 1.1, ct.wz + (j - 0.5) * 0.8);
+          dummy.rotation.set(pk * 3, i, j);
+          dummy.scale.setScalar(Math.max(0.001, sc));
+        } else {
+          dummy.position.set(0, -100, 0);
+          dummy.scale.setScalar(0.001);
+        }
+        dummy.updateMatrix();
+        impactPuffs.setMatrixAt(idx, dummy.matrix);
+      }
     }
+    impactPuffs.visible = anyPuff;
+    if (anyPuff) impactPuffs.instanceMatrix.needsUpdate = true;
+
+    // 2. Excavator (0.19 -> 0.50) & Bulldozer/Paver (0.24 -> 0.78)
+    const ek = span(p, 0.19, 0.50);
+    excavator.visible = ek > 0.01 && ek < 0.99;
+    if (excavator.visible) {
+      placeAlongRoad(excavator, easeOutCubic(ek) * roadEnd, 1.5, Math.abs(Math.sin(p * 60)) * 0.04);
+      excTurret.rotation.y = Math.sin(p * 26) * 0.48;
+      boomPivot.rotation.z = -0.18 + Math.sin(p * 34) * 0.24;
+    }
+
+    const dkVehicle = p < 0.50 ? span(p, 0.24, 0.50) : span(p, 0.48, 0.78);
+    dozer.visible = (p >= 0.24 && p <= 0.78) && dkVehicle > 0.01 && dkVehicle < 0.99;
+    if (dozer.visible) {
+      const sPos = p < 0.50 ? easeOutCubic(span(p, 0.24, 0.50)) * roadEnd : easeOutCubic(span(p, 0.48, 0.78)) * roadEnd;
+      placeAlongRoad(dozer, sPos, p < 0.50 ? -1.4 : 0, Math.abs(Math.sin(p * 70)) * 0.05);
+      dozerBlade.position.y = 0.52 + Math.sin(p * 30) * 0.12;
+    }
+
+    // Excavation dirt mounds appear under excavator & flatten under bulldozer
+    mounds.visible = p >= 0.18 && p <= 0.54;
     if (mounds.visible) {
       const fadeOut = 1 - span(p, 0.44, 0.54);
       dirtMat.opacity = 0.92 * fadeOut;
       for (let i = 0; i < moundCount; i++) {
         const s = ((i + 0.4) / moundCount) * roadEnd;
         const [u, v] = slotFrameObj.road.at(s);
-        const side = (i % 2 === 0 ? 1 : -1) * (2.6 + (i % 3) * 1.6);
+        const side = (i % 2 === 0 ? 1 : -1) * (2.4 + (i % 3) * 1.5);
         const [wx, wz] = slotFrameObj.toWorld(u, v + side);
         const wy = slotFrameObj.y + slotFrameObj.localHeight(u, v + side);
-        const appear = easeOutBack(span(p, 0.18 + (i / moundCount) * 0.14, 0.24 + (i / moundCount) * 0.14));
+        const appear = easeOutBack(span(p, 0.18 + (i / moundCount) * 0.15, 0.24 + (i / moundCount) * 0.15));
         const sc = Math.max(0.001, (0.75 + (i % 3) * 0.25) * appear * fadeOut);
         dummy.position.set(wx, wy + 0.18 * sc, wz);
         dummy.rotation.set(0, i * 0.9, 0);
-        dummy.scale.set(sc * 1.4, sc * 0.55, sc * 1.2);
+        dummy.scale.set(sc * 1.45, sc * 0.55, sc * 1.25);
         dummy.updateMatrix();
         mounds.setMatrixAt(i, dummy.matrix);
       }
       mounds.instanceMatrix.needsUpdate = true;
     }
 
-    // Travelling earth/paving dust follows clearing (0.04->0.22), grading (0.22->0.50), and paving (0.48->0.78)
+    // 3. Travelling earth/paving dust follows active work front
     const dk = p < 0.22 ? span(p, 0.04, 0.22) : p < 0.50 ? span(p, 0.22, 0.50) : span(p, 0.48, 0.78);
     dust.visible = dk > 0.01 && dk < 0.99 && p < 0.80;
     if (dust.visible) {
@@ -395,14 +506,36 @@ function createDistrictFx(slotFrameObj, roadEnd) {
       dust.instanceMatrix.needsUpdate = true;
     }
 
-    // Completion wave ring at district center from p = 0.93 -> 1.00
-    const rk = span(p, 0.93, 1.0);
+    // 4. Completion waves + celebratory golden sparkles (0.92 -> 1.00)
+    const rk = span(p, 0.92, 1.0);
     ring.visible = rk > 0.005 && rk < 0.995;
+    ring2.visible = rk > 0.15 && rk < 0.995;
+    sparks.visible = rk > 0.02 && rk < 0.99;
+    const [cx, cz] = slotFrameObj.center;
     if (ring.visible) {
-      const [cx, cz] = slotFrameObj.center;
       ring.position.set(cx, slotFrameObj.y + 0.35, cz);
-      ring.scale.setScalar(1.2 + easeOutCubic(rk) * 6.5);
+      ring.scale.setScalar(1.2 + easeOutCubic(rk) * 6.8);
       ringMat.opacity = (1 - rk) * 0.72;
+    }
+    if (ring2.visible) {
+      const rk2 = span(p, 0.935, 1.0);
+      ring2.position.set(cx, slotFrameObj.y + 0.42, cz);
+      ring2.scale.setScalar(0.8 + easeOutCubic(rk2) * 5.2);
+      ring2Mat.opacity = (1 - rk2) * 0.65;
+    }
+    if (sparks.visible) {
+      sparkMat.opacity = Math.sin(rk * Math.PI);
+      for (let i = 0; i < sparkCount; i++) {
+        const ang = (i / sparkCount) * Math.PI * 2 + rk * 1.4;
+        const rad = 3.5 + rk * (8 + (i % 4) * 3.5);
+        const height = rk * (12 + (i % 5) * 2.5) - rk * rk * 6.5;
+        dummy.position.set(cx + Math.cos(ang) * rad, slotFrameObj.y + 1.2 + Math.max(0, height), cz + Math.sin(ang) * rad);
+        dummy.rotation.set(rk * 8 + i, ang, rk * 5);
+        dummy.scale.setScalar(Math.max(0.001, (1 - rk * 0.5) * (0.7 + (i % 3) * 0.25)));
+        dummy.updateMatrix();
+        sparks.setMatrixAt(i, dummy.matrix);
+      }
+      sparks.instanceMatrix.needsUpdate = true;
     }
   }
 

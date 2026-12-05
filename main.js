@@ -33,7 +33,7 @@ import {createDayNight} from './day-night.js';
 import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js?rev=12';
-import {createBuildAnimator} from './build-animator.js?rev=4';
+import {createBuildAnimator} from './build-animator.js?rev=5';
 import {createOverlookExplorer} from './overlook-explorer.js?rev=29';
 import {createPlayerController} from './player-controller.js?rev=7';
 import {createClientMapLabels} from './client-map-labels.js?rev=2';
@@ -123,7 +123,7 @@ async function main() {
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const pixelRatioCap = isMobileOrTablet ? 1.25 : 1.5;
 
-  const renderer = new T.WebGLRenderer({antialias: !isMobileOrTablet, preserveDrawingBuffer: true, powerPreference: 'high-performance'});
+  const renderer = new T.WebGLRenderer({antialias: !isMobileOrTablet, powerPreference: 'high-performance'});
   renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap));
   renderer.shadowMap.enabled = true;
   // Smart Shadow Caching: mặt trời tĩnh nên không cần render lại shadow map mỗi khung hình (giảm ~50-70% tải GPU).
@@ -469,40 +469,45 @@ async function main() {
   function mergeBuilding(group) {
     group.updateMatrixWorld(true);
     const bounds = new T.Box3().setFromObject(group), boundsH = Math.max(0.01, bounds.max.y - bounds.min.y);
-    const buckets = new Map();
-    for (const o of [...group.children]) {
-      if (!o.isMesh || Array.isArray(o.material)) continue;
-      const geo = o.geometry.clone().applyMatrix4(o.matrix);
-      const n = geo.index ? geo.toNonIndexed() : geo;
-      if (n !== geo) geo.dispose();
-      if (!buckets.has(o.material)) buckets.set(o.material, {geos:[], panes:[], rims:[], count:0});
-      const bucket = buckets.get(o.material), count = n.attributes.position.count;
-      if (o.userData.windowPane) {
-        const {alongX, rows, cols} = o.userData.windowPane;
-        const axis = new T.Vector3(alongX ? 1 : 0,0,alongX ? 0 : 1).transformDirection(o.matrix);
-        bucket.panes.push({start:bucket.count,count,axis:axis.toArray(),rows,cols});
+    // Merge flat meshes inside any container (root or toggleKey sub-group) while preserving interactive toggleKey groups.
+    const mergeContainer = (container, isRoot) => {
+      const buckets = new Map();
+      for (const o of [...container.children]) {
+        if (o.isGroup) {
+          mergeContainer(o, false);
+          continue;
+        }
+        if (!o.isMesh || Array.isArray(o.material) || o.userData.noBatch) continue;
+        const geo = o.geometry.clone().applyMatrix4(o.matrix);
+        const n = geo.index ? geo.toNonIndexed() : geo;
+        if (n !== geo) geo.dispose();
+        if (!buckets.has(o.material)) buckets.set(o.material, {geos:[], panes:[], rims:[], count:0});
+        const bucket = buckets.get(o.material), count = n.attributes.position.count;
+        if (o.userData.windowPane) {
+          const {alongX, rows, cols} = o.userData.windowPane;
+          const axis = new T.Vector3(alongX ? 1 : 0,0,alongX ? 0 : 1).transformDirection(o.matrix);
+          bucket.panes.push({start:bucket.count,count,axis:axis.toArray(),rows,cols});
+        }
+        if (o.userData.glazedShell) bucket.panes.push({start:bucket.count,count,shell:true,skipRear:!!o.userData.skipRearShell});
+        if (o.userData.slabRim != null) bucket.rims.push({start:bucket.count,count,floor:o.userData.slabRim});
+        bucket.geos.push(n);
+        bucket.count += count;
+        container.remove(o);
       }
-      if (o.userData.glazedShell) bucket.panes.push({start:bucket.count,count,shell:true,skipRear:!!o.userData.skipRearShell});
-      if (o.userData.slabRim != null) bucket.rims.push({start:bucket.count,count,floor:o.userData.slabRim});
-      bucket.geos.push(n);
-      bucket.count += count;
-      group.remove(o);
-    }
-    for (const [mat, {geos,panes,rims}] of buckets) {
-      const g = mergeGeometries(geos, false);
-      // P4: Dispose all intermediate non-indexed geometries after merge
-      for (const geom of geos) {
-        geom.dispose();
+      for (const [mat, {geos,panes,rims}] of buckets) {
+        const g = mergeGeometries(geos, false);
+        for (const geom of geos) geom.dispose();
+        if (!g) throw Error('Không merge được building');
+        const shaded = isRoot ? gradientMaterial(mat) : null;
+        if (shaded) paintFaceGradient(g, bounds.min.y, boundsH);
+        const m = new T.Mesh(g, shaded || mat);
+        if (panes.length) m.userData.windowPanes = panes;
+        if (rims.length) m.userData.slabRims = rims;
+        m.castShadow = m.receiveShadow = true;
+        container.add(m);
       }
-      if (!g) throw Error('Không merge được building');
-      const shaded = gradientMaterial(mat);
-      if (shaded) paintFaceGradient(g, bounds.min.y, boundsH);
-      const m = new T.Mesh(g, shaded || mat);
-      if (panes.length) m.userData.windowPanes = panes;
-      if (rims.length) m.userData.slabRims = rims;
-      m.castShadow = m.receiveShadow = true;
-      group.add(m);
-    }
+    };
+    mergeContainer(group, true);
     return group;
   }
 
@@ -1149,11 +1154,13 @@ async function main() {
 
   const landscape = await createLandscape(scene, P, L, terrain, roads.paths, adapter, layers, report, registry, V23, circulation);
   console.log('[STEP 5] landscape created');
-  await createEcosystemDesign(scene, P, L, terrain, roads, registry, layers, report, A);
-  console.log('[STEP 6] ecosystem design created');
-  await createLandscapePolish(scene, P, L, terrain, roads, registry, layers, report, A);
-  await createHQGardens(scene,terrain,roads,L,report);
-  await createModularRoadSystem(scene, terrain, roads);
+  await Promise.all([
+    createEcosystemDesign(scene, P, L, terrain, roads, registry, layers, report, A),
+    createLandscapePolish(scene, P, L, terrain, roads, registry, layers, report, A),
+    createHQGardens(scene, terrain, roads, L, report),
+    createModularRoadSystem(scene, terrain, roads)
+  ]);
+  console.log('[STEP 6] ecosystem, polish, HQ gardens & modular roads created in parallel');
   const campusGreenery = createCampusGreenery(scene, L, terrain, roads, landscape, layers, report, circulation);
   const cozyNature = createCozyNature(scene, terrain, L, circulation);
   console.log('[STEP 6.5] HQ gardens & cozy nature created');
@@ -1843,6 +1850,7 @@ async function main() {
   ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'click', 'input', 'change', 'resize']
     .forEach(type => addEventListener(type, keepRendering, {capture: true, passive: true}));
   window.requestRender = keepRendering;
+  await renderer.compileAsync?.(scene, camera);
   keepRendering();
   markShadowsDirty();
 
@@ -1851,11 +1859,15 @@ async function main() {
   const drawCampus = () => (postPipeline && usePostPipeline) ? postPipeline.render() : renderer.render(scene, camera);
   // While a building is open the animator draws the frame: the campus as a sketch, the room on top
   const drawFrame = () => { if (!cutawayAnimator?.render(renderer, drawCampus)) drawCampus(); };
+  let lastInEdit = null;
   function frame(now) {
     requestAnimationFrame(frame);
     const cameraMoving = director.update(now);
     const inEdit = editor.isEditMode();
-    cockpitFrame.setBuilding(inEdit);
+    if (inEdit !== lastInEdit) {
+      lastInEdit = inEdit;
+      cockpitFrame.setBuilding(inEdit);
+    }
     const insideMoving = !!cutawayAnimator && cutawayAnimator.update(performance.now());
     const networkMoving = network?.tick(now * 0.001) === true;
     const biomesMoving = updateBiomeAnimations();
@@ -1904,8 +1916,34 @@ async function main() {
       report.frameMedian = f[Math.floor(f.length / 2)];
       report.frameP95 = f[Math.floor(f.length * 0.95)];
       report.rendering = active ? 'active' : 'idle';
+      document.body.dataset.perf = JSON.stringify({
+        drawCalls: report.drawCalls,
+        triangles: report.triangles,
+        frameMedian: Number((report.frameMedian || 0).toFixed(2)),
+        frameP95: Number((report.frameP95 || 0).toFixed(2)),
+        textures: report.textureMemory.textures,
+        geometries: report.textureMemory.geometries,
+        rendering: report.rendering
+      });
       // Chỉ serialize cục JSON khổng lồ vào DOM 1 lần sau khi load xong để tránh GC pause định kỳ mỗi 0.5s.
       if (!initialSyncDone) {
+        const groupStats = scene.children.map(ch => {
+          let meshes = 0, instanced = 0, tris = 0;
+          ch.traverse(o => {
+            if (!o.visible) return;
+            if (o.isInstancedMesh) {
+              instanced++;
+              const idx = o.geometry?.index ? o.geometry.index.count : (o.geometry?.attributes?.position?.count || 0);
+              tris += Math.round((idx / 3) * o.count);
+            } else if (o.isMesh) {
+              meshes++;
+              const idx = o.geometry?.index ? o.geometry.index.count : (o.geometry?.attributes?.position?.count || 0);
+              tris += Math.round(idx / 3);
+            }
+          });
+          return { name: ch.name || ch.type, meshes, instanced, tris };
+        }).filter(g => g.meshes + g.instanced > 0).sort((a, b) => (b.meshes + b.instanced) - (a.meshes + a.instanced)).slice(0, 8);
+        document.body.dataset.perfBreakdown = JSON.stringify(groupStats);
         initialSyncDone = true;
         sync();
       }
