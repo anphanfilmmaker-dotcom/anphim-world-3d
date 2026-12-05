@@ -411,3 +411,59 @@ float carNoise2(vec2 p) {
   material.needsUpdate = true;
   return material;
 }
+
+/**
+ * Feathered 2D Smooth-Min SDF Junction Collar Shader for District & Access Roads:
+ * - Fills missing Y-junction, 4-way cross, and bridge-landing sidewalk corners seamlessly.
+ * - Matches exact district asphalt & sidewalk colors and feathers invisibly onto straight runs.
+ */
+export function applyDistrictJunctionSDFMaterial(material, sdfTexture, sdfRange = 3.5, sidewalkHex = 0xc3bdb0, curbHex = 0xb9bec4) {
+  if (!material) return material;
+  const toLin = (hex) => [
+    Math.pow(((hex >> 16) & 255) / 255, 2.2).toFixed(4),
+    Math.pow(((hex >> 8) & 255) / 255, 2.2).toFixed(4),
+    Math.pow((hex & 255) / 255, 2.2).toFixed(4)
+  ];
+  const sw = toLin(sidewalkHex);
+  const cb = toLin(curbHex);
+  material.transparent = true;
+  material.depthWrite = false;
+  material.polygonOffset = true;
+  material.polygonOffsetFactor = -4;
+  material.polygonOffsetUnits = -4;
+
+  const uniforms = {
+    uDistSdfMap: { value: sdfTexture },
+    uDistSdfRange: { value: sdfRange }
+  };
+  const prev = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    prev?.call(material, shader, renderer);
+    shader.uniforms.uDistSdfMap = uniforms.uDistSdfMap;
+    shader.uniforms.uDistSdfRange = uniforms.uDistSdfRange;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vDistSdfUv;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvDistSdfUv = uv;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uDistSdfMap;\nuniform float uDistSdfRange;\nvarying vec2 vDistSdfUv;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec4 t = texture2D(uDistSdfMap, vDistSdfUv);
+          float dOuter = (t.r * 2.0 - 1.0) * uDistSdfRange;
+          float dAsph = (t.g * 2.0 - 1.0) * uDistSdfRange;
+          float feather = t.b;
+          if (dOuter > 0.0 || feather < 0.02) discard;
+
+          float aa = max(fwidth(dAsph), 0.015);
+          float inAsphalt = 1.0 - smoothstep(-aa, aa, dAsph);
+          float inCurbLip = (1.0 - smoothstep(0.18 - aa, 0.18 + aa, dAsph)) * (1.0 - inAsphalt);
+          vec3 swCol = mix(vec3(${sw[0]}, ${sw[1]}, ${sw[2]}), vec3(${cb[0]}, ${cb[1]}, ${cb[2]}), inCurbLip);
+          float curbShadow = exp(-pow(dAsph / 0.045, 2.0)) * 0.16;
+          diffuseColor.rgb = mix(swCol, diffuseColor.rgb, inAsphalt) * (1.0 - curbShadow);
+          diffuseColor.a = smoothstep(0.02, 0.45, feather);
+        }`);
+  };
+  material.customProgramCacheKey = () => 'district-junction-sdf-v1';
+  material.needsUpdate = true;
+  return material;
+}

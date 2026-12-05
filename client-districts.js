@@ -19,6 +19,8 @@ import {createCampusCirculation, sampleCirculationCurve} from './circulation.js'
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} from './district-layout.js';
 import {createLandmarks, landmarkClearings} from './district-landmarks.js';
+import {buildDistrictJunctionsSDF} from './walkway-graph.js?rev=8';
+import {applyDistrictJunctionSDFMaterial} from './paving-pattern.js?rev=11';
 
 /** Landscape of the land, keyed by `landscape` on the topology slot. */
 const LAMP_HEAD = new T.BoxGeometry(0.34, 0.12, 0.5);
@@ -1572,6 +1574,47 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       }
     }
     for (const c of culDeSacs) branchDress.add(buildCulDeSac(c.cx, c.cz, c.inDx, c.inDz, {radius: c.radius, roadHalf: c.roadHalf}));
+    // Automatic Smooth-Min SDF junction collars: seal all missing Y-junction, 4-way, and bridge-landing sidewalk corners
+    const juncRoadDefs = [
+      ...(plan.accessRoads || []).map(r => ({
+        id: r.id,
+        curve: accessRoadAlignment(r).curve,
+        width: r.width,
+        sidewalk: tpl.sidewalkWidth
+      })),
+      ...gates.map(([a, b], idx) => ({
+        id: `gate_${idx}`,
+        points: [a, b],
+        width: tpl.roadWidth,
+        sidewalk: tpl.sidewalkWidth
+      }))
+    ];
+    const bridgeRects = [];
+    for (const r of plan.accessRoads || []) {
+      for (const [from, to] of r.bridges || []) {
+        const a = r.points[from], b = r.points[to];
+        const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz) || 1;
+        bridgeRects.push({ ax: a[0], az: a[1], ux: dx / len, uz: dz / len, len, halfW: r.width / 2 + tpl.sidewalkWidth + 0.5 });
+      }
+    }
+    const juncPatches = buildDistrictJunctionsSDF(juncRoadDefs, {
+      sampleY: roadHeight,
+      sidewalkW: tpl.sidewalkWidth,
+      lift: APPROACH_LIFT + 0.014,
+      filletK: 1.85,
+      patchHalf: 10.5,
+      bridgeRects
+    });
+    for (const patch of juncPatches) {
+      const jMat = M.asphalt.clone();
+      applyDistrictJunctionSDFMaterial(jMat, patch.sdfTexture, patch.sdfRange, 0xc3bdb0, 0xb9bec4);
+      const jm = new T.Mesh(patch.geometry, jMat);
+      jm.name = 'district-junction-sdf';
+      jm.receiveShadow = true;
+      jm.renderOrder = 2;
+      jm.userData.studioPassThrough = true;
+      branchDress.add(jm);
+    }
     posts.build(branchDress);
     if (heads.length) {
       const mesh = new T.InstancedMesh(LAMP_HEAD, M.lampHead, heads.length), m = new T.Matrix4();

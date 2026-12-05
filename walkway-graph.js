@@ -623,3 +623,216 @@ export function buildCarRoadSDFNetwork(carRoads, options = {}) {
 
   return { geometry, sdfTexture, sdfRange, sidewalkW };
 }
+
+/**
+ * Automatic 2D Smooth-Min SDF Junction Patches for District & Access Roads
+ * - Detects every road-road, road-gate, and bridge-landing junction automatically.
+ * - Generates a local 128x128 Smooth-Min SDF collar per junction (k = 1.85m) that fills every
+ *   missing corner triangle/square with silky-smooth Fillet sidewalks, curbs, and asphalt.
+ */
+export function buildDistrictJunctionsSDF(roadDefs, options = {}) {
+  const {
+    sampleY = (x, z) => 0,
+    sidewalkW = 2.0,
+    lift = 0.085,
+    filletK = 1.85,
+    patchHalf = 10.5,
+    texSize = 128,
+    sdfRange = 3.5,
+    bridgeRects = []
+  } = options;
+
+  if (!roadDefs || roadDefs.length < 2) return [];
+
+  // 1. Sample every road into segments
+  const polys = [];
+  for (let rIdx = 0; rIdx < roadDefs.length; rIdx++) {
+    const rd = roadDefs[rIdx];
+    let pts = [];
+    if (rd.curve) {
+      const len = rd.curve.getLength();
+      if (len < 0.5) continue;
+      const n = Math.max(4, Math.ceil(len / 1.2));
+      for (let i = 0; i <= n; i++) {
+        const p = rd.curve.getPointAt(i / n);
+        pts.push({ x: p.x, z: p.z });
+      }
+    } else if (rd.points && rd.points.length >= 2) {
+      pts = rd.points.map(p => ({ x: p[0], z: p[1] }));
+    }
+    if (pts.length < 2) continue;
+    const halfAsphalt = (rd.width || 6.0) * 0.5;
+    const halfOuter = halfAsphalt + (rd.sidewalk ?? sidewalkW);
+    const segs = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const l2 = dx * dx + dz * dz;
+      if (l2 < 1e-4) continue;
+      segs.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, dx, dz, l2 });
+    }
+    if (segs.length) polys.push({ id: rd.id || `r_${rIdx}`, halfAsphalt, halfOuter, segs });
+  }
+
+  const ptSegDist = (px, pz, s) => {
+    const t = Math.max(0, Math.min(1, ((px - s.ax) * s.dx + (pz - s.az) * s.dz) / s.l2));
+    return Math.hypot(px - (s.ax + t * s.dx), pz - (s.az + t * s.dz));
+  };
+
+  // 2. Auto-detect all junction centers where two different roads meet/cross
+  const junctions = [];
+  const addJunction = (x, z) => {
+    for (const j of junctions) {
+      if (Math.hypot(j.x - x, j.z - z) < 9.5) {
+        j.x = (j.x * j.n + x) / (j.n + 1);
+        j.z = (j.z * j.n + z) / (j.n + 1);
+        j.n++;
+        return;
+      }
+    }
+    junctions.push({ x, z, n: 1 });
+  };
+
+  for (let i = 0; i < polys.length; i++) {
+    const pA = polys[i];
+    for (let j = i + 1; j < polys.length; j++) {
+      const pB = polys[j];
+      const thresh = pA.halfAsphalt + pB.halfAsphalt + 1.2;
+      for (const sA of pA.segs) {
+        const mx = (sA.ax + sA.bx) * 0.5, mz = (sA.az + sA.bz) * 0.5;
+        for (const sB of pB.segs) {
+          if (ptSegDist(mx, mz, sB) < thresh) {
+            addJunction(mx, mz);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  if (junctions.length === 0) return [];
+
+  const smin = (a, b, k) => {
+    const h = Math.max(k - Math.abs(a - b), 0.0) / k;
+    return Math.min(a, b) - h * h * k * 0.25;
+  };
+
+  const inBridgeDeck = (x, z) => {
+    for (const br of bridgeRects) {
+      const dx = x - br.ax, dz = z - br.az;
+      const along = dx * br.ux + dz * br.uz;
+      const across = Math.abs(-dx * br.uz + dz * br.ux);
+      if (along > 0.3 && along < br.len - 0.3 && across < br.halfW) return true;
+    }
+    return false;
+  };
+
+  // 3. Build one local SDF patch per junction
+  const patches = [];
+  const reachSq = (patchHalf + 8) * (patchHalf + 8);
+
+  for (const junc of junctions) {
+    const localPolys = polys.filter(p =>
+      p.segs.some(s => ((s.ax - junc.x) ** 2 + (s.az - junc.z) ** 2) < reachSq || ((s.bx - junc.x) ** 2 + (s.bz - junc.z) ** 2) < reachSq)
+    );
+    if (localPolys.length < 2) continue;
+
+    const minX = junc.x - patchHalf, maxX = junc.x + patchHalf;
+    const minZ = junc.z - patchHalf, maxZ = junc.z + patchHalf;
+    const span = patchHalf * 2;
+    const texData = new Uint8Array(texSize * texSize * 4);
+    const outerField = new Float32Array(texSize * texSize);
+
+    for (let iz = 0; iz < texSize; iz++) {
+      const wz = minZ + ((iz + 0.5) / texSize) * span;
+      for (let ix = 0; ix < texSize; ix++) {
+        const wx = minX + ((ix + 0.5) / texSize) * span;
+        let dOuter = sdfRange + 1.0;
+        let dAsphalt = sdfRange + 1.0;
+
+        for (let p = 0; p < localPolys.length; p++) {
+          const poly = localPolys[p];
+          let minC = 1e9;
+          for (let s = 0; s < poly.segs.length; s++) {
+            const d = ptSegDist(wx, wz, poly.segs[s]);
+            if (d < minC) minC = d;
+          }
+          dOuter = smin(dOuter, minC - poly.halfOuter, filletK);
+          dAsphalt = smin(dAsphalt, minC - poly.halfAsphalt, filletK);
+        }
+
+        const radial = Math.hypot(wx - junc.x, wz - junc.z);
+        const feather = Math.max(0, Math.min(1, (patchHalf - 0.8 - radial) / 2.2));
+        const pOff = iz * texSize + ix;
+        outerField[pOff] = dOuter;
+
+        const o4 = pOff * 4;
+        texData[o4] = Math.round(Math.max(0, Math.min(1, (dOuter / sdfRange) * 0.5 + 0.5)) * 255);
+        texData[o4 + 1] = Math.round(Math.max(0, Math.min(1, (dAsphalt / sdfRange) * 0.5 + 0.5)) * 255);
+        texData[o4 + 2] = Math.round(feather * 255);
+        texData[o4 + 3] = 255;
+      }
+    }
+
+    const sdfTexture = new T.DataTexture(texData, texSize, texSize, T.RGBAFormat, T.UnsignedByteType);
+    sdfTexture.minFilter = T.LinearFilter;
+    sdfTexture.magFilter = T.LinearFilter;
+    sdfTexture.wrapS = T.ClampToEdgeWrapping;
+    sdfTexture.wrapT = T.ClampToEdgeWrapping;
+    sdfTexture.generateMipmaps = false;
+    sdfTexture.needsUpdate = true;
+
+    const step = 0.60;
+    const nGrid = Math.ceil(span / step);
+    const vertMap = new Int32Array((nGrid + 1) * (nGrid + 1)).fill(-1);
+    const positions = [], normals = [], uvs = [], indices = [];
+
+    const getV = (ix, iz) => {
+      const key = iz * (nGrid + 1) + ix;
+      if (vertMap[key] !== -1) return vertMap[key];
+      const wx = minX + ix * step;
+      const wz = minZ + iz * step;
+      const wy = sampleY(wx, wz) + lift;
+      const idx = positions.length / 3;
+      positions.push(wx, wy, wz);
+      normals.push(0, 1, 0);
+      uvs.push((wx - minX) / span, (wz - minZ) / span);
+      vertMap[key] = idx;
+      return idx;
+    };
+
+    for (let iz = 0; iz < nGrid; iz++) {
+      const cz = minZ + (iz + 0.5) * step;
+      for (let ix = 0; ix < nGrid; ix++) {
+        const cx = minX + (ix + 0.5) * step;
+        if (Math.hypot(cx - junc.x, cz - junc.z) > patchHalf - 0.4) continue;
+        if (inBridgeDeck(cx, cz)) continue;
+        const tx = Math.min(texSize - 1, Math.max(0, Math.floor(((cx - minX) / span) * texSize)));
+        const tz = Math.min(texSize - 1, Math.max(0, Math.floor(((cz - minZ) / span) * texSize)));
+        if (outerField[tz * texSize + tx] > 0.65) continue;
+
+        const a = getV(ix, iz);
+        const b = getV(ix + 1, iz);
+        const c = getV(ix, iz + 1);
+        const d = getV(ix + 1, iz + 1);
+        indices.push(a, c, b);
+        indices.push(b, c, d);
+      }
+    }
+
+    if (indices.length === 0) {
+      sdfTexture.dispose();
+      continue;
+    }
+
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('normal', new T.Float32BufferAttribute(normals, 3));
+    geometry.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    patches.push({ geometry, sdfTexture, sdfRange, center: junc });
+  }
+
+  return patches;
+}
