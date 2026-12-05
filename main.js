@@ -1,6 +1,7 @@
 import {createModularRoadSystem} from './modular-roads.js?rev=16';
 import {createHQGardens} from './hq-gardens.js?rev=66';
 import {createGamePostProcessing} from './game-postprocessing.js?rev=2';
+import {createCampusEditor} from './campus-editor.js?rev=131';
 import {createLandscapePolish} from './landscape-polish.js?rev=121';
 import {createCampusGreenery} from './campus-greenery.js?rev=13';
 import {createCozyNature} from './cozy-nature.js?rev=2';
@@ -1172,55 +1173,9 @@ async function main() {
   report.pedestrianRoutes = [...opGraph.edges, ...sysGraph.edges].map(e => ({...router.route(e.source, e.target), relationId: e.id, type: e.type}));
   network = createNetwork(scene, P, L, buildingObjects, opGraph, sysGraph, report, sync, router);
   console.log('[STEP 8] network created');
-  // Lazy-load SIM STUDIO Editor + Turf.js only when user actually enters Edit Mode
-  let realEditor = null;
-  let editorLoading = null;
-  const editorOpts = { scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks };
-  function loadScriptOnce(src) {
-    return new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = src;
-      s.onload = resolve;
-      s.onerror = reject;
-      document.head.appendChild(s);
-    });
-  }
-  async function ensureEditorLoaded() {
-    if (realEditor) return realEditor;
-    if (editorLoading) return editorLoading;
-    editorLoading = (async () => {
-      if (!window.turf) await loadScriptOnce('./vendor/turf.min.js');
-      const {createCampusEditor} = await import('./campus-editor.js?rev=131');
-      realEditor = createCampusEditor(editorOpts);
-      window.__campusEditor = realEditor;
-      return realEditor;
-    })();
-    return editorLoading;
-  }
-  const editor = {
-    isEditMode: () => realEditor ? realEditor.isEditMode() : false,
-    toggleEditMode: () => realEditor ? realEditor.toggleEditMode() : ensureEditorLoaded().then(ed => ed.toggleEditMode()),
-    selectCustomObject: o => realEditor?.selectCustomObject?.(o),
-    selectBuilding: id => realEditor?.selectBuilding?.(id)
-  };
-  const hudToggleBtn = document.querySelector('#btn-toggle-editor-hud');
-  const onPreEditorClick = () => {
-    if (realEditor) return;
-    hudToggleBtn?.removeEventListener('click', onPreEditorClick);
-    ensureEditorLoaded().then(() => document.querySelector('#btn-toggle-editor-hud')?.click());
-  };
-  hudToggleBtn?.addEventListener('click', onPreEditorClick);
-  window.addEventListener('keydown', e => {
-    if (realEditor) return;
-    if ((e.key === 'e' || e.key === 'E') && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
-      if (window.__playerController?.isPlaying?.()) return;
-      ensureEditorLoaded().then(() => {
-        hudToggleBtn?.removeEventListener('click', onPreEditorClick);
-        document.querySelector('#btn-toggle-editor-hud')?.click();
-      });
-    }
-  });
-  console.log('[STEP 9] campus editor lazy proxy ready');
+  const editor = createCampusEditor({ scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks });
+  window.__campusEditor = editor;
+  console.log('[STEP 9] campus editor created');
 
   // P1: Run Spatial Lint
   const spatialLintResult = runSpatialLint(report.buildings, roads, terrain, buildingObjects, scene);
