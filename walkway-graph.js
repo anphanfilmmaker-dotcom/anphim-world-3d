@@ -137,6 +137,38 @@ export function buildWalkwayGraphGeometry(walkPaths, options = {}) {
     }
   }
 
+  // 2b-bis. Interior Merge/Divergence Split: detect where two paths share a corridor and then diverge
+  const overlapRadius = 0.72;
+  const distToPoly = (x, z, pts2) => {
+    let best = null;
+    for (let j = 0; j < pts2.length - 1; j++) {
+      const pr = projPointOnSeg(x, z, pts2[j].x, pts2[j].z, pts2[j + 1].x, pts2[j + 1].z);
+      if (!best || pr.dist < best.dist) best = { segIdx: j, t: pr.t, x: pr.x, z: pr.z, dist: pr.dist };
+    }
+    return best;
+  };
+  for (let p1 = 0; p1 < rawPolys.length; p1++) {
+    const pts1 = rawPolys[p1].pts;
+    if (pts1.length < 3) continue;
+    for (let p2 = 0; p2 < rawPolys.length; p2++) {
+      if (p1 === p2) continue;
+      const pts2 = rawPolys[p2].pts;
+      const near = pts1.map(pt => distToPoly(pt.x, pt.z, pts2));
+      for (let k = 1; k < pts1.length - 1; k++) {
+        if (!near[k] || near[k].dist >= overlapRadius) continue;
+        const prevFar = !near[k - 1] || near[k - 1].dist >= overlapRadius + 0.12;
+        const nextFar = !near[k + 1] || near[k + 1].dist >= overlapRadius + 0.12;
+        if (prevFar || nextFar) {
+          const hit = near[k];
+          polySplits[p1].push({ segIdx: k - 1, t: 1.0, x: hit.x, z: hit.z });
+          if (hit.t > 0.02 && hit.t < 0.98) {
+            polySplits[p2].push({ segIdx: hit.segIdx, t: hit.t, x: hit.x, z: hit.z });
+          }
+        }
+      }
+    }
+  }
+
   // 2c. Break polylines at all split points into graph chains
   const splitChains = [];
   for (let p = 0; p < rawPolys.length; p++) {
@@ -328,6 +360,50 @@ export function buildWalkwayGraphGeometry(walkPaths, options = {}) {
       replaceStub(otherB, stB.segIdx, false, dirFromNew(densePts, false));
       mergedAny = true;
       break;
+    }
+  }
+
+  // --- Step 3c: Remove Duplicate / Overlapping Segments (eliminates parallel z-fighting) ---
+  const segDistToSeg = (px, pz, targetPts) => {
+    let minD = Infinity;
+    for (let j = 0; j < targetPts.length - 1; j++) {
+      const pr = projPointOnSeg(px, pz, targetPts[j].x, targetPts[j].z, targetPts[j + 1].x, targetPts[j + 1].z);
+      if (pr.dist < minD) minD = pr.dist;
+    }
+    return minD;
+  };
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (seg.removed || seg.pts.length < 3) continue;
+    const step = Math.max(1, Math.floor(seg.pts.length / 10));
+    let totalSamples = 0;
+    const samples = [];
+    for (let k = 1; k < seg.pts.length - 1; k += step) {
+      const p = seg.pts[k];
+      if (Math.hypot(p.x - seg.startNode.x, p.z - seg.startNode.z) < seg.halfW * 1.1) continue;
+      if (Math.hypot(p.x - seg.endNode.x, p.z - seg.endNode.z) < seg.halfW * 1.1) continue;
+      samples.push(p);
+      totalSamples++;
+    }
+    if (totalSamples === 0) continue;
+
+    let isDup = false;
+    for (let j = 0; j < i; j++) {
+      const other = segments[j];
+      if (other.removed) continue;
+      let hitCount = 0;
+      for (const sp of samples) {
+        if (segDistToSeg(sp.x, sp.z, other.pts) < 0.95) hitCount++;
+      }
+      if (hitCount / totalSamples >= 0.55) {
+        isDup = true;
+        break;
+      }
+    }
+    if (isDup) {
+      seg.removed = true;
+      seg.startNode.stubs = seg.startNode.stubs.filter(s => s.segIdx !== i);
+      seg.endNode.stubs = seg.endNode.stubs.filter(s => s.segIdx !== i);
     }
   }
 

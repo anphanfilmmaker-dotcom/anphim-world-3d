@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { TransformControls } from './vendor/TransformControls.js';
 import { applyCampusPaving, applyWalkwayRibbonPaving } from './paving-pattern.js?rev=7';
-import { buildWalkwayGraphGeometry, buildHQPlazaGeometry } from './walkway-graph.js?rev=4';
+import { buildWalkwayGraphGeometry, buildHQPlazaGeometry } from './walkway-graph.js?rev=5';
 import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-3';
 import { migrateHQForecourt } from './hq-forecourt-state.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
