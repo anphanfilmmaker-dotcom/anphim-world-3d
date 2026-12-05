@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { TransformControls } from './vendor/TransformControls.js';
-import { applyCampusPaving, applyWalkwayRibbonPaving } from './paving-pattern.js?rev=7';
-import { buildWalkwayGraphGeometry, buildHQPlazaGeometry } from './walkway-graph.js?rev=5';
+import { applyCampusPaving, applyWalkwayRibbonPaving, applyWalkwaySDFMaterial } from './paving-pattern.js?rev=8';
+import { buildWalkwaySDFNetwork } from './walkway-graph.js?rev=6';
 import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-3';
 import { migrateHQForecourt } from './hq-forecourt-state.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
@@ -1349,6 +1349,7 @@ export function createCampusEditor({
     campusYellow:       makeRoadMaterial(P?.colors?.walk || 0xdca658, 0.90, -3),
     campusYellowBorder: makeRoadMaterial(P?.colors?.walkBorder || 0xf2d99b, 0.86, -2),
     campusWalkRibbon:   makeRoadMaterial(P?.colors?.walk || 0xdca658, 0.90, -3),
+    campusWalkSDF:      makeRoadMaterial(P?.colors?.walk || 0xdca658, 0.90, -3),
     campusOrange:       makeRoadMaterial(0xe09468, 0.90, -4)
   };
 
@@ -1840,7 +1841,10 @@ export function createCampusEditor({
 
     while (nativeWalkwaysGroup.children.length > 0) {
       const ch = nativeWalkwaysGroup.children.pop();
-      ch.traverse(o => { if (o.isMesh) o.geometry?.dispose(); });
+      ch.traverse(o => {
+        if (o.isMesh) o.geometry?.dispose();
+        if (o.userData?.sdfTexture) o.userData.sdfTexture.dispose();
+      });
     }
     if (roads && roads.paths) {
       const nativeWalks = roads.paths.filter(
@@ -1852,41 +1856,26 @@ export function createCampusEditor({
         const hqStairClip = (hqStair && Number.isFinite(hqLandingEdge))
           ? { cross: hqStair.cross, start: hqStair.start, end: hqLandingEdge, width: hqStair.width }
           : null;
-        const hqPlazaClip = { minX: -6.50, maxX: 6.50, minZ: 2.50, maxZ: 9.85 };
-        const graphGeo = buildWalkwayGraphGeometry(nativeWalks, {
+        const sdfNet = buildWalkwaySDFNetwork(nativeWalks, {
           sampleY: sampleGroundSurfaceY,
           sampleNormal: computeTerrainUpwardNormal,
           hqStairClip,
-          hqPlazaClip,
-          roadYOffset: 0.095
+          plaza: { cx: 0, cz: 6.55, w: 14.0, d: 6.9, r: 1.4 },
+          roadYOffset: 0.095,
+          texSize: 512,
+          filletK: 0.58,
+          sdfRange: 1.6
         });
-        if (graphGeo) {
-          const wm = new T.Mesh(graphGeo, roadMaterials.campusWalkRibbon || roadMaterials.campusYellow);
+        if (sdfNet) {
+          applyWalkwaySDFMaterial(roadMaterials.campusWalkSDF, sdfNet.sdfTexture, sdfNet.sdfRange, '#b3ac9a');
+          const wm = new T.Mesh(sdfNet.geometry, roadMaterials.campusWalkSDF);
           wm.receiveShadow = true;
           wm.renderOrder = 2;
-          wm.name = 'native_walk_network';
+          wm.name = 'native_walk_sdf_network';
           wm.userData.isNativeWalkMesh = true;
           wm.userData.keepInArrivalZone = true;
+          wm.userData.sdfTexture = sdfNet.sdfTexture;
           nativeWalkwaysGroup.add(wm);
-        }
-        const plazaGeo = buildHQPlazaGeometry({
-          cx: 0,
-          cz: 6.55,
-          w: 14.0,
-          d: 6.9,
-          r: 1.4,
-          sampleY: sampleGroundSurfaceY,
-          sampleNormal: computeTerrainUpwardNormal,
-          roadYOffset: 0.095
-        });
-        if (plazaGeo) {
-          const pm = new T.Mesh(plazaGeo, roadMaterials.campusWalkRibbon || roadMaterials.campusYellow);
-          pm.receiveShadow = true;
-          pm.renderOrder = 2;
-          pm.name = 'native_walk_hq_plaza';
-          pm.userData.isNativeWalkMesh = true;
-          pm.userData.keepInArrivalZone = true;
-          nativeWalkwaysGroup.add(pm);
         }
       }
     }

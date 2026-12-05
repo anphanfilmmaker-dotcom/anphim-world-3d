@@ -171,3 +171,116 @@ float sgNoise(vec2 p) {
   material.needsUpdate = true;
   return material;
 }
+
+/**
+ * Unified 2D Smooth-Min SDF Walkway Shader:
+ * - Zero overlapping triangles, zero z-fighting, zero internal curb seams anywhere on the map.
+ * - Reads R=sdf (meters), G/B=sin/cos of 0.42m curb stone phase, A=openMask (stairs/doors).
+ */
+export function applyWalkwaySDFMaterial(material, sdfTexture, sdfRange = 1.6, borderColor = '#b3ac9a') {
+  if (!material) return material;
+  let hexNum = 0xb3ac9a;
+  if (typeof borderColor === 'number' && Number.isFinite(borderColor)) {
+    hexNum = borderColor;
+  } else if (typeof borderColor === 'string') {
+    const parsed = parseInt(borderColor.replace('#', ''), 16);
+    if (Number.isFinite(parsed)) hexNum = parsed;
+  }
+  const toLin = (c) => Math.pow(c / 255, 2.2).toFixed(4);
+  const r = toLin((hexNum >> 16) & 255);
+  const g = toLin((hexNum >> 8) & 255);
+  const b = toLin(hexNum & 255);
+
+  if (material.userData.walkwaySdfUniforms) {
+    material.userData.walkwaySdfUniforms.uWalkSdfMap.value = sdfTexture;
+    material.userData.walkwaySdfUniforms.uWalkSdfRange.value = sdfRange;
+    return material;
+  }
+
+  const uniforms = {
+    uWalkSdfMap: { value: sdfTexture },
+    uWalkSdfRange: { value: sdfRange }
+  };
+  material.userData.walkwaySdfUniforms = uniforms;
+
+  const prev = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    prev?.call(material, shader, renderer);
+    shader.uniforms.uWalkSdfMap = uniforms.uWalkSdfMap;
+    shader.uniforms.uWalkSdfRange = uniforms.uWalkSdfRange;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vSdfUv;\nvarying vec2 vSdfWorldXZ;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvSdfUv = uv;\nvSdfWorldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform sampler2D uWalkSdfMap;
+uniform float uWalkSdfRange;
+varying vec2 vSdfUv;
+varying vec2 vSdfWorldXZ;
+float sdfHash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+float sdfNoise2(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(sdfHash21(i), sdfHash21(i + vec2(1.0, 0.0)), u.x),
+    mix(sdfHash21(i + vec2(0.0, 1.0)), sdfHash21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec4 sdfTex = texture2D(uWalkSdfMap, vSdfUv);
+          float sdf = (sdfTex.r * 2.0 - 1.0) * uWalkSdfRange;
+          if (sdf > 0.0) discard;
+
+          float distFromEdge = -sdf;
+          float openMask = sdfTex.a;
+          float curbW = 0.28 * (1.0 - smoothstep(0.30, 0.70, openMask));
+          float aaEdge = max(fwidth(distFromEdge), 0.008);
+          float inInner = smoothstep(curbW - aaEdge, curbW + aaEdge, distFromEdge);
+
+          // Seamless World-XZ speckled stone/concrete grain
+          float fw = fwidth(vSdfWorldXZ.x) + fwidth(vSdfWorldXZ.y);
+          float detailFade = clamp(1.0 - fw * 4.5, 0.0, 1.0);
+          float cloud = sdfNoise2(vSdfWorldXZ * 0.75) * 0.62 + sdfNoise2(vSdfWorldXZ * 2.1) * 0.38;
+          float medGrain = sdfNoise2(vSdfWorldXZ * 11.5);
+          float fineSpeck = sdfNoise2(vSdfWorldXZ * 34.0);
+          float microDot = sdfHash21(floor(vSdfWorldXZ * 48.0));
+          float stoneTex = 0.955
+            + 0.075 * (cloud - 0.5)
+            + 0.085 * (medGrain - 0.5) * clamp(0.35 + 0.65 * detailFade, 0.0, 1.0)
+            + 0.095 * (fineSpeck - 0.5) * detailFade
+            + 0.070 * (microDot - 0.5) * detailFade;
+
+          // Curb stones (0.42m) from wrap-free sin/cos phase
+          float sAng = sdfTex.g * 2.0 - 1.0;
+          float cAng = sdfTex.b * 2.0 - 1.0;
+          float stonePhase = atan(sAng, cAng) / 6.2831853 + 0.5;
+          float deriv = clamp((fwidth(sAng) + fwidth(cAng)) * 0.24, 0.012, 0.18);
+          float distToJoint = min(stonePhase, 1.0 - stonePhase);
+          float curbJoint = (1.0 - smoothstep(0.045 - deriv, 0.045 + deriv, distToJoint)) * clamp(1.0 - deriv * 3.5, 0.0, 1.0);
+          float curbTone = 0.94 + 0.11 * sdfHash21(floor(vSdfWorldXZ * 2.4));
+
+          // Two-sided depth profile across curb width
+          float cPos = clamp(distFromEdge / max(curbW, 0.001), 0.0, 1.0);
+          float outerDrop = smoothstep(0.0, 0.34, cPos);
+          float topCrown = 1.0 + 0.04 * smoothstep(0.25, 0.55, cPos) * (1.0 - smoothstep(0.75, 1.0, cPos));
+          float curbRelief = mix(0.66, 1.0, outerDrop) * topCrown;
+
+          vec3 curbCol = vec3(${r}, ${g}, ${b})
+            * mix(1.0, stoneTex, 0.70)
+            * curbTone
+            * (1.0 - 0.30 * curbJoint)
+            * curbRelief;
+
+          vec3 innerCol = diffuseColor.rgb * stoneTex;
+
+          float hasCurb = step(0.05, curbW);
+          float innerSeam = exp(-pow((distFromEdge - curbW) / 0.022, 2.0)) * 0.30 * hasCurb;
+          float innerCastShadow = exp(-pow(max(0.0, distFromEdge - curbW) / 0.065, 2.0)) * step(curbW, distFromEdge) * 0.16 * hasCurb;
+          diffuseColor.rgb = mix(curbCol, innerCol, inInner) * (1.0 - innerSeam - innerCastShadow);
+        }`);
+  };
+  material.customProgramCacheKey = () => 'walkway-sdf-v1-' + hexNum;
+  material.needsUpdate = true;
+  return material;
+}
