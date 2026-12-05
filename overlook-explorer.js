@@ -402,9 +402,9 @@ export function createOverlookExplorer({scene, terrain}) {
 
   const viewpoint = {
     // Exact user-pinned view from HUD pin tool
-    target: [-41.1, 78.6, 635.9],
-    position: [-43.2, 85.2, 741.1],
-    span: 76.8
+    target: [-37.3, 81.3, 635.8],
+    position: [-39.4, 88, 741],
+    span: 85.1
   };
 
   /** Hide stray tiny instanced trees overlapping the rock outcrop and rear trail corridor. */
