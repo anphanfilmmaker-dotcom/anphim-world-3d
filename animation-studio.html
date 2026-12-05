@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AN PHIM · Animation Studio (Preview &amp; Tune)</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#0b1118;color:#eef3f8;font:13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  #stage{position:fixed;inset:0}
+  .top-bar{position:fixed;top:14px;left:16px;right:16px;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:12px;pointer-events:none}
+  .pill-bar{pointer-events:auto;display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:16px;background:rgba(15,20,28,.88);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(14px);box-shadow:0 12px 32px rgba(0,0,0,.38)}
+  .brand{display:flex;align-items:center;gap:8px;font-weight:800;letter-spacing:.03em;padding-right:10px;border-right:1px solid rgba(255,255,255,.12);color:#ffb84d}
+  .btn{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#e2e8f0;padding:6px 12px;border-radius:10px;font:600 12px/1.2 inherit;cursor:pointer;text-decoration:none;transition:all .15s ease;display:inline-flex;align-items:center;gap:6px}
+  .btn:hover{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.28)}
+  .btn.active{background:#ffb84d;color:#111827;border-color:#ffd06b;font-weight:800}
+  .btn.primary{background:#2dd4bf;color:#082f2c;border-color:#5eead4;font-weight:800}
+  .bottom-dock{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:20;width:min(860px,calc(100vw - 32px));padding:12px 16px;border-radius:18px;background:rgba(15,20,28,.9);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(16px);box-shadow:0 16px 40px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:10px}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .stage-badge{font-size:12px;font-weight:700;color:#2dd4bf;background:rgba(45,212,191,.12);border:1px solid rgba(45,212,191,.3);padding:4px 10px;border-radius:999px}
+  .time-readout{font:700 12px/1 ui-monospace,Consolas,monospace;color:#cbd5e1}
+  .scrubber{width:100%;accent-color:#ffb84d;cursor:pointer;height:6px}
+  .quick-jumps{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .jump-btn{border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:#cbd5e1;padding:4px 9px;border-radius:8px;font:600 11px/1.2 inherit;cursor:pointer}
+  .jump-btn:hover{border-color:#ffb84d;color:#fff}
+  .ctrl-group{display:flex;align-items:center;gap:6px}
+  .num-input{width:58px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#fff;border-radius:8px;padding:4px 7px;font:700 12px/1.2 ui-monospace,Consolas,monospace;text-align:center}
+  .hint{font-size:11px;color:#94a3b8}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body>
+<div id="stage"></div>
+
+<div class="top-bar">
+  <div class="pill-bar">
+    <div class="brand">🎬 ANIMATION STUDIO</div>
+    <button class="btn active" data-mode="district">🏗️ Dựng Quận Mới (20s)</button>
+    <button class="btn" data-mode="project">🏢 Xây Dự Án Mới (4s)</button>
+    <button class="btn" data-mode="character">🚶 Nhân vật (GLB)</button>
+  </div>
+  <div class="pill-bar">
+    <span class="hint">Kéo chuột xoay · Cuộn để zoom · Không ghi vào Database</span>
+    <a class="btn" href="./index.html">← Quay lại Campus</a>
+  </div>
+</div>
+
+<div class="bottom-dock">
+  <div class="row">
+    <div class="ctrl-group">
+      <button id="btn-play" class="btn primary">⏸ Tạm dừng</button>
+      <button id="btn-replay" class="btn">↺ Chạy lại</button>
+      <span style="margin-left:6px" class="hint">Tốc độ:</span>
+      <button class="jump-btn speed-btn" data-speed="0.5">0.5x</button>
+      <button class="jump-btn speed-btn" data-speed="1" style="border-color:#ffb84d;color:#ffb84d">1x</button>
+      <button class="jump-btn speed-btn" data-speed="2">2x</button>
+      <span id="dur-wrap" class="ctrl-group" style="margin-left:6px">
+        <span class="hint">Tổng (s):</span>
+        <input id="inp-duration" class="num-input" type="number" min="1" max="60" step="1" value="20">
+      </span>
+    </div>
+    <div class="ctrl-group">
+      <span id="stage-label" class="stage-badge">Giải phóng mặt bằng &amp; Đốn cây</span>
+      <span id="time-readout" class="time-readout">0.0s / 20.0s (0%)</span>
+    </div>
+  </div>
+  <input id="scrubber" class="scrubber" type="range" min="0" max="1000" value="0">
+  <div id="quick-jumps" class="quick-jumps"></div>
+</div>
+
+<script type="module">
+import * as T from 'three';
+import {OrbitControls} from './vendor/OrbitControls.js';
+import {GLTFLoader} from './vendor/GLTFLoader.js';
+import {createBuildAnimator} from './build-animator.js?rev=4';
+import {createArchitecture} from './architecture.js?rev=v48';
+
+const stage = document.getElementById('stage');
+const scene = new T.Scene();
+scene.background = new T.Color(0x9bd8f5);
+scene.fog = new T.Fog(0x9bd8f5, 160, 420);
+
+const renderer = new T.WebGLRenderer({antialias: true, powerPreference: 'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFShadowMap;
+renderer.outputColorSpace = T.SRGBColorSpace;
+stage.appendChild(renderer.domElement);
+
+const camera = new T.PerspectiveCamera(42, innerWidth / innerHeight, 0.5, 600);
+camera.position.set(42, 34, 52);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.47;
+
+const hemi = new T.HemisphereLight(0xdff3ff, 0x4f7c42, 0.85);
+scene.add(hemi);
+const sun = new T.DirectionalLight(0xfff5e0, 1.85);
+sun.position.set(48, 72, 38);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = -55;
+sun.shadow.camera.right = 55;
+sun.shadow.camera.top = 55;
+sun.shadow.camera.bottom = -55;
+scene.add(sun);
+
+// Base studio grass pad
+const ground = new T.Mesh(
+  new T.PlaneGeometry(240, 240).rotateX(-Math.PI / 2),
+  new T.MeshStandardMaterial({color: 0x6fa659, roughness: 0.94})
+);
+ground.receiveShadow = true;
+scene.add(ground);
+
+const grid = new T.GridHelper(120, 24, 0x3b6332, 0x528044);
+grid.position.y = 0.02;
+grid.material.transparent = true;
+grid.material.opacity = 0.25;
+scene.add(grid);
+
+let palette = null;
+try {
+  palette = await fetch('./campus-palette.json?rev=finalPaletteV10').then(r => r.json());
+} catch {}
+
+const stageLabelEl = document.getElementById('stage-label');
+const timeReadoutEl = document.getElementById('time-readout');
+const scrubberEl = document.getElementById('scrubber');
+const btnPlay = document.getElementById('btn-play');
+const btnReplay = document.getElementById('btn-replay');
+const inpDuration = document.getElementById('inp-duration');
+const durWrap = document.getElementById('dur-wrap');
+const quickJumpsEl = document.getElementById('quick-jumps');
+
+let mode = 'district';
+let paused = false;
+let speed = 1;
+let activeJob = null;
+let activePreviewGroup = new T.Group();
+scene.add(activePreviewGroup);
+let charMixer = null;
+let charActions = [];
+let activeClipIdx = 0;
+
+const animator = createBuildAnimator({
+  scene,
+  onProgress: info => {
+    if (!activeJob || info.id !== activeJob.id) return;
+    const pct = Math.round(info.progress * 100);
+    scrubberEl.value = String(Math.round(info.progress * 1000));
+    stageLabelEl.textContent = info.stageLabel || 'Đang chạy';
+    timeReadoutEl.textContent = `${(info.progress * activeJob.duration).toFixed(1)}s / ${activeJob.duration.toFixed(1)}s (${pct}%)`;
+  }
+});
+
+function clearPreview() {
+  if (activeJob) {
+    activeJob.cancel?.();
+    activeJob = null;
+  }
+  charMixer = null;
+  charActions = [];
+  while (activePreviewGroup.children.length) {
+    const ch = activePreviewGroup.children.pop();
+    ch.traverse(o => {
+      o.geometry?.dispose?.();
+      if (Array.isArray(o.material)) o.material.forEach(m => m?.dispose?.());
+      else o.material?.dispose?.();
+    });
+  }
+}
+
+function buildSampleDistrict() {
+  clearPreview();
+  durWrap.style.display = 'flex';
+  const dur = Math.max(2, Math.min(60, Number(inpDuration.value) || 20));
+  inpDuration.value = String(dur);
+
+  const root = new T.Group();
+  activePreviewGroup.add(root);
+
+  const roadEnd = 58;
+  // Road strip + sidewalks
+  const roadMesh = new T.Mesh(
+    new T.BoxGeometry(roadEnd, 0.16, 6.2).translate(roadEnd / 2 - 28, 0.08, 0),
+    new T.MeshStandardMaterial({color: 0x4b5563, roughness: 0.9})
+  );
+  roadMesh.receiveShadow = true;
+  root.add(roadMesh);
+
+  const walkMesh = new T.Mesh(
+    new T.BoxGeometry(roadEnd + 2, 0.12, 10.6).translate(roadEnd / 2 - 28, 0.05, 0),
+    new T.MeshStandardMaterial({color: 0xdca658, roughness: 0.92})
+  );
+  walkMesh.receiveShadow = true;
+  root.add(walkMesh);
+
+  // Lot pads + +NEW signboards
+  const padMat = new T.MeshStandardMaterial({color: 0xd4d2c5, roughness: 0.9});
+  const signMat = new T.MeshStandardMaterial({color: 0xf59e0b, roughness: 0.5});
+  const postMat = new T.MeshStandardMaterial({color: 0x1e293b, roughness: 0.7});
+  for (let i = 0; i < 6; i++) {
+    const lx = -22 + (i % 3) * 18;
+    const lz = i < 3 ? -11.5 : 11.5;
+    const pad = new T.Mesh(new T.BoxGeometry(10, 0.14, 7.5), padMat);
+    pad.position.set(lx, 0.07, lz);
+    pad.receiveShadow = true;
+    root.add(pad);
+
+    const sg = new T.Group();
+    sg.position.set(lx, 0.14, lz);
+    const p1 = new T.Mesh(new T.BoxGeometry(0.18, 1.8, 0.18), postMat);
+    p1.position.y = 0.9;
+    const board = new T.Mesh(new T.BoxGeometry(2.6, 1.1, 0.16), signMat);
+    board.position.y = 1.9;
+    sg.add(p1, board);
+    root.add(sg);
+  }
+
+  // Instanced trees & lamp heads
+  const treeGeo = new T.ConeGeometry(1.2, 3.2, 7).translate(0, 1.6, 0);
+  const treeMat = new T.MeshStandardMaterial({color: 0x3f8f42, roughness: 0.85});
+  const treeInst = new T.InstancedMesh(treeGeo, treeMat, 10);
+  const dum = new T.Object3D();
+  for (let i = 0; i < 10; i++) {
+    dum.position.set(-24 + i * 5.6, 0, i % 2 === 0 ? -18.5 : 18.5);
+    dum.scale.setScalar(0.85 + (i % 3) * 0.2);
+    dum.updateMatrix();
+    treeInst.setMatrixAt(i, dum.matrix);
+  }
+  root.add(treeInst);
+
+  const lampGeo = new T.SphereGeometry(0.35, 8, 8);
+  const lampMat = new T.MeshStandardMaterial({color: 0xffe49c, emissive: 0xffd166, emissiveIntensity: 0.6});
+  const lampInst = new T.InstancedMesh(lampGeo, lampMat, 6);
+  lampInst.name = 'district-lamp-heads';
+  for (let i = 0; i < 6; i++) {
+    dum.position.set(-20 + i * 9, 4.2, i % 2 === 0 ? -4.8 : 4.8);
+    dum.scale.setScalar(1);
+    dum.updateMatrix();
+    lampInst.setMatrixAt(i, dum.matrix);
+  }
+  root.add(lampInst);
+
+  // Landmark pavilion at far end
+  const marks = new T.Group();
+  const pav = new T.Mesh(new T.CylinderGeometry(3.2, 3.5, 2.8, 8), new T.MeshStandardMaterial({color: 0x2dd4bf, roughness: 0.6}));
+  pav.position.set(28, 1.4, 0);
+  marks.add(pav);
+  root.add(marks);
+
+  const frame = {
+    y: 0,
+    center: [0, 0],
+    road: {
+      at(s) {
+        const u = -28 + s;
+        return [u, 0, 1, 0];
+      }
+    },
+    toWorld(u, v) { return [u, v]; },
+    localHeight() { return 0; }
+  };
+
+  camera.position.set(36, 32, 48);
+  controls.target.set(0, 1, 0);
+  controls.update();
+
+  activeJob = animator.animateDistrict({
+    group: root,
+    marks,
+    frame,
+    roadEnd,
+    label: 'Quận mẫu (Preview)',
+    duration: dur,
+    onComplete: () => { paused = true; syncPlayBtn(); }
+  });
+  activeJob.paused = paused;
+
+  quickJumpsEl.innerHTML = [
+    [0.05, '🌳 0-22%: Cây đổ'],
+    [0.32, '🚜 22-48%: Xe ủi & Đào đất'],
+    [0.62, '🛣️ 48-78%: Trải nhựa đường'],
+    [0.86, '💡 78-94%: Đèn, Cây & +NEW'],
+    [0.98, '✨ 94-100%: Bàn giao']
+  ].map(([p, txt]) => `<button class="jump-btn" data-seek="${p}">${txt}</button>`).join('');
+}
+
+function buildSampleProject() {
+  clearPreview();
+  durWrap.style.display = 'flex';
+  const dur = Math.max(1, Math.min(30, Number(inpDuration.value) || 4));
+  inpDuration.value = String(dur);
+
+  const arch = createArchitecture(palette || {colors: {brandOrange: '#f97316', referenceGlass: '#2dd4bf', roof: '#475569'}});
+  const bld = arch.smallCampusBuilding('proj_preview');
+  bld.position.set(0, 0, 0);
+  activePreviewGroup.add(bld);
+
+  camera.position.set(16, 13, 20);
+  controls.target.set(0, 3, 0);
+  controls.update();
+
+  activeJob = animator.animateProject({
+    group: bld,
+    label: 'Dự án mẫu (Preview)',
+    duration: dur,
+    onComplete: () => { paused = true; syncPlayBtn(); }
+  });
+  activeJob.paused = paused;
+
+  quickJumpsEl.innerHTML = [
+    [0.10, '🧱 10%: Đổ móng & Giàn giáo'],
+    [0.45, '🏗️ 45%: Cần cẩu & Dựng khung'],
+    [0.78, '🏠 78%: Cất nóc'],
+    [0.95, '✨ 95%: Hoàn thiện']
+  ].map(([p, txt]) => `<button class="jump-btn" data-seek="${p}">${txt}</button>`).join('');
+}
+
+function buildCharacterPreview() {
+  clearPreview();
+  durWrap.style.display = 'none';
+  stageLabelEl.textContent = 'Đang tải hiker_round3.glb...';
+  timeReadoutEl.textContent = 'GLB Animation';
+  scrubberEl.value = '0';
+
+  camera.position.set(3.2, 2.4, 4.4);
+  controls.target.set(0, 1.1, 0);
+  controls.update();
+
+  new GLTFLoader().load('./assets/hiker_round3.glb', gltf => {
+    if (mode !== 'character') return;
+    const model = gltf.scene;
+    const box = new T.Box3().setFromObject(model);
+    const size = box.getSize(new T.Vector3());
+    const center = box.getCenter(new T.Vector3());
+    const scale = 2.0 / (size.y || 1.75);
+    model.scale.setScalar(scale);
+    model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+    activePreviewGroup.add(model);
+
+    if (gltf.animations?.length) {
+      charMixer = new T.AnimationMixer(model);
+      charActions = gltf.animations.map(clip => ({name: clip.name, clip, action: charMixer.clipAction(clip)}));
+      activeClipIdx = Math.max(0, charActions.findIndex(a => /idle/i.test(a.name)));
+      charActions[activeClipIdx]?.action.play();
+      stageLabelEl.textContent = `Clip: ${charActions[activeClipIdx]?.name || 'Idle'}`;
+      quickJumpsEl.innerHTML = charActions.map((c, idx) =>
+        `<button class="jump-btn clip-btn" data-clip="${idx}" style="${idx === activeClipIdx ? 'border-color:#ffb84d;color:#ffb84d' : ''}">▶ ${c.name} (${c.clip.duration.toFixed(2)}s)</button>`
+      ).join('');
+    } else {
+      stageLabelEl.textContent = 'Không có AnimationClip';
+      quickJumpsEl.innerHTML = '';
+    }
+  });
+}
+
+function switchMode(nextMode) {
+  mode = nextMode;
+  document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === nextMode));
+  paused = false;
+  syncPlayBtn();
+  if (nextMode === 'district') {
+    inpDuration.value = '20';
+    buildSampleDistrict();
+  } else if (nextMode === 'project') {
+    inpDuration.value = '4';
+    buildSampleProject();
+  } else {
+    buildCharacterPreview();
+  }
+}
+
+function syncPlayBtn() {
+  btnPlay.textContent = paused ? '▶ Tiếp tục' : '⏸ Tạm dừng';
+}
+
+document.querySelectorAll('[data-mode]').forEach(btn => {
+  btn.onclick = () => switchMode(btn.dataset.mode);
+});
+
+btnPlay.onclick = () => {
+  paused = !paused;
+  if (activeJob) activeJob.paused = paused;
+  syncPlayBtn();
+};
+
+btnReplay.onclick = () => {
+  paused = false;
+  syncPlayBtn();
+  if (mode === 'district') buildSampleDistrict();
+  else if (mode === 'project') buildSampleProject();
+  else if (charActions[activeClipIdx]) {
+    charActions[activeClipIdx].action.reset().play();
+  }
+};
+
+document.querySelectorAll('.speed-btn').forEach(btn => {
+  btn.onclick = () => {
+    speed = Number(btn.dataset.speed) || 1;
+    document.querySelectorAll('.speed-btn').forEach(b => {
+      b.style.borderColor = b === btn ? '#ffb84d' : 'rgba(255,255,255,.12)';
+      b.style.color = b === btn ? '#ffb84d' : '#cbd5e1';
+    });
+  };
+});
+
+inpDuration.onchange = () => {
+  if (mode === 'district') buildSampleDistrict();
+  else if (mode === 'project') buildSampleProject();
+};
+
+scrubberEl.oninput = () => {
+  const p = Number(scrubberEl.value) / 1000;
+  if (activeJob) {
+    paused = true;
+    activeJob.paused = true;
+    syncPlayBtn();
+    activeJob.seek(p);
+  } else if (charMixer && charActions[activeClipIdx]) {
+    const clip = charActions[activeClipIdx].clip;
+    charMixer.setTime(p * clip.duration);
+    timeReadoutEl.textContent = `${(p * clip.duration).toFixed(2)}s / ${clip.duration.toFixed(2)}s`;
+  }
+};
+
+quickJumpsEl.onclick = e => {
+  const seekBtn = e.target.closest('[data-seek]');
+  if (seekBtn && activeJob) {
+    const p = Number(seekBtn.dataset.seek);
+    paused = false;
+    activeJob.paused = false;
+    syncPlayBtn();
+    activeJob.seek(p);
+    return;
+  }
+  const clipBtn = e.target.closest('[data-clip]');
+  if (clipBtn && charActions.length) {
+    const idx = Number(clipBtn.dataset.clip);
+    charActions[activeClipIdx]?.action.fadeOut(0.15);
+    activeClipIdx = idx;
+    charActions[idx]?.action.reset().fadeIn(0.15).play();
+    stageLabelEl.textContent = `Clip: ${charActions[idx].name}`;
+    quickJumpsEl.querySelectorAll('.clip-btn').forEach((b, i) => {
+      b.style.borderColor = i === idx ? '#ffb84d' : 'rgba(255,255,255,.12)';
+      b.style.color = i === idx ? '#ffb84d' : '#cbd5e1';
+    });
+  }
+};
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+switchMode('district');
+
+let last = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min((now - last) / 1000, 0.05) * speed;
+  last = now;
+  controls.update();
+  if (!paused) {
+    animator.tick(dt);
+    if (charMixer && charActions[activeClipIdx]) {
+      charMixer.update(dt);
+      const a = charActions[activeClipIdx];
+      const dur = a.clip.duration || 1;
+      const curTime = Number.isFinite(a.time) ? a.time : 0;
+      const p = (curTime % dur) / dur;
+      scrubberEl.value = String(Math.round(p * 1000));
+      timeReadoutEl.textContent = `${(p * dur).toFixed(2)}s / ${dur.toFixed(2)}s`;
+    }
+  }
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
