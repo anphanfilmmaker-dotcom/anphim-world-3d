@@ -532,7 +532,7 @@ export class CockpitFrame {
     this.tipId = id;
     this.tipTarget = target || null;
     const tip = this.slot.tip;
-    if (!id || this.inside || target.kind === 'facility') {
+    if (!id || this.inside) {
       tip.classList.remove('cf-show');
       return;
     }

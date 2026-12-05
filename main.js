@@ -1086,28 +1086,7 @@ async function main() {
 
   rebuildBiomes();
 
-  // Mouse hover detection for Biomes
-  const biomeRaycaster = new T.Raycaster();
-  const biomePointer = new T.Vector2();
-
-  window.addEventListener('pointermove', e => {
-    if (!layers.biomes.visible) return;
-    biomePointer.x = (e.clientX / window.innerWidth) * 2 - 1;
-    biomePointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
-    biomeRaycaster.setFromCamera(biomePointer, camera);
-    const intersects = biomeRaycaster.intersectObjects(biomeControllers.map(b => b.mesh));
-    const hitDeptId = intersects[0]?.object?.userData?.departmentId;
-
-    for (const b of biomeControllers) {
-      if (b.id === hitDeptId) {
-        b.targetOpacity = 1.0;
-        b.targetScale = 1.0;
-      } else {
-        b.targetOpacity = 0.0;
-        b.targetScale = 0.85;
-      }
-    }
-  });
+  // Campus department biome hover disabled per design request (Khu IT, Tài chính, Hành chính, Internal).
 
   function updateBiomeAnimations() {
     let animating = false;
