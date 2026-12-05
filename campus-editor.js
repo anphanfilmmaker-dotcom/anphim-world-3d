@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { TransformControls } from './vendor/TransformControls.js';
-import { applyCampusPaving } from './paving-pattern.js';
+import { applyCampusPaving, applyWalkwayRibbonPaving } from './paving-pattern.js?rev=4';
 import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-2';
 import { migrateHQForecourt } from './hq-forecourt-state.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
@@ -1347,12 +1347,19 @@ export function createCampusEditor({
     // 6. Đường đi bộ màu vàng kèm 2 mép vàng nhạt & Hộp sân màu cam (#b76e4b)
     campusYellow:       makeRoadMaterial(P?.colors?.walk || 0xdca658, 0.90, -3),
     campusYellowBorder: makeRoadMaterial(P?.colors?.walkBorder || 0xf2d99b, 0.86, -2),
+    campusWalkRibbon:   makeRoadMaterial(P?.colors?.walk || 0xdca658, 0.90, -3),
     campusOrange:       makeRoadMaterial(0xe09468, 0.90, -4)
   };
 
   // (Đã gỡ texture gạch lát theo yêu cầu sếp - giữ màu phẳng gốc)
   // Lưới gạch thủ tục theo ảnh tham chiếu Campus Builder; tắt bằng campus-palette.json → paving.tiles = false để về màu phẳng.
   applyCampusPaving(P, roadMaterials.campusOrange, roadMaterials.campusYellow);
+  applyWalkwayRibbonPaving(
+    roadMaterials.campusWalkRibbon,
+    P?.colors?.walkBorder || '#f2eee0',
+    0.72,
+    0.24
+  );
     // Set fine polygon offset to avoid any micro-flickering against terrain
     roadMaterials.campusYellow.polygonOffset = true;
     roadMaterials.campusYellow.polygonOffsetFactor = -5;
@@ -2343,7 +2350,10 @@ export function createCampusEditor({
     // 3. Setup styling and dimensions
     const roadW = Math.max(0.6, width || 2.0);
     const halfW = roadW / 2;
-    const roadYOffset = 0.080; // Safe elevation above terrain triangles (zero z-fighting)
+    const walkHash = options.walkId
+      ? [...options.walkId].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 0)
+      : 0;
+    const roadYOffset = 0.080 + (isYellowWalk ? (Math.abs(walkHash) % 5) * 0.0015 : 0); // Safe elevation + tiny per-walk offset to eliminate T-junction z-fighting
 
     const positions = [];
     const normals = [];
@@ -2359,7 +2369,27 @@ export function createCampusEditor({
       terrain.stairDefs.find(s => s.id === 'HQ arrival stair');
     const hqLandingEdge = hqStair && L.roadPlan.arrival.dropoffXZ[1] - L.roadPlan.arrival.width / 2;
 
-    for (const chain of rawChains) {
+    for (const rawChain of rawChains) {
+      let chain = rawChain;
+      const isClosedLoop = rawChain.length >= 3 &&
+        Math.hypot(rawChain[0][0] - rawChain[rawChain.length - 1][0], rawChain[0][1] - rawChain[rawChain.length - 1][1]) < 0.8;
+      if (isYellowWalk && options.isNativeWalk && options.walkId !== 'walk:commons-ring' && !isClosedLoop && rawChain.length >= 2) {
+        chain = rawChain.map(p => [p[0], p[1]]);
+        const ext = 0.50;
+        const dxS = chain[0][0] - chain[1][0];
+        const dzS = chain[0][1] - chain[1][1];
+        const lenS = Math.hypot(dxS, dzS);
+        if (lenS > 1e-4) {
+          chain[0] = [chain[0][0] + (dxS / lenS) * ext, chain[0][1] + (dzS / lenS) * ext];
+        }
+        const nLast = chain.length - 1;
+        const dxE = chain[nLast][0] - chain[nLast - 1][0];
+        const dzE = chain[nLast][1] - chain[nLast - 1][1];
+        const lenE = Math.hypot(dxE, dzE);
+        if (lenE > 1e-4) {
+          chain[nLast] = [chain[nLast][0] + (dxE / lenE) * ext, chain[nLast][1] + (dzE / lenE) * ext];
+        }
+      }
       const curvePoints = chain.map(p => new T.Vector3(p[0], 0, p[1]));
       const curve = new T.CatmullRomCurve3(curvePoints, false, 'centripetal');
       const totalLen = curve.getLength();
@@ -2377,6 +2407,11 @@ export function createCampusEditor({
         if (t.lengthSq() < 1e-6) t.set(0, 0, 1);
         else t.normalize();
         rawTangents.push(t);
+      }
+
+      const accLens = [0];
+      for (let i = 1; i <= segments; i++) {
+        accLens.push(accLens[i - 1] + centerPts[i].distanceTo(centerPts[i - 1]));
       }
 
       // 5-point moving average smoothing for silky tangents
@@ -2408,7 +2443,7 @@ export function createCampusEditor({
           positions.push(vx, vy, vz);
           const [nx, ny, nz] = computeTerrainUpwardNormal(vx, vz);
           normals.push(nx, ny, nz);
-          uvs.push(frac, (i / segments) * Math.max(1, totalLen / 2));
+          uvs.push(frac, accLens[i]);
         }
       }
 
@@ -2429,6 +2464,42 @@ export function createCampusEditor({
           indices.push(p00, p01, p10);
           indices.push(p01, p11, p10);
         }
+      }
+
+      // Cities: Skylines rounded end-caps for walkways (seamless thresholds & corner joins)
+      if (isYellowWalk && !isClosedLoop) {
+        const addRoundCap = (pt, tan, dirSign, uvY) => {
+          if (hqStair && Math.abs(pt.x - hqStair.cross) < hqStair.width / 2 && pt.z >= hqStair.start && pt.z <= hqLandingEdge) return;
+          const norm = new T.Vector3(-tan.z, 0, tan.x).normalize();
+          const cIdx = positions.length / 3;
+          const cy = sampleGroundSurfaceY(pt.x, pt.z) + roadYOffset;
+          const [cnx, cny, cnz] = computeTerrainUpwardNormal(pt.x, pt.z);
+          positions.push(pt.x, cy, pt.z);
+          normals.push(cnx, cny, cnz);
+          uvs.push(0.5, uvY);
+
+          const capSegs = 10;
+          for (let k = 0; k <= capSegs; k++) {
+            const a = (k / capSegs) * Math.PI;
+            const along = Math.sin(a) * dirSign * halfW;
+            const across = Math.cos(a) * halfW;
+            const vx = pt.x + tan.x * along + norm.x * across;
+            const vz = pt.z + tan.z * along + norm.z * across;
+            const vy = sampleGroundSurfaceY(vx, vz) + roadYOffset;
+            const [nx, ny, nz] = computeTerrainUpwardNormal(vx, vz);
+            positions.push(vx, vy, vz);
+            normals.push(nx, ny, nz);
+            uvs.push(0.5, uvY);
+          }
+          for (let k = 0; k < capSegs; k++) {
+            const v1 = cIdx + 1 + k;
+            const v2 = cIdx + 1 + k + 1;
+            if (dirSign > 0) indices.push(cIdx, v1, v2);
+            else indices.push(cIdx, v2, v1);
+          }
+        };
+        addRoundCap(centerPts[0], smoothTangents[0], -1, accLens[0]);
+        addRoundCap(centerPts[segments], smoothTangents[segments], 1, accLens[segments]);
       }
 
       // Asphalt center dashed stripe
@@ -2469,7 +2540,7 @@ export function createCampusEditor({
 
     // Select rich, warm, authentic campus material directly (No vertex-color washing out!)
     let mat = roadMaterials.campusYellow;
-    if (isYellowWalk) mat = roadMaterials.campusYellow;
+    if (isYellowWalk) mat = roadMaterials.campusWalkRibbon || roadMaterials.campusYellow;
     else if (type === 'road_orange') mat = roadMaterials.campusOrange;
     else if (type === 'road_asphalt' || type === 'road_car') mat = roadMaterials.asphalt;
     else if (type === 'road_concrete') mat = roadMaterials.concrete;

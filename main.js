@@ -1,7 +1,7 @@
 import {createModularRoadSystem} from './modular-roads.js?rev=16';
 import {createHQGardens} from './hq-gardens.js?rev=66';
 import {createGamePostProcessing} from './game-postprocessing.js?rev=2';
-import {createCampusEditor} from './campus-editor.js?rev=131';
+import {createCampusEditor} from './campus-editor.js?rev=132';
 import {createLandscapePolish} from './landscape-polish.js?rev=121';
 import {createCampusGreenery} from './campus-greenery.js?rev=13';
 import {createCozyNature} from './cozy-nature.js?rev=2';
@@ -33,7 +33,7 @@ import {createDayNight} from './day-night.js';
 import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js?rev=12';
-import {createBuildAnimator} from './build-animator.js?rev=5';
+import {createBuildAnimator} from './build-animator.js?rev=6';
 import {createOverlookExplorer} from './overlook-explorer.js?rev=29';
 import {createPlayerController} from './player-controller.js?rev=7';
 import {createClientMapLabels} from './client-map-labels.js?rev=2';

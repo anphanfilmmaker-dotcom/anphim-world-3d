@@ -16,6 +16,22 @@ const easeOutBack = t => {
   const c1 = 1.45, c3 = c1 + 1;
   return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
 };
+/** Volume-preserving Squash & Stretch pop for planted trees, lamps, and signboards. */
+function squashStretch(t) {
+  const k = clamp01(t);
+  if (k <= 0) return [0.001, 0.001];
+  if (k >= 1) return [1, 1];
+  if (k < 0.45) {
+    const u = k / 0.45;
+    return [0.001 + u * 0.88, 0.001 + u * 1.22];
+  }
+  if (k < 0.75) {
+    const u = (k - 0.45) / 0.30;
+    return [0.88 + u * 0.28, 1.22 - u * 0.38];
+  }
+  const u = easeOutCubic((k - 0.75) / 0.25);
+  return [1.16 - u * 0.16, 0.84 + u * 0.16];
+}
 
 function isReducedMotion() {
   return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
@@ -210,6 +226,24 @@ function createProjectRig(bounds, centerWorld) {
       dust.instanceMatrix.needsUpdate = true;
     }
 
+    // 3b. Hot-asphalt reveal glow bar right along leading paving front (0.46 -> 0.78)
+    const pk = span(p, 0.46, 0.78);
+    hotEdge.visible = pk > 0.01 && pk < 0.99;
+    if (hotEdge.visible) {
+      placeAlongRoad(hotEdge, easeOutCubic(pk) * roadEnd, 0, 0.22);
+      hotEdgeMat.opacity = Math.sin(pk * Math.PI) * 0.82;
+    }
+
+    // 3c. Post-paving inspection cars driving both lanes (0.78 -> 1.00)
+    const ck = span(p, 0.78, 1.0);
+    carA.visible = ck > 0.01 && ck < 0.99;
+    carB.visible = ck > 0.12 && ck < 0.99;
+    if (carA.visible) placeAlongRoad(carA, ck * roadEnd * 0.92, 1.35, 0.08);
+    if (carB.visible) {
+      placeAlongRoad(carB, (1 - span(p, 0.80, 1.0)) * roadEnd * 0.92, -1.35, 0.08);
+      carB.rotation.y += Math.PI;
+    }
+
     // Completion shimmer ring 0.88->1.00
     const rk = span(p, 0.88, 1.0);
     ring.visible = rk > 0.005 && rk < 0.995;
@@ -359,6 +393,29 @@ function createDistrictFx(slotFrameObj, roadEnd) {
   const ring2 = new T.Mesh(ringGeo, ring2Mat);
   fx.add(ring2);
 
+  // 4b. Hot-asphalt reveal glow bar right along the leading paving edge (0.46 -> 0.78)
+  const hotEdgeMat = track(new T.MeshBasicMaterial({color: 0xffb84d, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false}));
+  const hotEdge = new T.Mesh(track(new T.PlaneGeometry(0.95, 7.2).rotateX(-Math.PI / 2)), hotEdgeMat);
+  hotEdge.visible = false;
+  fx.add(hotEdge);
+
+  // 4c. Two inspection cars driving the newly paved boulevard (0.78 -> 1.00)
+  function makeCar(hex) {
+    const g = new T.Group();
+    const carMat = track(new T.MeshStandardMaterial({color: hex, roughness: 0.35}));
+    const glassMat = track(new T.MeshStandardMaterial({color: 0x1e293b, roughness: 0.2}));
+    const body = new T.Mesh(track(new T.BoxGeometry(2.1, 0.55, 1.1)), carMat);
+    body.position.y = 0.42;
+    const cabin = new T.Mesh(track(new T.BoxGeometry(1.15, 0.45, 0.92)), glassMat);
+    cabin.position.set(-0.1, 0.88, 0);
+    g.add(body, cabin);
+    g.visible = false;
+    fx.add(g);
+    return g;
+  }
+  const carA = makeCar(0xf8fafc);
+  const carB = makeCar(0x38bdf8);
+
   const sparkCount = 24;
   const sparkMat = track(new T.MeshBasicMaterial({color: 0xfcd34d, transparent: true, opacity: 0, depthWrite: false}));
   const sparkGeo = track(new T.OctahedronGeometry(0.42, 0));
@@ -504,6 +561,24 @@ function createDistrictFx(slotFrameObj, roadEnd) {
         dust.setMatrixAt(i, dummy.matrix);
       }
       dust.instanceMatrix.needsUpdate = true;
+    }
+
+    // 3b. Hot-asphalt reveal glow bar right along leading paving front (0.46 -> 0.78)
+    const pk = span(p, 0.46, 0.78);
+    hotEdge.visible = pk > 0.01 && pk < 0.99;
+    if (hotEdge.visible) {
+      placeAlongRoad(hotEdge, easeOutCubic(pk) * roadEnd, 0, 0.22);
+      hotEdgeMat.opacity = Math.sin(pk * Math.PI) * 0.82;
+    }
+
+    // 3c. Post-paving inspection cars driving both lanes (0.78 -> 1.00)
+    const ck = span(p, 0.78, 1.0);
+    carA.visible = ck > 0.01 && ck < 0.99;
+    carB.visible = ck > 0.12 && ck < 0.99;
+    if (carA.visible) placeAlongRoad(carA, ck * roadEnd * 0.92, 1.35, 0.08);
+    if (carB.visible) {
+      placeAlongRoad(carB, (1 - span(p, 0.80, 1.0)) * roadEnd * 0.92, -1.35, 0.08);
+      carB.rotation.y += Math.PI;
     }
 
     // 4. Completion waves + celebratory golden sparkles (0.92 -> 1.00)
@@ -894,37 +969,39 @@ export function createBuildAnimator({scene, audio = null, onProgress = null, onS
         sm.sweep.setProgress(t);
       }
 
-      // Stage 3 (0.68 -> 0.90): Lot number plates & +NEW signboards pop sequentially down the boulevard
+      // Stage 3 (0.68 -> 0.90): Lot number plates & +NEW signboards pop with Squash & Stretch
       for (const po of propObjects) {
         const frac = clamp01((po.u - uMin) / uSpan);
         const start = po.stage === 1 ? 0.68 + frac * 0.14 : 0.74 + frac * 0.14;
-        const t = easeOutBack(span(k, start, start + 0.08));
+        const t = span(k, start, start + 0.085);
+        const [xz, yy] = squashStretch(t);
         po.obj.visible = t > 0.01;
-        po.obj.scale.set(po.origScale.x * Math.max(0.001, t), po.origScale.y * Math.max(0.001, t), po.origScale.z * Math.max(0.001, t));
+        po.obj.scale.set(po.origScale.x * xz, po.origScale.y * yy, po.origScale.z * xz);
       }
 
-      // Stage 3b (0.74 -> 0.94): Trees & lamp heads sprout wave-by-wave along the district
+      // Stage 3b (0.74 -> 0.94): Trees & lamp heads sprout wave-by-wave with Squash & Stretch
       for (const it of instancedTrees) {
         const baseStart = it.isLamp ? 0.68 : 0.76;
         const n = it.count;
         for (let rank = 0; rank < n; rank++) {
           const idx = it.order[rank].i;
           const frac = n > 1 ? rank / (n - 1) : 0;
-          const t = easeOutBack(span(k, baseStart + frac * 0.14, baseStart + frac * 0.14 + 0.08));
+          const t = span(k, baseStart + frac * 0.14, baseStart + frac * 0.14 + 0.085);
+          const [xz, yy] = squashStretch(t);
           it.origMatrices[idx].decompose(pos, quat, sc);
-          const f = Math.max(0.0001, t);
-          sc.multiplyScalar(f);
+          sc.x *= xz; sc.y *= yy; sc.z *= xz;
           m4.compose(pos, quat, sc);
           it.mesh.setMatrixAt(idx, m4);
         }
         it.mesh.instanceMatrix.needsUpdate = true;
       }
 
-      // Stage 4 (0.82 -> 0.96): District landmarks seat onto terrain
+      // Stage 4 (0.82 -> 0.96): District landmarks seat onto terrain with Squash & Stretch
       if (marksState) {
-        const mt = easeOutCubic(span(k, 0.82, 0.96));
+        const mt = span(k, 0.82, 0.96);
+        const [xz, yy] = squashStretch(mt);
         marksState.obj.visible = mt > 0.01;
-        marksState.obj.scale.set(marksState.origScale.x, Math.max(0.001, marksState.origScale.y * mt), marksState.origScale.z);
+        marksState.obj.scale.set(marksState.origScale.x * xz, marksState.origScale.y * yy, marksState.origScale.z * xz);
       }
 
       if (k >= 1) restoreExact();
