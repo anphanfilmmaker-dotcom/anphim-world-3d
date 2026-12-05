@@ -37,7 +37,6 @@ import {createBuildAnimator} from './build-animator.js?rev=3';
 import {createOverlookExplorer} from './overlook-explorer.js?rev=28';
 import {createPlayerController} from './player-controller.js?rev=7';
 import {createClientMapLabels} from './client-map-labels.js?rev=2';
-import {apply2DInkStyle} from './ink-style.js?rev=1';
 import {createWorldBackdrop} from './world-landscape.js';
 import {accessRoadAlignment} from './access-roads.js';
 import {districtPlan, districtGroundPads} from './district-layout.js';
@@ -759,7 +758,6 @@ async function main() {
     });
     scene.add(g);
     g.updateMatrixWorld(true);
-    if (b.id === 'bld:facility:hq') apply2DInkStyle(g);
     clickable.push(g);
     console.log('[STEP 4] building placed:', b.id);
     buildingObjects.set(b.id, g);
