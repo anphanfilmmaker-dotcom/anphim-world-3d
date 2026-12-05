@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { TransformControls } from './vendor/TransformControls.js';
 import { applyCampusPaving, applyWalkwayRibbonPaving } from './paving-pattern.js?rev=4';
+import { buildWalkwayGraphGeometry } from './walkway-graph.js?rev=1';
 import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-2';
 import { migrateHQForecourt } from './hq-forecourt-state.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
@@ -1842,18 +1843,28 @@ export function createCampusEditor({
       ch.traverse(o => { if (o.isMesh) o.geometry?.dispose(); });
     }
     if (roads && roads.paths) {
-      for (const p of roads.paths) {
-        if (p.hidden || p.class !== 1 || p.isCustomRoad || !p.points || p.points.length < 2) continue;
-        const wm = generateRoadMesh(p.points, p.width || 2.0, 'road_yellow', {
-          clipObstacles: true,
-          isNativeWalk: true,
-          walkId: p.id
+      const nativeWalks = roads.paths.filter(
+        p => !p.hidden && p.class === 1 && !p.isCustomRoad && p.points && p.points.length >= 2
+      );
+      if (nativeWalks.length > 0) {
+        const hqStair = terrain?.stairDefs?.find(s => s.id === 'HQ arrival stair');
+        const hqLandingEdge = hqStair && (L.roadPlan.arrival.dropoffXZ[1] - L.roadPlan.arrival.width / 2);
+        const hqStairClip = (hqStair && Number.isFinite(hqLandingEdge))
+          ? { cross: hqStair.cross, start: hqStair.start, end: hqLandingEdge, width: hqStair.width }
+          : null;
+        const graphGeo = buildWalkwayGraphGeometry(nativeWalks, {
+          sampleY: sampleGroundSurfaceY,
+          sampleNormal: computeTerrainUpwardNormal,
+          hqStairClip,
+          roadYOffset: 0.080
         });
-        if (wm) {
-          wm.name = `native_walk_${p.id}`;
+        if (graphGeo) {
+          const wm = new T.Mesh(graphGeo, roadMaterials.campusWalkRibbon || roadMaterials.campusYellow);
+          wm.receiveShadow = true;
+          wm.renderOrder = 2;
+          wm.name = 'native_walk_network';
           wm.userData.isNativeWalkMesh = true;
-          wm.userData.walkId = p.id;
-          if (p.id === 'walk:commons-ring') wm.userData.keepInArrivalZone = true;
+          wm.userData.keepInArrivalZone = true;
           nativeWalkwaysGroup.add(wm);
         }
       }
@@ -2466,41 +2477,7 @@ export function createCampusEditor({
         }
       }
 
-      // Cities: Skylines rounded end-caps for walkways (seamless thresholds & corner joins)
-      if (isYellowWalk && !isClosedLoop) {
-        const addRoundCap = (pt, tan, dirSign, uvY) => {
-          if (hqStair && Math.abs(pt.x - hqStair.cross) < hqStair.width / 2 && pt.z >= hqStair.start && pt.z <= hqLandingEdge) return;
-          const norm = new T.Vector3(-tan.z, 0, tan.x).normalize();
-          const cIdx = positions.length / 3;
-          const cy = sampleGroundSurfaceY(pt.x, pt.z) + roadYOffset;
-          const [cnx, cny, cnz] = computeTerrainUpwardNormal(pt.x, pt.z);
-          positions.push(pt.x, cy, pt.z);
-          normals.push(cnx, cny, cnz);
-          uvs.push(0.5, uvY);
-
-          const capSegs = 10;
-          for (let k = 0; k <= capSegs; k++) {
-            const a = (k / capSegs) * Math.PI;
-            const along = Math.sin(a) * dirSign * halfW;
-            const across = Math.cos(a) * halfW;
-            const vx = pt.x + tan.x * along + norm.x * across;
-            const vz = pt.z + tan.z * along + norm.z * across;
-            const vy = sampleGroundSurfaceY(vx, vz) + roadYOffset;
-            const [nx, ny, nz] = computeTerrainUpwardNormal(vx, vz);
-            positions.push(vx, vy, vz);
-            normals.push(nx, ny, nz);
-            uvs.push(0.5, uvY);
-          }
-          for (let k = 0; k < capSegs; k++) {
-            const v1 = cIdx + 1 + k;
-            const v2 = cIdx + 1 + k + 1;
-            if (dirSign > 0) indices.push(cIdx, v1, v2);
-            else indices.push(cIdx, v2, v1);
-          }
-        };
-        addRoundCap(centerPts[0], smoothTangents[0], -1, accLens[0]);
-        addRoundCap(centerPts[segments], smoothTangents[segments], 1, accLens[segments]);
-      }
+      // (End-caps removed: native walkways now use Cities: Skylines Planar Graph + Fillet Junctions)
 
       // Asphalt center dashed stripe
       if (type === 'road_asphalt' || type === 'road_car') {
