@@ -2,6 +2,11 @@ import * as T from 'three';
 
 export const ARRIVAL_RETURN_REACH = 1.25;
 export const RING_SURFACE_HALF_WIDTH = 4.2;
+export const RING_ASPHALT_LIFT = 0.055;
+
+export function roadAsphaltColor(terrain) {
+  return terrain.materials?.[1]?.color?.getHex?.() ?? 0x59646a;
+}
 
 /** Broad campus boulevard. Four generous corners and straight tangent runs,
  * without the short decorative S-bends that made a street look like a path.
@@ -57,12 +62,14 @@ export function junctionReturns(net, ring) {
       const corner = pa.addScaledVector(da, ta);
       const from = roadEdge(a, endA, 1), to = roadEdge(b, endB, -1);
       const curve = new T.QuadraticBezierCurve(from, corner, to);
-      const anchor = corner.clone().addScaledVector(da, -0.16).addScaledVector(db, -0.16);
+      const overlap = branch.road.approachSidewalk != null ? 0.7 : 0.16;
+      const anchor = corner.clone().addScaledVector(da, -overlap).addScaledVector(db, -overlap);
       const ringSide = ringArm === a ? a.dir : -b.dir;
       const ringEnd = ringArm.s + ringArm.dir * ((ringArm === a ? endA : endB) - ringArm.off);
       const arrival = branch.road.id === 'road:HQ-arrival';
       const median = arrival && ringArm.dx * branch.road.curve.getPointAt(branch.s / branch.road.len).x < 0;
-      returns.push({junction, curve, anchor, ringSide, ringEnd, ringStart: ringArm.s, ringFirst: ringArm === a, arrival, median});
+      returns.push({junction, curve, anchor, ringSide, ringEnd, ringStart: ringArm.s, ringFirst: ringArm === a, arrival, median,
+        approachSidewalk: branch.road.approachSidewalk});
     }
   }
   return returns;

@@ -12,7 +12,7 @@
  */
 import * as T from 'three';
 import {buildHillsideHomes} from './hillside-homes.js';
-import {districtRoadCurve,campusRingCurve} from './road-surfaces.js?rev=1';
+import {districtRoadCurve,campusRingCurve,roadAsphaltColor,RING_ASPHALT_LIFT,RING_SURFACE_HALF_WIDTH} from './road-surfaces.js?rev=3';
 import {accessRoadAlignment} from './access-roads.js';
 import {APPROACH_LIFT, approachGeometry} from './district-approach.js';
 import {createCampusCirculation, sampleCirculationCurve} from './circulation.js';
@@ -76,7 +76,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     return mats.get(key);
   };
   const M = {
-    asphalt: mat(terrain.materials?.[1]?.color?.getHex?.() ?? 0x383f44, {roughness: 0.86}),
+    asphalt: mat(roadAsphaltColor(terrain), {roughness: 0.86}),
     walk: mat(terrain.materials?.[2]?.color?.getHex?.() ?? 0xdca658),
     plaza: mat(0xe9c9a0),
     curb: mat(0xb9bec4),
@@ -247,8 +247,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   /** Height a road runs at: the ground, or the deck of a bridge where one carries it over water. */
   const roadHeight = (x, z) => Math.max(terrain.height(x, z), terrain.world?.deck?.(x, z) ?? -Infinity);
   const approachMaterials = [M.asphalt, M.curb, mat(0xc3bdb0), mat(0xffffff, {vertexColors: true, transparent: true, depthWrite: false})];
-  function approach(curve, width, shoulder, verge) {
-    const {geometry, syncHeight, at} = approachGeometry(curve, {width, sidewalk: tpl.sidewalkWidth, surface: roadHeight, shoulder, verge});
+  const ringApproachLift = (x, z) => T.MathUtils.lerp(RING_ASPHALT_LIFT - 0.018, APPROACH_LIFT,
+    T.MathUtils.smoothstep(ringGap(x, z), RING_SURFACE_HALF_WIDTH - 1.4, RING_SURFACE_HALF_WIDTH + 1));
+  function approach(curve, width, shoulder, verge, meetsRing) {
+    const {geometry, syncHeight, at} = approachGeometry(curve, {width, sidewalk: tpl.sidewalkWidth, surface: roadHeight, shoulder, verge,
+      asphaltLift: meetsRing ? ringApproachLift : undefined});
     const mesh = new T.Mesh(geometry, approachMaterials);
     mesh.name = 'district-approach-surface';
     mesh.receiveShadow = true;
@@ -1438,9 +1441,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       let d=Infinity;
       for(let i=1;i<points.length;i++) {
         const a=points[i-1],b=points[i],dx=b.x-a.x,dz=b.z-a.z,t=T.MathUtils.clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz||1),0,1);
-        d=Math.min(d,Math.hypot(x-a.x-t*dx,z-a.z-t*dz));
+        d=Math.min(d,(x-a.x-t*dx)**2+(z-a.z-t*dz)**2);
       }
-      return d;
+      return Math.sqrt(d);
     };
   })();
   /** The top of a bridge's parapet rail at (x, z), which is where a lamp on the bridge stands; null off the bridges. */
@@ -1551,7 +1554,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const reach = road.width / 2 + tpl.sidewalkWidth;
       const mesh = approach(curve, road.width,
         (d, s, at) => free(at(d, s * (reach - tpl.sidewalkWidth / 2)), tpl.sidewalkWidth / 2 + 0.2) && (!myCul || d < len - myCul.radius + 0.7),
-        (d, s, at) => free(at(d, s * reach), 1.05) && railTop(road, at(d, s * reach)) == null && (!myCul || d < len - myCul.radius + 0.7));
+        (d, s, at) => free(at(d, s * reach), 1.05) && railTop(road, at(d, s * reach)) == null && (!myCul || d < len - myCul.radius + 0.7),
+        [road.points[0], road.points.at(-1)].some(([x, z]) => ringGap(x, z) < RING_SURFACE_HALF_WIDTH));
       const at = mesh.userData.approachAt;
       branchDress.add(mesh);
       const dashEnd = myCul ? len - myCul.radius - 1.2 : len - 3.5;
@@ -1586,7 +1590,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const g = new T.Group(), f = slotFrame(slot, tpl);
     const curve = districtRoadCurve([startXZ, f.toWorld(tpl.gatePlaza[0], 0)]);
     const joinHalf = slot.ringXZ ? ringHalf : tpl.roadWidth / 2;
-    g.add(approach(curve, tpl.roadWidth, d => d >= joinHalf + 0.2, d => d >= joinHalf + 1.25 && d < curve.getLength() - 0.8));
+    g.add(approach(curve, tpl.roadWidth, d => d >= joinHalf + 0.2, d => d >= joinHalf + 1.25 && d < curve.getLength() - 0.8, !!slot.ringXZ));
     return g;
   }
 
