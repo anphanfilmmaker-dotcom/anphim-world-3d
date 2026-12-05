@@ -26,7 +26,7 @@ import {districtRoadCurve} from './road-surfaces.js?rev=2';
 import {createLandscape} from './landscape.js?rev=up4';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js?rev=median3';
 import {dataConnector} from './data-connector.js';
-import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v25';
+import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v26';
 import {CockpitHUD} from './cockpit-hud.js';
 import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
@@ -35,7 +35,7 @@ import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js?rev=12';
 import {createBuildAnimator} from './build-animator.js?rev=3';
 import {createOverlookExplorer} from './overlook-explorer.js?rev=27';
-import {createPlayerController} from './player-controller.js?rev=4';
+import {createPlayerController} from './player-controller.js?rev=5';
 import {createClientMapLabels} from './client-map-labels.js';
 import {createWorldBackdrop} from './world-landscape.js';
 import {accessRoadAlignment} from './access-roads.js';
@@ -1456,13 +1456,14 @@ async function main() {
     overlookExplorer,
     onEnterBuilding: b => { campusAudio.playCutaway(true); inspector(buildingObjects.get(b.id)?.userData.binding || b); },
     onEnterDistrict: d => cockpitFrame.onEnterDistrict?.(d),
+    onFocusRoomObject: focus => buildingPanels?.focus?.(focus),
     cutawayAnimator
   });
   window.__playerController = playerController;
   if (cutawayAnimator) cutawayAnimator.dayNight = dayNight;
   buildingPanels = new BuildingPanels({dataConnector, frame: cockpitFrame});
   cutawayAnimator.getFrameAspect = () => buildingPanels.cameraAspect();
-  buildingPanels.onStorey = n => { campusAudio.playFloor(n); cutawayAnimator.setFloor(n); };
+  buildingPanels.onStorey = n => { campusAudio.playFloor(n); cutawayAnimator.setFloor(n); markShadowsDirty(); };
   buildingPanels.onCalendarDay = key => cutawayAnimator.selectCalendarDay(key);
   buildingPanels.onCalendarWindow = () => {
     const view = insideView(insideBuilding);
@@ -1866,7 +1867,9 @@ async function main() {
     worldBackdrop?.userData?.tick?.(now * 0.001, dayNight.amount);
     const skyMoving = dayNight.tick(now);
     const playerMoving = playerController?.tick?.(Math.min((now - previous) / 1000, 0.05));
-    if (skyMoving || insideMoving || inEdit || playerMoving || (buildMoving && now - lastShadowUpdate >= 120) || (statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
+    const insideTransition = !!cutawayAnimator?.isTransitioning?.();
+    const playerWalking = !!playerController?.isMoving?.();
+    if (skyMoving || insideTransition || inEdit || (playerWalking && now - lastShadowUpdate >= 120) || (buildMoving && now - lastShadowUpdate >= 120) || (statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
       renderer.shadowMap.needsUpdate = true;
       lastShadowUpdate = now;
     }

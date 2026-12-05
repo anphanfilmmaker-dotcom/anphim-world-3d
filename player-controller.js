@@ -23,6 +23,7 @@ export function createPlayerController({
   overlookExplorer,
   onEnterBuilding,
   onEnterDistrict,
+  onFocusRoomObject,
   cutawayAnimator
 }) {
   let playing = false;
@@ -36,6 +37,8 @@ export function createPlayerController({
   let activeAction = null;
   let yaw = 0;
   let nearestTarget = null;
+  let nearestRoomFocus = null;
+  let movingNow = false;
   let outdoorScale = 1;
   let indoorScale = 1;
   let activeRoomPose = null;
@@ -360,8 +363,29 @@ export function createPlayerController({
     return best;
   }
 
+  function describeFocus(focus) {
+    if (!focus) return 'Xem chi tiết';
+    const map = {
+      agent: 'Xem bàn nhân sự',
+      project: 'Xem dự án',
+      task: 'Xem công việc',
+      kpi: 'Xem chỉ số',
+      'calendar-day': 'Xem lịch',
+      document: 'Xem tài liệu',
+      receipt: 'Xem phiếu thu/chi',
+      vault: 'Xem két sắt / quỹ',
+      server: 'Xem hệ thống'
+    };
+    return map[focus.section] || 'Xem mục này';
+  }
+
   function triggerAction() {
-    if (!playing || !nearestTarget) return;
+    if (!playing) return;
+    if (cutawayAnimator?.isInspecting && cutawayAnimator?.staged) {
+      if (nearestRoomFocus) onFocusRoomObject?.(nearestRoomFocus);
+      return;
+    }
+    if (!nearestTarget) return;
     if (nearestTarget.kind === 'building') {
       onEnterBuilding?.(nearestTarget.binding);
     } else if (nearestTarget.kind === 'district') {
@@ -370,7 +394,7 @@ export function createPlayerController({
   }
 
   function tick(dt) {
-    if (!playing || !playerRoot) return false;
+    if (!playing || !playerRoot) { movingNow = false; return false; }
     if (mixer) mixer.update(dt);
 
     const inBuilding = !!(cutawayAnimator?.isInspecting && cutawayAnimator?.staged);
@@ -395,7 +419,8 @@ export function createPlayerController({
         if (keys.has('KeyD')) s += 1;
         if (keys.has('KeyA')) s -= 1;
 
-        if (f !== 0 || s !== 0) {
+        movingNow = f !== 0 || s !== 0;
+        if (movingNow) {
           camera.getWorldDirection(_fwd);
           _fwd.y = 0;
           if (_fwd.lengthSq() < 1e-4) _fwd.set(0, 0, -1); else _fwd.normalize();
@@ -421,12 +446,19 @@ export function createPlayerController({
         } else {
           switchAnim(idleAction);
         }
-        actionPill.innerHTML = `<kbd>ESC</kbd> Ra khỏi tòa nhà`;
+        const nearObj = cutawayAnimator.getNearestInteriorFocus?.(playerRoot.position, 2.8);
+        nearestRoomFocus = nearObj?.focus || null;
+        actionPill.innerHTML = nearestRoomFocus
+          ? `<kbd>E</kbd> ${describeFocus(nearestRoomFocus)} &nbsp;·&nbsp; <kbd>ESC</kbd> Ra ngoài`
+          : `<kbd>ESC</kbd> Ra khỏi tòa nhà`;
         actionPill.classList.add('show');
+      } else {
+        movingNow = false;
       }
       window.requestRender?.();
       return true;
     }
+    nearestRoomFocus = null;
 
     if (activeRoomPose && !cutawayAnimator?.isInspecting) {
       setPlayerLayer(0);
@@ -449,7 +481,7 @@ export function createPlayerController({
       activeRoomPose = null;
       outsideReturnPos = null;
     }
-    if (cutawayAnimator?.isInspecting) return true;
+    if (cutawayAnimator?.isInspecting) { movingNow = false; return true; }
 
     let f = 0, s = 0;
     if (keys.has('KeyW')) f += 1;
@@ -457,7 +489,8 @@ export function createPlayerController({
     if (keys.has('KeyD')) s += 1;
     if (keys.has('KeyA')) s -= 1;
 
-    if (f !== 0 || s !== 0) {
+    movingNow = f !== 0 || s !== 0;
+    if (movingNow) {
       camera.getWorldDirection(_fwd);
       _fwd.y = 0;
       if (_fwd.lengthSq() < 1e-4) _fwd.set(0, 0, -1); else _fwd.normalize();
@@ -527,6 +560,7 @@ export function createPlayerController({
     enterPlayMode,
     exitPlayMode,
     tick,
-    isPlaying: () => playing
+    isPlaying: () => playing,
+    isMoving: () => movingNow
   };
 }

@@ -473,6 +473,33 @@ export class CutawayAnimator {
     requestAnimationFrame(anim);
   }
 
+  /** Finds the nearest interactive interior object (userData.focus) to a world position. */
+  getNearestInteriorFocus(worldPos, maxDist = 2.8) {
+    if (!this.staged || !this.currentInterior || !worldPos) return null;
+    const box = new T.Box3();
+    const center = new T.Vector3();
+    let best = null;
+    let bestD = maxDist;
+    this.currentInterior.traverse(o => {
+      const f = o.userData?.focus;
+      if (!f || !o.visible) return;
+      box.setFromObject(o);
+      if (box.isEmpty()) return;
+      box.getCenter(center);
+      const d = Math.hypot(worldPos.x - center.x, worldPos.z - center.z);
+      if (d < bestD && Math.abs(worldPos.y - box.min.y) < 3.2) {
+        bestD = d;
+        best = {focus: f, distance: d};
+      }
+    });
+    return best;
+  }
+
+  /** True only while fade/open/close animation is actively changing (not while idle inside a settled room). */
+  isTransitioning() {
+    return (this.fade > 0 && this.fade < 1) || (this.staged && this.grown < 1) || this.openAt !== null || (!this.room && this.staged);
+  }
+
   /** Advances the transition and moves the people in the house; true while there is something to draw every frame. */
   update(now = performance.now()) {
     const dt = now - (this.lastNow ?? now);
