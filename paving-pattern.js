@@ -58,41 +58,60 @@ export function applyWalkwayRibbonPaving(material, borderColor = '#f2eee0', pave
   material.onBeforeCompile = (shader, renderer) => {
     prev?.call(material, shader, renderer);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vWalkUv;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvWalkUv = uv;');
+      .replace('#include <common>', '#include <common>\nvarying vec2 vWalkUv;\nvarying vec2 vWalkWorldXZ;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWalkUv = uv;\nvWalkWorldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vWalkUv;')
+      .replace('#include <common>', `#include <common>
+varying vec2 vWalkUv;
+varying vec2 vWalkWorldXZ;
+float walkHash21(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+float walkNoise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(walkHash21(i), walkHash21(i + vec2(1.0, 0.0)), u.x),
+    mix(walkHash21(i + vec2(0.0, 1.0)), walkHash21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
           float edgeDist = min(vWalkUv.x, 1.0 - vWalkUv.x);
-          float curbW = 0.135;
+          float curbW = 0.13;
           float aaEdge = max(fwidth(edgeDist), 0.004);
           float inInner = smoothstep(curbW - aaEdge, curbW + aaEdge, edgeDist);
 
-          // Curb stones along outer edges (0.90m blocks)
-          float curbV = vWalkUv.y / 0.90;
+          // Seamless World-XZ speckled stone/concrete grain (zero radial/junction seams!)
+          float fw = fwidth(vWalkWorldXZ.x) + fwidth(vWalkWorldXZ.y);
+          float detailFade = clamp(1.0 - fw * 4.5, 0.0, 1.0);
+          float cloud = walkNoise2(vWalkWorldXZ * 0.75) * 0.62 + walkNoise2(vWalkWorldXZ * 2.1) * 0.38;
+          float medGrain = walkNoise2(vWalkWorldXZ * 11.5);
+          float fineSpeck = walkNoise2(vWalkWorldXZ * 34.0);
+          float microDot = walkHash21(floor(vWalkWorldXZ * 48.0));
+          float stoneTex = 0.955
+            + 0.075 * (cloud - 0.5)
+            + 0.085 * (medGrain - 0.5) * clamp(0.35 + 0.65 * detailFade, 0.0, 1.0)
+            + 0.095 * (fineSpeck - 0.5) * detailFade
+            + 0.070 * (microDot - 0.5) * detailFade;
+
+          // Curb stones along outer edges (0.95m blocks)
+          float curbV = vWalkUv.y / 0.95;
           float aaCurbV = max(fwidth(curbV), 0.005);
           float curbJoint = smoothstep(0.46 - aaCurbV, 0.46 + aaCurbV, abs(fract(curbV) - 0.5)) * clamp(1.0 - aaCurbV * 2.5, 0.0, 1.0);
-          float curbShade = fract(sin(floor(curbV) * 78.233 + step(0.5, vWalkUv.x) * 19.17) * 43758.5453);
-          vec3 curbCol = vec3(${r}, ${g}, ${b}) * (1.0 - 0.12 * curbJoint) * (0.97 + 0.05 * curbShade);
+          vec3 curbCol = vec3(${r}, ${g}, ${b}) * mix(1.0, stoneTex, 0.55) * (1.0 - 0.10 * curbJoint);
 
-          // Inner running-bond stone pavers following the curve
-          float u = clamp((vWalkUv.x - curbW) / (1.0 - 2.0 * curbW), 0.0, 1.0) * 2.0;
-          float v = vWalkUv.y / ${paverLen.toFixed(3)} + 0.5 * mod(floor(u), 2.0);
-          vec2 pv = vec2(u, v);
-          vec2 edge = abs(fract(pv) - 0.5);
-          float aa = fwidth(pv.x) + fwidth(pv.y);
-          float joint = smoothstep(0.435 - aa, 0.435 + aa, max(edge.x, edge.y)) * clamp(1.0 - aa * 2.2, 0.0, 1.0);
-          vec2 id = floor(pv);
-          float shade = fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5453);
-          vec3 innerCol = diffuseColor.rgb * (1.0 - ${strength.toFixed(3)} * joint) * (0.94 + 0.11 * shade);
+          // Inner walkway preserves exact base color (#d4d2c5) with natural speckled stone grain
+          vec3 innerCol = diffuseColor.rgb * stoneTex;
 
-          // Subtle shadow seam between curb and inner pavers
-          float curbSeam = exp(-pow((edgeDist - curbW) / 0.012, 2.0)) * 0.09;
+          // Subtle shadow seam between curb and inner walkway
+          float curbSeam = exp(-pow((edgeDist - curbW) / 0.012, 2.0)) * 0.08;
           diffuseColor.rgb = mix(curbCol, innerCol, inInner) * (1.0 - curbSeam);
         }`);
   };
-  material.customProgramCacheKey = () => 'walkway-ribbon-' + hexNum + '-' + paverLen + '-' + strength;
+  material.customProgramCacheKey = () => 'walkway-ribbon-stone-' + hexNum;
   material.needsUpdate = true;
   return material;
 }

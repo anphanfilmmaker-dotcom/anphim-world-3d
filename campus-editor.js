@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { TransformControls } from './vendor/TransformControls.js';
-import { applyCampusPaving, applyWalkwayRibbonPaving } from './paving-pattern.js?rev=4';
+import { applyCampusPaving, applyWalkwayRibbonPaving } from './paving-pattern.js?rev=5';
 import { buildWalkwayGraphGeometry } from './walkway-graph.js?rev=1';
 import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-2';
 import { migrateHQForecourt } from './hq-forecourt-state.js';
