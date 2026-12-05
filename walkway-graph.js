@@ -12,6 +12,7 @@ export function buildWalkwayGraphGeometry(walkPaths, options = {}) {
     sampleY = (x, z) => 0.08,
     sampleNormal = () => [0, 1, 0],
     hqStairClip = null,
+    hqPlazaClip = null,
     roadYOffset = 0.080
   } = options;
 
@@ -290,8 +291,13 @@ export function buildWalkwayGraphGeometry(walkPaths, options = {}) {
   const indices = [];
 
   const isClippedByHQStair = (x, z) => {
-    if (!hqStairClip) return false;
-    return Math.abs(x - hqStairClip.cross) < hqStairClip.width / 2 && z >= hqStairClip.start && z <= hqStairClip.end;
+    if (hqStairClip && Math.abs(x - hqStairClip.cross) < hqStairClip.width / 2 && z >= hqStairClip.start && z <= hqStairClip.end) {
+      return true;
+    }
+    if (hqPlazaClip && x > hqPlazaClip.minX && x < hqPlazaClip.maxX && z > hqPlazaClip.minZ && z < hqPlazaClip.maxZ) {
+      return true;
+    }
+    return false;
   };
 
   const pushVert = (x, z, u, v) => {
@@ -498,6 +504,121 @@ export function buildWalkwayGraphGeometry(walkPaths, options = {}) {
   }
 
   if (indices.length === 0) return null;
+
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new T.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+
+/**
+ * Builds the expanded HQ Forecourt Plaza using the exact same World-XZ stone grain +
+ * outer 0.42m curb stones, with open curb-free thresholds at HQ door, stair, and E/W walkways.
+ */
+export function buildHQPlazaGeometry(options = {}) {
+  const {
+    cx = 0,
+    cz = 6.8,
+    w = 15.2,
+    d = 6.4,
+    r = 1.4,
+    sampleY = (x, z) => 0.08,
+    sampleNormal = () => [0, 1, 0],
+    roadYOffset = 0.080
+  } = options;
+
+  const hw = w * 0.5;
+  const hd = d * 0.5;
+  const cr = Math.min(r, hw - 0.2, hd - 0.2);
+
+  // Sample outer rounded-rectangle perimeter CCW in (x, z)
+  const perimeter = [];
+  const pushArc = (acx, acz, startA, endA, segs) => {
+    for (let i = 0; i <= segs; i++) {
+      const a = startA + (i / segs) * (endA - startA);
+      perimeter.push({ x: cx + acx + Math.cos(a) * cr, z: cz + acz + Math.sin(a) * cr });
+    }
+  };
+  const pushLine = (x0, z0, x1, z1, segs) => {
+    for (let i = 1; i < segs; i++) {
+      const t = i / segs;
+      perimeter.push({ x: cx + x0 + (x1 - x0) * t, z: cz + z0 + (z1 - z0) * t });
+    }
+  };
+
+  // Bottom-right (+hw, +hd) -> Bottom-left (-hw, +hd) -> Top-left (-hw, -hd) -> Top-right (+hw, -hd)
+  pushArc(hw - cr, hd - cr, 0, Math.PI * 0.5, 8);
+  pushLine(hw - cr, hd, -(hw - cr), hd, 16);
+  pushArc(-(hw - cr), hd - cr, Math.PI * 0.5, Math.PI, 8);
+  pushLine(-hw, hd - cr, -hw, -(hd - cr), 8);
+  pushArc(-(hw - cr), -(hd - cr), Math.PI, Math.PI * 1.5, 8);
+  pushLine(-(hw - cr), -hd, hw - cr, -hd, 16);
+  pushArc(hw - cr, -(hd - cr), Math.PI * 1.5, Math.PI * 2, 8);
+  pushLine(hw, -(hd - cr), hw, hd - cr, 8);
+
+  const isOpenMouth = (wx, wz) => {
+    if (Math.abs(wx) < 1.25 && wz < cz - hd + 0.35) return true; // North HQ door
+    if (Math.abs(wx) < 2.65 && wz > cz + hd - 0.35) return true; // South HQ arrival stair
+    if (wx < cx - hw + 0.35 && wz > 4.6 && wz < 8.4) return true; // West walkway
+    if (wx > cx + hw - 0.35 && wz > 4.6 && wz < 8.4) return true; // East walkway
+    return false;
+  };
+
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+  const indices = [];
+
+  const pushV = (x, z, u, v) => {
+    const y = sampleY(x, z) + roadYOffset;
+    const [nx, ny, nz] = sampleNormal(x, z);
+    const idx = positions.length / 3;
+    positions.push(x, y, z);
+    normals.push(nx, ny, nz);
+    uvs.push(u, v);
+    return idx;
+  };
+
+  const curbBand = 0.28; // Physical curb width (~13.5% of a 2m walkway)
+  const outerRing = [];
+  const innerRing = [];
+  let arcAcc = 0;
+
+  for (let i = 0; i < perimeter.length; i++) {
+    const p = perimeter[i];
+    if (i > 0) arcAcc += Math.hypot(p.x - perimeter[i - 1].x, p.z - perimeter[i - 1].z);
+    // Inward normal toward center (cx, cz)
+    const dx = cx - p.x, dz = cz - p.z;
+    const l = Math.hypot(dx, dz) || 1;
+    const inX = dx / l, inZ = dz / l;
+
+    const open = isOpenMouth(p.x, p.z);
+    outerRing.push(pushV(p.x, p.z, open ? 0.5 : 0.0, arcAcc));
+    innerRing.push(pushV(p.x + inX * curbBand, p.z + inZ * curbBand, open ? 0.5 : 0.145, arcAcc));
+  }
+
+  const centerIdx = pushV(cx, cz, 0.5, 0.0);
+  const n = perimeter.length;
+  for (let i = 0; i < n; i++) {
+    const nxt = (i + 1) % n;
+    // Curb band quad (check orientation: center -> outer -> inner)
+    const o0 = outerRing[i], o1 = outerRing[nxt];
+    const i0 = innerRing[i], i1 = innerRing[nxt];
+    const ax = positions[o0 * 3] - cx, az = positions[o0 * 3 + 2] - cz;
+    const bx = positions[o1 * 3] - cx, bz = positions[o1 * 3 + 2] - cz;
+    const crossY = az * bx - ax * bz;
+    if (crossY >= 0) {
+      indices.push(o0, o1, i0);
+      indices.push(o1, i1, i0);
+      indices.push(centerIdx, i0, i1);
+    } else {
+      indices.push(o0, i0, o1);
+      indices.push(o1, i0, i1);
+      indices.push(centerIdx, i1, i0);
+    }
+  }
 
   const geo = new T.BufferGeometry();
   geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3));

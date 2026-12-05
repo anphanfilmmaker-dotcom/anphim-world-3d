@@ -97,21 +97,77 @@ float walkNoise2(vec2 p) {
             + 0.095 * (fineSpeck - 0.5) * detailFade
             + 0.070 * (microDot - 0.5) * detailFade;
 
-          // Curb stones along outer edges (0.95m blocks)
-          float curbV = vWalkUv.y / 0.95;
+          // Curb stones along outer edges: smaller 0.42m blocks, crisp joints, and two-sided 3D depth shading
+          float curbV = vWalkUv.y / 0.42;
           float aaCurbV = max(fwidth(curbV), 0.005);
-          float curbJoint = smoothstep(0.46 - aaCurbV, 0.46 + aaCurbV, abs(fract(curbV) - 0.5)) * clamp(1.0 - aaCurbV * 2.5, 0.0, 1.0);
-          vec3 curbCol = vec3(${r}, ${g}, ${b}) * mix(1.0, stoneTex, 0.55) * (1.0 - 0.10 * curbJoint);
+          float curbJoint = smoothstep(0.43 - aaCurbV, 0.43 + aaCurbV, abs(fract(curbV) - 0.5)) * clamp(1.0 - aaCurbV * 2.2, 0.0, 1.0);
+          float curbStoneId = walkHash21(vec2(floor(curbV), step(0.5, vWalkUv.x) * 7.0));
+
+          // Two-sided depth profile across curb width (0 = outer grass edge, 1 = inner walkway edge)
+          float cPos = clamp(edgeDist / curbW, 0.0, 1.0);
+          float outerDrop = smoothstep(0.0, 0.30, cPos);
+          float topCrown = 1.0 + 0.045 * smoothstep(0.25, 0.55, cPos) * (1.0 - smoothstep(0.75, 1.0, cPos));
+          float curbRelief = mix(0.74, 1.0, outerDrop) * topCrown;
+
+          vec3 curbCol = vec3(${r}, ${g}, ${b})
+            * mix(1.0, stoneTex, 0.65)
+            * (0.94 + 0.11 * curbStoneId)
+            * (1.0 - 0.24 * curbJoint)
+            * curbRelief;
 
           // Inner walkway preserves exact base color (#d4d2c5) with natural speckled stone grain
           vec3 innerCol = diffuseColor.rgb * stoneTex;
 
-          // Subtle shadow seam between curb and inner walkway
-          float curbSeam = exp(-pow((edgeDist - curbW) / 0.012, 2.0)) * 0.08;
-          diffuseColor.rgb = mix(curbCol, innerCol, inInner) * (1.0 - curbSeam);
+          // Deep shadow groove where curb steps down onto the inner walkway
+          float innerSeam = exp(-pow((edgeDist - curbW) / 0.009, 2.0)) * 0.24;
+          float innerCastShadow = exp(-pow(max(0.0, edgeDist - curbW) / 0.026, 2.0)) * step(curbW, edgeDist) * 0.14;
+          diffuseColor.rgb = mix(curbCol, innerCol, inInner) * (1.0 - innerSeam - innerCastShadow);
         }`);
   };
-  material.customProgramCacheKey = () => 'walkway-ribbon-stone-' + hexNum;
+  material.customProgramCacheKey = () => 'walkway-ribbon-stone-v2-' + hexNum;
+  material.needsUpdate = true;
+  return material;
+}
+
+/**
+ * Seamless World-XZ speckled stone grain for stairs/risers matching walkway material.
+ */
+export function applyStoneGrain(material, strength = 1.0) {
+  if (!material || material.userData.stoneGrain) return material;
+  material.userData.stoneGrain = true;
+  const prev = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    prev?.call(material, shader, renderer);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vStoneWorldPos;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvStoneWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vStoneWorldPos;
+float sgHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+float sgNoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(sgHash(i), sgHash(i + vec2(1.0, 0.0)), u.x), mix(sgHash(i + vec2(0.0, 1.0)), sgHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec2 wp = vStoneWorldPos.xz + vStoneWorldPos.y * 0.37;
+          float fw = fwidth(wp.x) + fwidth(wp.y);
+          float fade = clamp(1.0 - fw * 4.5, 0.0, 1.0);
+          float cloud = sgNoise(wp * 0.75) * 0.62 + sgNoise(wp * 2.1) * 0.38;
+          float med = sgNoise(wp * 11.5);
+          float fine = sgNoise(wp * 34.0);
+          float micro = sgHash(floor(wp * 48.0));
+          float grain = 0.955 + ${strength.toFixed(2)} * (
+            0.075 * (cloud - 0.5)
+            + 0.085 * (med - 0.5) * clamp(0.35 + 0.65 * fade, 0.0, 1.0)
+            + 0.095 * (fine - 0.5) * fade
+            + 0.070 * (micro - 0.5) * fade
+          );
+          diffuseColor.rgb *= grain;
+        }`);
+  };
+  material.customProgramCacheKey = () => 'stone-grain-' + strength;
   material.needsUpdate = true;
   return material;
 }

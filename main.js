@@ -1,7 +1,7 @@
 import {createModularRoadSystem} from './modular-roads.js?rev=16';
 import {createHQGardens} from './hq-gardens.js?rev=66';
 import {createGamePostProcessing} from './game-postprocessing.js?rev=2';
-import {createCampusEditor} from './campus-editor.js?rev=133';
+import {createCampusEditor} from './campus-editor.js?rev=134';
 import {createLandscapePolish} from './landscape-polish.js?rev=121';
 import {createCampusGreenery} from './campus-greenery.js?rev=13';
 import {createCozyNature} from './cozy-nature.js?rev=2';
@@ -1380,7 +1380,7 @@ async function main() {
           buildAnimator.animateDistrict({
             ...target,
             label: created.name,
-            duration: 20.0,
+            duration: 10.0,
             onComplete: () => { markShadowsDirty(); window.requestRender?.(); }
           });
           const [cx, cz] = target.frame.center;

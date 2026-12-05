@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { applyStoneGrain } from './paving-pattern.js?rev=6';
 export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,layers,report,A){
  // The former terracotta courts are lawn again. Keep the connected footpaths
  // and the small stone threshold at HQ, not a coloured rectangle per building.
@@ -9,13 +10,13 @@ export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,lay
   // (arrival-low-curb cu da go bo hoan toan de triet tieu 4 rau go da tho ra nga ba duong chinh)
  // Grounded stair assemblies with bottom and top landings. Adjacent paths remain ramps.
  // The central stone threshold follows the same triangulated terrain.
- terrain.courts.push({id:'HQ Stone Apron',x:0,z:7.25,w:10.5,d:5.5,r:.18,kind:5,useGroundTriangles:true});
+ terrain.courts.push({id:'HQ Stone Apron',x:0,z:6.8,w:15.2,d:6.4,r:1.4,kind:5,useGroundTriangles:true});
  terrain.rebuild(roads.paths);
  const stairDefs=terrain.stairDefs;
  // Chiếu nghỉ đầu/cuối bậc thang cùng tông đá với bậc (vật liệu địa hình cần vertex attribute riêng nên lên khối hộp bị đen)
  const landingMat=new T.MeshStandardMaterial({color:'#beb6a3',roughness:.9,polygonOffset:true,polygonOffsetFactor:-5,polygonOffsetUnits:-5});
- const hqRiser=new T.MeshStandardMaterial({color:'#aaa99d',roughness:.9});
- const hqTread=new T.MeshStandardMaterial({color:'#e1dece',roughness:.9});
+ const hqRiser=applyStoneGrain(new T.MeshStandardMaterial({color:'#aaa799',roughness:.9}), 0.85);
+ const hqTread=applyStoneGrain(new T.MeshStandardMaterial({color:'#d4d2c5',roughness:.9}), 1.0);
  const hqStairMat=[hqRiser,hqRiser,hqTread,hqRiser,hqRiser,hqRiser];
  report.stairs=[];
  for(const def of stairDefs){const s={...def,rise:(def.high-def.low)/def.count};terrain.stairs.push(s);

@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { TransformControls } from './vendor/TransformControls.js';
-import { applyCampusPaving, applyWalkwayRibbonPaving } from './paving-pattern.js?rev=5';
-import { buildWalkwayGraphGeometry } from './walkway-graph.js?rev=1';
+import { applyCampusPaving, applyWalkwayRibbonPaving } from './paving-pattern.js?rev=6';
+import { buildWalkwayGraphGeometry, buildHQPlazaGeometry } from './walkway-graph.js?rev=2';
 import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-2';
 import { migrateHQForecourt } from './hq-forecourt-state.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
@@ -1852,10 +1852,12 @@ export function createCampusEditor({
         const hqStairClip = (hqStair && Number.isFinite(hqLandingEdge))
           ? { cross: hqStair.cross, start: hqStair.start, end: hqLandingEdge, width: hqStair.width }
           : null;
+        const hqPlazaClip = { minX: -7.40, maxX: 7.40, minZ: 3.75, maxZ: 9.85 };
         const graphGeo = buildWalkwayGraphGeometry(nativeWalks, {
           sampleY: sampleGroundSurfaceY,
           sampleNormal: computeTerrainUpwardNormal,
           hqStairClip,
+          hqPlazaClip,
           roadYOffset: 0.080
         });
         if (graphGeo) {
@@ -1866,6 +1868,25 @@ export function createCampusEditor({
           wm.userData.isNativeWalkMesh = true;
           wm.userData.keepInArrivalZone = true;
           nativeWalkwaysGroup.add(wm);
+        }
+        const plazaGeo = buildHQPlazaGeometry({
+          cx: 0,
+          cz: 6.8,
+          w: 15.2,
+          d: 6.4,
+          r: 1.4,
+          sampleY: sampleGroundSurfaceY,
+          sampleNormal: computeTerrainUpwardNormal,
+          roadYOffset: 0.080
+        });
+        if (plazaGeo) {
+          const pm = new T.Mesh(plazaGeo, roadMaterials.campusWalkRibbon || roadMaterials.campusYellow);
+          pm.receiveShadow = true;
+          pm.renderOrder = 2;
+          pm.name = 'native_walk_hq_plaza';
+          pm.userData.isNativeWalkMesh = true;
+          pm.userData.keepInArrivalZone = true;
+          nativeWalkwaysGroup.add(pm);
         }
       }
     }
