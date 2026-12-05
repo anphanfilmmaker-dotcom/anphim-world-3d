@@ -1178,7 +1178,7 @@
 
     // 4. MODEL MOUNT NODE (WITH GAME-FEEL SPRING ANIMATION)
     const modelMount = new THREE.Group();
-    modelMount.position.set(0, 0.36, 0);
+    modelMount.position.set(0, 0.351, 0);
     studioStageGroup.add(modelMount);
 
     // GRID VIEW GROUP (Alternative view)
@@ -3296,6 +3296,54 @@
       return found;
     }
 
+    function computeExactVertexBox(root) {
+      root.updateMatrixWorld(true);
+      const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
+      const rel = new THREE.Matrix4();
+      const v = new THREE.Vector3();
+      const box = new THREE.Box3();
+      root.traverse(o => {
+        if (!o.isMesh || !o.visible || !o.geometry) return;
+        const pos = o.geometry.attributes?.position;
+        if (!pos || pos.count === 0) return;
+        rel.multiplyMatrices(invRoot, o.matrixWorld);
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(rel);
+          box.expandByPoint(v);
+        }
+      });
+      if (box.isEmpty()) box.setFromObject(root);
+      return box;
+    }
+
+    function autoDetectFrontRotY(innerGroup, exactBox) {
+      const sz = new THREE.Vector3();
+      exactBox.getSize(sz);
+      let baseRot = (sz.z > sz.x * 1.18) ? -Math.PI / 2 : 0;
+
+      // Compare vertex density between front (+Z) and back (-Z) after baseRot to avoid facing backwards
+      innerGroup.updateMatrixWorld(true);
+      const inv = new THREE.Matrix4().copy(innerGroup.matrixWorld).invert();
+      const rel = new THREE.Matrix4();
+      const v = new THREE.Vector3();
+      let posZCount = 0, negZCount = 0;
+      const cosR = Math.cos(baseRot), sinR = Math.sin(baseRot);
+      innerGroup.traverse(o => {
+        if (!o.isMesh || !o.visible || !o.geometry) return;
+        const pos = o.geometry.attributes?.position;
+        if (!pos) return;
+        rel.multiplyMatrices(inv, o.matrixWorld);
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(rel);
+          const rz = -v.x * sinR + v.z * cosR;
+          if (rz > 0.05) posZCount++;
+          else if (rz < -0.05) negZCount++;
+        }
+      });
+      if (negZCount > posZCount * 1.18) baseRot += Math.PI;
+      return baseRot;
+    }
+
     // 6. BUILD & NORMALIZE MODEL INSTANCE (BẢO TỒN 100% TRỤC ĐỨNG WORLD MATRIX Y-UP & MẶT CỬA TRƯỚC)
     function buildModelInstance(item) {
       if (loadedModelCache.has(item.id)) return loadedModelCache.get(item.id);
@@ -3311,7 +3359,7 @@
         const wrapper = new THREE.Group();
         wrapper.add(innerGroup);
         wrapper.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(innerGroup);
+        const box = computeExactVertexBox(innerGroup);
         const center = new THREE.Vector3();
         box.getCenter(center);
         // Căn Pivot chuẩn Bottom-Center: Tâm (X, Z) ở giữa, Mép đáy dưới cùng (min.y) = 0 để luôn đặt sát mặt đất
@@ -3357,8 +3405,8 @@
           wrapper.add(innerGroup);
           wrapper.updateMatrixWorld(true);
 
-          // Căn Pivot Point chuẩn Bottom-Center: Tâm (X, Z) tại (0, 0) và Mép dưới cùng (box.min.y) = 0
-          const box = new THREE.Box3().setFromObject(innerGroup);
+          // Căn Pivot Point chuẩn Bottom-Center bằng vertex thực tế (không bị sai số AABB khi xoay)
+          const box = computeExactVertexBox(innerGroup);
           const center = new THREE.Vector3();
           box.getCenter(center);
           innerGroup.position.set(-center.x, -box.min.y, -center.z);
@@ -3367,11 +3415,7 @@
           if (typeof item.frontRotY === 'number') {
             wrapper.rotation.y = item.frontRotY;
           } else {
-            const sz = new THREE.Vector3();
-            box.getSize(sz);
-            if (sz.z > sz.x * 1.18) {
-              wrapper.rotation.y = -Math.PI / 2;
-            }
+            wrapper.rotation.y = autoDetectFrontRotY(innerGroup, box);
           }
           wrapper.updateMatrixWorld(true);
 
@@ -3440,17 +3484,17 @@
       const normalScale = targetH / Math.max(maxDim, 0.05);
       clone.scale.setScalar(normalScale);
 
-      // 3. Tính lại Bounding Box sau khi scale
+      // 3. Tính lại Bounding Box chính xác theo đỉnh thực tế sau khi scale
       clone.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(clone);
+      const box = computeExactVertexBox(clone);
       const size = new THREE.Vector3(); box.getSize(size);
       const center = new THREE.Vector3(); box.getCenter(center);
 
       // 4. Đặt tâm tọa độ vừa vặn trên mặt bục sa thạch
-      clone.position.set(0, -box.min.y, 0); // modelMount đã ở y=0.36 nên đáy model (Y=0) nằm khít 100% trên mặt đất/mặt bục
+      clone.position.set(-center.x, -box.min.y, -center.z);
       clone.updateMatrixWorld(true);
 
-      const finalBox = new THREE.Box3().setFromObject(clone);
+      const finalBox = computeExactVertexBox(clone);
       const finalSize = new THREE.Vector3(); finalBox.getSize(finalSize);
 
       modelMount.add(clone);
@@ -4257,7 +4301,7 @@
         m.scale.setScalar(scale);
         m.updateMatrixWorld(true);
 
-        const box2 = new THREE.Box3().setFromObject(m);
+        const box2 = computeExactVertexBox(m);
         const c2 = new THREE.Vector3(); box2.getCenter(c2);
         // Đặt tâm (X, Z) giữa bục và mép dưới cùng (box2.min.y) chạm khít mặt bục (y = 0.3)
         m.position.set(-c2.x, 0.3 - box2.min.y, -c2.z);
