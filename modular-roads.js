@@ -2,6 +2,7 @@ import * as T from 'three';
 import { getStudioModelById } from './asset-pack-extractor.js?rev=146';
 import { analyseRoadNetwork, sideOpenings, isInside, buildMarkingBoxes, createMarkingMesh } from './road-markings.js?rev=10';
 import { junctionReturns, RING_SURFACE_HALF_WIDTH } from './road-surfaces.js?rev=1';
+import { applyStoneGrain } from './paving-pattern.js?rev=11';
 
 /**
  * AN PHIM HIGH-FIDELITY UNIFIED ROAD NETWORK
@@ -21,7 +22,10 @@ export async function createModularRoadSystem(scene, terrain, roads) {
   scene.add(roadRoot);
 
   // --- VẬT LIỆU CHUẨN ĐÔ THỊ ---
-  const asphaltMat   = new T.MeshStandardMaterial({ color: terrain.materials?.[1]?.color?.getHex?.() ?? 0x59646a, roughness: 0.86 }); // Mặt đường nhựa đồng nhất với đường nối các quận
+  const asphaltMat   = applyStoneGrain(
+    new T.MeshStandardMaterial({ color: terrain.materials?.[1]?.color?.getHex?.() ?? 0x59646a, roughness: 0.86 }),
+    0.75
+  ); // Mặt đường nhựa đồng nhất với đường chữ U & đường nối các quận
   const whiteLineMat  = new T.MeshBasicMaterial({ color: 0xf8fafc, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });                    // Vạch sơn trắng mép đường & zebra
   const curbMat       = new T.MeshStandardMaterial({ color: 0xb4bcc6, roughness: 0.78 }); // Bó vỉa bê tông đô thị
   const sidewalkMat   = new T.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 0.85 }); // Vỉa hè đá kem ấm áp
@@ -265,45 +269,57 @@ export async function createModularRoadSystem(scene, terrain, roads) {
   await placeProp('#141', -22.0, 29.5, 0, 1.0);
   await placeProp('#141',  22.0, 29.5, 0, 1.0);
 
-  // 2. HỆ THỐNG ĐÈN KHUÔN VIÊN THẤP KIỂU ĐÈN LỒNG (CAMPUS LANTERN LAMPS) DÙNG INSTANCEDMESH
-  // - Cao 3-4m, thân mảnh, đầu đèn lồng màu ấm emissive nhẹ, đặt dọc mép ngoài vành đai.
-  // - Cách mép nhựa >= curb + 1.0m (tổng khoảng cách >= 5.5m từ tim đường), nằm hoàn toàn trên dải cỏ/vỉa hè.
-  // - Khoảng cách 24-28m một cột.
+  // 2. HỆ THỐNG ĐÈN ĐƯỜNG ĐỐI XỨNG CAMPUS (SYMMETRIC PAIRED BOULEVARD LAMPS) DÙNG INSTANCEDMESH
+  // - Đặt đối xứng hai bên (mép trong & mép ngoài) dọc các tuyến thẳng của đường vành đai Campus,
+  //   tự động chừa các cửa ngã rẽ & cổng chữ U, kèm cặp đèn đối xứng hai bên lối vào sảnh HQ.
   const lanternLampData = [];
+  const isClearOfBranches = (x, z) => {
+    // Tránh các ngã rẽ ra quận / VistaX / cổng chữ U HQ
+    if (Math.abs(x) < 13.5 && z > 14.0 && z < 41.0) return false; // Cổng chữ U HQ
+    if (x < -46.0 && z > 8.0 && z < 23.0) return false; // Nhánh VistaX Tây
+    if (x > 46.0 && z > -14.0 && z < 16.0) return false; // Nhánh Đông
+    if (Math.abs(x) < 10.0 && z < -36.0) return false; // Ngã rẽ Bắc
+    return true;
+  };
   if (ringPath && ringPath.curve) {
     const curve = ringPath.curve;
     const totalLen = curve.getLength();
-    const lampCount = Math.round(totalLen / 26); // Khoảng cách ~26m mỗi cột
-    const offsetDist = 5.6; // Nửa đường 4.2m + bó vỉa 0.26m + lùi an toàn 1.14m >= curb + 1.0m
+    const pairCount = Math.round(totalLen / 22); // Khoảng cách ~22m mỗi cặp đối xứng
+    const outerOffset = 5.45;
+    const innerOffset = 5.45;
 
-    for (let i = 0; i < lampCount; i++) {
-      const t = i / lampCount;
+    for (let i = 0; i < pairCount; i++) {
+      const t = (i + 0.5) / pairCount;
       const p = curve.getPointAt(t);
-      // Bỏ qua điểm giao lộ nối sang VistaX (x < -50 và z trong [10, 20]) để tránh xung đột với nhánh nối
-      if (p.x < -48.0 && p.z > 8.0 && p.z < 22.0) {
-        continue;
-      }
-
       const d = curve.getTangentAt(Math.min(0.999999, t));
-      // Vector pháp tuyến ngoài: -n = (d.z, -d.x)
       const nx = -d.z, nz = d.x;
-      const lx = p.x - nx * offsetDist;
-      const lz = p.z - nz * offsetDist;
-      const ly = terrain.height(lx, lz);
-      const rotY = Math.atan2(nx, nz);
-      lanternLampData.push({ x: lx, y: ly, z: lz, rotY });
+
+      // Cột mép ngoài (-n) hướng vào lòng đường
+      const ox = p.x - nx * outerOffset;
+      const oz = p.z - nz * outerOffset;
+      if (isClearOfBranches(ox, oz)) {
+        lanternLampData.push({ x: ox, y: terrain.height(ox, oz), z: oz, rotY: Math.atan2(nx, nz) });
+      }
+      // Cột mép trong (+n) đối xứng qua mặt đường
+      const ix = p.x + nx * innerOffset;
+      const iz = p.z + nz * innerOffset;
+      if (isClearOfBranches(ix, iz)) {
+        lanternLampData.push({ x: ix, y: terrain.height(ix, iz), z: iz, rotY: Math.atan2(-nx, -nz) });
+      }
     }
 
-    // Thêm đèn dọc nhánh nối VistaX (đặt cách mép nhựa nhánh nối >= 1.2m)
-    // Nhánh nối từ x=-52.5 đến x=-62.5 tại z=15.0, bề rộng đường 4.8m -> tim tới mép nhựa 2.4m + 0.26m curb = 2.66m
-    // Đặt tại z = 15.0 ± 3.8m -> cách tim 3.8m, cách mép nhựa 1.4m > 1.0m!
-    const vistaXBranchLamps = [
+    // Cặp đèn đối xứng hai bên sảnh & lối vào chữ U HQ
+    const hqSymmetricLamps = [
+      { x: -13.2, z: 30.8, rotY: 0 },
+      { x:  13.2, z: 30.8, rotY: 0 },
+      { x: -11.4, z: 20.5, rotY: Math.PI / 2 },
+      { x:  11.4, z: 20.5, rotY: -Math.PI / 2 },
       { x: -55.0, z: 15.0 + 4.0, rotY: Math.PI },
       { x: -59.5, z: 15.0 + 4.0, rotY: Math.PI },
       { x: -55.0, z: 15.0 - 4.0, rotY: 0 },
       { x: -59.5, z: 15.0 - 4.0, rotY: 0 }
     ];
-    for (const vl of vistaXBranchLamps) {
+    for (const vl of hqSymmetricLamps) {
       lanternLampData.push({ x: vl.x, y: terrain.height(vl.x, vl.z), z: vl.z, rotY: vl.rotY });
     }
   }

@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {ARRIVAL_RETURN_REACH, RING_SURFACE_HALF_WIDTH} from './road-surfaces.js?rev=1';
+import {applyStoneGrain} from './paving-pattern.js?rev=11';
 
 function createStairLawns(root, terrain, stair) {
   const garden = new T.Group();
@@ -45,10 +46,13 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
   root.name = 'HQ-final-art-pass-gardens-smooth';
   scene.add(root);
 
-  // --- 1. VẬT LIỆU CHUẨN MỸ THUẬT AN PHIM ---
-  const asphaltRoadMat = new T.MeshStandardMaterial({ color: 0x4f6078, roughness: 0.86 }); // Mặt đường nhựa asphalt sẫm mịn đồng bộ
+  // --- 1. VẬT LIỆU CHUẨN MỸ THUẬT AN PHIM (ĐỒNG BỘ 100% VỚI ĐƯỜNG VÀNH ĐAI & QUẬN) ---
+  const asphaltRoadMat = applyStoneGrain(
+    new T.MeshStandardMaterial({ color: terrain.materials?.[1]?.color?.getHex?.() ?? 0x59646a, roughness: 0.86 }),
+    0.75
+  );
   const roadStripeMat  = new T.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });  // Vạch kẻ đường trắng
-  const stoneWalkMat   = new T.MeshStandardMaterial({ color: 0xc9c1b0, roughness: 0.85 }); // Vỉa hè đá kem uốn cong
+  const stoneWalkMat   = new T.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 0.85 }); // Vỉa hè đá kem đồng bộ modular-roads
   const curbBevelMat   = new T.MeshStandardMaterial({ color: 0xb4bcc6, roughness: 0.78 }); // Bó vỉa bê tông đô thị đồng bộ
 
 

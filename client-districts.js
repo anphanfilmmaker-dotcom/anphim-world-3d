@@ -20,7 +20,7 @@ import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} from './district-layout.js';
 import {createLandmarks, landmarkClearings} from './district-landmarks.js';
 import {buildDistrictJunctionsSDF} from './walkway-graph.js?rev=8';
-import {applyDistrictJunctionSDFMaterial} from './paving-pattern.js?rev=11';
+import {applyDistrictJunctionSDFMaterial, applyStoneGrain} from './paving-pattern.js?rev=11';
 
 /** Landscape of the land, keyed by `landscape` on the topology slot. */
 const LAMP_HEAD = new T.BoxGeometry(0.34, 0.12, 0.5);
@@ -78,7 +78,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     return mats.get(key);
   };
   const M = {
-    asphalt: mat(terrain.materials?.[1]?.color?.getHex?.() ?? 0x383f44, {roughness: 0.86}),
+    asphalt: applyStoneGrain(mat(terrain.materials?.[1]?.color?.getHex?.() ?? 0x383f44, {roughness: 0.86}), 0.75),
     walk: mat(terrain.materials?.[2]?.color?.getHex?.() ?? 0xdca658),
     plaza: mat(0xe9c9a0),
     curb: mat(0xb9bec4),
