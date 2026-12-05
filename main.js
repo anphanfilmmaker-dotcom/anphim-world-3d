@@ -34,7 +34,7 @@ import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js?rev=12';
 import {createBuildAnimator} from './build-animator.js?rev=3';
-import {createOverlookExplorer} from './overlook-explorer.js?rev=23';
+import {createOverlookExplorer} from './overlook-explorer.js?rev=24';
 import {createClientMapLabels} from './client-map-labels.js';
 import {createWorldBackdrop} from './world-landscape.js';
 import {accessRoadAlignment} from './access-roads.js';
