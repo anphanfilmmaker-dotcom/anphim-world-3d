@@ -213,7 +213,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
     lanes.push({a: c, b: c, half: r.radius + 2});
     grades.push({a: c, b: c, first: 1, half: r.radius + 1.5});
   }
-  const nearbyGrades = roadSegmentIndex(grades, 20);
+  const nearbyGrades = roadSegmentIndex(grades, 26);
   const nearbyLanes = roadSegmentIndex(lanes, 26);
   const roadGap = (x,z) => {
     let gap = Infinity;
@@ -317,14 +317,14 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
     for (const g of nearbyGrades(x,z)) {
       const dx = g.b[0] - g.a[0], dz = g.b[1] - g.a[1], raw = ((x - g.a[0]) * dx + (z - g.a[1]) * dz) / (dx * dx + dz * dz || 1), t = T.MathUtils.clamp(raw, 0, 1);
       const d = Math.hypot(x - g.a[0] - t * dx, z - g.a[1] - t * dz);
-      if (d > g.half + 4) continue;
+      if (d > g.half + 10) continue;
       // Where the road goes on over a bridge the bank ends with the road, so the water passes under the span.
       const past = Math.max(0,
         g.bankA ? -(x-g.bankA[0])*g.bankA[2]-(z-g.bankA[1])*g.bankA[3] : 0,
         g.bankB ? (x-g.bankB[0])*g.bankB[2]+(z-g.bankB[1])*g.bankB[3] : 0);
       const bank = 1 - smooth(past / 2.5);
       if (!bank) continue;
-      cut = Math.max(cut, (1 - smooth((d - g.half) / 4)) * (g.first < 1 ? smooth(g.first * 1.6) : 1) * bank);
+      cut = Math.max(cut, (1 - smooth((d - g.half) / 10)) * (g.first < 1 ? smooth(g.first * 1.6) : 1) * bank);
       nearest = Math.min(nearest, d);
       beds.push(d, g.a[2] + (g.b[2] - g.a[2]) * t);
     }
@@ -389,7 +389,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         else if (name === 'red-canyon') {
           const layer = 0.5 + 0.5 * Math.sin(y * 0.33 + 2 * drift);
           t.lerp(mesaTop, smooth((y - 8) / 14));
-          t.lerp(s1.copy(clay).lerp(sandstone, 0.35 + 0.55 * layer), smooth((slope - 0.25) / 1.2) * 0.76);
+          t.lerp(s1.copy(clay).lerp(sandstone, 0.35 + 0.55 * layer), smooth((slope - 0.38) / 1.3) * 0.65);
         } else if (name === 'flower-hills') {
           // Flower fields: rows of one colour each, in patches across the hills.
           const field = fbm(x / 26 + 40, z / 26, 2), turn = Math.floor(fbm(x / 60, z / 60 + 20, 2) * 6), row = (turn % 2 ? x * 0.8 + z * 0.6 : x * 0.6 - z * 0.8) / 3.2;
