@@ -309,13 +309,23 @@ export function createOverlookExplorer({scene, terrain}) {
   root.add(char);
   scene.add(root);
 
-  let mixer = null, lastT = 0;
+  let mixer = null, lastT = 0, glbModel = null;
+  const jacketMaterials = [];
   new GLTFLoader().load('./assets/hiker_round3.glb', gltf => {
     const model = gltf.scene;
+    glbModel = model;
     model.traverse(o => {
       if (!o.isMesh) return;
       o.castShadow = true;
       o.receiveShadow = true;
+      const matList = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of matList) {
+        if (!m || !m.color) continue;
+        // Identify reddish jacket/shirt material so character selection tints the outfit
+        if (m.color.r > 0.35 && m.color.r > m.color.g * 1.6 && m.color.r > m.color.b * 1.6) {
+          jacketMaterials.push(m);
+        }
+      }
     });
     model.updateMatrixWorld(true);
     const box = new T.Box3().setFromObject(model);
@@ -451,5 +461,12 @@ export function createOverlookExplorer({scene, terrain}) {
     }
   }
 
-  return {root, viewpoint, clearOverlappingTrees, tick};
+  function setCharacterTint(hex) {
+    if (hex == null) return;
+    M.shirt.color.set(hex);
+    for (const m of jacketMaterials) m.color.set(hex);
+    window.requestRender?.();
+  }
+
+  return {root, viewpoint, clearOverlappingTrees, tick, setCharacterTint};
 }

@@ -34,7 +34,8 @@ import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js?rev=12';
 import {createBuildAnimator} from './build-animator.js?rev=3';
-import {createOverlookExplorer} from './overlook-explorer.js?rev=25';
+import {createOverlookExplorer} from './overlook-explorer.js?rev=26';
+import {createPlayerController} from './player-controller.js?rev=2';
 import {createClientMapLabels} from './client-map-labels.js';
 import {createWorldBackdrop} from './world-landscape.js';
 import {accessRoadAlignment} from './access-roads.js';
@@ -1313,6 +1314,7 @@ async function main() {
   // Campus-view frame: resource bar, missions, world-anchored building card, quick jump
   const frameBuildings = () => [...L.buildings, {...L.schedule, kind: 'facility'}, ...marketingRoom, ...clientDistricts.buildings];
   clientDistricts.onChange = () => { anchorCache.clear(); cockpitFrame.setBuildings(frameBuildings()); syncDistrictRoads(); markShadowsDirty(); };
+  let playerController = null;
   const overlookExplorer = createOverlookExplorer({scene, terrain});
   overlookExplorer.clearOverlappingTrees();
   window.__overlookExplorer = overlookExplorer;
@@ -1379,6 +1381,7 @@ async function main() {
     getDistricts: () => clientDistricts.districts,
     onEnterDistrict: d => {
       campusAudio.playChime();
+      playerController?.hideLobby?.();
       if (cutawayAnimator.isInspecting) exitInspect();
       const customViews = {
         'district:N1': {target: [-28.9, 52.4, -226.6], position: [-6.2, 108.8, -95.2], span: 94.5},
@@ -1396,6 +1399,7 @@ async function main() {
       director.flyTo({target: [x, y + 1, z], position: [x + dx, y + dy, z + dz], span: Math.max(d.depth, 60) * 1.05});
     },
     onOverview: () => {
+      playerController?.hideLobby?.();
       if (cutawayAnimator.isInspecting) { campusAudio.playCutaway(false); exitInspect(); }
       else { campusAudio.playClick(); view('overview'); }
     },
@@ -1403,6 +1407,7 @@ async function main() {
       campusAudio.playChime();
       if (cutawayAnimator.isInspecting) exitInspect();
       director.flyTo(overlookExplorer.viewpoint);
+      playerController?.showLobby?.();
     },
     onPinView: () => {
       campusAudio.playClick();
@@ -1439,6 +1444,21 @@ async function main() {
     }
   });
   window.__cockpitFrame = cockpitFrame;
+  playerController = createPlayerController({
+    scene,
+    terrain,
+    camera,
+    controls,
+    director,
+    dataConnector,
+    buildingObjects,
+    clientDistricts,
+    overlookExplorer,
+    onEnterBuilding: b => { campusAudio.playCutaway(true); inspector(buildingObjects.get(b.id)?.userData.binding || b); },
+    onEnterDistrict: d => cockpitFrame.onEnterDistrict?.(d),
+    cutawayAnimator
+  });
+  window.__playerController = playerController;
   if (cutawayAnimator) cutawayAnimator.dayNight = dayNight;
   buildingPanels = new BuildingPanels({dataConnector, frame: cockpitFrame});
   cutawayAnimator.getFrameAspect = () => buildingPanels.cameraAspect();
@@ -1845,11 +1865,12 @@ async function main() {
     terrain?.tick?.(now * 0.001);
     worldBackdrop?.userData?.tick?.(now * 0.001, dayNight.amount);
     const skyMoving = dayNight.tick(now);
-    if (skyMoving || insideMoving || inEdit || (buildMoving && now - lastShadowUpdate >= 120) || (statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
+    const playerMoving = playerController?.tick?.(Math.min((now - previous) / 1000, 0.05));
+    if (skyMoving || insideMoving || inEdit || playerMoving || (buildMoving && now - lastShadowUpdate >= 120) || (statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
       renderer.shadowMap.needsUpdate = true;
       lastShadowUpdate = now;
     }
-    const active = skyMoving || cameraMoving || networkMoving || biomesMoving || plotHoverMoving || buildMoving || insideMoving || now < activeUntil;
+    const active = skyMoving || cameraMoving || networkMoving || biomesMoving || plotHoverMoving || buildMoving || insideMoving || playerMoving || now < activeUntil;
     if (active || now - lastRender >= IDLE_RENDER_MS) {
       lastRender = now;
       clientMapLabels.update({span, enabled: !inEdit && !cutawayAnimator.isInspecting && layers.labels.visible});
