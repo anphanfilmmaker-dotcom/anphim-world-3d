@@ -307,6 +307,7 @@ export function createOverlookExplorer({scene, terrain}) {
   char.add(torsoPivot);
   char.visible = false;
   root.add(char);
+  root.visible = false;
   scene.add(root);
 
   let mixer = null, lastT = 0, glbModel = null;
@@ -408,6 +409,7 @@ export function createOverlookExplorer({scene, terrain}) {
   ];
   for (const [bx, bz, br] of bushSpecs) addBush(bx, bz, br);
 
+  envGroup.visible = false;
   scene.add(envGroup);
 
   const viewpoint = {
@@ -449,7 +451,15 @@ export function createOverlookExplorer({scene, terrain}) {
     });
   }
 
+  function setVisible(visible) {
+    const v = !!visible;
+    root.visible = v;
+    envGroup.visible = v;
+    window.requestRender?.();
+  }
+
   function tick(t) {
+    if (!root.visible) { lastT = 0; return; }
     const dt = lastT ? Math.min(t - lastT, 0.05) : 0;
     lastT = t;
     if (mixer) mixer.update(dt);
@@ -468,5 +478,5 @@ export function createOverlookExplorer({scene, terrain}) {
     window.requestRender?.();
   }
 
-  return {root, viewpoint, clearOverlappingTrees, tick, setCharacterTint};
+  return {root, viewpoint, clearOverlappingTrees, tick, setCharacterTint, setVisible};
 }

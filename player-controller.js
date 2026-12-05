@@ -259,6 +259,7 @@ export function createPlayerController({
 
   function enterPlayMode(character) {
     hideLobby();
+    overlookExplorer?.setVisible?.(false);
     playing = true;
     keys.clear();
     playHud.classList.add('active');
@@ -345,6 +346,7 @@ export function createPlayerController({
       walkAction = null;
       activeAction = null;
     }
+    overlookExplorer?.setVisible?.(true);
     director.flyTo(overlookExplorer.viewpoint);
     showLobby();
     window.requestRender?.();

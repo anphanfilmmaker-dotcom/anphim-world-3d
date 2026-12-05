@@ -34,8 +34,8 @@ import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js?rev=12';
 import {createBuildAnimator} from './build-animator.js?rev=3';
-import {createOverlookExplorer} from './overlook-explorer.js?rev=27';
-import {createPlayerController} from './player-controller.js?rev=6';
+import {createOverlookExplorer} from './overlook-explorer.js?rev=28';
+import {createPlayerController} from './player-controller.js?rev=7';
 import {createClientMapLabels} from './client-map-labels.js?rev=2';
 import {createWorldBackdrop} from './world-landscape.js';
 import {accessRoadAlignment} from './access-roads.js';
@@ -1402,6 +1402,7 @@ async function main() {
     getDistricts: () => clientDistricts.districts,
     onEnterDistrict: d => {
       campusAudio.playChime();
+      overlookExplorer?.setVisible?.(false);
       playerController?.hideLobby?.();
       if (cutawayAnimator.isInspecting) exitInspect();
       const customViews = {
@@ -1420,6 +1421,7 @@ async function main() {
       director.flyTo({target: [x, y + 1, z], position: [x + dx, y + dy, z + dz], span: Math.max(d.depth, 60) * 1.05});
     },
     onOverview: () => {
+      overlookExplorer?.setVisible?.(false);
       playerController?.hideLobby?.();
       if (cutawayAnimator.isInspecting) { campusAudio.playCutaway(false); exitInspect(); }
       else { campusAudio.playClick(); view('overview'); }
@@ -1427,6 +1429,7 @@ async function main() {
     onViewpoint: () => {
       campusAudio.playChime();
       if (cutawayAnimator.isInspecting) exitInspect();
+      overlookExplorer?.setVisible?.(true);
       director.flyTo(overlookExplorer.viewpoint);
       playerController?.showLobby?.();
     },
