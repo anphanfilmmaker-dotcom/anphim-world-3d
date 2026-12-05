@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { TransformControls } from './vendor/TransformControls.js';
 import { applyCampusPaving, applyWalkwayRibbonPaving } from './paving-pattern.js?rev=7';
-import { buildWalkwayGraphGeometry, buildHQPlazaGeometry } from './walkway-graph.js?rev=3';
+import { buildWalkwayGraphGeometry, buildHQPlazaGeometry } from './walkway-graph.js?rev=4';
 import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-3';
 import { migrateHQForecourt } from './hq-forecourt-state.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
@@ -1852,7 +1852,7 @@ export function createCampusEditor({
         const hqStairClip = (hqStair && Number.isFinite(hqLandingEdge))
           ? { cross: hqStair.cross, start: hqStair.start, end: hqLandingEdge, width: hqStair.width }
           : null;
-        const hqPlazaClip = { minX: -6.85, maxX: 6.85, minZ: 2.50, maxZ: 9.85 };
+        const hqPlazaClip = { minX: -6.50, maxX: 6.50, minZ: 2.50, maxZ: 9.85 };
         const graphGeo = buildWalkwayGraphGeometry(nativeWalks, {
           sampleY: sampleGroundSurfaceY,
           sampleNormal: computeTerrainUpwardNormal,

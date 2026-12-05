@@ -126,12 +126,12 @@ export function buildWalkwayGraphGeometry(walkPaths, options = {}) {
           polySplits[best.p2].push({ segIdx: best.segIdx, t: best.t, x: best.x, z: best.z });
         }
       } else if (rawPolys[p1].id !== 'walk:commons-ring') {
-        // Free terminal endpoint (e.g. building threshold): tiny +0.06m tuck so angled paths don't overshoot stairs
+        // Free terminal endpoint (e.g. building threshold): extend +0.42m so it tucks cleanly under building steps
         const neighbor = endIdx === 0 ? pts1[1] : pts1[pts1.length - 2];
         const dx = ep.x - neighbor.x, dz = ep.z - neighbor.z;
         const l = Math.hypot(dx, dz);
         if (l > 1e-4) {
-          pts1[endIdx] = { x: ep.x + (dx / l) * 0.06, z: ep.z + (dz / l) * 0.06 };
+          pts1[endIdx] = { x: ep.x + (dx / l) * 0.42, z: ep.z + (dz / l) * 0.42 };
         }
       }
     }
@@ -249,14 +249,91 @@ export function buildWalkwayGraphGeometry(walkPaths, options = {}) {
     endNode.stubs.push({ segIdx, isStart: false, ...dEnd, halfW: seg.halfW });
   }
 
-  // --- Step 4: Trim Back (Setback) at Junction Nodes (degree >= 3, or sharp degree == 2 corners < 135 deg) ---
-  for (const node of nodes) {
-    if (node.stubs.length < 2) continue;
-    if (node.stubs.length === 2) {
-      const a = node.stubs[0], b = node.stubs[1];
-      const dot = a.dx * b.dx + a.dz * b.dz;
-      if (dot < -0.70) continue; // Nearly straight continuation (>135 deg): meet directly without junction patch
+  // --- Step 3b: Merge degree-2 nodes into continuous smooth segments (eliminates 90-deg corner boxes) ---
+  let mergedAny = true;
+  while (mergedAny) {
+    mergedAny = false;
+    for (const node of nodes) {
+      if (node.stubs.length !== 2) continue;
+      const stA = node.stubs[0], stB = node.stubs[1];
+      if (stA.segIdx === stB.segIdx) continue;
+      const segA = segments[stA.segIdx];
+      const segB = segments[stB.segIdx];
+      if (!segA || !segB || segA.removed || segB.removed) continue;
+
+      // Orient segA to end at node, and segB to start at node
+      const ptsA = stA.isStart ? [...segA.pts].reverse() : [...segA.pts];
+      const ptsB = stB.isStart ? [...segB.pts] : [...segB.pts].reverse();
+      const combined = [...ptsA, ...ptsB.slice(1)];
+
+      const otherA = stA.isStart ? segA.endNode : segA.startNode;
+      const otherB = stB.isStart ? segB.endNode : segB.startNode;
+      if (otherA === node || otherB === node) continue;
+
+      const curve = new T.CatmullRomCurve3(combined.map(p => new T.Vector3(p.x, 0, p.z)), false, 'centripetal');
+      const denseCount = Math.max(8, Math.ceil(curve.getLength() / 0.22));
+      const densePts = [];
+      for (let i = 0; i <= denseCount; i++) {
+        const v = curve.getPointAt(i / denseCount);
+        densePts.push({ x: v.x, z: v.z });
+      }
+      densePts[0] = { x: otherA.x, z: otherA.z };
+      densePts[densePts.length - 1] = { x: otherB.x, z: otherB.z };
+
+      const newSegIdx = segments.length;
+      const newSeg = {
+        id: segA.id,
+        width: (segA.width + segB.width) * 0.5,
+        halfW: (segA.halfW + segB.halfW) * 0.5,
+        startNode: otherA,
+        endNode: otherB,
+        pts: densePts,
+        trimStart: 0,
+        trimEnd: 0
+      };
+      segments.push(newSeg);
+      segA.removed = true;
+      segB.removed = true;
+      node.stubs = [];
+
+      const dirFromNew = (arr, fromStart) => {
+        const origin = fromStart ? arr[0] : arr[arr.length - 1];
+        let target = fromStart ? arr[1] : arr[arr.length - 2];
+        let acc = 0;
+        if (fromStart) {
+          for (let i = 1; i < arr.length; i++) {
+            acc += Math.hypot(arr[i].x - arr[i - 1].x, arr[i].z - arr[i - 1].z);
+            target = arr[i];
+            if (acc >= 0.65) break;
+          }
+        } else {
+          for (let i = arr.length - 2; i >= 0; i--) {
+            acc += Math.hypot(arr[i + 1].x - arr[i].x, arr[i + 1].z - arr[i].z);
+            target = arr[i];
+            if (acc >= 0.65) break;
+          }
+        }
+        const dx = target.x - origin.x, dz = target.z - origin.z;
+        const l = Math.hypot(dx, dz) || 1;
+        return { dx: dx / l, dz: dz / l, angle: Math.atan2(dz, dx) };
+      };
+
+      const replaceStub = (targetNode, oldIdx, isStart, dir) => {
+        const idx = targetNode.stubs.findIndex(s => s.segIdx === oldIdx);
+        const stub = { segIdx: newSegIdx, isStart, ...dir, halfW: newSeg.halfW };
+        if (idx >= 0) targetNode.stubs[idx] = stub;
+        else targetNode.stubs.push(stub);
+      };
+      replaceStub(otherA, stA.segIdx, true, dirFromNew(densePts, true));
+      replaceStub(otherB, stB.segIdx, false, dirFromNew(densePts, false));
+      mergedAny = true;
+      break;
     }
+  }
+
+  // --- Step 4: Trim Back (Setback) at Junction Nodes (degree >= 3 ONLY) ---
+  for (const node of nodes) {
+    if (node.stubs.length < 3) continue;
     // Sort stubs counter-clockwise by polar angle
     node.stubs.sort((a, b) => a.angle - b.angle);
 
@@ -357,6 +434,7 @@ export function buildWalkwayGraphGeometry(walkPaths, options = {}) {
   // --- Step 5: Emit Trimmed Segment Ribbons ---
   const cols = 6;
   for (const seg of segments) {
+    if (seg.removed) continue;
     const tPts = trimPolyline(seg.pts, seg.trimStart, seg.trimEnd);
     if (tPts.length < 2) continue;
 
@@ -417,13 +495,9 @@ export function buildWalkwayGraphGeometry(walkPaths, options = {}) {
     }
   }
 
-  // --- Step 6: Emit Junction Polygons with Quadratic Bezier Fillet Curb Corners ---
+  // --- Step 6: Emit Junction Polygons with Quadratic Bezier Fillet Curb Corners (degree >= 3 ONLY) ---
   for (const node of nodes) {
-    if (node.stubs.length < 2) continue;
-    if (node.stubs.length === 2) {
-      const a = node.stubs[0], b = node.stubs[1];
-      if (a.dx * b.dx + a.dz * b.dz < -0.70) continue;
-    }
+    if (node.stubs.length < 3) continue;
 
     // Gather valid cut frames for each stub (CCW sorted by polar angle)
     const stubFrames = [];
@@ -569,8 +643,8 @@ export function buildHQPlazaGeometry(options = {}) {
   const isOpenMouth = (wx, wz) => {
     if (Math.abs(wx) < 1.30 && wz < cz - hd + 0.45) return true; // North HQ door
     if (Math.abs(wx) < 2.65 && wz > cz + hd - 0.45) return true; // South HQ arrival stair
-    if (wx < cx - hw + 0.45 && wz > 4.45 && wz < 6.55) return true; // West walkway
-    if (wx > cx + hw - 0.45 && wz > 4.45 && wz < 6.55) return true; // East walkway
+    if (wx < cx - hw + 0.45 && wz > 4.65 && wz < 6.35) return true; // West walkway
+    if (wx > cx + hw - 0.45 && wz > 4.65 && wz < 6.35) return true; // East walkway
     return false;
   };
 
