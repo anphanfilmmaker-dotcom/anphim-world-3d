@@ -232,43 +232,162 @@ function createProjectRig(bounds, centerWorld) {
   return {rig, update, dispose};
 }
 
-/** Temporary travelling dust cloud & glowing beacon ring for district assembly. */
+/** Temporary 20s multi-stage construction FX: falling clearing trees, bulldozer & earth excavation mounds, paving dust, and completion ring. */
 function createDistrictFx(slotFrameObj, roadEnd) {
   const fx = new T.Group();
   fx.name = 'temp-district-build-fx';
-  const dustCount = 18;
-  const dustMat = new T.MeshStandardMaterial({color: 0xf0e4c8, roughness: 0.95, transparent: true, opacity: 0.68, depthWrite: false});
-  const dustGeo = new T.DodecahedronGeometry(0.85, 0);
+  const disposables = [];
+  const track = o => { disposables.push(o); return o; };
+
+  // 1. Clearing trees that tilt and fall down during Stage 0 (p = 0.00 -> 0.24)
+  const treeCount = 14;
+  const trunkMat = track(new T.MeshStandardMaterial({color: 0x6b4c35, roughness: 0.92}));
+  const crownMat = track(new T.MeshStandardMaterial({color: 0x4b8f44, roughness: 0.88}));
+  const trunkGeo = track(new T.CylinderGeometry(0.18, 0.28, 1.8, 7));
+  trunkGeo.translate(0, 0.9, 0);
+  const crownGeo = track(new T.ConeGeometry(1.35, 3.1, 7));
+  crownGeo.translate(0, 3.0, 0);
+
+  const clearingTrees = [];
+  for (let i = 0; i < treeCount; i++) {
+    const s = ((i + 0.5) / treeCount) * Math.max(24, roadEnd * 0.95);
+    const [u, v, tu, tv] = slotFrameObj.road.at(s);
+    const side = (i % 2 === 0 ? 1 : -1) * (3.2 + (i % 3) * 2.1);
+    const lu = u + tu * 0.5;
+    const lv = v + tv * 0.5 + side;
+    const [wx, wz] = slotFrameObj.toWorld(lu, lv);
+    const wy = slotFrameObj.y + slotFrameObj.localHeight(lu, lv);
+
+    const tg = new T.Group();
+    tg.position.set(wx, wy, wz);
+    const tr = new T.Mesh(trunkGeo, trunkMat);
+    const cr = new T.Mesh(crownGeo, crownMat);
+    const sc = 0.85 + (i % 4) * 0.16;
+    tg.scale.setScalar(sc);
+    tg.add(tr, cr);
+    fx.add(tg);
+    clearingTrees.push({
+      group: tg,
+      origScale: sc,
+      start: (i / treeCount) * 0.13,
+      dir: (i % 2 === 0 ? 1 : -1),
+      yaw: (i * 1.1) % (Math.PI * 2)
+    });
+  }
+
+  // 2. Dirt excavation mounds & mini bulldozer for Stage 1 (p = 0.20 -> 0.50)
+  const moundCount = 16;
+  const dirtMat = track(new T.MeshStandardMaterial({color: 0x8c6239, roughness: 0.96, transparent: true, opacity: 0.95}));
+  const moundGeo = track(new T.DodecahedronGeometry(1.15, 0));
+  const mounds = new T.InstancedMesh(moundGeo, dirtMat, moundCount);
+  mounds.frustumCulled = false;
+  fx.add(mounds);
+
+  const dozer = new T.Group();
+  const bodyMat = track(new T.MeshStandardMaterial({color: 0xf59e0b, roughness: 0.55}));
+  const darkMat = track(new T.MeshStandardMaterial({color: 0x1e293b, roughness: 0.75}));
+  const bladeMat = track(new T.MeshStandardMaterial({color: 0x94a3b8, roughness: 0.45, metalness: 0.35}));
+  const dozerBody = new T.Mesh(track(new T.BoxGeometry(2.6, 1.1, 1.8)), bodyMat);
+  dozerBody.position.y = 0.75;
+  const dozerCab = new T.Mesh(track(new T.BoxGeometry(1.2, 0.95, 1.35)), darkMat);
+  dozerCab.position.set(-0.3, 1.65, 0);
+  const dozerBlade = new T.Mesh(track(new T.BoxGeometry(0.35, 1.0, 2.35)), bladeMat);
+  dozerBlade.position.set(1.65, 0.55, 0);
+  dozer.add(dozerBody, dozerCab, dozerBlade);
+  dozer.visible = false;
+  fx.add(dozer);
+
+  // 3. Travelling earth/paving dust cloud
+  const dustCount = 22;
+  const dustMat = track(new T.MeshStandardMaterial({color: 0xe6d4b3, roughness: 0.95, transparent: true, opacity: 0.68, depthWrite: false}));
+  const dustGeo = track(new T.DodecahedronGeometry(0.95, 0));
   const dust = new T.InstancedMesh(dustGeo, dustMat, dustCount);
   dust.frustumCulled = false;
   fx.add(dust);
 
-  const ringMat = new T.MeshBasicMaterial({color: 0x2dd4bf, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false});
-  const ringGeo = new T.RingGeometry(4.2, 5.4, 36).rotateX(-Math.PI / 2);
+  // 4. Completion beacon ring (p = 0.93 -> 1.00)
+  const ringMat = track(new T.MeshBasicMaterial({color: 0x2dd4bf, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false}));
+  const ringGeo = track(new T.RingGeometry(4.2, 5.6, 36).rotateX(-Math.PI / 2));
   const ring = new T.Mesh(ringGeo, ringMat);
   fx.add(ring);
 
   const dummy = new T.Object3D();
   function update(p) {
-    // Paving dust follows leading road edge from p = 0.0 -> 0.34
-    const pk = span(p, 0.0, 0.34);
-    dust.visible = pk > 0.01 && pk < 0.99;
-    if (dust.visible) {
-      const s = easeOutCubic(pk) * roadEnd;
+    // Stage 0: Clearing trees tilt & fall (p = 0.00 -> 0.24)
+    for (const ct of clearingTrees) {
+      const fk = span(p, ct.start, ct.start + 0.09);
+      if (p > ct.start + 0.14) {
+        ct.group.visible = false;
+        continue;
+      }
+      ct.group.visible = true;
+      ct.group.rotation.y = ct.yaw;
+      if (fk <= 0) {
+        ct.group.rotation.z = 0;
+        ct.group.scale.setScalar(ct.origScale);
+      } else {
+        // Quick wobble then accelerate into a timber fall (88 deg)
+        const wobble = fk < 0.22 ? Math.sin(fk * 45) * 0.08 : 0;
+        const fall = fk < 0.2 ? 0 : Math.pow((fk - 0.2) / 0.8, 1.8);
+        ct.group.rotation.z = ct.dir * (wobble + fall * (Math.PI * 0.48));
+        const shrink = span(p, ct.start + 0.09, ct.start + 0.14);
+        ct.group.scale.setScalar(ct.origScale * Math.max(0.001, 1 - shrink));
+      }
+    }
+
+    // Stage 1: Bulldozer grading & excavation dirt mounds (p = 0.20 -> 0.50)
+    const gk = span(p, 0.20, 0.50);
+    dozer.visible = gk > 0.01 && gk < 0.99;
+    mounds.visible = p >= 0.18 && p <= 0.54;
+    if (dozer.visible) {
+      const s = easeOutCubic(gk) * roadEnd;
       const [u, v, tu, tv] = slotFrameObj.road.at(s);
       const [wx, wz] = slotFrameObj.toWorld(u, v);
       const wy = slotFrameObj.y + slotFrameObj.localHeight(u, v);
-      const fade = Math.sin(pk * Math.PI);
-      dustMat.opacity = 0.62 * fade;
+      const [wx2, wz2] = slotFrameObj.toWorld(u + tu, v + tv);
+      dozer.position.set(wx, wy + Math.abs(Math.sin(p * 65)) * 0.06, wz);
+      dozer.rotation.y = Math.atan2(-(wz2 - wz), wx2 - wx);
+    }
+    if (mounds.visible) {
+      const fadeOut = 1 - span(p, 0.44, 0.54);
+      dirtMat.opacity = 0.92 * fadeOut;
+      for (let i = 0; i < moundCount; i++) {
+        const s = ((i + 0.4) / moundCount) * roadEnd;
+        const [u, v] = slotFrameObj.road.at(s);
+        const side = (i % 2 === 0 ? 1 : -1) * (2.6 + (i % 3) * 1.6);
+        const [wx, wz] = slotFrameObj.toWorld(u, v + side);
+        const wy = slotFrameObj.y + slotFrameObj.localHeight(u, v + side);
+        const appear = easeOutBack(span(p, 0.18 + (i / moundCount) * 0.14, 0.24 + (i / moundCount) * 0.14));
+        const sc = Math.max(0.001, (0.75 + (i % 3) * 0.25) * appear * fadeOut);
+        dummy.position.set(wx, wy + 0.18 * sc, wz);
+        dummy.rotation.set(0, i * 0.9, 0);
+        dummy.scale.set(sc * 1.4, sc * 0.55, sc * 1.2);
+        dummy.updateMatrix();
+        mounds.setMatrixAt(i, dummy.matrix);
+      }
+      mounds.instanceMatrix.needsUpdate = true;
+    }
+
+    // Travelling earth/paving dust follows clearing (0.04->0.22), grading (0.22->0.50), and paving (0.48->0.78)
+    const dk = p < 0.22 ? span(p, 0.04, 0.22) : p < 0.50 ? span(p, 0.22, 0.50) : span(p, 0.48, 0.78);
+    dust.visible = dk > 0.01 && dk < 0.99 && p < 0.80;
+    if (dust.visible) {
+      const s = easeOutCubic(dk) * roadEnd;
+      const [u, v, tu, tv] = slotFrameObj.road.at(s);
+      const [wx, wz] = slotFrameObj.toWorld(u, v);
+      const wy = slotFrameObj.y + slotFrameObj.localHeight(u, v);
+      const fade = Math.sin(dk * Math.PI);
+      dustMat.color.setHex(p < 0.50 ? 0xc29b6c : 0xf0e4c8);
+      dustMat.opacity = 0.65 * fade;
       for (let i = 0; i < dustCount; i++) {
-        const side = (i / (dustCount - 1) - 0.5) * 9.5;
-        const trail = -((i * 1.37) % 4.5);
+        const side = (i / (dustCount - 1) - 0.5) * 11.5;
+        const trail = -((i * 1.37) % 5.5);
         const px = wx + (-tv * side + tu * trail);
         const pz = wz + (tu * side + tv * trail);
-        const py = wy + 0.55 + Math.sin(p * 18 + i) * 0.4 + ((i % 3) * 0.3);
-        const sc = (0.55 + (i % 4) * 0.22) * fade;
+        const py = wy + 0.55 + Math.sin(p * 32 + i) * 0.45 + ((i % 3) * 0.3);
+        const sc = (0.55 + (i % 4) * 0.24) * fade;
         dummy.position.set(px, py, pz);
-        dummy.rotation.set(i, p * 4, i * 0.5);
+        dummy.rotation.set(i, p * 6, i * 0.5);
         dummy.scale.setScalar(Math.max(0.001, sc));
         dummy.updateMatrix();
         dust.setMatrixAt(i, dummy.matrix);
@@ -276,23 +395,20 @@ function createDistrictFx(slotFrameObj, roadEnd) {
       dust.instanceMatrix.needsUpdate = true;
     }
 
-    // Completion wave ring at district center from p = 0.90 -> 1.00
-    const rk = span(p, 0.90, 1.0);
+    // Completion wave ring at district center from p = 0.93 -> 1.00
+    const rk = span(p, 0.93, 1.0);
     ring.visible = rk > 0.005 && rk < 0.995;
     if (ring.visible) {
       const [cx, cz] = slotFrameObj.center;
       ring.position.set(cx, slotFrameObj.y + 0.35, cz);
       ring.scale.setScalar(1.2 + easeOutCubic(rk) * 6.5);
-      ringMat.opacity = (1 - rk) * 0.68;
+      ringMat.opacity = (1 - rk) * 0.72;
     }
   }
 
   function dispose() {
     fx.parent?.remove(fx);
-    dustGeo.dispose();
-    dustMat.dispose();
-    ringGeo.dispose();
-    ringMat.dispose();
+    for (const d of disposables) d.dispose?.();
   }
 
   return {fx, update, dispose};
@@ -508,7 +624,7 @@ export function createBuildAnimator({scene, audio = null, onProgress = null, onS
    * Animate a newly claimed Client District assembling in dependency order:
    * 0. Road & Sidewalk paving sweep -> 1. Ready pads & +NEW plots -> 2. Lamps & sprouting trees -> 3. Landmarks -> 4. Handover.
    */
-  function animateDistrict({group, road = null, marks = null, frame = null, roadEnd = 70, label = 'Quận mới', duration = 4.6, onComplete = null} = {}) {
+  function animateDistrict({group, road = null, marks = null, frame = null, roadEnd = 70, label = 'Quận mới', duration = 20.0, onComplete = null} = {}) {
     if (!group) return null;
     const id = 'dist-build-' + (++seq);
     const reduced = isReducedMotion();
@@ -595,11 +711,11 @@ export function createBuildAnimator({scene, audio = null, onProgress = null, onS
     if (fx) scene.add(fx.fx);
 
     const STAGES = [
-      [0.00, 0.32, 'Trải đường & Vỉa hè'],
-      [0.32, 0.58, 'San nền lô đất & Cắm mốc +NEW'],
-      [0.58, 0.82, 'Dựng đèn đường & Trồng cây xanh'],
-      [0.82, 0.94, 'Hoàn thiện cảnh quan quận'],
-      [0.94, 1.00, 'Bàn giao quận khách hàng mới']
+      [0.00, 0.22, 'Giải phóng mặt bằng & Đốn cây'],
+      [0.22, 0.48, 'Đào đất & San nền hạ tầng'],
+      [0.48, 0.78, 'Trải nhựa & Xây dựng đường'],
+      [0.78, 0.94, 'Dựng đèn, Trồng cây & Cắm mốc +NEW'],
+      [0.94, 1.00, 'Hoàn thiện & Bàn giao quận mới']
     ];
     const stageLabelFor = p => (STAGES.find(([a, b]) => p >= a && p <= b) || STAGES[STAGES.length - 1])[2];
 
@@ -635,33 +751,33 @@ export function createBuildAnimator({scene, audio = null, onProgress = null, onS
       const k = clamp01(p);
       fx?.update(k);
 
-      // Stage 0 (0.00 -> 0.34): Road, curbs, sidewalks & low pads sweep smoothly outward
-      // Tall merged meshes (lamp poles / lot bollards) reveal during Stage 1/2 (0.28 -> 0.68)
-      const roadT = easeOutCubic(span(k, 0.0, 0.34));
-      const tallT = easeOutCubic(span(k, 0.28, 0.68));
+      // Stage 2 (0.46 -> 0.80): Road, curbs, sidewalks & low pads sweep smoothly outward after grading
+      // Tall merged meshes (lamp poles / lot bollards) reveal during Stage 3 (0.64 -> 0.86)
+      const roadT = easeOutCubic(span(k, 0.46, 0.78));
+      const tallT = easeOutCubic(span(k, 0.64, 0.86));
       for (const sm of sweepMeshes) {
-        const t = sm.isGateRoad ? easeOutCubic(span(k, 0.0, 0.14)) : (sm.isTall ? tallT : roadT);
+        const t = sm.isGateRoad ? easeOutCubic(span(k, 0.36, 0.54)) : (sm.isTall ? tallT : roadT);
         sm.mesh.visible = t > 0.004;
         sm.sweep.setProgress(t);
       }
 
-      // Stage 1 (0.28 -> 0.60): Lot number plates & +NEW signboards pop sequentially down the boulevard
+      // Stage 3 (0.68 -> 0.90): Lot number plates & +NEW signboards pop sequentially down the boulevard
       for (const po of propObjects) {
         const frac = clamp01((po.u - uMin) / uSpan);
-        const start = po.stage === 1 ? 0.28 + frac * 0.22 : 0.54 + frac * 0.18;
-        const t = easeOutBack(span(k, start, start + 0.12));
+        const start = po.stage === 1 ? 0.68 + frac * 0.14 : 0.74 + frac * 0.14;
+        const t = easeOutBack(span(k, start, start + 0.08));
         po.obj.visible = t > 0.01;
         po.obj.scale.set(po.origScale.x * Math.max(0.001, t), po.origScale.y * Math.max(0.001, t), po.origScale.z * Math.max(0.001, t));
       }
 
-      // Stage 2 (0.50 -> 0.84): Trees & lamp heads sprout wave-by-wave along the district
+      // Stage 3b (0.74 -> 0.94): Trees & lamp heads sprout wave-by-wave along the district
       for (const it of instancedTrees) {
-        const baseStart = it.isLamp ? 0.48 : 0.52;
+        const baseStart = it.isLamp ? 0.68 : 0.76;
         const n = it.count;
         for (let rank = 0; rank < n; rank++) {
           const idx = it.order[rank].i;
           const frac = n > 1 ? rank / (n - 1) : 0;
-          const t = easeOutBack(span(k, baseStart + frac * 0.22, baseStart + frac * 0.22 + 0.12));
+          const t = easeOutBack(span(k, baseStart + frac * 0.14, baseStart + frac * 0.14 + 0.08));
           it.origMatrices[idx].decompose(pos, quat, sc);
           const f = Math.max(0.0001, t);
           sc.multiplyScalar(f);
@@ -671,9 +787,9 @@ export function createBuildAnimator({scene, audio = null, onProgress = null, onS
         it.mesh.instanceMatrix.needsUpdate = true;
       }
 
-      // Stage 3 (0.76 -> 0.94): District landmarks seat onto terrain
+      // Stage 4 (0.82 -> 0.96): District landmarks seat onto terrain
       if (marksState) {
-        const mt = easeOutCubic(span(k, 0.76, 0.94));
+        const mt = easeOutCubic(span(k, 0.82, 0.96));
         marksState.obj.visible = mt > 0.01;
         marksState.obj.scale.set(marksState.origScale.x, Math.max(0.001, marksState.origScale.y * mt), marksState.origScale.z);
       }
@@ -689,7 +805,7 @@ export function createBuildAnimator({scene, audio = null, onProgress = null, onS
       elapsed: 0,
       p: 0,
       paused: false,
-      markers: [0.18, 0.44, 0.70, 0.90, 1.0],
+      markers: [0.22, 0.48, 0.78, 0.94, 1.0],
       seek(targetP) {
         const nextP = clamp01(targetP);
         job.p = nextP;
