@@ -1221,7 +1221,7 @@ async function main() {
       {
         id: 'marker:hollywood',
         label: 'GÓC NHÌN HOLLYWOOD',
-        center: [8, 82, 636],
+        center: [42, (terrain?.height?.(42, 336) ?? 32) + 10, 336],
         kind: 'hollywood',
         onClick: () => cockpitFrame?.onViewpoint?.()
       }
