@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { mountReceptionPiece } from './hq-reception-loader.js';
 import { insideFloor } from './floor-geometry.js';
 
 const accents = {hq: 0x829070, bank: 0x728d9b, documents: 0x8a9581, ai: 0x728d9d, project: 0x847f9a};
@@ -672,6 +673,14 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         }
         return true;
       case 'receptionDesk': {
+        if (view.type === 'hq') {
+          // Quầy tiếp tân cong xanh (1.65m x 1.05m x 1.65m, 1 người ngồi ở chính giữa bên trong lòng cong quầy)
+          mountReceptionPiece(o, 'Reception_4', { w: 1.65, h: 1.12, d: 1.65, x: -0.35, rotY: Math.PI / 2 });
+          const chG = group(x - 0.66, z - 0.12, 0, focus);
+          chG.name = 'reception-staff-chair';
+          mountReceptionPiece(chG, 'OfficeChair_Modern.012_331', { w: 0.62, h: 0.92, d: 0.62, rotY: Math.PI / 4 });
+          return true;
+        }
         const front = w/2-0.08;
         rounded(o,w-0.10,0.08,d-0.10,0.035,oak,-0.035,0.74,0);
         rounded(o,0.26,0.10,d-0.10,0.04,metal,front-0.07,0.05,0);

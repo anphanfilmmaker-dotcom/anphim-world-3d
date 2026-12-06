@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { buildAuthoredStorey } from './authored-interiors.js?rev=2';
+import { buildAuthoredStorey } from './authored-interiors.js?rev=4';
 import { buildScheduleBoard } from './schedule-board.js?rev=3';
 import {facilityRooms} from './facility-interiors.js';
 
