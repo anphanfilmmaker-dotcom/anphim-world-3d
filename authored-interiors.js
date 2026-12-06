@@ -389,12 +389,12 @@ export function buildAuthoredStorey(layout, next, view, kit) {
     for (const x of [-1,1]) for (const z of [-1,1]) cyl(o,0.027,h,finish,x*(w/2-0.1),h/2,z*(d/2-0.08),8);
   };
   const seat = (x,z,turn = 0,focus,upholstery = fabric) => {
-    // Chuẩn công thái học ISO 9241: mặt đệm ngồi 46cm (tâm 0.42 + dày 0.08/2), đỉnh tựa lưng 90cm so với bàn 74cm
+    // Mặt đệm ngồi đúng 54cm (khoảng hở tới mặt bàn 74cm đúng 20cm), đỉnh tựa lưng 97cm
     const o = group(x,z,turn,focus);
-    legs(o,0.48,0.47,0.42,metal);
-    rounded(o,0.48,0.09,0.47,0.07,upholstery,0,0.43,0);
-    for (const side of [-1,1]) cyl(o,0.018,0.38,metal,side*0.18,0.64,0.19,8);
-    rounded(o,0.46,0.26,0.09,0.04,upholstery,0,0.78,0.20);
+    legs(o,0.48,0.47,0.49,metal);
+    rounded(o,0.48,0.09,0.47,0.07,upholstery,0,0.495,0);
+    for (const side of [-1,1]) cyl(o,0.018,0.38,metal,side*0.18,0.71,0.19,8);
+    rounded(o,0.46,0.26,0.09,0.04,upholstery,0,0.84,0.20);
     occupied.push([x-0.25,z-0.25,x+0.25,z+0.25]);
     return o;
   };
@@ -719,8 +719,8 @@ export function buildAuthoredStorey(layout, next, view, kit) {
             if (!guest && view.type === 'hq') {
               const chG = group(x + across, z + side * (d / 2 + 0.38), 0, focus);
               chG.name = 'briefTable-chair';
-              // Ghế xoay tựa trung chuẩn đời thực: đỉnh tựa lưng 100cm (nhô trên mặt bàn 26cm), mặt đệm 47cm (cách mặt bàn 27cm)
-              mountMeetingChair(chG, { w: 0.72, h: 1.00, d: 0.72, rotY: side > 0 ? Math.PI : 0 });
+              // Ghế xoay da nâu: mặt đệm ngồi ~54cm (khoảng hở tới mặt bàn 74cm đúng 20cm), đỉnh tựa lưng 114cm
+              mountMeetingChair(chG, { w: 0.82, h: 1.14, d: 0.82, rotY: side > 0 ? Math.PI : 0 });
               occupied.push([x + across - 0.30, z + side * (d / 2 + 0.38) - 0.30, x + across + 0.30, z + side * (d / 2 + 0.38) + 0.30]);
             } else {
               const chair = kind === 'briefTable'
