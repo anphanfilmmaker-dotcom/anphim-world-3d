@@ -714,10 +714,11 @@ export function buildAuthoredStorey(layout, next, view, kit) {
           for (let i=0;i<count;i++) {
             const across = ((i+0.5)/count-0.5)*(kind === 'briefTable' ? w : d);
             if (!guest && view.type === 'hq') {
-              const chG = group(x + across, z + side * (d / 2 + 0.34), 0, focus);
+              const chG = group(x + across, z + side * (d / 2 + 0.38), 0, focus);
               chG.name = 'briefTable-chair';
-              mountMeetingChair(chG, { w: 0.56, h: 0.86, d: 0.56, rotY: side > 0 ? Math.PI : 0 });
-              occupied.push([x + across - 0.28, z + side * (d / 2 + 0.34) - 0.28, x + across + 0.28, z + side * (d / 2 + 0.34) + 0.28]);
+              // Tỷ lệ chuẩn ngoài đời: ghế cao tựa lưng 0.96m, mặt đệm 0.47m so với bàn cao 0.75m
+              mountMeetingChair(chG, { w: 0.68, h: 0.96, d: 0.68, rotY: side > 0 ? Math.PI : 0 });
+              occupied.push([x + across - 0.30, z + side * (d / 2 + 0.38) - 0.30, x + across + 0.30, z + side * (d / 2 + 0.38) + 0.30]);
             } else {
               const chair = kind === 'briefTable'
                 ? seat(x+across,z+side*(d/2+0.32),side > 0 ? 0 : Math.PI,focus)
@@ -772,13 +773,18 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       case 'briefCabinet': {
         const locker = kind === 'guestLockers', count = locker ? 5 : 3;
         if (locker && view.type === 'hq') {
-          // Cụm Tủ đựng đồ bên cạnh quầy tiếp tân: to ra cao ngang bậc thấp quầy tiếp tân (~0.78m thân tủ + máy in & hộp hồ sơ phía trên), quay mặt ngăn kéo VÀO TRONG phòng (rotY = 0 vì group `o` đã có sẵn turn = Math.PI)
+          // o.position.z = 4.355, turn = Math.PI (+z cục bộ đi vào trong phòng -Z world), vạch tường mặt trước ở z_world = 4.53
+          // d = 0.58m (half = 0.29m) -> z_local = +0.17 => lưng tủ ở z_world = 4.355 - 0.17 + 0.29 = 4.475 (khít mép trong tường, 0mm xuyên tường!)
           mountReceptionCluster(
             o,
             ['Cabinet1.007_59', 'u_a_low.001_163', 'u_a_low.006_206', 'Cabinet1.005_68', 'Cabinet1.003_52', 'printer.001_14'],
-            { w: w * 1.15, h: 1.28, d: 0.85, z: -0.16, rotY: 0 }
+            { w: w * 1.12, h: 1.24, d: 0.58, z: 0.17, rotY: 0 }
           );
           return true;
+        }
+        if (!locker && view.type === 'hq') {
+          // Kéo tủ sau lưng phòng họp áp sát khít vách kính phòng họp (z = -1.55)
+          o.position.z += 0.13;
         }
         rounded(o,w,0.65,d,0.04,walnut,0,0.35,0);
         for (let i=0;i<count;i++) {
@@ -788,13 +794,12 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         }
         if (!locker) {
           if (view.type === 'hq') {
-            // Tủ sau lưng phòng họp: thêm máy in trắng + 2 hộp hồ sơ + sổ & xấp giấy tài liệu văn phòng trên nóc tủ
-            mountReceptionCluster(o, ['printer.001_14'], { w: 0.56, h: 0.36, d: 0.42, x: -w * 0.28, y: 0.675, z: 0.02, rotY: 0 });
-            mountReceptionCluster(o, ['u_a_low.001_163', 'u_a_low.006_206'], { w: 0.38, h: 0.28, d: 0.32, x: w * 0.06, y: 0.675, z: 0.02, rotY: 0 });
-            // Xấp giấy in + bìa kẹp hồ sơ màu + hộp bút
-            box(o, 0.24, 0.045, 0.18, cream, w * 0.30, 0.698, 0.02);
+            // Tủ sau lưng phòng họp: thêm máy in trắng + 2 hộp hồ sơ (xoay thẳng vuông vức) + xấp giấy & bìa hồ sơ + hộp bút
+            mountReceptionCluster(o, ['printer.001_14'], { w: 0.56, h: 0.36, d: 0.40, x: -w * 0.28, y: 0.675, z: 0.01, rotY: 0 });
+            mountReceptionCluster(o, ['u_a_low.001_163', 'u_a_low.006_206'], { w: 0.36, h: 0.26, d: 0.30, x: w * 0.06, y: 0.675, z: 0.01, rotY: -0.18 });
+            box(o, 0.24, 0.045, 0.18, cream, w * 0.30, 0.698, 0.01);
             box(o, 0.22, 0.020, 0.16, mat(0x3a6a8c), w * 0.30, 0.730, 0.01);
-            cyl(o, 0.036, 0.11, metal, w * 0.42, 0.73, -0.05, 10);
+            cyl(o, 0.036, 0.11, metal, w * 0.42, 0.73, -0.04, 10);
           } else {
             box(o,0.42,0.045,0.22,cream,-w*0.26,0.70,0);
             for (let i=0;i<3;i++) cyl(o,0.051,0.17,M.screenOn,w*0.16+i*0.13,0.77,0,12);
