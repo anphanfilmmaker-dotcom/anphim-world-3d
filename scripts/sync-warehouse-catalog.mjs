@@ -24,19 +24,19 @@ const SKIP_REL_PREFIXES = [
 ];
 
 const PACK_META = {
-  'kenney_car-kit':                 { name: 'Kenney Car Kit (Xe cộ)',             icon: '🚗', color: '#7c3aed', defaultCat: 'vehicle' },
-  'kenney_toy-car-kit':             { name: 'Kenney Toy Car & Track',             icon: '🏎️', color: '#9333ea', defaultCat: 'vehicle' },
-  'kenney_city-kit-commercial_2.1': { name: 'Kenney City Commercial (Cao ốc)',    icon: '🏙️', color: '#b45309', defaultCat: 'shop_building' },
-  'kenney_city-kit-industrial_2.0': { name: 'Kenney City Industrial (Nhà máy)',   icon: '🏭', color: '#475569', defaultCat: 'shop_building' },
-  'kenney_city-kit-suburban_20':    { name: 'Kenney City Suburban (Nhà phố)',     icon: '🏡', color: '#d97706', defaultCat: 'shop_building' },
-  'kenney_city-kit-roads':          { name: 'Kenney City Roads (Đường & Đèn)',    icon: '🛣️', color: '#334155', defaultCat: 'road' },
-  'kenney_mini-characters':         { name: 'Kenney Mini Characters (Nhân vật)',  icon: '🧑', color: '#0d9488', defaultCat: 'character' },
-  'kenney_platformer-kit':          { name: 'Kenney Platformer Kit',              icon: '🧱', color: '#2563eb', defaultCat: 'street_prop' },
-  'V2/kenney_building-kit':         { name: 'Kenney Building Kit (Module nhà)',   icon: '🏗️', color: '#c2410c', defaultCat: 'shop_building' },
-  'V2/kenney_modular-buildings':    { name: 'Kenney Modular Buildings',           icon: '🏢', color: '#b91c1c', defaultCat: 'shop_building' },
-  'V2/Terrain':                     { name: 'V2 Terrain & Nature (Cây & Địa hình)', icon: '🌲', color: '#15803d', defaultCat: 'landscape' },
-  'standalone_packs':               { name: 'Gói Scene & Model Lẻ (Kho D:)',      icon: '📦', color: '#0369a1', defaultCat: 'shop_building' },
-  'campus_kit':                     { name: 'An Phim Kit (Công trường & Props)',  icon: '🚧', color: '#dc2626', defaultCat: 'traffic_safety' },
+  'kenney_car-kit':                 { name: 'Kenney Car Kit (Xe cộ)',             icon: '🚗', color: '#7c3aed', defaultCat: 'vehicle', frontRotY: 0 },
+  'kenney_toy-car-kit':             { name: 'Kenney Toy Car & Track',             icon: '🏎️', color: '#9333ea', defaultCat: 'vehicle', frontRotY: 0 },
+  'kenney_city-kit-commercial_2.1': { name: 'Kenney City Commercial (Cao ốc)',    icon: '🏙️', color: '#b45309', defaultCat: 'shop_building', frontRotY: Math.PI },
+  'kenney_city-kit-industrial_2.0': { name: 'Kenney City Industrial (Nhà máy)',   icon: '🏭', color: '#475569', defaultCat: 'shop_building', frontRotY: Math.PI },
+  'kenney_city-kit-suburban_20':    { name: 'Kenney City Suburban (Nhà phố)',     icon: '🏡', color: '#d97706', defaultCat: 'shop_building', frontRotY: Math.PI },
+  'kenney_city-kit-roads':          { name: 'Kenney City Roads (Đường & Đèn)',    icon: '🛣️', color: '#334155', defaultCat: 'road', frontRotY: 0 },
+  'kenney_mini-characters':         { name: 'Kenney Mini Characters (Nhân vật)',  icon: '🧑', color: '#0d9488', defaultCat: 'character', frontRotY: 0 },
+  'kenney_platformer-kit':          { name: 'Kenney Platformer Kit',              icon: '🧱', color: '#2563eb', defaultCat: 'street_prop', frontRotY: 0 },
+  'V2/kenney_building-kit':         { name: 'Kenney Building Kit (Module nhà)',   icon: '🏗️', color: '#c2410c', defaultCat: 'shop_building', frontRotY: 0 },
+  'V2/kenney_modular-buildings':    { name: 'Kenney Modular Buildings',           icon: '🏢', color: '#b91c1c', defaultCat: 'shop_building', frontRotY: 0 },
+  'V2/Terrain':                     { name: 'V2 Terrain & Nature (Cây & Địa hình)', icon: '🌲', color: '#15803d', defaultCat: 'landscape', frontRotY: 0 },
+  'standalone_packs':               { name: 'Gói Scene & Model Lẻ (Kho D:)',      icon: '📦', color: '#0369a1', defaultCat: 'shop_building', frontRotY: 0 },
+  'campus_kit':                     { name: 'An Phim Kit (Công trường & Props)',  icon: '🚧', color: '#dc2626', defaultCat: 'traffic_safety', frontRotY: 0 },
 };
 
 function inferCategory(packKey, fileName, relPath) {
@@ -110,7 +110,7 @@ for (const file of allPackGlbs) {
     source: packKey,
     dims: kb,
     type: 'glb_url',
-    frontRotY: 0,
+    frontRotY: PACK_META[packKey]?.frontRotY ?? 0,
     url: `./models/packs/${encodedRel}`,
   });
 }

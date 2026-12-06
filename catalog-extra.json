@@ -1,78 +1,90 @@
 {
-  "generatedAt": "2026-12-06T06:49:03.862Z",
+  "generatedAt": "2026-12-06T07:02:47.368Z",
   "totalExtra": 1253,
   "packs": {
     "standalone_packs": {
       "name": "Gói Scene & Model Lẻ (Kho D:)",
       "icon": "📦",
       "color": "#0369a1",
-      "defaultCat": "shop_building"
+      "defaultCat": "shop_building",
+      "frontRotY": 0
     },
     "kenney_car-kit": {
       "name": "Kenney Car Kit (Xe cộ)",
       "icon": "🚗",
       "color": "#7c3aed",
-      "defaultCat": "vehicle"
+      "defaultCat": "vehicle",
+      "frontRotY": 0
     },
     "kenney_city-kit-commercial_2.1": {
       "name": "Kenney City Commercial (Cao ốc)",
       "icon": "🏙️",
       "color": "#b45309",
-      "defaultCat": "shop_building"
+      "defaultCat": "shop_building",
+      "frontRotY": 3.141592653589793
     },
     "kenney_city-kit-industrial_2.0": {
       "name": "Kenney City Industrial (Nhà máy)",
       "icon": "🏭",
       "color": "#475569",
-      "defaultCat": "shop_building"
+      "defaultCat": "shop_building",
+      "frontRotY": 3.141592653589793
     },
     "kenney_city-kit-roads": {
       "name": "Kenney City Roads (Đường & Đèn)",
       "icon": "🛣️",
       "color": "#334155",
-      "defaultCat": "road"
+      "defaultCat": "road",
+      "frontRotY": 0
     },
     "kenney_city-kit-suburban_20": {
       "name": "Kenney City Suburban (Nhà phố)",
       "icon": "🏡",
       "color": "#d97706",
-      "defaultCat": "shop_building"
+      "defaultCat": "shop_building",
+      "frontRotY": 3.141592653589793
     },
     "kenney_mini-characters": {
       "name": "Kenney Mini Characters (Nhân vật)",
       "icon": "🧑",
       "color": "#0d9488",
-      "defaultCat": "character"
+      "defaultCat": "character",
+      "frontRotY": 0
     },
     "kenney_platformer-kit": {
       "name": "Kenney Platformer Kit",
       "icon": "🧱",
       "color": "#2563eb",
-      "defaultCat": "street_prop"
+      "defaultCat": "street_prop",
+      "frontRotY": 0
     },
     "kenney_toy-car-kit": {
       "name": "Kenney Toy Car & Track",
       "icon": "🏎️",
       "color": "#9333ea",
-      "defaultCat": "vehicle"
+      "defaultCat": "vehicle",
+      "frontRotY": 0
     },
     "V2/kenney_building-kit": {
       "name": "Kenney Building Kit (Module nhà)",
       "icon": "🏗️",
       "color": "#c2410c",
-      "defaultCat": "shop_building"
+      "defaultCat": "shop_building",
+      "frontRotY": 0
     },
     "V2/kenney_modular-buildings": {
       "name": "Kenney Modular Buildings",
       "icon": "🏢",
       "color": "#b91c1c",
-      "defaultCat": "shop_building"
+      "defaultCat": "shop_building",
+      "frontRotY": 0
     },
     "V2/Terrain": {
       "name": "V2 Terrain & Nature (Cây & Địa hình)",
       "icon": "🌲",
       "color": "#15803d",
-      "defaultCat": "landscape"
+      "defaultCat": "landscape",
+      "frontRotY": 0
     },
     "[FREE] Modular Roads - Base": {
       "name": "[FREE] Modular Roads - Base",
@@ -83,7 +95,8 @@
       "name": "An Phim Kit (Công trường & Props)",
       "icon": "🚧",
       "color": "#dc2626",
-      "defaultCat": "traffic_safety"
+      "defaultCat": "traffic_safety",
+      "frontRotY": 0
     }
   },
   "items": [
@@ -768,7 +781,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "106 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-a.glb"
     },
     {
@@ -780,7 +793,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "104 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-b.glb"
     },
     {
@@ -792,7 +805,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "100 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-c.glb"
     },
     {
@@ -804,7 +817,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "93 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-d.glb"
     },
     {
@@ -816,7 +829,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "125 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-e.glb"
     },
     {
@@ -828,7 +841,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "145 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-f.glb"
     },
     {
@@ -840,7 +853,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "162 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-g.glb"
     },
     {
@@ -852,7 +865,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "124 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-h.glb"
     },
     {
@@ -864,7 +877,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "205 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-i.glb"
     },
     {
@@ -876,7 +889,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "430 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-j.glb"
     },
     {
@@ -888,7 +901,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "241 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-k.glb"
     },
     {
@@ -900,7 +913,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "284 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-l.glb"
     },
     {
@@ -912,7 +925,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "294 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-m.glb"
     },
     {
@@ -924,7 +937,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "333 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-n.glb"
     },
     {
@@ -936,7 +949,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "109 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-skyscraper-a.glb"
     },
     {
@@ -948,7 +961,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "135 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-skyscraper-b.glb"
     },
     {
@@ -960,7 +973,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "146 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-skyscraper-c.glb"
     },
     {
@@ -972,7 +985,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "163 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-skyscraper-d.glb"
     },
     {
@@ -984,7 +997,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "99 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/building-skyscraper-e.glb"
     },
     {
@@ -996,7 +1009,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "5 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/detail-awning-wide.glb"
     },
     {
@@ -1008,7 +1021,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "5 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/detail-awning.glb"
     },
     {
@@ -1020,7 +1033,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "7 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/detail-overhang-wide.glb"
     },
     {
@@ -1032,7 +1045,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "7 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/detail-overhang.glb"
     },
     {
@@ -1044,7 +1057,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "10 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/detail-parasol-a.glb"
     },
     {
@@ -1056,7 +1069,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "12 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/detail-parasol-b.glb"
     },
     {
@@ -1068,7 +1081,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "14 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/low-detail-building-a.glb"
     },
     {
@@ -1080,7 +1093,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "16 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/low-detail-building-b.glb"
     },
     {
@@ -1092,7 +1105,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "12 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/low-detail-building-c.glb"
     },
     {
@@ -1104,7 +1117,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "9 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/low-detail-building-d.glb"
     },
     {
@@ -1116,7 +1129,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "8 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/low-detail-building-e.glb"
     },
     {
@@ -1128,7 +1141,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "7 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/low-detail-building-f.glb"
     },
     {
@@ -1140,7 +1153,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "16 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/low-detail-building-g.glb"
     },
     {
@@ -1152,7 +1165,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "26 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/low-detail-building-h.glb"
     },
     {
@@ -1164,7 +1177,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "11 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/low-detail-building-i.glb"
     },
     {
@@ -1176,7 +1189,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "16 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/low-detail-building-j.glb"
     },
     {
@@ -1188,7 +1201,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "7 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/low-detail-building-k.glb"
     },
     {
@@ -1200,7 +1213,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "12 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/low-detail-building-l.glb"
     },
     {
@@ -1212,7 +1225,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "15 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/low-detail-building-m.glb"
     },
     {
@@ -1224,7 +1237,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "6 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/low-detail-building-n.glb"
     },
     {
@@ -1236,7 +1249,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "12 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/low-detail-building-wide-a.glb"
     },
     {
@@ -1248,7 +1261,7 @@
       "source": "kenney_city-kit-commercial_2.1",
       "dims": "18 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-commercial_2.1/Models/GLB%20format/low-detail-building-wide-b.glb"
     },
     {
@@ -1260,7 +1273,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "173 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-a.glb"
     },
     {
@@ -1272,7 +1285,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "207 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-b.glb"
     },
     {
@@ -1284,7 +1297,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "172 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-c.glb"
     },
     {
@@ -1296,7 +1309,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "98 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-d.glb"
     },
     {
@@ -1308,7 +1321,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "126 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-e.glb"
     },
     {
@@ -1320,7 +1333,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "132 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-f.glb"
     },
     {
@@ -1332,7 +1345,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "104 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-g.glb"
     },
     {
@@ -1344,7 +1357,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "62 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-h.glb"
     },
     {
@@ -1356,7 +1369,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "72 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-i.glb"
     },
     {
@@ -1368,7 +1381,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "79 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-j.glb"
     },
     {
@@ -1380,7 +1393,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "64 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-k.glb"
     },
     {
@@ -1392,7 +1405,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "159 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-l.glb"
     },
     {
@@ -1404,7 +1417,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "136 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-m.glb"
     },
     {
@@ -1416,7 +1429,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "107 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-n.glb"
     },
     {
@@ -1428,7 +1441,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "75 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-o.glb"
     },
     {
@@ -1440,7 +1453,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "101 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-p.glb"
     },
     {
@@ -1452,7 +1465,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "177 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-q.glb"
     },
     {
@@ -1464,7 +1477,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "169 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-r.glb"
     },
     {
@@ -1476,7 +1489,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "79 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-s.glb"
     },
     {
@@ -1488,7 +1501,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "137 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/building-t.glb"
     },
     {
@@ -1500,7 +1513,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "9 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/chimney-basic.glb"
     },
     {
@@ -1512,7 +1525,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "20 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/chimney-large.glb"
     },
     {
@@ -1524,7 +1537,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "15 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/chimney-medium.glb"
     },
     {
@@ -1536,7 +1549,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "10 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/chimney-small.glb"
     },
     {
@@ -1548,7 +1561,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "46 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/detail-tank-large.glb"
     },
     {
@@ -1560,7 +1573,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "31 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/detail-tank.glb"
     },
     {
@@ -1572,7 +1585,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "36 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/shipping-container-a.glb"
     },
     {
@@ -1584,7 +1597,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "36 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/shipping-container-b.glb"
     },
     {
@@ -1596,7 +1609,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "36 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/shipping-container-c.glb"
     },
     {
@@ -1608,7 +1621,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "14 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/solar-panel-flat.glb"
     },
     {
@@ -1620,7 +1633,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "80 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/solar-panel-landscape-group.glb"
     },
     {
@@ -1632,7 +1645,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "21 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/solar-panel-landscape.glb"
     },
     {
@@ -1644,7 +1657,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "80 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/solar-panel-portrait-group.glb"
     },
     {
@@ -1656,7 +1669,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "21 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/solar-panel-portrait.glb"
     },
     {
@@ -1668,7 +1681,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "92 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/water-tower.glb"
     },
     {
@@ -1680,7 +1693,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "45 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/windmill-low.glb"
     },
     {
@@ -1692,7 +1705,7 @@
       "source": "kenney_city-kit-industrial_2.0",
       "dims": "45 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-industrial_2.0/Models/GLB%20format/windmill.glb"
     },
     {
@@ -3324,7 +3337,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "96 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-a.glb"
     },
     {
@@ -3336,7 +3349,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "143 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-b.glb"
     },
     {
@@ -3348,7 +3361,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "97 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-c.glb"
     },
     {
@@ -3360,7 +3373,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "144 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-d.glb"
     },
     {
@@ -3372,7 +3385,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "142 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-e.glb"
     },
     {
@@ -3384,7 +3397,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "135 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-f.glb"
     },
     {
@@ -3396,7 +3409,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "91 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-g.glb"
     },
     {
@@ -3408,7 +3421,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "64 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-h.glb"
     },
     {
@@ -3420,7 +3433,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "68 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-i.glb"
     },
     {
@@ -3432,7 +3445,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "97 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-j.glb"
     },
     {
@@ -3444,7 +3457,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "87 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-k.glb"
     },
     {
@@ -3456,7 +3469,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "107 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-l.glb"
     },
     {
@@ -3468,7 +3481,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "95 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-m.glb"
     },
     {
@@ -3480,7 +3493,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "136 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-n.glb"
     },
     {
@@ -3492,7 +3505,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "112 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-o.glb"
     },
     {
@@ -3504,7 +3517,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "107 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-p.glb"
     },
     {
@@ -3516,7 +3529,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "96 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-q.glb"
     },
     {
@@ -3528,7 +3541,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "86 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-r.glb"
     },
     {
@@ -3540,7 +3553,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "101 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-s.glb"
     },
     {
@@ -3552,7 +3565,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "164 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-t.glb"
     },
     {
@@ -3564,7 +3577,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "115 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/building-type-u.glb"
     },
     {
@@ -3576,7 +3589,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "3 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/driveway-long.glb"
     },
     {
@@ -3588,7 +3601,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "3 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/driveway-short.glb"
     },
     {
@@ -3600,7 +3613,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "16 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/fence-1x2.glb"
     },
     {
@@ -3612,7 +3625,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "21 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/fence-1x3.glb"
     },
     {
@@ -3624,7 +3637,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "25 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/fence-1x4.glb"
     },
     {
@@ -3636,7 +3649,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "23 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/fence-2x2.glb"
     },
     {
@@ -3648,7 +3661,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "28 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/fence-2x3.glb"
     },
     {
@@ -3660,7 +3673,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "31 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/fence-3x2.glb"
     },
     {
@@ -3672,7 +3685,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "35 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/fence-3x3.glb"
     },
     {
@@ -3684,7 +3697,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "18 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/fence-low.glb"
     },
     {
@@ -3696,7 +3709,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "9 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/fence.glb"
     },
     {
@@ -3708,7 +3721,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "3 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/path-long.glb"
     },
     {
@@ -3720,7 +3733,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "3 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/path-short.glb"
     },
     {
@@ -3732,7 +3745,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "7 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/path-stones-long.glb"
     },
     {
@@ -3744,7 +3757,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "5 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/path-stones-messy.glb"
     },
     {
@@ -3756,7 +3769,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "4 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/path-stones-short.glb"
     },
     {
@@ -3768,7 +3781,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "20 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/planter.glb"
     },
     {
@@ -3780,7 +3793,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "6 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/tree-large.glb"
     },
     {
@@ -3792,7 +3805,7 @@
       "source": "kenney_city-kit-suburban_20",
       "dims": "6 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 3.141592653589793,
       "url": "./models/packs/kenney_city-kit-suburban_20/Models/GLB%20format/tree-small.glb"
     },
     {
