@@ -1193,7 +1193,9 @@
       road:           { name: 'Đường Modular',   icon: '🛣️', color: '#334155', bg: '#f1f5f9', badgeCol: 0x334155 },
       landscape:      { name: 'Cảnh Quan & Cây', icon: '🌳', color: '#15803d', bg: '#dcfce7', badgeCol: 0x15803d },
       lighting:       { name: 'Đèn & Kỹ Thuật',  icon: '💡', color: '#a16207', bg: '#fef9c3', badgeCol: 0xa16207 },
-      vehicle:        { name: 'Phương Tiện & Xe', icon: '🚗', color: '#7c3aed', bg: '#ede9fe', badgeCol: 0x7c3aed }
+      vehicle:        { name: 'Phương Tiện & Xe', icon: '🚗', color: '#7c3aed', bg: '#ede9fe', badgeCol: 0x7c3aed },
+      character:      { name: 'Nhân Vật 3D',     icon: '🧑', color: '#0d9488', bg: '#ccfbf1', badgeCol: 0x0d9488 },
+      interior:       { name: 'Nội Thất & Đạo Cụ', icon: '🛋️', color: '#be185d', bg: '#fce7f3', badgeCol: 0xbe185d }
     };
 
     // Khôi phục các nhóm phân loại tùy chỉnh do Sếp tạo thêm
@@ -3244,6 +3246,39 @@
         p1: gltfP1,
         p6: gltfP6
       };
+
+      // Nạp toàn bộ 1,250+ model GLB mở rộng từ kho D:\Download\3D model (lazy-load khi bấm xem)
+      try {
+        status.textContent = 'Đang đồng bộ toàn bộ kho 3D (Kenney, V2, Terrain, Vehicles, Characters...)';
+        const extraRes = await fetch('./catalog-extra.json?v=' + Date.now());
+        if (extraRes.ok) {
+          const extra = await extraRes.json();
+          if (extra && extra.packs) {
+            Object.entries(extra.packs).forEach(([k, v]) => {
+              if (!PACK_CONFIG[k]) PACK_CONFIG[k] = v;
+            });
+          }
+          if (extra && Array.isArray(extra.items)) {
+            extra.items.forEach(item => {
+              if (savedCatOverrides[item.id] && CAT_CONFIG[savedCatOverrides[item.id]]) {
+                item.catKey = savedCatOverrides[item.id];
+              }
+              if (typeof savedRotOverrides[item.id] === 'number') {
+                item.frontRotY = savedRotOverrides[item.id];
+              }
+              if (savedTitleOverrides[item.id]) {
+                item.title = savedTitleOverrides[item.id].title || item.title;
+                item.shortTitle = savedTitleOverrides[item.id].shortTitle || item.shortTitle;
+                if (savedTitleOverrides[item.id].desc) item.desc = savedTitleOverrides[item.id].desc;
+              }
+              catalogData.push(item);
+            });
+          }
+        }
+      } catch (e) {
+        console.warn('Không tải được catalog-extra.json:', e);
+      }
+
       window._studio = {
         THREE,
         scene,
@@ -3459,14 +3494,73 @@
       return obj;
     }
 
+    function normalizeLoadedRoot(rootScene, frontRotY) {
+      rootScene.updateMatrixWorld(true);
+      const cloned = rootScene.clone(true);
+      const innerGroup = new THREE.Group();
+      innerGroup.add(cloned);
+      const wrapper = new THREE.Group();
+      wrapper.add(innerGroup);
+      wrapper.updateMatrixWorld(true);
+      const box = computeExactVertexBox(innerGroup);
+      const center = new THREE.Vector3();
+      box.getCenter(center);
+      innerGroup.position.set(-center.x, -box.min.y, -center.z);
+      if (typeof frontRotY === 'number') {
+        wrapper.rotation.y = frontRotY;
+      }
+      wrapper.updateMatrixWorld(true);
+      wrapper.traverse(c => {
+        if (c.isMesh) {
+          c.castShadow = true;
+          c.receiveShadow = true;
+          const mats = Array.isArray(c.material) ? c.material : [c.material];
+          mats.forEach(m => {
+            if (!m) return;
+            if (m.name && (m.name.toLowerCase().includes('wall') || m.name.toLowerCase().includes('brick') || m.name.toLowerCase().includes('concrete'))) {
+              m.metalness = 0.04;
+              m.roughness = 0.85;
+            } else if (m.metalness > 0.6 && (!m.name || !m.name.toLowerCase().includes('metal'))) {
+              m.metalness = 0.12;
+            }
+            if (m.aoMap) m.aoMapIntensity = 0.55;
+            if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
+            m.needsUpdate = true;
+          });
+        }
+      });
+      return wrapper;
+    }
+
+    async function ensureModelLoaded(item) {
+      if (loadedModelCache.has(item.id)) return loadedModelCache.get(item.id);
+      if (item.type === 'glb_url' && item.url) {
+        const gltf = await loadGLB(item.url);
+        if (gltf && gltf.scene) {
+          const obj = normalizeLoadedRoot(gltf.scene, item.frontRotY);
+          loadedModelCache.set(item.id, obj);
+          return obj;
+        }
+      }
+      return buildModelInstance(item);
+    }
+
     // 7. MOUNT MODEL ON TURNTABLE WITH AUTO-FRAMING & GAME-FEEL (camera-systems & game-feel)
-    function mountModelOnStage(item) {
+    let _mountSeq = 0;
+    async function mountModelOnStage(item) {
+      const mySeq = ++_mountSeq;
       // Clear previous model from stage
       while (modelMount.children.length > 0) {
         modelMount.remove(modelMount.children[0]);
       }
 
-      const rawModel = buildModelInstance(item);
+      if (item.type === 'glb_url' && !loadedModelCache.has(item.id)) {
+        showToast(`⏳ Đang nạp ${item.title} (${item.dims})...`);
+      }
+
+      const rawModel = await ensureModelLoaded(item);
+      if (mySeq !== _mountSeq) return; // User switched to another model while loading
+
       const clone = rawModel.clone(true);
       currentModelObject = clone;
 
@@ -4076,8 +4170,9 @@
       const shelf = document.getElementById('shelf-cards');
       shelf.innerHTML = '';
 
+      const frag = document.createDocumentFragment();
       currentFilteredList.forEach((item, idx) => {
-        const cat = CAT_CONFIG[item.catKey] || { color: '#047857', icon: '📦' };
+        const cat = CAT_CONFIG[item.catKey] || { color: '#047857', icon: '📦', name: 'Khác' };
         const card = document.createElement('div');
         card.className = 'shelf-card' + (selectedItem?.id === item.id ? ' active' : '');
         card.id = `card-${item.id.replace('#', '')}`;
@@ -4089,10 +4184,11 @@
             <span class="card-cat-icon">${cat.icon}</span>
           </div>
           <div class="card-title">${item.shortTitle}</div>
-          <div class="card-sub">${item.dims.split('x')[0].trim()} • ${cat.name.split('&')[0].trim()}</div>
+          <div class="card-sub">${(item.dims || '').split('x')[0].trim()} • ${(cat.name || '').split('&')[0].trim()}</div>
         `;
-        shelf.appendChild(card);
+        frag.appendChild(card);
       });
+      shelf.appendChild(frag);
     }
 
     // 12. USER ACTIONS & KEYBOARD SHORTCUTS
@@ -4234,7 +4330,10 @@
       }
       gridPodMap.clear();
 
-      const list = currentFilteredList;
+      const list = currentFilteredList.slice(0, 60);
+      if (currentFilteredList.length > 60) {
+        showToast(`📋 Hiển thị 60/${currentFilteredList.length} models đầu trong chế độ Dàn Trải để giữ mượt 60fps`);
+      }
       if (!list || list.length === 0) return;
 
       // Sàn lưới tham chiếu dưới mặt đất cho khu vực Dàn Trải
@@ -4287,28 +4386,41 @@
         g.add(podRing);
 
         // Model 3D đã chuẩn hóa trục đứng Y-up, mặt cửa trước (+Z) và Bottom-Center Pivot (minY = 0)
-        const m = buildModelInstance(item).clone(true);
-        m.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(m);
-        const sz = new THREE.Vector3(); box.getSize(sz);
+        const attachGridModel = (raw) => {
+          const m = raw.clone(true);
+          m.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(m);
+          const sz = new THREE.Vector3(); box.getSize(sz);
 
-        let targetH = 3.5;
-        if (item.catKey === 'shop_building') targetH = 5.2;
-        else if (item.catKey === 'lighting') targetH = 4.0;
-        else if (item.catKey === 'landscape') targetH = 3.8;
-        else if (item.catKey === 'road') targetH = 4.5;
-        else targetH = 2.6;
+          let targetH = 3.5;
+          if (item.catKey === 'shop_building') targetH = 5.2;
+          else if (item.catKey === 'lighting') targetH = 4.0;
+          else if (item.catKey === 'landscape') targetH = 3.8;
+          else if (item.catKey === 'road') targetH = 4.5;
+          else targetH = 2.6;
 
-        const maxDim = Math.max(sz.x, sz.y, sz.z, 0.1);
-        const scale = targetH / maxDim;
-        m.scale.setScalar(scale);
-        m.updateMatrixWorld(true);
+          const maxDim = Math.max(sz.x, sz.y, sz.z, 0.1);
+          const scale = targetH / maxDim;
+          m.scale.setScalar(scale);
+          m.updateMatrixWorld(true);
 
-        const box2 = computeExactVertexBox(m);
-        const c2 = new THREE.Vector3(); box2.getCenter(c2);
-        // Đặt tâm (X, Z) giữa bục và mép dưới cùng (box2.min.y) chạm khít mặt bục (y = 0.3)
-        m.position.set(-c2.x, 0.3 - box2.min.y, -c2.z);
-        g.add(m);
+          const box2 = computeExactVertexBox(m);
+          const c2 = new THREE.Vector3(); box2.getCenter(c2);
+          m.position.set(-c2.x, 0.3 - box2.min.y, -c2.z);
+          g.add(m);
+          const podEntry = gridPodMap.get(item.id);
+          if (podEntry) podEntry.modelObj = m;
+          return m;
+        };
+
+        let m = null;
+        if (item.type === 'glb_url' && !loadedModelCache.has(item.id)) {
+          ensureModelLoaded(item).then(raw => {
+            if (gridPodMap.has(item.id)) attachGridModel(raw);
+          });
+        } else {
+          m = attachGridModel(buildModelInstance(item));
+        }
 
         // Bảng tên & số hiệu 3D phía trước mỗi bục
         const badge = create3DBadge(item.id, item.shortTitle, item.catKey);

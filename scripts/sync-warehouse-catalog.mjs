@@ -1,0 +1,157 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT = process.cwd();
+const PACKS_DIR = path.join(ROOT, 'models', 'packs');
+const OUT_FILE = path.join(ROOT, 'catalog-extra.json');
+
+// 6 pack đã được bóc tách chi tiết thành 146 model trong catalogData gốc
+const ALREADY_EXTRACTED_FILES = new Set([
+  'korean_bakery.glb',
+  'city_props_collection_volume_1.glb',
+  'neighbourhood_city_modular_lowpoly.glb',
+  'neighbourhood_city_modular_lowpoly (1).glb',
+  'free_lowpoly_city_props_pack__by_maha.glb',
+  'lowpoly_city_street_pack_buildings_stylized.glb',
+  'road_modular.glb',
+]);
+
+// Các thư mục trong V2 bị trùng y hệt thư mục gốc
+const SKIP_REL_PREFIXES = [
+  'V2/kenney_city-kit-commercial_2.1/',
+  'V2/kenney_city-kit-industrial_2.0/',
+  'V2/kenney_mini-characters/',
+];
+
+const PACK_META = {
+  'kenney_car-kit':                 { name: 'Kenney Car Kit (Xe cộ)',             icon: '🚗', color: '#7c3aed', defaultCat: 'vehicle' },
+  'kenney_toy-car-kit':             { name: 'Kenney Toy Car & Track',             icon: '🏎️', color: '#9333ea', defaultCat: 'vehicle' },
+  'kenney_city-kit-commercial_2.1': { name: 'Kenney City Commercial (Cao ốc)',    icon: '🏙️', color: '#b45309', defaultCat: 'shop_building' },
+  'kenney_city-kit-industrial_2.0': { name: 'Kenney City Industrial (Nhà máy)',   icon: '🏭', color: '#475569', defaultCat: 'shop_building' },
+  'kenney_city-kit-suburban_20':    { name: 'Kenney City Suburban (Nhà phố)',     icon: '🏡', color: '#d97706', defaultCat: 'shop_building' },
+  'kenney_city-kit-roads':          { name: 'Kenney City Roads (Đường & Đèn)',    icon: '🛣️', color: '#334155', defaultCat: 'road' },
+  'kenney_mini-characters':         { name: 'Kenney Mini Characters (Nhân vật)',  icon: '🧑', color: '#0d9488', defaultCat: 'character' },
+  'kenney_platformer-kit':          { name: 'Kenney Platformer Kit',              icon: '🧱', color: '#2563eb', defaultCat: 'street_prop' },
+  'V2/kenney_building-kit':         { name: 'Kenney Building Kit (Module nhà)',   icon: '🏗️', color: '#c2410c', defaultCat: 'shop_building' },
+  'V2/kenney_modular-buildings':    { name: 'Kenney Modular Buildings',           icon: '🏢', color: '#b91c1c', defaultCat: 'shop_building' },
+  'V2/Terrain':                     { name: 'V2 Terrain & Nature (Cây & Địa hình)', icon: '🌲', color: '#15803d', defaultCat: 'landscape' },
+  'standalone_packs':               { name: 'Gói Scene & Model Lẻ (Kho D:)',      icon: '📦', color: '#0369a1', defaultCat: 'shop_building' },
+  'campus_kit':                     { name: 'An Phim Kit (Công trường & Props)',  icon: '🚧', color: '#dc2626', defaultCat: 'traffic_safety' },
+};
+
+function inferCategory(packKey, fileName, relPath) {
+  const f = (fileName + ' ' + relPath).toLowerCase();
+  if (packKey === 'kenney_mini-characters') return 'character';
+  if (/(character|avatar|person|worker|human)/.test(f)) return 'character';
+  if (/(office|room|interior|desk|chair|sofa|bed|table|furniture)/.test(f)) return 'interior';
+  if (/(cone|barrier|fence|construction|barrel|hazard|warning|pylon|sign-stop|bollard)/.test(f)) return 'traffic_safety';
+  if (/(light|lamp|signal|traffic|pole|lantern)/.test(f)) return 'lighting';
+  if (/(car|truck|van|taxi|police|ambulance|firetruck|tractor|suv|sedan|hatchback|delivery|bus|race|garbage|wheel|bulldozer|excavator|forklift|scooter|bike)/.test(f)) return 'vehicle';
+  if (/(road|street|highway|bridge|tile|intersection|crossroad|bend|curve|roundabout|track|curb|sidewalk|asphalt|path)/.test(f)) return 'road';
+  if (/(tree|pine|bush|plant|flower|grass|rock|stone|cliff|mountain|water|river|lake|pond|forest|log|stump|mushroom|cactus|palm|hedge|terrain|ground|hill|snow|sand|dirt|island)/.test(f)) return 'landscape';
+  if (/(building|house|skyscraper|apartment|store|shop|factory|warehouse|garage|roof|wall|door|window|balcony|chimney|awning|tower|pillar|stairs|city_pack)/.test(f)) return 'shop_building';
+  return PACK_META[packKey]?.defaultCat || 'street_prop';
+}
+
+function prettyName(stem) {
+  return stem
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, c => c.toUpperCase());
+}
+
+function walkGlbs(dir, baseDir, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkGlbs(full, baseDir, out);
+    } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.glb')) {
+      const rel = path.relative(baseDir, full).replace(/\\/g, '/');
+      out.push({ full, rel, name: entry.name, size: fs.statSync(full).size });
+    }
+  }
+  return out;
+}
+
+const allPackGlbs = walkGlbs(PACKS_DIR, PACKS_DIR);
+const items = [];
+const usedPacks = new Set();
+let seq = 147; // Bắt đầu ngay sau #146 của catalog gốc
+
+for (const file of allPackGlbs) {
+  if (SKIP_REL_PREFIXES.some(p => file.rel.startsWith(p))) continue;
+  if (!file.rel.includes('/') && ALREADY_EXTRACTED_FILES.has(file.name)) continue;
+
+  const parts = file.rel.split('/');
+  let packKey = 'standalone_packs';
+  if (parts.length > 1) {
+    packKey = parts[0] === 'V2' && parts.length > 2 ? `V2/${parts[1]}` : parts[0];
+  }
+  usedPacks.add(packKey);
+
+  const stem = file.name.replace(/\.glb$/i, '');
+  const title = prettyName(stem);
+  const catKey = inferCategory(packKey, file.name, file.rel);
+  const kb = file.size >= 1024 * 1024
+    ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+
+  const encodedRel = file.rel.split('/').map(encodeURIComponent).join('/');
+  items.push({
+    id: `#${String(seq++).padStart(4, '0')}`,
+    title,
+    shortTitle: title.toUpperCase().slice(0, 22),
+    catKey,
+    desc: `File GLB gốc từ kho D:\\Download\\3D model (${file.rel}) • Dung lượng: ${kb}.`,
+    source: packKey,
+    dims: kb,
+    type: 'glb_url',
+    frontRotY: 0,
+    url: `./models/packs/${encodedRel}`,
+  });
+}
+
+// Thêm các file lẻ ở models/ (ví dụ construction-cone.glb, construction-fence.glb)
+for (const loose of ['construction-cone.glb', 'construction-fence.glb']) {
+  const full = path.join(ROOT, 'models', loose);
+  if (fs.existsSync(full)) {
+    const size = fs.statSync(full).size;
+    const kb = `${Math.max(1, Math.round(size / 1024))} KB`;
+    const stem = loose.replace(/\.glb$/i, '');
+    const title = prettyName(stem);
+    usedPacks.add('campus_kit');
+    items.push({
+      id: `#${String(seq++).padStart(4, '0')}`,
+      title,
+      shortTitle: title.toUpperCase().slice(0, 22),
+      catKey: 'traffic_safety',
+      desc: `Model công trường An Phim (models/${loose}) • Dung lượng: ${kb}.`,
+      source: 'campus_kit',
+      dims: kb,
+      type: 'glb_url',
+      frontRotY: 0,
+      url: `./models/${loose}`,
+    });
+  }
+}
+
+const packs = {};
+for (const k of usedPacks) {
+  packs[k] = PACK_META[k] || { name: k, icon: '📦', color: '#475569' };
+}
+
+const payload = {
+  generatedAt: new Date().toISOString(),
+  totalExtra: items.length,
+  packs,
+  items,
+};
+
+fs.writeFileSync(OUT_FILE, JSON.stringify(payload, null, 2), 'utf8');
+console.log(`Generated ${OUT_FILE}: ${items.length} extra GLB models across ${Object.keys(packs).length} packs.`);
+for (const k of Object.keys(packs)) {
+  const cnt = items.filter(i => i.source === k).length;
+  console.log(`  - ${k}: ${cnt} models`);
+}
