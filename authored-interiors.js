@@ -539,27 +539,83 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       }
       case 'materialTable':
       case 'standupTable': {
-        // Khu làm việc nhóm bên phải: bàn cao studio + ghế bar cao (`highSeat`) đồng bộ 1 màu
+        // Khu làm việc nhóm bên phải: bàn cao studio + ghế bar cao (`highSeat`), trên mặt bàn có Laptop mở + sổ sách tài liệu + cốc nước
         const h = kind === 'standupTable' ? 1.01 : 0.98;
         table(h, oak);
-        papers(6, w - 0.08, h + 0.05, 0.13);
+        const topY = h + 0.042;
+        const bodyMat = mat(0x2b313a, { roughness: 0.35, metalness: 0.55 });
+        const keyMat = mat(0x1b1f26, { roughness: 0.6 });
+        const screenGlow = mat(0x7cc4fa, { emissive: 0x3182ce, emissiveIntensity: 0.45, roughness: 0.2 });
+        const addLaptop = (lx, lz, ry) => {
+          const lg = new T.Group();
+          lg.position.set(lx, topY, lz);
+          lg.rotation.y = ry;
+          // Đế laptop + bàn phím
+          box(lg, 0.34, 0.014, 0.23, bodyMat, 0, 0.007, 0);
+          box(lg, 0.28, 0.005, 0.11, keyMat, 0, 0.016, -0.02);
+          box(lg, 0.09, 0.004, 0.055, mat(0x454e5c), 0, 0.015, 0.072);
+          // Màn hình mở nghiêng ~105°
+          const lid = new T.Group();
+          lid.position.set(0, 0.014, -0.11);
+          lid.rotation.x = -0.26;
+          box(lid, 0.34, 0.22, 0.011, bodyMat, 0, 0.11, 0);
+          box(lid, 0.31, 0.19, 0.004, screenGlow, 0, 0.11, 0.007);
+          lg.add(lid);
+          o.add(lg);
+        };
+        const addDocStack = (dx, dz, ry, coverHex) => {
+          const dg = new T.Group();
+          dg.position.set(dx, topY, dz);
+          dg.rotation.y = ry;
+          box(dg, 0.23, 0.018, 0.17, cream, 0, 0.009, 0);
+          box(dg, 0.22, 0.014, 0.16, mat(coverHex), 0.01, 0.025, 0.005);
+          o.add(dg);
+        };
+        if (kind === 'materialTable') {
+          addLaptop(-w * 0.26, -0.02, 0.14);
+          addDocStack(w * 0.04, 0.04, -0.18, 0x3b6e8c);
+          mountReceptionCluster(o, ['Textured.002_185'], { w: 0.32, h: 0.07, d: 0.24, x: w * 0.28, y: topY, z: -0.03, rotY: -0.25 });
+          cyl(o, 0.035, 0.085, cream, -w * 0.08, topY + 0.042, -0.14, 12);
+        } else {
+          addDocStack(-w * 0.30, 0.03, 0.22, 0xb86b3a);
+          addLaptop(w * 0.02, -0.02, -0.08);
+          addDocStack(w * 0.30, 0.02, -0.15, 0x4f7a65);
+          cyl(o, 0.035, 0.085, mat(0xd99b4e), w * 0.20, topY + 0.042, -0.14, 12);
+        }
         for (let i = 0; i < 4; i++)
           highSeat(x + (i - 1.5) * 0.48, z + d / 2 + 0.27, 0, focus, fabric).name = kind + '-seat';
         return true;
       }
-      case 'productionDesk':
-        table(0.75,oak);
-        for (const side of [-1,1]) {
-          const cx = side*w/4, at = [x+cx,z+d/2+0.28];
+      case 'productionDesk': {
+        // Bàn làm việc chuẩn 74cm: màn hình có chân đế nhôm thanh lịch, bàn phím chi tiết + chuột + lót chuột + sổ tay
+        legs(o, w, d, 0.69, metal);
+        rounded(o, w, 0.05, d, 0.06, oak, 0, 0.715, 0);
+        const topY = 0.74;
+        const standMat = mat(0xb8c0ca, { roughness: 0.3, metalness: 0.7 });
+        const padMat = mat(0x2c3440, { roughness: 0.85 });
+        const keycapMat = mat(0x232931, { roughness: 0.55 });
+        const mouseMat = mat(0xdfe5ec, { roughness: 0.35, metalness: 0.25 });
+        for (const side of [-1, 1]) {
+          const cx = side * w / 4, at = [x + cx, z + d / 2 + 0.30];
           const agent = side === -1 ? (view.aiAgents || view.agents)?.[desks[key]] : null;
-          const active = !!agent?.active, link = agent ? {section:'agent',id:agent.id} : null;
-          screen(0.40,0.26,0.04,cx,0.99,-0.14,active ? M.screenOn : M.screenOff,link).name = 'production-screen';
-          box(o,0.31,0.016,0.11,metal,cx,0.798,0.09,link);
-          seat(...at,0,link || focus).name = 'production-seat';
+          const active = !!agent?.active, link = agent ? {section: 'agent', id: agent.id} : null;
+          // Chân đế màn hình đặt sát mặt bàn + cổ trụ nối lên màn hình
+          box(o, 0.16, 0.012, 0.12, standMat, cx, topY + 0.006, -0.13);
+          box(o, 0.034, 0.14, 0.024, standMat, cx, topY + 0.078, -0.15);
+          screen(0.46, 0.28, 0.028, cx, topY + 0.26, -0.135, active ? M.screenOn : M.screenOff, link).name = 'production-screen';
+          // Tấm lót chuột dài + Bàn phím có hàng phím nổi + Chuột máy tính bên tay phải
+          box(o, 0.54, 0.004, 0.20, padMat, cx + 0.03, topY + 0.002, 0.08);
+          box(o, 0.30, 0.014, 0.105, keycapMat, cx - 0.04, topY + 0.011, 0.08, link);
+          box(o, 0.26, 0.005, 0.075, mat(0x3a4350), cx - 0.04, topY + 0.020, 0.078);
+          rounded(o, 0.052, 0.020, 0.085, 0.018, mouseMat, cx + 0.19, topY + 0.012, 0.085);
+          // Cốc nước nhỏ bên góc bàn
+          cyl(o, 0.028, 0.072, side < 0 ? cream : mat(0x6c8ca1), cx - 0.27, topY + 0.036, -0.02, 10);
+          seat(...at, 0, link || focus).name = 'production-seat';
           if (agent) walker(active ? M.active : M.idle,
-            [{at,look:[at[0],z],sit:true,work:active,wait:10}],{focus:link});
+            [{at, look: [at[0], z], sit: true, work: active, wait: 10}], {focus: link});
         }
         return true;
+      }
       case 'printCabinet':
       case 'rollingCabinet': {
         const printer = kind === 'printCabinet';
@@ -1205,7 +1261,7 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       : ['guestChairSide','chillSofa','reviewScreen','storyBeats','cueRack'].includes(kind) ? Math.PI/2
       : kind === 'bankBench' ? (d > w ? Math.PI/2 : Math.PI)
       : kind === 'lookbookShelf' ? (x > 0 ? -Math.PI/2 : Math.PI/2)
-      : deskBack || ['guestChairFront','guestLockers','briefCabinet','magazineShelf','ceoBar','vipSofa'].includes(kind) ? Math.PI : 0;
+      : deskBack || ['guestChairFront','guestLockers','briefCabinet','magazineShelf','ceoBar','vipSofa','rollingCabinet'].includes(kind) ? Math.PI : 0;
     if (Math.abs(turn) === Math.PI/2 && kind !== 'lounge' && kind !== 'guestChairSide') [w,d] = [d,w];
     const o = group(x,z,turn,plantKind ? null : focus);
     if (layout.leftSlope && ['reviewScreen','storyBeats','cueRack'].includes(kind)) {

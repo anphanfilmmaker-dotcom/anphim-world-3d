@@ -50,17 +50,17 @@ export const APPROVED_FLOORS = {
         ["storyBeats",0,-5.22,-5.20,-5.10,-2.20],
         ["reviewScreen",0,-5.29,-1.70,-5.16,0.50],
         ["breakdownTable",0,-4.10,-4.65,-3.00,0.00],
-        // 2. Khu Làm Việc Nhóm Riêng bên phải (bàn cao + ghế bar cao đồng bộ 1 màu)
-        ["productionDesk",0,0.85,-5.72,2.50,-5.22],
-        ["printCabinet",1,2.76,-5.72,3.41,-4.69],
+        // 2. Khu Làm Việc Nhóm Riêng bên phải (bàn làm việc & tủ máy in đẩy áp sát tường sau hqRear = -6.028; tủ sách áp sát tường phải x = 3.84)
+        ["productionDesk",0,0.85,-5.96,2.50,-5.46],
+        ["printCabinet",1,2.76,-5.96,3.41,-4.93],
         ["materialTable",1,0.85,-4.18,2.91,-3.61],
         ["standupTable",0,0.85,-2.72,2.93,-2.12],
-        ["lookbookShelf",1,3.26,-4.20,3.59,-2.96],
+        ["lookbookShelf",1,3.44,-4.20,3.77,-2.96],
         ["artDirectionSide",1,3.68,-5.75,3.80,-1.25],
         ["breakdownPlant",1,-2.35,-5.70,-1.94,-5.28],
         ["breakdownPlant",1,3.22,-1.68,3.63,-1.26],
-        // 3. Góc Nghỉ Ngơi (kệ tài liệu ngắn lại, 2 ghế nệm đối diện nhau + bàn trà nhỏ) & Quầy Cà Phê xoay dọc sát tường phải
-        ["rollingCabinet",1,-1.95,2.06,-0.60,2.48],
+        // 3. Góc Nghỉ Ngơi (tủ lăn áp sát tường mặt trước z = 2.588, quay mặt ngăn kéo vào trong phòng) & Quầy Cà Phê xoay dọc sát tường phải
+        ["rollingCabinet",1,-1.95,2.12,-0.60,2.54],
         ["breakdownRug",1,0.45,1.32,2.75,2.46],
         ["guestChairSide",1,0.58,1.56,1.22,2.20],
         ["coffeeTable",1,1.36,1.62,1.84,2.14],
