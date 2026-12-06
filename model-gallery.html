@@ -1556,6 +1556,7 @@
     "type": "mesh",
     "packKey": "p1",
     "frontRotY": 0,
+    "lockRotY": true,
     "meshName": "MUSICSTORE_FULL_CLUSTER",
     "meshNames": [
       "Cube.094",
@@ -3454,7 +3455,9 @@
           innerGroup.position.set(-center.x, -box.min.y, -center.z);
 
           // Căn chỉnh Mặt Cửa Trước (Front Facade) quay thẳng về phía Camera (+Z)
-          if (typeof item.frontRotY === 'number') {
+          if (item.lockRotY && typeof item.frontRotY === 'number') {
+            wrapper.rotation.y = item.frontRotY;
+          } else if (typeof item.frontRotY === 'number') {
             ensureFrontFacesCamera(wrapper, item.frontRotY);
           } else {
             autoDetectFrontRotY(wrapper, box);

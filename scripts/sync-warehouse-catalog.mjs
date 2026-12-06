@@ -44,7 +44,9 @@ function inferCategory(packKey, fileName, relPath) {
   if (packKey === 'kenney_mini-characters') return 'character';
   if (/(character|avatar|person|worker|human)/.test(f)) return 'character';
   if (/(office|room|interior|desk|chair|sofa|bed|table|furniture)/.test(f)) return 'interior';
-  if (/(cone|barrier|fence|construction|barrel|hazard|warning|pylon|sign-stop|bollard)/.test(f)) return 'traffic_safety';
+  if (/(cone|barrier|construction|barrel|hazard|warning|pylon|sign-stop|bollard)/.test(f)) return 'traffic_safety';
+  if (/fence/.test(f) && packKey !== 'kenney_city-kit-suburban_20') return 'traffic_safety';
+  if (/fence/.test(f)) return 'street_prop';
   if (/(light|lamp|signal|traffic|pole|lantern)/.test(f)) return 'lighting';
   if (/(car|truck|van|taxi|police|ambulance|firetruck|tractor|suv|sedan|hatchback|delivery|bus|race|garbage|wheel|bulldozer|excavator|forklift|scooter|bike)/.test(f)) return 'vehicle';
   if (/(road|street|highway|bridge|tile|intersection|crossroad|bend|curve|roundabout|track|curb|sidewalk|asphalt|path)/.test(f)) return 'road';
