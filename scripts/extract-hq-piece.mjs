@@ -10,7 +10,20 @@ const TMP_DIR = path.join(process.cwd(), '.tmp_hq_rec');
 fs.mkdirSync(OUT_DIR, { recursive: true });
 fs.mkdirSync(TMP_DIR, { recursive: true });
 
-const KEEP_NAMES = new Set(['Reception_4', 'OfficeChair_Modern.012_331']);
+const KEEP_NAMES = new Set([
+  // Cụm 1: Quầy tiếp tân nguyên bộ (quầy cong + màn hình + cuốn sổ mở + 1 ghế xoay đúng tỷ lệ 1:1)
+  'Reception_4',
+  'Monitor_01.003_330',
+  'Textured.002_185',
+  'OfficeChair_Modern.012_331',
+  // Cụm 2: Tủ đựng đồ bên cạnh (tủ 2 ngăn + 2 hộp hồ sơ phía trên + 2 tủ 3 ngăn + máy in phía trên)
+  'Cabinet1.007_59',
+  'u_a_low.001_163',
+  'u_a_low.006_206',
+  'Cabinet1.005_68',
+  'Cabinet1.003_52',
+  'printer.001_14',
+]);
 
 const COMP_BYTES = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 const TYPE_COMPS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };

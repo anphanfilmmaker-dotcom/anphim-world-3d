@@ -2,10 +2,10 @@ import * as T from 'three';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 
 const loader = new GLTFLoader();
-const URL = './models/kit/hq-reception.glb';
+const URL = './models/kit/hq-reception.glb?v=2';
 let promise = null;
 let loadedGltf = null;
-const protos = new Map();
+const clusterCache = new Map();
 
 function ensureLoaded() {
   if (!promise) {
@@ -25,24 +25,41 @@ function ensureLoaded() {
 
 const norm = s => String(s || '').replace(/[\.\:\s_-]+/g, '').toLowerCase();
 
-function getProto(gltf, name) {
-  if (protos.has(name)) return protos.get(name);
-  if (!gltf?.scene) return null;
+function findNode(scene, name) {
   let src = null;
-  gltf.scene.traverse(o => { if (!src && o.name === name) src = o; });
+  scene.traverse(o => { if (!src && o.name === name) src = o; });
   if (!src) {
     const tn = norm(name);
-    gltf.scene.traverse(o => { if (!src && norm(o.name) === tn) src = o; });
+    scene.traverse(o => { if (!src && norm(o.name) === tn) src = o; });
   }
-  if (!src) return null;
+  return src;
+}
 
-  const wp = new T.Vector3(), wq = new T.Quaternion(), ws = new T.Vector3();
-  src.matrixWorld.decompose(wp, wq, ws);
-  const c = src.clone(true);
-  c.position.copy(wp); c.quaternion.copy(wq); c.scale.copy(ws);
+/**
+ * Extracts multiple sibling nodes as ONE unified cluster preserving 100% of their
+ * relative positions and 1:1 proportions (e.g. desk + monitor + open notebook + swivel chair).
+ */
+function getClusterProto(gltf, nodeNames) {
+  const cacheKey = nodeNames.join('|');
+  if (clusterCache.has(cacheKey)) return clusterCache.get(cacheKey);
+  if (!gltf?.scene) return null;
 
-  const inner = new T.Group(); inner.add(c);
-  const wrap = new T.Group(); wrap.add(inner);
+  const inner = new T.Group();
+  let foundAny = false;
+  for (const name of nodeNames) {
+    const src = findNode(gltf.scene, name);
+    if (!src) continue;
+    foundAny = true;
+    const wp = new T.Vector3(), wq = new T.Quaternion(), ws = new T.Vector3();
+    src.matrixWorld.decompose(wp, wq, ws);
+    const c = src.clone(true);
+    c.position.copy(wp); c.quaternion.copy(wq); c.scale.copy(ws);
+    inner.add(c);
+  }
+  if (!foundAny) return null;
+
+  const wrap = new T.Group();
+  wrap.add(inner);
   wrap.updateMatrixWorld(true);
 
   const box = new T.Box3().setFromObject(inner);
@@ -63,24 +80,43 @@ function getProto(gltf, name) {
     });
   });
 
-  protos.set(name, wrap);
+  clusterCache.set(cacheKey, wrap);
   return wrap;
 }
 
-export function mountReceptionPiece(parent, nodeName, { w = 0, h = 0, d = 0, x = 0, y = 0, z = 0, rotY = 0 } = {}) {
+/**
+ * Mounts a multi-node GLB cluster into `parent`, preserving 1:1 relative scale among pieces,
+ * with optional material recoloring (`recolor: { materialName: hexColor }`).
+ */
+export function mountReceptionCluster(parent, nodeNames, { w = 0, h = 0, d = 0, x = 0, y = 0, z = 0, rotY = 0, recolor = null } = {}) {
   const holder = new T.Group();
-  holder.name = `hq-rec-${nodeName}`;
+  holder.name = `hq-cluster-${nodeNames[0]}`;
   holder.userData.interior = true;
   holder.position.set(x, y, z);
   parent.add(holder);
 
   const attach = (gltf) => {
     if (!holder.parent || !gltf) return;
-    const proto = getProto(gltf, nodeName);
+    const proto = getClusterProto(gltf, nodeNames);
     if (!proto) return;
     const inst = proto.clone(true);
     inst.rotation.y = rotY;
-    inst.traverse(c => { c.userData.interior = true; });
+
+    inst.traverse(c => {
+      c.userData.interior = true;
+      if (recolor && c.isMesh && c.material) {
+        const applyMat = (m) => {
+          const hex = recolor[m.name] ?? recolor[norm(m.name)];
+          if (hex == null) return m;
+          const cloned = m.clone();
+          cloned.color.setHex(hex);
+          cloned.needsUpdate = true;
+          return cloned;
+        };
+        c.material = Array.isArray(c.material) ? c.material.map(applyMat) : applyMat(c.material);
+      }
+    });
+
     holder.add(inst);
     holder.updateMatrixWorld(true);
 
@@ -106,5 +142,5 @@ export function mountReceptionPiece(parent, nodeName, { w = 0, h = 0, d = 0, x =
   return holder;
 }
 
-// Preload lightweight 545KB reception kit in background so first HQ entry renders immediately
+// Preload lightweight reception + locker kit in background so first HQ entry renders immediately
 ensureLoaded();

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { mountReceptionPiece } from './hq-reception-loader.js';
+import { mountReceptionCluster } from './hq-reception-loader.js?v=2';
 import { insideFloor } from './floor-geometry.js';
 
 const accents = {hq: 0x829070, bank: 0x728d9b, documents: 0x8a9581, ai: 0x728d9d, project: 0x847f9a};
@@ -674,11 +674,21 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         return true;
       case 'receptionDesk': {
         if (view.type === 'hq') {
-          // Quầy tiếp tân cong xanh (1.65m x 1.05m x 1.65m, 1 người ngồi ở chính giữa bên trong lòng cong quầy)
-          mountReceptionPiece(o, 'Reception_4', { w: 1.65, h: 1.12, d: 1.65, x: -0.35, rotY: Math.PI / 2 });
-          const chG = group(x - 0.66, z - 0.12, 0, focus);
-          chG.name = 'reception-staff-chair';
-          mountReceptionPiece(chG, 'OfficeChair_Modern.012_331', { w: 0.62, h: 0.92, d: 0.62, rotY: Math.PI / 4 });
+          // Cụm Quầy tiếp tân nguyên bộ (quầy cong + màn hình + cuốn sổ mở + 1 ghế xoay đúng tỷ lệ 1:1)
+          // Xoay 90° ngược chiều kim đồng hồ (rotY = Math.PI), đổi màu xanh cổ vịt -> đá kem ấm & nâu gắt -> gỗ óc chó đồng bộ phòng HQ, đẩy cạnh phải sát tường trước
+          mountReceptionCluster(
+            o,
+            ['Reception_4', 'Monitor_01.003_330', 'Textured.002_185', 'OfficeChair_Modern.012_331'],
+            {
+              w: 2.05, h: 1.25, d: 2.05,
+              x: -0.22, z: 0.66,
+              rotY: Math.PI,
+              recolor: {
+                Pam_desk: 0xe3dcd0, // đá kem ấm đồng bộ tone phòng HQ
+                wood: 0x9b7048,     // gỗ óc chó/sồi ấm đồng bộ bàn & kệ HQ
+              },
+            }
+          );
           return true;
         }
         const front = w/2-0.08;
@@ -739,6 +749,15 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       case 'guestLockers':
       case 'briefCabinet': {
         const locker = kind === 'guestLockers', count = locker ? 5 : 3;
+        if (locker && view.type === 'hq') {
+          // Cụm Tủ đựng đồ bên cạnh quầy tiếp tân: tủ 2 ngăn + 2 hộp hồ sơ phía trên + 2 tủ 3 ngăn + máy in trắng phía trên
+          mountReceptionCluster(
+            o,
+            ['Cabinet1.007_59', 'u_a_low.001_163', 'u_a_low.006_206', 'Cabinet1.005_68', 'Cabinet1.003_52', 'printer.001_14'],
+            { w: w * 1.08, h: 1.15, d: 0.68, z: 0.08, rotY: Math.PI }
+          );
+          return true;
+        }
         rounded(o,w,0.65,d,0.04,walnut,0,0.35,0);
         for (let i=0;i<count;i++) {
           const cx = (i-(count-1)/2)*w/count;
