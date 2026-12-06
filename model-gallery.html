@@ -1059,6 +1059,7 @@
     import * as THREE from 'three';
     import { OrbitControls } from './vendor/OrbitControls.js';
     import { GLTFLoader } from './vendor/GLTFLoader.js';
+    import { DRACOLoader } from './vendor/DRACOLoader.js';
 
     // 1. THREE.JS SCENE SETUP (Applying skill: threejs-scene-setup & threejs-materials-lighting)
     const scene = new THREE.Scene();
@@ -3208,7 +3209,10 @@
     const loadedModelCache = new Map();
 
     const loader = new GLTFLoader();
-    const loadGLB = url => new Promise(res => loader.load(url, res, undefined, () => res(null)));
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('./vendor/draco/gltf/');
+    loader.setDRACOLoader(dracoLoader);
+    const loadGLB = url => new Promise(res => loader.load(url, res, undefined, (err) => { console.warn('GLB load err:', url, err); res(null); }));
 
     // 5. MASTER LOADER (6 BỘ FILE GLB)
     async function initStudio() {
