@@ -389,12 +389,13 @@ export function buildAuthoredStorey(layout, next, view, kit) {
     for (const x of [-1,1]) for (const z of [-1,1]) cyl(o,0.027,h,finish,x*(w/2-0.1),h/2,z*(d/2-0.08),8);
   };
   const seat = (x,z,turn = 0,focus,upholstery = fabric) => {
+    // Chuẩn công thái học ISO 9241: mặt đệm ngồi 46cm (tâm 0.42 + dày 0.08/2), đỉnh tựa lưng 90cm so với bàn 74cm
     const o = group(x,z,turn,focus);
-    legs(o,0.46,0.45,0.42,metal);
-    rounded(o,0.46,0.10,0.45,0.08,upholstery,0,0.45,0);
-    for (const side of [-1,1]) cyl(o,0.018,0.32,metal,side*0.17,0.61,0.18,8);
-    rounded(o,0.44,0.23,0.10,0.04,upholstery,0,0.73,0.195);
-    occupied.push([x-0.245,z-0.245,x+0.245,z+0.245]);
+    legs(o,0.48,0.47,0.42,metal);
+    rounded(o,0.48,0.09,0.47,0.07,upholstery,0,0.43,0);
+    for (const side of [-1,1]) cyl(o,0.018,0.38,metal,side*0.18,0.64,0.19,8);
+    rounded(o,0.46,0.26,0.09,0.04,upholstery,0,0.78,0.20);
+    occupied.push([x-0.25,z-0.25,x+0.25,z+0.25]);
     return o;
   };
   const highSeat = (x,z,turn = 0,focus,upholstery = fabric) => {
@@ -708,7 +709,9 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       case 'guestWorkTable':
       case 'briefTable': {
         const guest = kind === 'guestWorkTable';
-        table(0.75,oak);
+        // Chuẩn công thái học đời thực (ISO 9241 / BIFMA): mặt trên bàn đúng 74cm (dày 5cm, tâm 0.715m, gầm 69cm)
+        legs(o, w, d, 0.69, metal);
+        rounded(o, w, 0.05, d, 0.06, oak, 0, 0.715, 0);
         for (const side of [-1,1]) {
           const count = guest ? 3 : 5;
           for (let i=0;i<count;i++) {
@@ -716,8 +719,8 @@ export function buildAuthoredStorey(layout, next, view, kit) {
             if (!guest && view.type === 'hq') {
               const chG = group(x + across, z + side * (d / 2 + 0.38), 0, focus);
               chG.name = 'briefTable-chair';
-              // Tỷ lệ chuẩn ngoài đời: ghế cao tựa lưng 0.96m, mặt đệm 0.47m so với bàn cao 0.75m
-              mountMeetingChair(chG, { w: 0.68, h: 0.96, d: 0.68, rotY: side > 0 ? Math.PI : 0 });
+              // Ghế xoay tựa trung chuẩn đời thực: đỉnh tựa lưng 100cm (nhô trên mặt bàn 26cm), mặt đệm 47cm (cách mặt bàn 27cm)
+              mountMeetingChair(chG, { w: 0.72, h: 1.00, d: 0.72, rotY: side > 0 ? Math.PI : 0 });
               occupied.push([x + across - 0.30, z + side * (d / 2 + 0.38) - 0.30, x + across + 0.30, z + side * (d / 2 + 0.38) + 0.30]);
             } else {
               const chair = kind === 'briefTable'
@@ -728,12 +731,12 @@ export function buildAuthoredStorey(layout, next, view, kit) {
           }
         }
         if (!guest && view.type === 'hq') {
-          // 2 chiếc điện thoại nhỏ đặt tự nhiên trên mặt bàn phòng họp + 1 cuốn sổ mở
+          // 2 chiếc điện thoại nhỏ đặt sát mặt bàn mới (y = 0.742m) + 1 cuốn sổ mở
           const phoneBodyMat = mat(0x1f242b, { roughness: 0.35, metalness: 0.45 });
           const phoneScreenMat = mat(0x5da9e9, { emissive: 0x2b6cb0, emissiveIntensity: 0.45, roughness: 0.2 });
           const addPhone = (px, pz, ry) => {
             const pg = new T.Group();
-            pg.position.set(px, 0.796, pz);
+            pg.position.set(px, 0.741, pz);
             pg.rotation.y = ry;
             box(pg, 0.085, 0.012, 0.165, phoneBodyMat, 0, 0.006, 0);
             box(pg, 0.072, 0.003, 0.145, phoneScreenMat, 0, 0.013, 0);
@@ -741,12 +744,12 @@ export function buildAuthoredStorey(layout, next, view, kit) {
           };
           addPhone(-w * 0.28, d * 0.18, 0.28);
           addPhone(w * 0.24, -d * 0.16, -0.42);
-          mountReceptionCluster(o, ['Textured.002_185'], { w: 0.38, h: 0.08, d: 0.28, x: 0.02, y: 0.79, z: 0.04, rotY: 0.15 });
+          mountReceptionCluster(o, ['Textured.002_185'], { w: 0.38, h: 0.08, d: 0.28, x: 0.02, y: 0.740, z: 0.04, rotY: 0.15 });
         }
         if (guest) {
           for (const at of [-d*0.24,d*0.24]) {
-            box(o,0.27,0.024,0.17,metal,0,0.80,at).name = 'guest-work-power';
-            for (const side of [-1,1]) box(o,0.046,0.005,0.027,stone,side*0.058,0.814,at);
+            box(o,0.27,0.024,0.17,metal,0,0.752,at).name = 'guest-work-power';
+            for (const side of [-1,1]) box(o,0.046,0.005,0.027,stone,side*0.058,0.766,at);
           }
         }
         return true;
