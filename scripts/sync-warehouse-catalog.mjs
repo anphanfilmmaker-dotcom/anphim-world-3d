@@ -32,7 +32,7 @@ const PACK_META = {
   'kenney_city-kit-roads':          { name: 'Kenney City Roads (Đường & Đèn)',    icon: '🛣️', color: '#334155', defaultCat: 'road', frontRotY: 0 },
   'kenney_mini-characters':         { name: 'Kenney Mini Characters (Nhân vật)',  icon: '🧑', color: '#0d9488', defaultCat: 'street_prop', frontRotY: 0 },
   'kenney_platformer-kit':          { name: 'Kenney Platformer Kit',              icon: '🧱', color: '#2563eb', defaultCat: 'street_prop', frontRotY: 0 },
-  'V2/kenney_building-kit':         { name: 'Kenney Building Kit (Module nhà)',   icon: '🏗️', color: '#c2410c', defaultCat: 'building_parts', frontRotY: 0 },
+  'V2/kenney_building-kit':         { name: 'Kenney Building Kit (Module nhà)',   icon: '🏗️', color: '#c2410c', defaultCat: 'building_parts', frontRotY: Math.PI / 2 },
   'V2/kenney_modular-buildings':    { name: 'Kenney Modular Buildings',           icon: '🏢', color: '#b91c1c', defaultCat: 'building_parts', frontRotY: 0 },
   'V2/Terrain':                     { name: 'V2 Terrain & Nature (Cây & Địa hình)', icon: '🌲', color: '#15803d', defaultCat: 'landscape', frontRotY: 0 },
   'standalone_packs':               { name: 'Gói Scene & Model Lẻ (Kho D:)',      icon: '📦', color: '#0369a1', defaultCat: 'shop_building', frontRotY: 0 },
@@ -110,6 +110,27 @@ function walkGlbs(dir, baseDir, out = []) {
   return out;
 }
 
+function getGlbXZSize(fullPath) {
+  try {
+    const b = fs.readFileSync(fullPath);
+    if (b.length < 24 || b.slice(0, 4).toString('utf8') !== 'glTF') return null;
+    const jLen = b.readUInt32LE(12);
+    const j = JSON.parse(b.slice(20, 20 + jLen).toString('utf8'));
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const m of (j.meshes || [])) {
+      for (const p of (m.primitives || [])) {
+        const acc = j.accessors?.[p.attributes?.POSITION];
+        if (acc?.min && acc?.max) {
+          minX = Math.min(minX, acc.min[0]); maxX = Math.max(maxX, acc.max[0]);
+          minZ = Math.min(minZ, acc.min[2]); maxZ = Math.max(maxZ, acc.max[2]);
+        }
+      }
+    }
+    if (!Number.isFinite(minX)) return null;
+    return { sx: maxX - minX, sz: maxZ - minZ };
+  } catch { return null; }
+}
+
 const allPackGlbs = walkGlbs(PACKS_DIR, PACKS_DIR);
 const items = [];
 const usedPacks = new Set();
@@ -134,6 +155,11 @@ for (const file of allPackGlbs) {
     : `${Math.max(1, Math.round(file.size / 1024))} KB`;
 
   const encodedRel = file.rel.split('/').map(encodeURIComponent).join('/');
+  let frontRotY = PACK_META[packKey]?.frontRotY ?? 0;
+  if (catKey === 'building_parts' && frontRotY === 0) {
+    const xz = getGlbXZSize(file.full);
+    if (xz && xz.sz > xz.sx * 1.35) frontRotY = Math.PI / 2;
+  }
   items.push({
     id: `#${String(seq++).padStart(4, '0')}`,
     title,
@@ -143,7 +169,7 @@ for (const file of allPackGlbs) {
     source: packKey,
     dims: kb,
     type: 'glb_url',
-    frontRotY: PACK_META[packKey]?.frontRotY ?? 0,
+    frontRotY,
     url: `./models/packs/${encodedRel}`,
   });
 }

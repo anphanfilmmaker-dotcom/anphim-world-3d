@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T07:24:09.189Z",
+  "generatedAt": "2026-12-06T07:31:55.156Z",
   "totalExtra": 1253,
   "packs": {
     "standalone_packs": {
@@ -70,7 +70,7 @@
       "icon": "🏗️",
       "color": "#c2410c",
       "defaultCat": "building_parts",
-      "frontRotY": 0
+      "frontRotY": 1.5707963267948966
     },
     "V2/kenney_modular-buildings": {
       "name": "Kenney Modular Buildings",
@@ -253,7 +253,7 @@
       "source": "kenney_car-kit",
       "dims": "7 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/kenney_car-kit/Models/GLB%20format/debris-door-window.glb"
     },
     {
@@ -265,7 +265,7 @@
       "source": "kenney_car-kit",
       "dims": "7 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/kenney_car-kit/Models/GLB%20format/debris-door.glb"
     },
     {
@@ -7897,7 +7897,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "8 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/barricade-doorway-a.glb"
     },
     {
@@ -7909,7 +7909,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "12 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/barricade-doorway-b.glb"
     },
     {
@@ -7921,7 +7921,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "14 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/barricade-doorway-c.glb"
     },
     {
@@ -7933,7 +7933,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "8 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/barricade-window-a.glb"
     },
     {
@@ -7945,7 +7945,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "12 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/barricade-window-b.glb"
     },
     {
@@ -7957,7 +7957,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "14 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/barricade-window-c.glb"
     },
     {
@@ -7969,7 +7969,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "5 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/border-corner-diagonal.glb"
     },
     {
@@ -7981,7 +7981,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "15 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/border-corner-round.glb"
     },
     {
@@ -7993,7 +7993,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "5 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/border-corner-small.glb"
     },
     {
@@ -8005,7 +8005,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "5 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/border-corner.glb"
     },
     {
@@ -8017,7 +8017,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "5 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/border-high-corner-diagonal.glb"
     },
     {
@@ -8029,7 +8029,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "15 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/border-high-corner-round.glb"
     },
     {
@@ -8041,7 +8041,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "5 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/border-high-corner-small.glb"
     },
     {
@@ -8053,7 +8053,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "5 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/border-high-corner.glb"
     },
     {
@@ -8065,7 +8065,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "3 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/border-high.glb"
     },
     {
@@ -8077,7 +8077,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "3 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/border.glb"
     },
     {
@@ -8089,7 +8089,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "4 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/column-thin.glb"
     },
     {
@@ -8101,7 +8101,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "4 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/column-wide.glb"
     },
     {
@@ -8113,7 +8113,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "4 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/column.glb"
     },
     {
@@ -8125,7 +8125,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "7 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/detail-pipe.glb"
     },
     {
@@ -8137,7 +8137,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "23 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/door-rotate-round-a.glb"
     },
     {
@@ -8149,7 +8149,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "32 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/door-rotate-round-b.glb"
     },
     {
@@ -8161,7 +8161,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "39 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/door-rotate-round-c.glb"
     },
     {
@@ -8173,7 +8173,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "42 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/door-rotate-round-d.glb"
     },
     {
@@ -8185,7 +8185,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "25 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/door-rotate-square-a.glb"
     },
     {
@@ -8197,7 +8197,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "24 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/door-rotate-square-b.glb"
     },
     {
@@ -8209,7 +8209,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "28 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/door-rotate-square-c.glb"
     },
     {
@@ -8221,7 +8221,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "30 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/door-rotate-square-d.glb"
     },
     {
@@ -8233,7 +8233,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "3 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/floor-corner-diagonal.glb"
     },
     {
@@ -8245,7 +8245,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "6 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/floor-corner-round.glb"
     },
     {
@@ -8257,7 +8257,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "3 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/floor-half.glb"
     },
     {
@@ -8269,7 +8269,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "3 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/floor-quarter.glb"
     },
     {
@@ -8281,7 +8281,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "3 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/floor.glb"
     },
     {
@@ -8293,7 +8293,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "9 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/gutter-vertical-bottom.glb"
     },
     {
@@ -8305,7 +8305,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "6 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/gutter-vertical-short.glb"
     },
     {
@@ -8317,7 +8317,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "9 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/gutter-vertical-top.glb"
     },
     {
@@ -8329,7 +8329,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "9 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/gutter-vertical-wall.glb"
     },
     {
@@ -8341,7 +8341,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "9 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/gutter-vertical.glb"
     },
     {
@@ -8353,7 +8353,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "17 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/plating-detailed-wide.glb"
     },
     {
@@ -8365,7 +8365,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "17 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/plating-detailed.glb"
     },
     {
@@ -8377,7 +8377,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "12 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/plating-wide.glb"
     },
     {
@@ -8389,7 +8389,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "12 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/plating.glb"
     },
     {
@@ -8401,7 +8401,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "3 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/roof-flat-center.glb"
     },
     {
@@ -8413,7 +8413,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "6 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/roof-flat-corner-inner.glb"
     },
     {
@@ -8425,7 +8425,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "7 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/roof-flat-corner.glb"
     },
     {
@@ -8437,7 +8437,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "5 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/roof-flat-patch-large.glb"
     },
     {
@@ -8449,7 +8449,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "5 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/roof-flat-patch.glb"
     },
     {
@@ -8461,7 +8461,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "6 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/roof-flat-side.glb"
     },
     {
@@ -8473,7 +8473,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "8 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/roof-flat-square.glb"
     },
     {
@@ -8485,7 +8485,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "8 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/stairs-center-short.glb"
     },
     {
@@ -8497,7 +8497,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "13 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/stairs-center.glb"
     },
     {
@@ -8509,7 +8509,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "9 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/stairs-closed-short.glb"
     },
     {
@@ -8521,7 +8521,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "15 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/stairs-closed.glb"
     },
     {
@@ -8533,7 +8533,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "9 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/stairs-open-short.glb"
     },
     {
@@ -8545,7 +8545,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "14 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/stairs-open.glb"
     },
     {
@@ -8557,7 +8557,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "13 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/stairs-sides-short.glb"
     },
     {
@@ -8569,7 +8569,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "18 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/stairs-sides.glb"
     },
     {
@@ -8581,7 +8581,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "6 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-corner-column-bottom.glb"
     },
     {
@@ -8593,7 +8593,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "6 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-corner-column-small-bottom.glb"
     },
     {
@@ -8605,7 +8605,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "5 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-corner-column-small.glb"
     },
     {
@@ -8617,7 +8617,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "4 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-corner-column.glb"
     },
     {
@@ -8629,7 +8629,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "4 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-corner-diagonal.glb"
     },
     {
@@ -8641,7 +8641,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "8 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-corner-round.glb"
     },
     {
@@ -8653,7 +8653,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "3 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-corner.glb"
     },
     {
@@ -8665,7 +8665,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "11 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-doorway-round.glb"
     },
     {
@@ -8677,7 +8677,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "6 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-doorway-square.glb"
     },
     {
@@ -8689,7 +8689,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "11 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-doorway-wide-round.glb"
     },
     {
@@ -8701,7 +8701,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "6 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-doorway-wide-square.glb"
     },
     {
@@ -8713,7 +8713,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "3 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-half.glb"
     },
     {
@@ -8725,7 +8725,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "3 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-low.glb"
     },
     {
@@ -8737,7 +8737,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "20 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-window-round-detailed.glb"
     },
     {
@@ -8749,7 +8749,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "15 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-window-round.glb"
     },
     {
@@ -8761,7 +8761,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "11 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-window-square-detailed.glb"
     },
     {
@@ -8773,7 +8773,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "9 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-window-square.glb"
     },
     {
@@ -8785,7 +8785,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "23 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-window-wide-round-detailed.glb"
     },
     {
@@ -8797,7 +8797,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "15 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-window-wide-round.glb"
     },
     {
@@ -8809,7 +8809,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "13 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-window-wide-square-detailed.glb"
     },
     {
@@ -8821,7 +8821,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "9 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall-window-wide-square.glb"
     },
     {
@@ -8833,7 +8833,7 @@
       "source": "V2/kenney_building-kit",
       "dims": "3 KB",
       "type": "glb_url",
-      "frontRotY": 0,
+      "frontRotY": 1.5707963267948966,
       "url": "./models/packs/V2/kenney_building-kit/Models/GLB%20format/wall.glb"
     },
     {
