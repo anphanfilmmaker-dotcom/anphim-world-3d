@@ -689,38 +689,44 @@
     #bottom-shelf {
       position: absolute;
       bottom: 14px; left: 24px; right: 24px;
-      height: 96px;
+      height: 112px;
       z-index: 25;
-      background: rgba(255, 255, 255, 0.88);
+      background: rgba(255, 255, 255, 0.90);
       backdrop-filter: blur(20px);
       border: 1px solid rgba(255, 255, 255, 0.7);
       border-radius: 22px;
       box-shadow: 0 12px 35px rgba(15, 23, 42, 0.12);
       display: flex;
       align-items: center;
-      padding: 6px 14px;
-      gap: 10px;
+      padding: 8px 14px;
+      gap: 12px;
     }
     .shelf-search-wrap {
-      min-width: 170px;
-      max-width: 170px;
+      min-width: 210px;
+      max-width: 210px;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 5px;
       padding-right: 12px;
       border-right: 1px solid rgba(15, 23, 42, 0.1);
     }
-    .shelf-search-wrap input {
+    .shelf-search-wrap input,
+    .shelf-search-wrap select {
       width: 100%;
       background: #f1f5f9;
       border: 1px solid #cbd5e1;
       border-radius: 10px;
-      padding: 6px 10px;
+      padding: 5px 9px;
       font-size: 11px;
       color: #0f172a;
       outline: none;
     }
-    .shelf-search-wrap input:focus {
+    .shelf-search-wrap select {
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .shelf-search-wrap input:focus,
+    .shelf-search-wrap select:focus {
       border-color: #059669;
       background: #ffffff;
     }
@@ -728,39 +734,91 @@
       font-size: 9.5px;
       font-weight: 700;
       color: #64748b;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
+    .shelf-main-col {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      height: 100%;
+      justify-content: center;
+    }
     #shelf-cards {
       flex: 1;
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       overflow-x: auto;
-      scrollbar-width: thin;
-      padding: 4px 2px;
+      scrollbar-width: none;
+      padding: 2px 2px;
     }
-    #shelf-cards::-webkit-scrollbar {
-      height: 4px;
+    #shelf-cards::-webkit-scrollbar { display: none; }
+
+    .shelf-pager {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 2px;
+      height: 18px;
     }
-    #shelf-cards::-webkit-scrollbar-thumb {
-      background: rgba(15, 23, 42, 0.2);
-      border-radius: 4px;
+    .shelf-pager-btn {
+      width: 22px;
+      height: 18px;
+      border-radius: 6px;
+      border: 1px solid rgba(15, 23, 42, 0.14);
+      background: #f8fafc;
+      color: #334155;
+      font-size: 10px;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .shelf-pager-btn:hover:not(:disabled) {
+      background: #059669;
+      color: #ffffff;
+      border-color: #059669;
+    }
+    .shelf-pager-btn:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+    #shelf-page-slider {
+      flex: 1;
+      height: 5px;
+      accent-color: #059669;
+      cursor: pointer;
+    }
+    #shelf-page-label {
+      font-size: 10px;
+      font-weight: 800;
+      color: #047857;
+      min-width: 78px;
+      text-align: right;
+      white-space: nowrap;
     }
 
     .shelf-card {
-      min-width: 130px;
-      max-width: 145px;
-      height: 72px;
+      flex: 1 1 0;
+      min-width: 112px;
+      max-width: 155px;
+      height: 68px;
       background: #ffffff;
       border: 1px solid rgba(15, 23, 42, 0.12);
       border-radius: 14px;
-      padding: 8px 10px;
+      padding: 7px 9px;
       cursor: pointer;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-      flex-shrink: 0;
     }
     .shelf-card:hover {
       transform: translateY(-3px);
@@ -1036,9 +1094,20 @@
   <div id="bottom-shelf">
     <div class="shelf-search-wrap">
       <input type="text" id="shelf-search" placeholder="🔍 Lọc nhanh model..." oninput="handleShelfSearch(this.value)">
-      <div class="shelf-info-count" id="shelf-count-text">Hiển thị 50 / 50 models</div>
+      <select id="shelf-sub-filter" onchange="handleShelfSubFilter(this.value)" title="Lọc chéo theo Bộ GLB / Nhóm Công Năng">
+        <option value="all">📁 Tất cả bộ GLB</option>
+      </select>
+      <div class="shelf-info-count" id="shelf-count-text">Hiển thị 1–10 / 50 models</div>
     </div>
-    <div id="shelf-cards"></div>
+    <div class="shelf-main-col">
+      <div id="shelf-cards"></div>
+      <div class="shelf-pager" id="shelf-pager">
+        <button class="shelf-pager-btn" id="shelf-prev-page" onclick="stepShelfPage(-1)" title="10 model trước">◀</button>
+        <input type="range" id="shelf-page-slider" min="0" max="0" value="0" step="1" oninput="setShelfPage(Number(this.value))">
+        <button class="shelf-pager-btn" id="shelf-next-page" onclick="stepShelfPage(1)" title="10 model tiếp">▶</button>
+        <span id="shelf-page-label">Trang 1 / 1</span>
+      </div>
+    </div>
   </div>
 
   <!-- TOAST -->
@@ -4102,10 +4171,74 @@
       selectModelByIndex(currentIndex);
     };
 
+    const SHELF_PAGE_SIZE = 10;
+    let shelfPage = 0;
+    let shelfSubFilter = 'all'; // Khi ở Nhóm Công Năng -> lọc theo Bộ GLB; khi ở Theo File GLB -> lọc theo Nhóm Công Năng
+
+    function syncShelfSubFilterOptions(baseList) {
+      const sel = document.getElementById('shelf-sub-filter');
+      if (!sel) return;
+      const counts = new Map();
+      baseList.forEach(d => {
+        const key = (filterMode === 'category') ? d.source : d.catKey;
+        counts.set(key, (counts.get(key) || 0) + 1);
+      });
+      if (shelfSubFilter !== 'all' && !counts.has(shelfSubFilter)) {
+        shelfSubFilter = 'all';
+      }
+      const prevVal = shelfSubFilter;
+      sel.innerHTML = '';
+      const optAll = document.createElement('option');
+      optAll.value = 'all';
+      optAll.textContent = (filterMode === 'category')
+        ? `📁 Tất cả bộ GLB (${baseList.length})`
+        : `🏷️ Tất cả nhóm (${baseList.length})`;
+      sel.appendChild(optAll);
+
+      [...counts.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .forEach(([k, cnt]) => {
+          const opt = document.createElement('option');
+          opt.value = k;
+          if (filterMode === 'category') {
+            const pk = PACK_CONFIG[k] || { name: k, icon: '📦' };
+            opt.textContent = `${pk.icon} ${pk.name} (${cnt})`;
+          } else {
+            const ct = CAT_CONFIG[k] || { name: k, icon: '🏷️' };
+            opt.textContent = `${ct.icon} ${ct.name} (${cnt})`;
+          }
+          sel.appendChild(opt);
+        });
+      sel.value = prevVal;
+    }
+
+    window.handleShelfSubFilter = function(val) {
+      shelfSubFilter = val || 'all';
+      shelfPage = 0;
+      applyFilterAndRender(true);
+    };
+
+    window.setShelfPage = function(pageIdx) {
+      const totalPages = Math.max(1, Math.ceil(currentFilteredList.length / SHELF_PAGE_SIZE));
+      shelfPage = Math.max(0, Math.min(totalPages - 1, pageIdx));
+      renderShelfCards();
+    };
+
+    window.stepShelfPage = function(delta) {
+      window.setShelfPage(shelfPage + delta);
+    };
+
     window.selectModelByIndex = function(idx, focusInGrid = true) {
       if (idx < 0 || idx >= currentFilteredList.length) return;
       currentIndex = idx;
       const item = currentFilteredList[idx];
+
+      // Tự động lật đúng trang 10 thẻ chứa model đang chọn
+      const targetPage = Math.floor(idx / SHELF_PAGE_SIZE);
+      if (targetPage !== shelfPage) {
+        shelfPage = targetPage;
+        renderShelfCards();
+      }
 
       // Highlight active card on bottom shelf and auto scroll into view
       document.querySelectorAll('.shelf-card').forEach(c => c.classList.remove('active'));
@@ -4126,8 +4259,12 @@
       window.selectModelByIndex(idx, focusInGrid);
     }
 
-    function applyFilterAndRender() {
+    function applyFilterAndRender(keepSubFilter = false) {
       const searchVal = document.getElementById('shelf-search').value.toLowerCase().trim();
+      if (!keepSubFilter) {
+        shelfSubFilter = 'all';
+        shelfPage = 0;
+      }
 
       // Nếu đang ở chế độ Dàn Trải mà chưa chọn 1 file cụ thể thì tự động lấy file của model đang xem
       if (viewMode === 'grid') {
@@ -4142,24 +4279,27 @@
         }
       }
 
-      currentFilteredList = catalogData.filter(d => {
-        let matchFilter = true;
+      const baseList = catalogData.filter(d => {
         if (filterMode === 'category') {
-          matchFilter = (activeCategory === 'all' || d.catKey === activeCategory);
-        } else {
-          matchFilter = (activePack === 'all' || d.source === activePack);
+          return (activeCategory === 'all' || d.catKey === activeCategory);
         }
+        return (activePack === 'all' || d.source === activePack);
+      });
+
+      syncShelfSubFilterOptions(baseList);
+
+      currentFilteredList = baseList.filter(d => {
+        const matchSub = (shelfSubFilter === 'all') ||
+          (filterMode === 'category' ? d.source === shelfSubFilter : d.catKey === shelfSubFilter);
         const matchSearch = !searchVal ||
           d.id.toLowerCase().includes(searchVal) ||
           d.title.toLowerCase().includes(searchVal) ||
           d.source.toLowerCase().includes(searchVal) ||
           d.catKey.toLowerCase().includes(searchVal);
-        return matchFilter && matchSearch;
+        return matchSub && matchSearch;
       });
 
-      const modeTitle = (filterMode === 'category') ? 'Nhóm Công Năng' : `Bộ File: ${activePack}`;
-      document.getElementById('shelf-count-text').textContent = `${modeTitle} (${currentFilteredList.length} / ${catalogData.length} models)`;
-
+      shelfPage = 0;
       renderShelfCards();
 
       if (viewMode === 'grid') {
@@ -4175,21 +4315,51 @@
     }
 
     window.handleShelfSearch = function() {
-      applyFilterAndRender();
+      applyFilterAndRender(true);
     };
 
-    // 11. RENDER SHELF CARDS (BOTTOM CAROUSEL)
+    // 11. RENDER SHELF CARDS (BOTTOM CAROUSEL — 10 CARDS PER PAGE + SLIDER)
     function renderShelfCards() {
       const shelf = document.getElementById('shelf-cards');
       shelf.innerHTML = '';
 
+      const total = currentFilteredList.length;
+      const totalPages = Math.max(1, Math.ceil(total / SHELF_PAGE_SIZE));
+      if (shelfPage >= totalPages) shelfPage = totalPages - 1;
+      if (shelfPage < 0) shelfPage = 0;
+
+      const start = shelfPage * SHELF_PAGE_SIZE;
+      const end = Math.min(total, start + SHELF_PAGE_SIZE);
+      const pageItems = currentFilteredList.slice(start, end);
+
+      const countEl = document.getElementById('shelf-count-text');
+      if (countEl) {
+        countEl.textContent = total > 0
+          ? `Hiện ${start + 1}–${end} / ${total} models (Kho: ${catalogData.length})`
+          : `0 kết quả (Kho: ${catalogData.length})`;
+      }
+
+      const slider = document.getElementById('shelf-page-slider');
+      const label = document.getElementById('shelf-page-label');
+      const prevBtn = document.getElementById('shelf-prev-page');
+      const nextBtn = document.getElementById('shelf-next-page');
+      if (slider) {
+        slider.max = String(Math.max(0, totalPages - 1));
+        slider.value = String(shelfPage);
+        slider.disabled = totalPages <= 1;
+      }
+      if (label) label.textContent = `Trang ${shelfPage + 1} / ${totalPages}`;
+      if (prevBtn) prevBtn.disabled = shelfPage <= 0;
+      if (nextBtn) nextBtn.disabled = shelfPage >= totalPages - 1;
+
       const frag = document.createDocumentFragment();
-      currentFilteredList.forEach((item, idx) => {
+      pageItems.forEach((item, offset) => {
+        const globalIdx = start + offset;
         const cat = CAT_CONFIG[item.catKey] || { color: '#047857', icon: '📦', name: 'Khác' };
         const card = document.createElement('div');
         card.className = 'shelf-card' + (selectedItem?.id === item.id ? ' active' : '');
         card.id = `card-${item.id.replace('#', '')}`;
-        card.onclick = () => selectModelByIndex(idx, true);
+        card.onclick = () => selectModelByIndex(globalIdx, true);
 
         card.innerHTML = `
           <div class="shelf-card-top">
