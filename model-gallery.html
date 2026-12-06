@@ -710,7 +710,7 @@
       padding-right: 12px;
       border-right: 1px solid rgba(15, 23, 42, 0.1);
     }
-    .shelf-search-wrap input,
+    .shelf-search-wrap button#shelf-sort-btn,
     .shelf-search-wrap select {
       width: 100%;
       background: #f1f5f9;
@@ -720,12 +720,22 @@
       font-size: 11px;
       color: #0f172a;
       outline: none;
-    }
-    .shelf-search-wrap select {
       font-weight: 700;
       cursor: pointer;
     }
-    .shelf-search-wrap input:focus,
+    .shelf-search-wrap button#shelf-sort-btn {
+      background: #ecfdf5;
+      border-color: #6ee7b7;
+      color: #047857;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      transition: all 0.15s ease;
+    }
+    .shelf-search-wrap button#shelf-sort-btn:hover {
+      background: #d1fae5;
+      border-color: #059669;
+    }
     .shelf-search-wrap select:focus {
       border-color: #059669;
       background: #ffffff;
@@ -1093,7 +1103,10 @@
   <!-- BOTTOM SHELF CAROUSEL -->
   <div id="bottom-shelf">
     <div class="shelf-search-wrap">
-      <input type="text" id="shelf-search" placeholder="🔍 Lọc nhanh model..." oninput="handleShelfSearch(this.value)">
+      <button id="shelf-sort-btn" onclick="toggleMeshSort()" title="Bấm để đảo chiều sắp xếp: Nhiều mesh → Ít mesh hoặc ngược lại">
+        <span id="shelf-sort-label">🔽 Nhiều mesh → Ít</span>
+        <span style="font-size:9px;opacity:.75;">Đảo</span>
+      </button>
       <select id="shelf-sub-filter" onchange="handleShelfSubFilter(this.value)" title="Lọc chéo theo Bộ GLB / Nhóm Công Năng">
         <option value="all">📁 Tất cả bộ GLB</option>
       </select>
@@ -3327,6 +3340,45 @@
         p6: gltfP6
       };
 
+      // Tính sẵn số mesh & tam giác cho 146 model gốc để sắp xếp Nhiều mesh ↔ Ít mesh tức thì
+      const countNodeStats = (root) => {
+        let meshes = 0, tris = 0;
+        root.traverse(o => {
+          if (o.isMesh && o.geometry) {
+            meshes++;
+            const g = o.geometry;
+            tris += g.index ? Math.round(g.index.count / 3) : Math.round((g.attributes?.position?.count || 0) / 3);
+          }
+        });
+        return { meshes: Math.max(1, meshes), tris };
+      };
+      catalogData.forEach(item => {
+        if (typeof item.meshCount === 'number') return;
+        if (item.type === 'whole' && gltfBakery?.scene) {
+          const s = countNodeStats(gltfBakery.scene);
+          item.meshCount = s.meshes;
+          item.triCount = s.tris;
+        } else if (item.packKey && window.gltfs[item.packKey]?.scene) {
+          const packScene = window.gltfs[item.packKey].scene;
+          const names = (Array.isArray(item.meshNames) && item.meshNames.length > 0) ? item.meshNames : [item.meshName];
+          let m = 0, t = 0;
+          const isMulti = names.length > 1;
+          for (const nm of names) {
+            const node = findNodeInScene(packScene, nm, !isMulti);
+            if (node) {
+              const s = countNodeStats(node);
+              m += s.meshes;
+              t += s.tris;
+            }
+          }
+          item.meshCount = Math.max(1, m || names.length);
+          item.triCount = t;
+        } else {
+          item.meshCount = 1;
+          item.triCount = 0;
+        }
+      });
+
       // Nạp toàn bộ 1,250+ model GLB mở rộng từ kho D:\Download\3D model (lazy-load khi bấm xem)
       try {
         status.textContent = 'Đang đồng bộ toàn bộ kho 3D (Kenney, V2, Terrain, Vehicles, Characters...)';
@@ -4174,6 +4226,17 @@
     const SHELF_PAGE_SIZE = 10;
     let shelfPage = 0;
     let shelfSubFilter = 'all'; // Khi ở Nhóm Công Năng -> lọc theo Bộ GLB; khi ở Theo File GLB -> lọc theo Nhóm Công Năng
+    let meshSortDir = 'desc'; // 'desc' = Nhiều mesh -> Ít mesh | 'asc' = Ít mesh -> Nhiều mesh
+
+    window.toggleMeshSort = function() {
+      meshSortDir = (meshSortDir === 'desc') ? 'asc' : 'desc';
+      const lbl = document.getElementById('shelf-sort-label');
+      if (lbl) {
+        lbl.textContent = (meshSortDir === 'desc') ? '🔽 Nhiều mesh → Ít' : '🔼 Ít mesh → Nhiều';
+      }
+      shelfPage = 0;
+      applyFilterAndRender(true);
+    };
 
     function syncShelfSubFilterOptions(baseList) {
       const sel = document.getElementById('shelf-sub-filter');
@@ -4260,7 +4323,6 @@
     }
 
     function applyFilterAndRender(keepSubFilter = false) {
-      const searchVal = document.getElementById('shelf-search').value.toLowerCase().trim();
       if (!keepSubFilter) {
         shelfSubFilter = 'all';
         shelfPage = 0;
@@ -4289,14 +4351,18 @@
       syncShelfSubFilterOptions(baseList);
 
       currentFilteredList = baseList.filter(d => {
-        const matchSub = (shelfSubFilter === 'all') ||
+        return (shelfSubFilter === 'all') ||
           (filterMode === 'category' ? d.source === shelfSubFilter : d.catKey === shelfSubFilter);
-        const matchSearch = !searchVal ||
-          d.id.toLowerCase().includes(searchVal) ||
-          d.title.toLowerCase().includes(searchVal) ||
-          d.source.toLowerCase().includes(searchVal) ||
-          d.catKey.toLowerCase().includes(searchVal);
-        return matchSub && matchSearch;
+      });
+
+      // Sắp xếp theo độ chi tiết: Nhiều mesh/tam giác -> Ít (hoặc ngược lại khi bấm đảo)
+      const dir = (meshSortDir === 'desc') ? -1 : 1;
+      currentFilteredList.sort((a, b) => {
+        const ma = a.meshCount || 1, mb = b.meshCount || 1;
+        if (ma !== mb) return (ma - mb) * dir;
+        const ta = a.triCount || 0, tb = b.triCount || 0;
+        if (ta !== tb) return (ta - tb) * dir;
+        return a.id.localeCompare(b.id);
       });
 
       shelfPage = 0;
@@ -4313,10 +4379,6 @@
         }
       }
     }
-
-    window.handleShelfSearch = function() {
-      applyFilterAndRender(true);
-    };
 
     // 11. RENDER SHELF CARDS (BOTTOM CAROUSEL — 10 CARDS PER PAGE + SLIDER)
     function renderShelfCards() {
@@ -4361,13 +4423,16 @@
         card.id = `card-${item.id.replace('#', '')}`;
         card.onclick = () => selectModelByIndex(globalIdx, true);
 
+        const meshLabel = (item.meshCount || 1) > 1
+          ? `${item.meshCount} mesh`
+          : (item.triCount >= 1000 ? `${(item.triCount / 1000).toFixed(1)}k tris` : `${item.triCount || 0} tris`);
         card.innerHTML = `
           <div class="shelf-card-top">
             <span class="card-badge" style="background:${cat.color};">${item.id}</span>
             <span class="card-cat-icon">${cat.icon}</span>
           </div>
           <div class="card-title">${item.shortTitle}</div>
-          <div class="card-sub">${(item.dims || '').split('x')[0].trim()} • ${(cat.name || '').split('&')[0].trim()}</div>
+          <div class="card-sub">${meshLabel} • ${(cat.name || '').split('&')[0].trim()}</div>
         `;
         frag.appendChild(card);
       });

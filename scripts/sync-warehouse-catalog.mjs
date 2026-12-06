@@ -110,24 +110,35 @@ function walkGlbs(dir, baseDir, out = []) {
   return out;
 }
 
-function getGlbXZSize(fullPath) {
+function inspectGlbStats(fullPath) {
   try {
     const b = fs.readFileSync(fullPath);
     if (b.length < 24 || b.slice(0, 4).toString('utf8') !== 'glTF') return null;
     const jLen = b.readUInt32LE(12);
     const j = JSON.parse(b.slice(20, 20 + jLen).toString('utf8'));
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    let meshCount = 0;
+    let triCount = 0;
     for (const m of (j.meshes || [])) {
-      for (const p of (m.primitives || [])) {
-        const acc = j.accessors?.[p.attributes?.POSITION];
-        if (acc?.min && acc?.max) {
-          minX = Math.min(minX, acc.min[0]); maxX = Math.max(maxX, acc.max[0]);
-          minZ = Math.min(minZ, acc.min[2]); maxZ = Math.max(maxZ, acc.max[2]);
+      const prims = m.primitives || [];
+      meshCount += Math.max(1, prims.length);
+      for (const p of prims) {
+        const idxAcc = p.indices != null ? j.accessors?.[p.indices] : null;
+        const posAcc = j.accessors?.[p.attributes?.POSITION];
+        if (idxAcc?.count) triCount += Math.round(idxAcc.count / 3);
+        else if (posAcc?.count) triCount += Math.round(posAcc.count / 3);
+        if (posAcc?.min && posAcc?.max) {
+          minX = Math.min(minX, posAcc.min[0]); maxX = Math.max(maxX, posAcc.max[0]);
+          minZ = Math.min(minZ, posAcc.min[2]); maxZ = Math.max(maxZ, posAcc.max[2]);
         }
       }
     }
-    if (!Number.isFinite(minX)) return null;
-    return { sx: maxX - minX, sz: maxZ - minZ };
+    return {
+      sx: Number.isFinite(minX) ? maxX - minX : 0,
+      sz: Number.isFinite(minZ) ? maxZ - minZ : 0,
+      meshCount: Math.max(1, meshCount),
+      triCount,
+    };
   } catch { return null; }
 }
 
@@ -155,10 +166,10 @@ for (const file of allPackGlbs) {
     : `${Math.max(1, Math.round(file.size / 1024))} KB`;
 
   const encodedRel = file.rel.split('/').map(encodeURIComponent).join('/');
+  const stats = inspectGlbStats(file.full);
   let frontRotY = PACK_META[packKey]?.frontRotY ?? 0;
-  if (catKey === 'building_parts' && frontRotY === 0) {
-    const xz = getGlbXZSize(file.full);
-    if (xz && xz.sz > xz.sx * 1.35) frontRotY = Math.PI / 2;
+  if (catKey === 'building_parts' && frontRotY === 0 && stats && stats.sz > stats.sx * 1.35) {
+    frontRotY = Math.PI / 2;
   }
   items.push({
     id: `#${String(seq++).padStart(4, '0')}`,
@@ -168,6 +179,8 @@ for (const file of allPackGlbs) {
     desc: `File GLB gốc từ kho D:\\Download\\3D model (${file.rel}) • Dung lượng: ${kb}.`,
     source: packKey,
     dims: kb,
+    meshCount: stats?.meshCount ?? 1,
+    triCount: stats?.triCount ?? Math.round(file.size / 40),
     type: 'glb_url',
     frontRotY,
     url: `./models/packs/${encodedRel}`,
