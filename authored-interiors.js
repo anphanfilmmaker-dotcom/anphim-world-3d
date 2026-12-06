@@ -713,15 +713,15 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         legs(o, w, d, 0.69, metal);
         rounded(o, w, 0.05, d, 0.06, oak, 0, 0.715, 0);
         for (const side of [-1,1]) {
-          const count = guest ? 3 : 5;
+          const count = guest ? 3 : (view.type === 'hq' ? 4 : 5);
           for (let i=0;i<count;i++) {
-            const across = ((i+0.5)/count-0.5)*(kind === 'briefTable' ? w : d);
+            const across = ((i+0.5)/count-0.5)*(kind === 'briefTable' ? w * 0.92 : d);
             if (!guest && view.type === 'hq') {
-              const chG = group(x + across, z + side * (d / 2 + 0.38), 0, focus);
+              const chG = group(x + across, z + side * (d / 2 + 0.40), 0, focus);
               chG.name = 'briefTable-chair';
               // Ghế xoay da nâu: mặt đệm ngồi ~54cm (khoảng hở tới mặt bàn 74cm đúng 20cm), đỉnh tựa lưng 114cm
               mountMeetingChair(chG, { w: 0.82, h: 1.14, d: 0.82, rotY: side > 0 ? Math.PI : 0 });
-              occupied.push([x + across - 0.30, z + side * (d / 2 + 0.38) - 0.30, x + across + 0.30, z + side * (d / 2 + 0.38) + 0.30]);
+              occupied.push([x + across - 0.30, z + side * (d / 2 + 0.40) - 0.30, x + across + 0.30, z + side * (d / 2 + 0.40) + 0.30]);
             } else {
               const chair = kind === 'briefTable'
                 ? seat(x+across,z+side*(d/2+0.32),side > 0 ? 0 : Math.PI,focus)
@@ -731,6 +731,14 @@ export function buildAuthoredStorey(layout, next, view, kit) {
           }
         }
         if (!guest && view.type === 'hq') {
+          // 2 ghế xoay da nâu ở 2 đầu và cuối bàn họp (tổng 4 + 4 + 2 = 10 ghế chuẩn phòng họp)
+          for (const end of [-1, 1]) {
+            const hx = x + end * (w / 2 + 0.44);
+            const headG = group(hx, z, 0, focus);
+            headG.name = 'briefTable-head-chair';
+            mountMeetingChair(headG, { w: 0.82, h: 1.14, d: 0.82, rotY: end > 0 ? -Math.PI / 2 : Math.PI / 2 });
+            occupied.push([hx - 0.30, z - 0.30, hx + 0.30, z + 0.30]);
+          }
           // 2 chiếc điện thoại nhỏ đặt sát mặt bàn mới (y = 0.742m) + 1 cuốn sổ mở
           const phoneBodyMat = mat(0x1f242b, { roughness: 0.35, metalness: 0.45 });
           const phoneScreenMat = mat(0x5da9e9, { emissive: 0x2b6cb0, emissiveIntensity: 0.45, roughness: 0.2 });
@@ -766,12 +774,47 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         }
         return true;
       }
-      case 'awardPlinth':
-        rounded(o,w,0.77,d,0.035,walnut,0,0.39,0);
-        box(o,0.17,0.045,0.15,metal,0,0.804,0);
-        cyl(o,0.028,0.17,oak,0,0.896,0,12);
-        rounded(o,0.18,0.14,0.075,0.026,mat(0xd4b16e,{metalness:0.5}),0,1.01,0);
+      case 'awardPlinth': {
+        rounded(o, w, 0.77, d, 0.035, walnut, 0, 0.39, 0);
+        // 1 Cúp Vàng (bục sau) + 1 Cúp Bạc (bục trước) sang trọng: đế đá đen 2 tầng + thân ly cúp LatheGeometry + 2 quai cong
+        const isGold = z < -4.0;
+        const trophyMat = mat(isGold ? 0xf2c84b : 0xdce4ee, { metalness: 0.85, roughness: 0.22 });
+        const darkBase = mat(0x1e242b, { roughness: 0.4, metalness: 0.2 });
+        // Đế 2 tầng + biển tên nhỏ
+        box(o, 0.20, 0.055, 0.20, darkBase, 0, 0.805, 0);
+        box(o, 0.15, 0.035, 0.15, darkBase, 0, 0.850, 0);
+        box(o, 0.11, 0.028, 0.006, trophyMat, 0, 0.805, 0.102);
+        // Thân ly cúp xoay tròn mềm mại
+        const pts = [
+          new T.Vector2(0.001, 0.00),
+          new T.Vector2(0.060, 0.00),
+          new T.Vector2(0.048, 0.025),
+          new T.Vector2(0.022, 0.065),
+          new T.Vector2(0.020, 0.115),
+          new T.Vector2(0.042, 0.145),
+          new T.Vector2(0.088, 0.225),
+          new T.Vector2(0.112, 0.315),
+          new T.Vector2(0.118, 0.340),
+          new T.Vector2(0.102, 0.340),
+          new T.Vector2(0.084, 0.245),
+          new T.Vector2(0.001, 0.165),
+        ];
+        const cupMesh = new T.Mesh(new T.LatheGeometry(pts, 20), trophyMat);
+        cupMesh.position.set(0, 0.868, 0);
+        cupMesh.castShadow = true;
+        cupMesh.receiveShadow = true;
+        o.add(cupMesh);
+        // 2 quai cúp cong đối xứng hai bên
+        const handleGeo = new T.TorusGeometry(0.062, 0.011, 8, 16, Math.PI * 1.15);
+        for (const side of [-1, 1]) {
+          const hMesh = new T.Mesh(handleGeo, trophyMat);
+          hMesh.position.set(side * 0.102, 1.115, 0);
+          hMesh.rotation.z = side > 0 ? -Math.PI * 0.56 : Math.PI * 0.42;
+          hMesh.castShadow = true;
+          o.add(hMesh);
+        }
         return true;
+      }
       case 'guestLockers':
       case 'briefCabinet': {
         const locker = kind === 'guestLockers', count = locker ? 5 : 3;
