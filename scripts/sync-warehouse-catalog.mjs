@@ -30,10 +30,10 @@ const PACK_META = {
   'kenney_city-kit-industrial_2.0': { name: 'Kenney City Industrial (Nhà máy)',   icon: '🏭', color: '#475569', defaultCat: 'shop_building', frontRotY: Math.PI },
   'kenney_city-kit-suburban_20':    { name: 'Kenney City Suburban (Nhà phố)',     icon: '🏡', color: '#d97706', defaultCat: 'shop_building', frontRotY: Math.PI },
   'kenney_city-kit-roads':          { name: 'Kenney City Roads (Đường & Đèn)',    icon: '🛣️', color: '#334155', defaultCat: 'road', frontRotY: 0 },
-  'kenney_mini-characters':         { name: 'Kenney Mini Characters (Nhân vật)',  icon: '🧑', color: '#0d9488', defaultCat: 'character', frontRotY: 0 },
+  'kenney_mini-characters':         { name: 'Kenney Mini Characters (Nhân vật)',  icon: '🧑', color: '#0d9488', defaultCat: 'street_prop', frontRotY: 0 },
   'kenney_platformer-kit':          { name: 'Kenney Platformer Kit',              icon: '🧱', color: '#2563eb', defaultCat: 'street_prop', frontRotY: 0 },
-  'V2/kenney_building-kit':         { name: 'Kenney Building Kit (Module nhà)',   icon: '🏗️', color: '#c2410c', defaultCat: 'shop_building', frontRotY: 0 },
-  'V2/kenney_modular-buildings':    { name: 'Kenney Modular Buildings',           icon: '🏢', color: '#b91c1c', defaultCat: 'shop_building', frontRotY: 0 },
+  'V2/kenney_building-kit':         { name: 'Kenney Building Kit (Module nhà)',   icon: '🏗️', color: '#c2410c', defaultCat: 'building_parts', frontRotY: 0 },
+  'V2/kenney_modular-buildings':    { name: 'Kenney Modular Buildings',           icon: '🏢', color: '#b91c1c', defaultCat: 'building_parts', frontRotY: 0 },
   'V2/Terrain':                     { name: 'V2 Terrain & Nature (Cây & Địa hình)', icon: '🌲', color: '#15803d', defaultCat: 'landscape', frontRotY: 0 },
   'standalone_packs':               { name: 'Gói Scene & Model Lẻ (Kho D:)',      icon: '📦', color: '#0369a1', defaultCat: 'shop_building', frontRotY: 0 },
   'campus_kit':                     { name: 'An Phim Kit (Công trường & Props)',  icon: '🚧', color: '#dc2626', defaultCat: 'traffic_safety', frontRotY: 0 },
@@ -42,38 +42,48 @@ const PACK_META = {
 function inferCategory(packKey, fileName, relPath) {
   const fn = fileName.replace(/\.glb$/i, '').toLowerCase();
   const norm = fn.replace(/[-_]+/g, ' ');
-  // 1. Nhân vật 3D thực thụ (chỉ khớp tên file, không dính phụ kiện aid-* / wheelchair-*)
-  if (/\b(character|avatar|person|worker|human)\b/.test(norm)) return 'character';
+
+  // 1. Bộ lắp ghép nhà (giữ 7 mẫu nhà hoàn chỉnh building-sample-* ở shop_building, toàn bộ mảnh ghép rời vào building_parts)
+  if (packKey === 'V2/kenney_building-kit') return 'building_parts';
+  if (packKey === 'V2/kenney_modular-buildings') {
+    return /\bsample\b/.test(norm) ? 'shop_building' : 'building_parts';
+  }
+
+  // 2. Phụ kiện y tế & xe lăn
   if (/\bwheelchair\b/.test(norm)) return 'vehicle';
   if (/\baid\b/.test(norm)) return 'interior';
 
-  // 2. Đường bộ bắt đầu bằng road- (kể cả road-*-barrier là đoạn đường có lan can)
+  // 3. Đường bộ bắt đầu bằng road- (kể cả road-*-barrier là đoạn đường có lan can)
   if (/^road\b/.test(norm) && !/\bsign\b/.test(norm)) return 'road';
 
-  // 3. An toàn thi công (cọc tiêu, rào chắn công trường, thùng phuy cảnh báo, biển báo — loại trừ cây thông "tree cone")
+  // 4. An toàn thi công (cọc tiêu, rào chắn công trường, thùng phuy cảnh báo, biển báo — loại trừ cây thông "tree cone")
   if (/\b(construction|barrel|hazard|hazzard|warning|pylon|bollard)\b/.test(norm)) return 'traffic_safety';
   if (/\bcone\b/.test(norm) && !/\btree\b/.test(norm)) return 'traffic_safety';
   if (/\b(barrier|barier)\b/.test(norm) && !/^road\b/.test(norm)) return 'traffic_safety';
   if (/\bfence\b/.test(norm) && packKey === 'campus_kit') return 'traffic_safety';
   if (/\bfence\b/.test(norm)) return 'street_prop';
 
-  // 4. Thiên nhiên & cảnh quan (check trước interior để tránh mushroom dính "room" hay riverbed dính "bed")
+  // 5. Thiên nhiên & cảnh quan (check trước interior để tránh mushroom dính "room" hay riverbed dính "bed")
   if (/\b(tree|pine|bush|plant|flower|grass|rock|stone|cliff|mountain|water|river|riverbed|lake|pond|forest|log|stump|mushroom|mushrooms|cactus|palm|hedge|terrain|ground|hill|snow|sand|dirt|island)\b/.test(norm)) return 'landscape';
 
-  // 5. Nội thất & đạo cụ
+  // 6. Nội thất & đạo cụ
   if (/\b(office|room|rooms|interior|desk|chair|sofa|bed|table|furniture)\b/.test(norm)) return 'interior';
 
-  // 6. Đèn & kỹ thuật
+  // 7. Đèn & kỹ thuật
   if (/\b(light|lamp|signal|traffic|pole|lantern)\b/.test(norm)) return 'lighting';
 
-  // 7. Phương tiện & xe
+  // 8. Phương tiện & xe
   if (/\b(car|truck|van|taxi|police|ambulance|firetruck|tractor|suv|sedan|hatchback|delivery|bus|race|garbage|wheel|bulldozer|excavator|forklift|scooter|bike)\b/.test(norm)) return 'vehicle';
 
-  // 8. Đường & cầu
+  // 9. Đường & cầu
   if (/\b(road|street|highway|bridge|tile|intersection|crossroad|bend|curve|roundabout|track|curb|sidewalk|asphalt|path)\b/.test(norm)) return 'road';
 
-  // 9. Kiến trúc & tòa nhà
-  if (/\b(building|house|skyscraper|apartment|store|shop|factory|warehouse|garage|roof|wall|door|window|balcony|chimney|awning|tower|pillar|stairs|city)\b/.test(norm)) return 'shop_building';
+  // 10. Chi tiết lắp ghép nhà rời (cửa, cửa sổ, mái, tường, ống khói, ban công, bậc thang, cột, mái hiên, detail-*)
+  if (/\b(roof|wall|door|window|windows|balcony|chimney|awning|pillar|stairs|steps|gutter|overhang|porch|trim|shutter|arch|frame)\b/.test(norm)) return 'building_parts';
+  if (/^detail\b/.test(norm) && /city-kit/.test(packKey)) return 'building_parts';
+
+  // 11. Kiến trúc & tòa nhà hoàn chỉnh
+  if (/\b(building|house|skyscraper|apartment|store|shop|factory|warehouse|garage|tower|city)\b/.test(norm)) return 'shop_building';
 
   return PACK_META[packKey]?.defaultCat || 'street_prop';
 }
