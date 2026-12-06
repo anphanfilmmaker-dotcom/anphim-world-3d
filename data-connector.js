@@ -1085,7 +1085,7 @@ export class DataConnector {
   }
 
   async _persistClientToSupabase(client) {
-    if (!supabase) return;
+    if (!supabase || (typeof location !== 'undefined' && new URLSearchParams(location.search).get('test') === '1')) return;
     try {
       const {error} = await supabase.from('clients').upsert({
         id: client.id,
@@ -1099,7 +1099,7 @@ export class DataConnector {
   }
 
   async _persistProjectToSupabase(project) {
-    if (!supabase) return;
+    if (!supabase || (typeof location !== 'undefined' && new URLSearchParams(location.search).get('test') === '1')) return;
     try {
       const {error} = await supabase.from('projects').upsert({
         id: project.id,

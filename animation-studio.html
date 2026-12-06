@@ -35,7 +35,7 @@
 <div class="top-bar">
   <div class="pill-bar">
     <div class="brand">🎬 ANIMATION STUDIO</div>
-    <button class="btn active" data-mode="district">🏗️ Dựng Quận Mới (20s)</button>
+    <button class="btn active" data-mode="district">🏗️ Dựng Quận Mới (10s)</button>
     <button class="btn" data-mode="project">🏢 Xây Dự Án Mới (4s)</button>
     <button class="btn" data-mode="character">🚶 Nhân vật (GLB)</button>
   </div>
@@ -54,14 +54,15 @@
       <button class="jump-btn speed-btn" data-speed="0.5">0.5x</button>
       <button class="jump-btn speed-btn" data-speed="1" style="border-color:#ffb84d;color:#ffb84d">1x</button>
       <button class="jump-btn speed-btn" data-speed="2">2x</button>
+      <button class="jump-btn speed-btn" data-speed="3">3x</button>
       <span id="dur-wrap" class="ctrl-group" style="margin-left:6px">
         <span class="hint">Tổng (s):</span>
-        <input id="inp-duration" class="num-input" type="number" min="1" max="60" step="1" value="20">
+        <input id="inp-duration" class="num-input" type="number" min="1" max="60" step="1" value="7">
       </span>
     </div>
     <div class="ctrl-group">
-      <span id="stage-label" class="stage-badge">Giải phóng mặt bằng &amp; Đốn cây</span>
-      <span id="time-readout" class="time-readout">0.0s / 20.0s (0%)</span>
+      <span id="stage-label" class="stage-badge">Giải phóng mặt bằng &amp; San nền</span>
+      <span id="time-readout" class="time-readout">0.0s / 10.0s (0%)</span>
     </div>
   </div>
   <input id="scrubber" class="scrubber" type="range" min="0" max="1000" value="0">
@@ -72,7 +73,7 @@
 import * as T from 'three';
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
-import {createBuildAnimator} from './build-animator.js?rev=6';
+import {createBuildAnimator} from './build-animator.js?rev=8';
 import {createArchitecture} from './architecture.js?rev=v48';
 
 const stage = document.getElementById('stage');
@@ -175,7 +176,7 @@ function clearPreview() {
 function buildSampleDistrict() {
   clearPreview();
   durWrap.style.display = 'flex';
-  const dur = Math.max(2, Math.min(60, Number(inpDuration.value) || 20));
+  const dur = Math.max(2, Math.min(60, Number(inpDuration.value) || 10));
   inpDuration.value = String(dur);
 
   const root = new T.Group();
@@ -280,11 +281,10 @@ function buildSampleDistrict() {
   activeJob.paused = paused;
 
   quickJumpsEl.innerHTML = [
-    [0.05, '🌳 0-22%: Cây đổ'],
-    [0.32, '🚜 22-48%: Xe ủi & Đào đất'],
-    [0.62, '🛣️ 48-78%: Trải nhựa đường'],
-    [0.86, '💡 78-94%: Đèn, Cây & +NEW'],
-    [0.98, '✨ 94-100%: Bàn giao']
+    [0.10, '🚜 0-24%: Dọn cây & San nền'],
+    [0.42, '🛣️ 24-58%: Trải nhựa & Cẩu tháp'],
+    [0.72, '🌳 58-84%: Đèn & Cây xanh mọc'],
+    [0.92, '🚗 84-100%: Thông xe & Bàn giao']
   ].map(([p, txt]) => `<button class="jump-btn" data-seek="${p}">${txt}</button>`).join('');
 }
 
@@ -363,7 +363,7 @@ function switchMode(nextMode) {
   paused = false;
   syncPlayBtn();
   if (nextMode === 'district') {
-    inpDuration.value = '20';
+    inpDuration.value = '7';
     buildSampleDistrict();
   } else if (nextMode === 'project') {
     inpDuration.value = '4';

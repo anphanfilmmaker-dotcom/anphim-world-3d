@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { getStudioModelById } from './asset-pack-extractor.js?rev=146';
 import { analyseRoadNetwork, sideOpenings, isInside, buildMarkingBoxes, createMarkingMesh } from './road-markings.js?rev=10';
 import { junctionReturns, RING_SURFACE_HALF_WIDTH } from './road-surfaces.js?rev=1';
@@ -388,6 +389,77 @@ export async function createModularRoadSystem(scene, terrain, roads) {
     roadRoot.add(poleInst);
     roadRoot.add(headInst);
     roadRoot.add(capInst);
+
+    // Upgrade placeholder cylinder poles with real GLB streetlamps (catalog #123/#122/#120 if packs exist,
+    // falling back immediately to the bundled ./assets/city-pack/streetLight.glb so real GLB lamps always render)
+    const glbStreetFurniture = new T.Group();
+    glbStreetFurniture.name = 'campus-glb-lamps-and-traffic-lights';
+    roadRoot.add(glbStreetFurniture);
+    const loadBundledStreetLight = () => new Promise(resolve => {
+      new GLTFLoader().load('./assets/city-pack/streetLight.glb', gltf => {
+        if (!gltf?.scene) return resolve(null);
+        const root = new T.Group();
+        const inner = gltf.scene;
+        inner.updateMatrixWorld(true);
+        const b = new T.Box3().setFromObject(inner);
+        const c = b.getCenter(new T.Vector3());
+        inner.position.set(-c.x, -b.min.y, -c.z);
+        root.add(inner);
+        resolve(root);
+      }, undefined, () => resolve(null));
+    });
+    Promise.all([
+      getStudioModelById('#123').catch(() => null),
+      getStudioModelById('#122').catch(() => null),
+      getStudioModelById('#120').catch(() => null),
+      loadBundledStreetLight()
+    ]).then(([boulevardLamp, parkLamp, trafficLight, bundledLamp]) => {
+      const normalizeHeight = (proto, targetH) => {
+        if (!proto) return null;
+        proto.updateMatrixWorld(true);
+        const box = new T.Box3().setFromObject(proto);
+        const h = box.getSize(new T.Vector3()).y || 1;
+        proto.scale.multiplyScalar(targetH / h);
+        proto.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+        return proto;
+      };
+      const blProto = normalizeHeight(boulevardLamp || bundledLamp, 4.4);
+      const plProto = normalizeHeight(parkLamp || (bundledLamp ? bundledLamp.clone(true) : null), 3.6);
+      const tlProto = normalizeHeight(trafficLight, 4.8);
+      if (!blProto && !plProto) return;
+
+      for (let i = 0; i < lanternLampData.length; i++) {
+        const l = lanternLampData[i];
+        const isHQGate = Math.abs(l.x) < 15.0 && l.z > 18.0 && l.z < 33.0;
+        const proto = (isHQGate && plProto) ? plProto : (blProto || plProto);
+        if (!proto) continue;
+        const inst = proto.clone(true);
+        inst.position.set(l.x, l.y, l.z);
+        inst.rotation.y = l.rotY;
+        glbStreetFurniture.add(inst);
+      }
+
+      // Symmetric Traffic Lights (#120) at main Campus Ring gateway & VistaX west junction
+      if (tlProto) {
+        const trafficPlacements = [
+          { x: -12.6, z: 40.8, rotY: Math.PI },
+          { x:  12.6, z: 40.8, rotY: Math.PI },
+          { x: -47.0, z: 19.6, rotY: -Math.PI / 2 },
+          { x: -47.0, z: 10.4, rotY: -Math.PI / 2 }
+        ];
+        for (const tp of trafficPlacements) {
+          const tl = tlProto.clone(true);
+          tl.position.set(tp.x, terrain.height(tp.x, tp.z), tp.z);
+          tl.rotation.y = tp.rotY;
+          glbStreetFurniture.add(tl);
+        }
+      }
+
+      // Hide simple placeholder cylinders once real GLB models are mounted
+      poleInst.visible = false;
+      headInst.visible = false;
+      capInst.visible = false;
+    }).catch(() => {});
   }
 
   // 4. Biển báo giới hạn tốc độ 100 km/h (#146) lùi an toàn ngoài vỉa hè
