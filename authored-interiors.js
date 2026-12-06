@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { mountReceptionCluster } from './hq-reception-loader.js?v=2';
+import { mountReceptionCluster, mountMeetingChair } from './hq-reception-loader.js?v=3';
 import { insideFloor } from './floor-geometry.js';
 
 const accents = {hq: 0x829070, bank: 0x728d9b, documents: 0x8a9581, ai: 0x728d9d, project: 0x847f9a};
@@ -674,14 +674,13 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         return true;
       case 'receptionDesk': {
         if (view.type === 'hq') {
-          // Cụm Quầy tiếp tân nguyên bộ (quầy cong + màn hình + cuốn sổ mở + 1 ghế xoay đúng tỷ lệ 1:1)
-          // Xoay 90° ngược chiều kim đồng hồ (rotY = Math.PI), đổi màu xanh cổ vịt -> đá kem ấm & nâu gắt -> gỗ óc chó đồng bộ phòng HQ, đẩy cạnh phải sát tường trước
+          // Cụm Quầy tiếp tân nguyên bộ 1:1 — lùi qua trái khớp mép tường, cạnh phải áp sát tường trước
           mountReceptionCluster(
             o,
             ['Reception_4', 'Monitor_01.003_330', 'Textured.002_185', 'OfficeChair_Modern.012_331'],
             {
               w: 2.05, h: 1.25, d: 2.05,
-              x: -0.22, z: 0.66,
+              x: -0.78, z: 0.72,
               rotY: Math.PI,
               recolor: {
                 Pam_desk: 0xe3dcd0, // đá kem ấm đồng bộ tone phòng HQ
@@ -714,11 +713,34 @@ export function buildAuthoredStorey(layout, next, view, kit) {
           const count = guest ? 3 : 5;
           for (let i=0;i<count;i++) {
             const across = ((i+0.5)/count-0.5)*(kind === 'briefTable' ? w : d);
-            const chair = kind === 'briefTable'
-              ? seat(x+across,z+side*(d/2+0.32),side > 0 ? 0 : Math.PI,focus)
-              : seat(x+side*(w/2+0.32),z+across,side*Math.PI/2,focus);
-            chair.name = kind+'-chair';
+            if (!guest && view.type === 'hq') {
+              const chG = group(x + across, z + side * (d / 2 + 0.34), 0, focus);
+              chG.name = 'briefTable-chair';
+              mountMeetingChair(chG, { w: 0.56, h: 0.86, d: 0.56, rotY: side > 0 ? Math.PI : 0 });
+              occupied.push([x + across - 0.28, z + side * (d / 2 + 0.34) - 0.28, x + across + 0.28, z + side * (d / 2 + 0.34) + 0.28]);
+            } else {
+              const chair = kind === 'briefTable'
+                ? seat(x+across,z+side*(d/2+0.32),side > 0 ? 0 : Math.PI,focus)
+                : seat(x+side*(w/2+0.32),z+across,side*Math.PI/2,focus);
+              chair.name = kind+'-chair';
+            }
           }
+        }
+        if (!guest && view.type === 'hq') {
+          // 2 chiếc điện thoại nhỏ đặt tự nhiên trên mặt bàn phòng họp + 1 cuốn sổ mở
+          const phoneBodyMat = mat(0x1f242b, { roughness: 0.35, metalness: 0.45 });
+          const phoneScreenMat = mat(0x5da9e9, { emissive: 0x2b6cb0, emissiveIntensity: 0.45, roughness: 0.2 });
+          const addPhone = (px, pz, ry) => {
+            const pg = new T.Group();
+            pg.position.set(px, 0.796, pz);
+            pg.rotation.y = ry;
+            box(pg, 0.085, 0.012, 0.165, phoneBodyMat, 0, 0.006, 0);
+            box(pg, 0.072, 0.003, 0.145, phoneScreenMat, 0, 0.013, 0);
+            o.add(pg);
+          };
+          addPhone(-w * 0.28, d * 0.18, 0.28);
+          addPhone(w * 0.24, -d * 0.16, -0.42);
+          mountReceptionCluster(o, ['Textured.002_185'], { w: 0.38, h: 0.08, d: 0.28, x: 0.02, y: 0.79, z: 0.04, rotY: 0.15 });
         }
         if (guest) {
           for (const at of [-d*0.24,d*0.24]) {
@@ -750,11 +772,11 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       case 'briefCabinet': {
         const locker = kind === 'guestLockers', count = locker ? 5 : 3;
         if (locker && view.type === 'hq') {
-          // Cụm Tủ đựng đồ bên cạnh quầy tiếp tân: tủ 2 ngăn + 2 hộp hồ sơ phía trên + 2 tủ 3 ngăn + máy in trắng phía trên
+          // Cụm Tủ đựng đồ bên cạnh quầy tiếp tân: to ra cao ngang bậc thấp quầy tiếp tân (~0.78m thân tủ + máy in & hộp hồ sơ phía trên), quay mặt ngăn kéo VÀO TRONG phòng (rotY = 0 vì group `o` đã có sẵn turn = Math.PI)
           mountReceptionCluster(
             o,
             ['Cabinet1.007_59', 'u_a_low.001_163', 'u_a_low.006_206', 'Cabinet1.005_68', 'Cabinet1.003_52', 'printer.001_14'],
-            { w: w * 1.08, h: 1.15, d: 0.68, z: 0.08, rotY: Math.PI }
+            { w: w * 1.15, h: 1.28, d: 0.85, z: -0.16, rotY: 0 }
           );
           return true;
         }
@@ -765,8 +787,18 @@ export function buildAuthoredStorey(layout, next, view, kit) {
           box(o,0.064,0.024,0.018,metal,cx,0.49,d/2+0.016);
         }
         if (!locker) {
-          box(o,0.42,0.045,0.22,cream,-w*0.26,0.70,0);
-          for (let i=0;i<3;i++) cyl(o,0.051,0.17,M.screenOn,w*0.16+i*0.13,0.77,0,12);
+          if (view.type === 'hq') {
+            // Tủ sau lưng phòng họp: thêm máy in trắng + 2 hộp hồ sơ + sổ & xấp giấy tài liệu văn phòng trên nóc tủ
+            mountReceptionCluster(o, ['printer.001_14'], { w: 0.56, h: 0.36, d: 0.42, x: -w * 0.28, y: 0.675, z: 0.02, rotY: 0 });
+            mountReceptionCluster(o, ['u_a_low.001_163', 'u_a_low.006_206'], { w: 0.38, h: 0.28, d: 0.32, x: w * 0.06, y: 0.675, z: 0.02, rotY: 0 });
+            // Xấp giấy in + bìa kẹp hồ sơ màu + hộp bút
+            box(o, 0.24, 0.045, 0.18, cream, w * 0.30, 0.698, 0.02);
+            box(o, 0.22, 0.020, 0.16, mat(0x3a6a8c), w * 0.30, 0.730, 0.01);
+            cyl(o, 0.036, 0.11, metal, w * 0.42, 0.73, -0.05, 10);
+          } else {
+            box(o,0.42,0.045,0.22,cream,-w*0.26,0.70,0);
+            for (let i=0;i<3;i++) cyl(o,0.051,0.17,M.screenOn,w*0.16+i*0.13,0.77,0,12);
+          }
         }
         return true;
       }

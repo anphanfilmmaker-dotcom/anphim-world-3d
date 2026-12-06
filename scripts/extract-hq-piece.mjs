@@ -213,3 +213,94 @@ bHdr.writeUInt32LE(0x004E4942, 4);
 fs.writeFileSync(OUT_GLB, Buffer.concat([header, jHdr, jsonBuf, bHdr, binBuf]));
 fs.rmSync(TMP_DIR, { recursive: true, force: true });
 console.log('Wrote ultra-lightweight', OUT_GLB, ':', (fs.statSync(OUT_GLB).size / 1024).toFixed(1), 'KB!!');
+
+// Also extract Cube.004 (brown armless swivel chair) from 60s_office_props.glb -> hq-meeting-chair.glb
+function extractSingleGlb(srcPath, keepNames, outPath) {
+  const b = fs.readFileSync(srcPath);
+  const jl = b.readUInt32LE(12);
+  const g = JSON.parse(b.slice(20, 20 + jl).toString('utf8'));
+  const bs = 20 + jl + 8;
+  const bl = b.readUInt32LE(20 + jl);
+  const ob = b.slice(bs, bs + bl);
+
+  const rNode = g.nodes.find(n => n.name === 'Root') || g.nodes[g.scenes[0].nodes[0]];
+  if (rNode && Array.isArray(rNode.children)) {
+    rNode.children = rNode.children.filter(idx => keepNames.has(g.nodes[idx]?.name));
+  }
+
+  const uAcc = new Set(), uMat = new Set(), uImg = new Set();
+  const mark = (idx) => {
+    const n = g.nodes[idx]; if (!n) return;
+    if (n.mesh != null) for (const p of (g.meshes[n.mesh]?.primitives || [])) {
+      if (p.indices != null) uAcc.add(p.indices);
+      for (const a of Object.values(p.attributes || {})) uAcc.add(a);
+      if (p.material != null) uMat.add(p.material);
+    }
+    (n.children || []).forEach(mark);
+  };
+  (g.scenes[g.scene || 0].nodes || []).forEach(mark);
+
+  for (const mIdx of uMat) {
+    const walk = (o) => {
+      if (!o || typeof o !== 'object') return;
+      if (typeof o.index === 'number' && g.textures?.[o.index]?.source != null) uImg.add(g.textures[o.index].source);
+      Object.values(o).forEach(walk);
+    };
+    walk(g.materials?.[mIdx]);
+  }
+
+  const chks = [], nbvs = [];
+  let off = 0;
+  const push = (sl, tgt) => {
+    const pd = (4 - (off % 4)) % 4;
+    if (pd) { chks.push(Buffer.alloc(pd)); off += pd; }
+    const idx = nbvs.length;
+    const bv = { buffer: 0, byteOffset: off, byteLength: sl.length };
+    if (tgt) bv.target = tgt;
+    nbvs.push(bv); chks.push(sl); off += sl.length;
+    return idx;
+  };
+
+  for (const aIdx of uAcc) {
+    const acc = g.accessors[aIdx];
+    const obv = g.bufferViews[acc.bufferView];
+    const es = (COMP_BYTES[acc.componentType] || 4) * (TYPE_COMPS[acc.type] || 1);
+    const st = obv.byteStride || es;
+    const ba = (obv.byteOffset || 0) + (acc.byteOffset || 0);
+    let sl;
+    if (st === es) sl = ob.slice(ba, ba + acc.count * es);
+    else { sl = Buffer.alloc(acc.count * es); for (let i = 0; i < acc.count; i++) ob.copy(sl, i * es, ba + i * st, ba + i * st + es); }
+    acc.bufferView = push(sl, obv.target);
+    acc.byteOffset = 0;
+  }
+  for (let i = 0; i < (g.accessors || []).length; i++) {
+    if (!uAcc.has(i)) g.accessors[i] = { componentType: 5126, count: 0, type: 'SCALAR' };
+  }
+  for (let i = 0; i < (g.images || []).length; i++) {
+    const im = g.images[i];
+    if (!uImg.has(i)) {
+      delete im.bufferView;
+      im.uri = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    } else if (im.bufferView != null) {
+      const obv = g.bufferViews[im.bufferView];
+      im.bufferView = push(ob.slice(obv.byteOffset || 0, (obv.byteOffset || 0) + obv.byteLength));
+    }
+  }
+  const ep = (4 - (off % 4)) % 4;
+  if (ep) { chks.push(Buffer.alloc(ep)); off += ep; }
+  g.bufferViews = nbvs;
+  g.buffers = [{ byteLength: off }];
+
+  let jb = Buffer.from(JSON.stringify(g), 'utf8');
+  const jp = (4 - (jb.length % 4)) % 4;
+  if (jp) jb = Buffer.concat([jb, Buffer.from(' '.repeat(jp), 'utf8')]);
+  const bb = Buffer.concat(chks);
+  const tl = 12 + 8 + jb.length + 8 + bb.length;
+  const h = Buffer.alloc(12); h.write('glTF', 0); h.writeUInt32LE(2, 4); h.writeUInt32LE(tl, 8);
+  const jh = Buffer.alloc(8); jh.writeUInt32LE(jb.length, 0); jh.writeUInt32LE(0x4E4F534A, 4);
+  const bh = Buffer.alloc(8); bh.writeUInt32LE(bb.length, 0); bh.writeUInt32LE(0x004E4942, 4);
+  fs.writeFileSync(outPath, Buffer.concat([h, jh, jb, bh, bb]));
+  console.log('Wrote ultra-lightweight', outPath, ':', (fs.statSync(outPath).size / 1024).toFixed(1), 'KB!!');
+}
+
+extractSingleGlb('D:\\Download\\3D model\\60s_office_props.glb', new Set(['Cube.004']), path.join(OUT_DIR, 'hq-meeting-chair.glb'));

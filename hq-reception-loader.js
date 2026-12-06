@@ -117,9 +117,7 @@ export function mountReceptionCluster(parent, nodeNames, { w = 0, h = 0, d = 0, 
       }
     });
 
-    holder.add(inst);
-    holder.updateMatrixWorld(true);
-
+    inst.updateMatrixWorld(true);
     const b1 = new T.Box3().setFromObject(inst);
     const sz = b1.getSize(new T.Vector3());
     const scales = [];
@@ -127,13 +125,14 @@ export function mountReceptionCluster(parent, nodeNames, { w = 0, h = 0, d = 0, 
     if (h > 0 && sz.y > 0.001) scales.push(h / sz.y);
     if (d > 0 && sz.z > 0.001) scales.push(d / sz.z);
     if (scales.length) inst.scale.multiplyScalar(Math.min(...scales));
-    holder.updateMatrixWorld(true);
+    inst.updateMatrixWorld(true);
 
     const b2 = new T.Box3().setFromObject(inst);
     const c2 = b2.getCenter(new T.Vector3());
     inst.position.x -= c2.x;
     inst.position.y -= b2.min.y;
     inst.position.z -= c2.z;
+    holder.add(inst);
   };
 
   if (loadedGltf) attach(loadedGltf);
@@ -142,5 +141,103 @@ export function mountReceptionCluster(parent, nodeNames, { w = 0, h = 0, d = 0, 
   return holder;
 }
 
-// Preload lightweight reception + locker kit in background so first HQ entry renders immediately
+// Preload lightweight reception + locker kit & meeting chair in background so first HQ entry renders immediately
 ensureLoaded();
+
+const CHAIR_URL = './models/kit/hq-meeting-chair.glb';
+let chairPromise = null;
+let loadedChairGltf = null;
+let chairProto = null;
+
+function ensureChairLoaded() {
+  if (!chairPromise) {
+    chairPromise = new Promise(res => {
+      loader.load(CHAIR_URL, gltf => {
+        if (gltf?.scene) gltf.scene.updateMatrixWorld(true);
+        loadedChairGltf = gltf || null;
+        res(loadedChairGltf);
+      }, undefined, err => {
+        console.warn('[hq-reception-loader] Meeting chair GLB load error:', err);
+        res(null);
+      });
+    });
+  }
+  return chairPromise;
+}
+
+function getChairProto(gltf) {
+  if (chairProto) return chairProto;
+  if (!gltf?.scene) return null;
+  const src = findNode(gltf.scene, 'Cube.004') || gltf.scene;
+  const wp = new T.Vector3(), wq = new T.Quaternion(), ws = new T.Vector3();
+  src.matrixWorld.decompose(wp, wq, ws);
+  const c = src.clone(true);
+  c.position.copy(wp); c.quaternion.copy(wq); c.scale.copy(ws);
+
+  const inner = new T.Group(); inner.add(c);
+  const wrap = new T.Group(); wrap.add(inner);
+  wrap.updateMatrixWorld(true);
+  const box = new T.Box3().setFromObject(inner);
+  if (box.isEmpty()) return null;
+  const ctr = box.getCenter(new T.Vector3());
+  inner.position.set(-ctr.x, -box.min.y, -ctr.z);
+  wrap.updateMatrixWorld(true);
+
+  wrap.traverse(m => {
+    if (!m.isMesh) return;
+    m.castShadow = true;
+    m.receiveShadow = true;
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    mats.forEach(mat => {
+      if (!mat) return;
+      if (mat.map) mat.map.colorSpace = T.SRGBColorSpace;
+      mat.needsUpdate = true;
+    });
+  });
+
+  chairProto = wrap;
+  return wrap;
+}
+
+/**
+ * Mounts the brown leather armless swivel chair (118KB) scaled cleanly for meeting rooms.
+ */
+export function mountMeetingChair(parent, { w = 0.56, h = 0.86, d = 0.56, x = 0, y = 0, z = 0, rotY = 0 } = {}) {
+  const holder = new T.Group();
+  holder.name = 'hq-meeting-swivel-chair';
+  holder.userData.interior = true;
+  holder.position.set(x, y, z);
+  parent.add(holder);
+
+  const attach = (gltf) => {
+    if (!holder.parent || !gltf) return;
+    const proto = getChairProto(gltf);
+    if (!proto) return;
+    const inst = proto.clone(true);
+    inst.rotation.y = rotY;
+    inst.traverse(c => { c.userData.interior = true; });
+    inst.updateMatrixWorld(true);
+    const b1 = new T.Box3().setFromObject(inst);
+    const sz = b1.getSize(new T.Vector3());
+    const scales = [];
+    if (w > 0 && sz.x > 0.001) scales.push(w / sz.x);
+    if (h > 0 && sz.y > 0.001) scales.push(h / sz.y);
+    if (d > 0 && sz.z > 0.001) scales.push(d / sz.z);
+    if (scales.length) inst.scale.multiplyScalar(Math.min(...scales));
+    inst.updateMatrixWorld(true);
+
+    const b2 = new T.Box3().setFromObject(inst);
+    const c2 = b2.getCenter(new T.Vector3());
+    inst.position.x -= c2.x;
+    inst.position.y -= b2.min.y;
+    inst.position.z -= c2.z;
+    holder.add(inst);
+  };
+
+  if (loadedChairGltf) attach(loadedChairGltf);
+  else ensureChairLoaded().then(attach);
+
+  return holder;
+}
+
+ensureChairLoaded();
