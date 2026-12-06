@@ -50,8 +50,8 @@ export function preloadConstructionAssets() {
     .then(gltf => normalizeGlbTemplate(gltf.scene, targetSize, byLength, yawOffset))
     .catch(() => null);
   Promise.all([
-    loadOne('./models/construction-fence.glb', 1.45),
-    loadOne('./models/construction-cone.glb', 0.85),
+    loadOne('./models/kit/road_barier_2a.glb', 1.30),
+    loadOne('./models/kit/hazzard_cone_1.glb', 0.85),
     loadOne('./assets/v23/kenney_nature-kit/tree_oak.glb', 4.6),
     loadOne('./assets/v23/kenney_nature-kit/tree_pineTallA.glb', 5.2),
     loadOne('./models/kit/road_barrier_1.glb', 1.10),
@@ -394,32 +394,59 @@ function createDistrictFx(slotFrameObj, roadEnd) {
     obj.rotation.y = Math.atan2(-(wz2 - wz), wx2 - wx);
   }
 
-  // 0. Real GLB Construction Fences & Cones + Raw Forest Clearing Trees
+  // 0. Full-District Perimeter Fencing (encloses BOTH the road AND all side lots!)
   const fenceGroup = new T.Group();
   const coneGroup = new T.Group();
   const clearingTreeGroup = new T.Group();
   fx.add(fenceGroup, coneGroup, clearingTreeGroup);
 
+  const parcelHalfW = 17.5;
   const fenceSlots = [];
-  const fenceCount = 12;
-  for (let i = 0; i < fenceCount; i++) {
-    const s = ((i + 0.5) / fenceCount) * roadEnd;
-    const side = (i % 2 === 0 ? 1 : -1) * 5.8;
-    const holder = new T.Group();
-    placeAlongRoad(holder, s, side, 0);
-    fenceGroup.add(holder);
-    fenceSlots.push({holder, frac: i / fenceCount});
+  // Left & Right outer district boundaries (full length)
+  const sideFenceN = 10;
+  for (const sideSign of [-1, 1]) {
+    for (let i = 0; i < sideFenceN; i++) {
+      const s = ((i + 0.5) / sideFenceN) * roadEnd;
+      const holder = new T.Group();
+      placeAlongRoad(holder, s, sideSign * parcelHalfW, 0);
+      fenceGroup.add(holder);
+      fenceSlots.push({holder, frac: i / sideFenceN, useConcrete: i % 2 === 0});
+    }
+  }
+  // Back boundary (across end of district) & Front wings (flanking the road entrance)
+  for (const off of [-14, -8.5, -3, 3, 8.5, 14]) {
+    const backH = new T.Group();
+    placeAlongRoad(backH, roadEnd + 1.2, off, 0);
+    backH.rotation.y += Math.PI / 2;
+    fenceGroup.add(backH);
+    fenceSlots.push({holder: backH, frac: 0.85, useConcrete: Math.abs(off) > 5});
+  }
+  for (const off of [-14.5, -9.5, 9.5, 14.5]) {
+    const frontH = new T.Group();
+    placeAlongRoad(frontH, 0.8, off, 0);
+    frontH.rotation.y += Math.PI / 2;
+    fenceGroup.add(frontH);
+    fenceSlots.push({holder: frontH, frac: 0.05, useConcrete: true});
   }
 
+  // Hazard cones at outer corners + along road shoulders
   const coneSlots = [];
-  const coneCount = 18;
-  for (let i = 0; i < coneCount; i++) {
-    const s = ((i + 0.4) / coneCount) * roadEnd;
-    const side = (i % 2 === 0 ? 1 : -1) * 4.4;
+  for (const [s, off] of [
+    [0.8, -parcelHalfW], [0.8, parcelHalfW], [roadEnd + 1.2, -parcelHalfW], [roadEnd + 1.2, parcelHalfW]
+  ]) {
+    const h = new T.Group();
+    placeAlongRoad(h, s, off, 0);
+    coneGroup.add(h);
+    coneSlots.push({holder: h, frac: 0.05});
+  }
+  const roadConeN = 12;
+  for (let i = 0; i < roadConeN; i++) {
+    const s = ((i + 0.5) / roadConeN) * roadEnd;
+    const side = (i % 2 === 0 ? 1 : -1) * 4.55;
     const holder = new T.Group();
     placeAlongRoad(holder, s, side, 0);
     coneGroup.add(holder);
-    coneSlots.push({holder, frac: i / coneCount});
+    coneSlots.push({holder, frac: i / roadConeN});
   }
 
   const clearingTrees = [];
@@ -463,7 +490,8 @@ function createDistrictFx(slotFrameObj, roadEnd) {
 
     for (const fs of fenceSlots) {
       fs.holder.clear();
-      fs.holder.add(_siteAssets.fence ? _siteAssets.fence.clone(true) : new T.Mesh(fbFenceGeo, orangeMat));
+      const proto = (fs.useConcrete && _siteAssets.concreteBarrier) ? _siteAssets.concreteBarrier : _siteAssets.fence;
+      fs.holder.add(proto ? proto.clone(true) : new T.Mesh(fbFenceGeo, orangeMat));
     }
     for (const cs of coneSlots) {
       cs.holder.clear();
@@ -594,13 +622,29 @@ function createDistrictFx(slotFrameObj, roadEnd) {
   towerCrane.visible = false;
   fx.add(towerCrane);
 
-  // 3. Soft Volumetric Earth/Paving Dust Cloud
-  const dustCount = 26;
-  const dustMat = track(new T.MeshStandardMaterial({color: 0xe6d4b3, roughness: 0.96, transparent: true, opacity: 0.55, depthWrite: false}));
-  const dustGeo = track(new T.IcosahedronGeometry(0.88, 1));
-  const dust = new T.InstancedMesh(dustGeo, dustMat, dustCount);
-  dust.frustumCulled = false;
-  fx.add(dust);
+  // 3. Soft Volumetric Stylized Cloud-Puff Dust Sprites (locked directly to active vehicle!)
+  const dustCount = 24;
+  const dustCanvas = document.createElement('canvas');
+  dustCanvas.width = dustCanvas.height = 128;
+  const dCtx = dustCanvas.getContext('2d');
+  const radGrad = dCtx.createRadialGradient(64, 64, 6, 64, 64, 60);
+  radGrad.addColorStop(0.0, 'rgba(255,255,255,0.92)');
+  radGrad.addColorStop(0.45, 'rgba(255,255,255,0.52)');
+  radGrad.addColorStop(0.80, 'rgba(255,255,255,0.14)');
+  radGrad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+  dCtx.fillStyle = radGrad;
+  dCtx.fillRect(0, 0, 128, 128);
+  const dustTex = track(new T.CanvasTexture(dustCanvas));
+  const dustGroup = new T.Group();
+  const dustSprites = [];
+  for (let i = 0; i < dustCount; i++) {
+    const sm = track(new T.SpriteMaterial({map: dustTex, color: 0xd6b585, transparent: true, opacity: 0, depthWrite: false}));
+    const sp = new T.Sprite(sm);
+    sp.visible = false;
+    dustGroup.add(sp);
+    dustSprites.push({sprite: sp, mat: sm, seed: i * 1.6180339});
+  }
+  fx.add(dustGroup);
 
   // 4. Completion Beacon Wave (subtle teal ground ripple, zero cartoonish sparkles)
   const ringMat = track(new T.MeshBasicMaterial({color: 0x2dd4bf, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false}));
@@ -850,31 +894,39 @@ function createDistrictFx(slotFrameObj, roadEnd) {
     stagingGroup.visible = stSc > 0.01;
     if (stagingGroup.visible) stagingGroup.scale.setScalar(stSc);
 
-    // 3. Soft Volumetric Earth & Paving Dust
-    const dk = p < 0.34 ? span(p, 0.06, 0.34) : span(p, 0.26, 0.60);
-    dust.visible = dk > 0.01 && dk < 0.99 && p < 0.62;
-    if (dust.visible) {
-      const s = easeOutCubic(dk) * roadEnd;
-      const [u, v, tu, tv] = slotFrameObj.road.at(s);
-      const [wx, wz] = slotFrameObj.toWorld(u, v);
-      const wy = slotFrameObj.y + slotFrameObj.localHeight(u, v);
-      const fade = Math.sin(dk * Math.PI);
-      dustMat.color.setHex(p < 0.34 ? 0xc29b6c : 0xeae2ce);
-      dustMat.opacity = 0.46 * fade;
-      for (let i = 0; i < dustCount; i++) {
-        const side = (i / (dustCount - 1) - 0.5) * 10.5;
-        const trail = -((i * 1.43) % 5.2);
-        const px = wx + (-tv * side + tu * trail);
-        const pz = wz + (tu * side + tv * trail);
-        const py = wy + 0.5 + Math.sin(p * 28 + i) * 0.4 + ((i % 3) * 0.28);
-        const sc = (0.5 + (i % 4) * 0.22) * fade;
-        dummy.position.set(px, py, pz);
-        dummy.rotation.set(i, p * 4, i * 0.5);
-        dummy.scale.setScalar(Math.max(0.001, sc));
-        dummy.updateMatrix();
-        dust.setMatrixAt(i, dummy.matrix);
+    // 3. Soft Cloud-Puff Dust locked 100% to Tractor-Shovel (0.16->0.42) & Road Roller (0.38->0.68)
+    const activeExc = ek > 0.01 && ek < 0.99;
+    const activePav = pk > 0.01 && pk < 0.99;
+    dustGroup.visible = activeExc || activePav;
+    if (dustGroup.visible) {
+      const srcPos = activePav ? paver.position : excavator.position;
+      const srcS = easeInOutCubic(activePav ? pk : ek) * roadEnd;
+      const [, , tu, tv] = slotFrameObj.road.at(Math.max(0, Math.min(roadEnd, srcS)));
+      const [wx0, wz0] = slotFrameObj.toWorld(0, 0);
+      const [wx1, wz1] = slotFrameObj.toWorld(tu, tv);
+      const fLen = Math.hypot(wx1 - wx0, wz1 - wz0) || 1;
+      const fxDir = (wx1 - wx0) / fLen, fzDir = (wz1 - wz0) / fLen;
+      const rxDir = -fzDir, rzDir = fxDir;
+      const tint = activePav ? 0xebe6db : 0xd5b382;
+      const envFade = Math.sin((activePav ? pk : ek) * Math.PI);
+
+      for (let i = 0; i < dustSprites.length; i++) {
+        const d = dustSprites[i];
+        const age = (p * 11.5 + d.seed) % 1.0; // Continuous deterministic puff lifecycle 0->1
+        const trail = -1.2 - age * 4.4;
+        const spread = (Math.sin(d.seed * 7.3) * 1.45) * (0.45 + age * 1.15);
+        const rise = 0.45 + easeOutCubic(age) * 2.4 + Math.sin(d.seed * 3.1) * 0.25;
+        d.sprite.visible = true;
+        d.sprite.position.set(
+          srcPos.x + fxDir * trail + rxDir * spread,
+          srcPos.y + rise,
+          srcPos.z + fzDir * trail + rzDir * spread
+        );
+        const sc = (0.95 + easeOutCubic(age) * 2.35) * (0.85 + (i % 3) * 0.18);
+        d.sprite.scale.set(sc, sc, 1);
+        d.mat.color.setHex(tint);
+        d.mat.opacity = Math.sin(age * Math.PI) * 0.42 * envFade;
       }
-      dust.instanceMatrix.needsUpdate = true;
     }
 
     // 4. Handover Cars driving finished boulevard (0.84 -> 1.00, after roadblock clears!)
@@ -887,14 +939,8 @@ function createDistrictFx(slotFrameObj, roadEnd) {
       carB.rotation.y += Math.PI;
     }
 
-    // 5. Subtle Completion Ground Wave (0.88 -> 1.00)
-    const rk = span(p, 0.88, 1.0);
-    ring.visible = rk > 0.005 && rk < 0.995;
-    if (ring.visible) {
-      ring.position.set(cx, slotFrameObj.y + 0.25, cz);
-      ring.scale.setScalar(1.2 + easeOutCubic(rk) * 6.0);
-      ringMat.opacity = (1 - rk) * 0.48;
-    }
+    // 5. Handover ring disabled (clean realistic finish without neon cyan disc)
+    ring.visible = false;
   }
 
   function dispose() {
