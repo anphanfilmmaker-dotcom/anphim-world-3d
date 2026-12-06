@@ -395,8 +395,8 @@ export async function createModularRoadSystem(scene, terrain, roads) {
     const glbStreetFurniture = new T.Group();
     glbStreetFurniture.name = 'campus-glb-lamps-and-traffic-lights';
     roadRoot.add(glbStreetFurniture);
-    const loadBundledStreetLight = () => new Promise(resolve => {
-      new GLTFLoader().load('./assets/city-pack/streetLight.glb', gltf => {
+    const loadGLBProto = (url) => new Promise(resolve => {
+      new GLTFLoader().load(url, gltf => {
         if (!gltf?.scene) return resolve(null);
         const root = new T.Group();
         const inner = gltf.scene;
@@ -409,11 +409,9 @@ export async function createModularRoadSystem(scene, terrain, roads) {
       }, undefined, () => resolve(null));
     });
     Promise.all([
-      getStudioModelById('#123').catch(() => null),
-      getStudioModelById('#122').catch(() => null),
-      getStudioModelById('#120').catch(() => null),
-      loadBundledStreetLight()
-    ]).then(([boulevardLamp, parkLamp, trafficLight, bundledLamp]) => {
+      loadGLBProto('./assets/city-pack/streetLight.glb'),
+      loadGLBProto('./models/kit/traffic_light_2.glb')
+    ]).then(([bundledLamp, trafficLight]) => {
       const normalizeHeight = (proto, targetH) => {
         if (!proto) return null;
         proto.updateMatrixWorld(true);
@@ -423,8 +421,8 @@ export async function createModularRoadSystem(scene, terrain, roads) {
         proto.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
         return proto;
       };
-      const blProto = normalizeHeight(boulevardLamp || bundledLamp, 4.4);
-      const plProto = normalizeHeight(parkLamp || (bundledLamp ? bundledLamp.clone(true) : null), 3.6);
+      const blProto = normalizeHeight(bundledLamp, 4.4);
+      const plProto = normalizeHeight(bundledLamp ? bundledLamp.clone(true) : null, 3.8);
       const tlProto = normalizeHeight(trafficLight, 4.8);
       if (!blProto && !plProto) return;
 

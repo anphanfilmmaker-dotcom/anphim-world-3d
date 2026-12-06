@@ -586,23 +586,30 @@ function createDistrictFx(slotFrameObj, roadEnd) {
   const carA = makeCar(0xf8fafc);
   const carB = makeCar(0x38bdf8);
 
-  // Upgrade box inspection cars with real GLB models from the user's catalog (#041 BMW Sedan & #026 Yellow Van)
-  const swapWithCatalogCar = (holder, modelId, targetLen = 3.5) => {
-    getStudioModelById(modelId).then(model => {
-      if (!model || !holder.parent) return;
+  // Upgrade box vehicles with lightweight real GLB models from models/kit/ (Kenney Car Kit, ~170KB each)
+  const swapWithKitGLB = (holder, url, targetLen = 3.6, yawOffset = Math.PI / 2) => {
+    new GLTFLoader().load(url, gltf => {
+      if (!gltf?.scene || !holder.parent) return;
+      const model = gltf.scene;
+      model.updateMatrixWorld(true);
       const box = new T.Box3().setFromObject(model);
       const sz = box.getSize(new T.Vector3());
+      const center = box.getCenter(new T.Vector3());
       const curMax = Math.max(sz.x, sz.z) || 1;
       const s = targetLen / curMax;
-      model.scale.multiplyScalar(s);
-      model.rotation.y = Math.PI / 2; // Align +Z catalog front to +X road travel direction
-      model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      const wrap = new T.Group();
+      model.position.set(-center.x, -box.min.y, -center.z);
+      wrap.add(model);
+      wrap.scale.setScalar(s);
+      wrap.rotation.y = yawOffset; // Align +Z GLB front to +X travel direction
+      wrap.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       while (holder.children.length) holder.remove(holder.children[0]);
-      holder.add(model);
-    }).catch(() => {});
+      holder.add(wrap);
+    }, undefined, () => {});
   };
-  swapWithCatalogCar(carA, '#041', 3.5);
-  swapWithCatalogCar(carB, '#026', 3.7);
+  swapWithKitGLB(carA, './models/kit/sedan.glb', 3.5, Math.PI / 2);
+  swapWithKitGLB(carB, './models/kit/suv-luxury.glb', 3.7, Math.PI / 2);
+  swapWithKitGLB(excavator, './models/kit/tractor-shovel.glb', 4.2, Math.PI / 2);
 
   const dummy = new T.Object3D();
 

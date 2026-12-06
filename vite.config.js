@@ -31,7 +31,10 @@ function copyRuntimeAssets() {
       for (const p of runtimeAssets) {
         const srcPath = resolve(root, p);
         if (existsSync(srcPath)) {
-          cpSync(srcPath, resolve(outDir, p), { recursive: true });
+          cpSync(srcPath, resolve(outDir, p), {
+            recursive: true,
+            filter: s => !s.endsWith('models\\packs') && !s.endsWith('models/packs')
+          });
         }
       }
     }
