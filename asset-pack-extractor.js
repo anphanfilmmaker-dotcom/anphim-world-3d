@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
+import { DRACOLoader } from './vendor/DRACOLoader.js';
 
 /**
  * STUDIO CATALOG 146 MODELS LOADER & ASSET PACK EXTRACTOR
@@ -11,6 +12,9 @@ import { GLTFLoader } from './vendor/GLTFLoader.js';
  */
 
 const loader = new GLTFLoader();
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('./vendor/draco/gltf/');
+loader.setDRACOLoader(dracoLoader);
 
 const PACK_URLS = {
   bakery: './models/packs/korean_bakery.glb',
@@ -62,10 +66,16 @@ const prototypeCache = new Map();
 export async function loadStudioCatalog() {
   if (catalogList) return catalogList;
   if (!catalogPromise) {
-    catalogPromise = fetch('./catalog-146.json', { cache: 'no-store' })
-      .then(r => r.ok ? r.json() : [])
-      .then(data => {
-        catalogList = Array.isArray(data) ? data : [];
+    catalogPromise = Promise.all([
+      fetch('./catalog-146.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : []).catch(() => []),
+      fetch('./catalog-extra.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null),
+    ])
+      .then(([baseData, extraData]) => {
+        const list = Array.isArray(baseData) ? [...baseData] : [];
+        if (extraData && Array.isArray(extraData.items)) {
+          list.push(...extraData.items);
+        }
+        catalogList = list;
         for (const item of catalogList) {
           catalogById.set(item.id, item);
           catalogById.set(item.id.replace('#', ''), item);
@@ -74,7 +84,7 @@ export async function loadStudioCatalog() {
         return catalogList;
       })
       .catch(err => {
-        console.warn('Failed to load catalog-146.json:', err);
+        console.warn('Failed to load studio catalog:', err);
         catalogList = [];
         return [];
       });
@@ -198,7 +208,36 @@ export async function getStudioModelById(modelId, options = {}) {
 
   let proto = prototypeCache.get(item.id);
   if (!proto) {
-    if (item.type === 'whole') {
+    if (item.type === 'glb_url' && item.url) {
+      try {
+        const res = await fetch(item.url);
+        const data = res.ok ? await res.arrayBuffer() : null;
+        if (data && isGlb(data)) {
+          const gltf = await loader.parseAsync(data, item.url.slice(0, item.url.lastIndexOf('/') + 1));
+          if (gltf && gltf.scene) {
+            gltf.scene.updateMatrixWorld(true);
+            const cloned = gltf.scene.clone(true);
+            const innerGroup = new T.Group();
+            innerGroup.add(cloned);
+            const wrapper = new T.Group();
+            wrapper.add(innerGroup);
+            wrapper.updateMatrixWorld(true);
+            const box = new T.Box3().setFromObject(innerGroup);
+            const center = new T.Vector3();
+            box.getCenter(center);
+            innerGroup.position.set(-center.x, -box.min.y, -center.z);
+            if (typeof item.frontRotY === 'number') {
+              wrapper.rotation.y = item.frontRotY;
+            }
+            wrapper.updateMatrixWorld(true);
+            normalizeMaterialsAndShadows(wrapper);
+            proto = wrapper;
+          }
+        }
+      } catch (err) {
+        console.warn(`[StudioCatalog] Failed loading glb_url ${item.id} (${item.url}):`, err);
+      }
+    } else if (item.type === 'whole') {
       const gltf = await loadPackByKey('bakery');
       if (gltf && gltf.scene) {
         gltf.scene.updateMatrixWorld(true);

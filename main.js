@@ -9,7 +9,7 @@ import {createCampusAudio} from './campus-audio.js?rev=1';
 import {createGroundDebug} from './ground-debug.js?rev=20';
 import {createPedestrianRouter} from './pedestrian-router.js?rev=20';
 import {runSpatialLint} from './spatial-lint.js?rev=1';
-import {getStudioModelById} from './asset-pack-extractor.js?rev=146';
+import {getStudioModelById} from './asset-pack-extractor.js?rev=147';
 import * as T from 'three';
 import {composeCapture} from './capture.js?rev=hq9';
 import {createEcosystemDesign} from './ecosystem-design.js?rev=sep_master_plan_v10';
@@ -563,7 +563,7 @@ async function main() {
   document.querySelector('#close').onclick = () => document.querySelector('#selection').hidden = true;
 
   const STYLIZED_BUILDING_MAP = {
-    'telegram': { id: '#023', rotY: Math.PI, maxHeight: 18 },  // Tháp Phát Sóng & Quan Sát Đỏ
+    'telegram': { id: '#0149', rotY: 0, maxHeight: 9.5 },      // Trạm Telegram (#0149 Convenience Store 01 — chảo vệ tinh & bảng hiệu)
     'bank':     { id: '#016', rotY: 0, maxHeight: 16 },        // Tháp Văn Phòng Kính Xanh Mái Xéo
     'documents':{ id: '#004', rotY: Math.PI, maxHeight: 8 },   // Tòa Nhà Phố Shophouse Cam 3 Tầng
     'reserve':  { id: '#019', rotY: Math.PI, maxHeight: 7.5 }, // Khối Đế Thương Mại Kính Hoa Văn
@@ -691,6 +691,22 @@ async function main() {
       f = A.fit(src, b.grade, L.grades);
       g = f.group;
       bbox = f.bbox;
+    } else if (b.legacyId === 'telegram') {
+      const studioModel = await getStudioModelById('#0149', {
+        fitFootprint: [w, d],
+        maxHeight: Math.max(h * 1.15, 9.5),
+        minHeight: 5.5,
+      });
+      if (studioModel) {
+        g = studioModel;
+        bbox = studioModel.userData.bbox || [w, h, d];
+      } else {
+        const rawBuilding = A.telegramTower();
+        const merged = mergeBuilding(rawBuilding);
+        f = A.fit(merged, b.grade, L.grades);
+        g = f.group;
+        bbox = f.bbox;
+      }
     } else {
       let bldType = null;
       if (b.legacyId === 'telegram') bldType = 'telegram';
