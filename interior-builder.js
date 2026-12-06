@@ -1,6 +1,5 @@
 import * as T from 'three';
-import { buildAuthoredStorey } from './authored-interiors.js?rev=3';
-import { createWalnutFloorMaterial } from './hq-furniture-loader.js';
+import { buildAuthoredStorey } from './authored-interiors.js?rev=2';
 import { buildScheduleBoard } from './schedule-board.js?rev=3';
 import {facilityRooms} from './facility-interiors.js';
 
@@ -106,12 +105,6 @@ export function fitRoom(rect, gate) {
 
 /** The floor of a storey (geometry from building-section planOf), tiled in the colour of the building type. */
 export function buildFloor(geometry, type, authored = false) {
-  if (type === 'hq') {
-    const floor = new T.Mesh(geometry, createWalnutFloorMaterial());
-    floor.receiveShadow = true;
-    floor.userData.interior = true;
-    return floor;
-  }
   const tile = document.createElement('canvas');
   tile.width = tile.height = 64;
   const tc = tile.getContext('2d');

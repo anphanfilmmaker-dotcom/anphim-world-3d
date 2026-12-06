@@ -1,5 +1,4 @@
 import * as T from 'three';
-import {mountHqGlb, ensureHqFurnitureLoaded} from './hq-furniture-loader.js';
 import { insideFloor } from './floor-geometry.js';
 
 const accents = {hq: 0x829070, bank: 0x728d9b, documents: 0x8a9581, ai: 0x728d9d, project: 0x847f9a};
@@ -221,7 +220,6 @@ function roomActivity(key, view) {
 }
 
 export function buildAuthoredStorey(layout, next, view, kit) {
-  if (view?.type === 'hq') ensureHqFurnitureLoaded();
   const {g, mat, M, box, cyl, group, walker} = kit;
   drawCore(layout, next, kit);
   for (const [x,z] of layout.zoneLights ?? []) {
@@ -548,20 +546,6 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         return true;
       }
       case 'productionDesk':
-        if (view.type === 'hq') {
-          mountHqGlb(o, 'staffDesk', { w: w * 0.96, h: 1.35, d: d * 1.12, fallback: (h) => table(0.75, oak) });
-          for (const side of [-1, 1]) {
-            const cx = side * w / 4, at = [x + cx, z + d / 2 + 0.30];
-            const agent = side === -1 ? (view.aiAgents || view.agents)?.[desks[key]] : null;
-            const active = !!agent?.active, link = agent ? {section: 'agent', id: agent.id} : null;
-            const chG = group(at[0], at[1], Math.PI, link || focus);
-            chG.name = 'production-seat';
-            mountHqGlb(chG, 'staffChair', { w: 0.56, h: 0.92, d: 0.56, autoRotate: false });
-            if (agent) walker(active ? M.active : M.idle,
-              [{at, look: [at[0], z], sit: true, work: active, wait: 10}], {focus: link});
-          }
-          return true;
-        }
         table(0.75,oak);
         for (const side of [-1,1]) {
           const cx = side*w/4, at = [x+cx,z+d/2+0.28];
@@ -577,11 +561,6 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       case 'printCabinet':
       case 'rollingCabinet': {
         const printer = kind === 'printCabinet';
-        if (printer && view.type === 'hq') {
-          mountHqGlb(o, 'fileCabinet', { w: w * 0.46, h: 1.15, d: d * 0.95, x: -w * 0.24 });
-          mountHqGlb(o, 'printer', { w: w * 0.48, h: 0.95, d: d * 0.95, x: w * 0.24 });
-          return true;
-        }
         rounded(o,w,0.55,d,0.044,walnut,0,0.34,0);
         for (const side of [-1,1]) {
           box(o,w*0.40,0.43,0.014,oak,side*w/4,0.35,d/2);
@@ -617,17 +596,9 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         const bar = kind === 'ceoBar';
         rounded(o,w,0.88,d,0.043,walnut,0,0.47,0);
         rounded(o,w,0.065,d,0.028,stone,0,0.93,0);
-        if (view.type === 'hq') {
-          // Máy pha cà phê 60s trên mặt quầy + Cây nước nóng lạnh bên cạnh
-          mountHqGlb(o, 'coffeeMaker', { w: 0.34, h: 0.42, d: 0.30, x: -w * 0.26, y: 0.96, z: 0 });
-          if (!bar) {
-            mountHqGlb(o, 'waterDispenser', { w: 0.42, h: 1.18, d: 0.42, x: w * 0.5 + 0.28, y: 0, z: 0 });
-          }
-        } else {
-          rounded(o,0.32,0.23,Math.min(d-0.06,0.29),0.025,metal,-w*0.30,1.07,0);
-          box(o,0.16,0.066,0.14,stone,-w*0.30,1.12,d*0.40);
-          cyl(o,0.049,0.074,cream,-w*0.30,1.003,d*0.36,12);
-        }
+        rounded(o,0.32,0.23,Math.min(d-0.06,0.29),0.025,metal,-w*0.30,1.07,0);
+        box(o,0.16,0.066,0.14,stone,-w*0.30,1.12,d*0.40);
+        cyl(o,0.049,0.074,cream,-w*0.30,1.003,d*0.36,12);
         const fridge = mat(0x718989,{metalness:0.35});
         box(o,0.39,0.62,0.028,fridge,w*0.30,0.43,d/2);
         box(o,0.13,0.028,0.023,metal,w*0.30,0.66,d/2+0.025);
@@ -664,13 +635,6 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         for (let i=0;i<5;i++) cyl(o,0.013,0.86,oak,(i-2)*0.17,1.42,d/2,8).rotation.z = (i-2)*0.035;
         return true;
       case 'privateDesk':
-        if (view.type === 'hq') {
-          mountHqGlb(o, 'ceoDesk', { w: w * 1.02, h: 1.32, d: d * 1.02, fallback: () => privateDesk(o, w, d, items, focus) });
-          const ceoCh = group(o.position.x - 0.15, o.position.z + d / 2 + 0.32, Math.PI, focus);
-          ceoCh.name = 'private-desk-chair';
-          mountHqGlb(ceoCh, 'ceoChair', { w: 0.68, h: 1.12, d: 0.68, autoRotate: false });
-          return true;
-        }
         privateDesk(o,w,d,items,focus);
         return true;
       case 'beanbag':
@@ -695,15 +659,6 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       case 'lookbookShelf':
       case 'magazineShelf':
       case 'readingShelf':
-        if (view.type === 'hq') {
-          if (kind === 'lookbookShelf') {
-            mountHqGlb(o, 'filmCabinetA', { w: Math.min(w * 0.44, 0.72), h: 1.55, d: Math.max(d, 0.45), x: -w * 0.25 });
-            mountHqGlb(o, 'filmCabinetB', { w: Math.min(w * 0.44, 0.72), h: 1.55, d: Math.max(d, 0.45), x: w * 0.25 });
-          } else {
-            mountHqGlb(o, 'bookshelf', { w: w * 0.96, h: 1.48, d: Math.max(d, 0.42) });
-          }
-          return true;
-        }
         box(o,w,0.92,d,walnut,0,0.46,0);
         for (let tier=0;tier<2;tier++) {
           box(o,w-0.06,0.30,0.025,metal,0,0.30+tier*0.37,d/2);
@@ -717,15 +672,6 @@ export function buildAuthoredStorey(layout, next, view, kit) {
         }
         return true;
       case 'receptionDesk': {
-        if (view.type === 'hq') {
-          mountHqGlb(o, 'reception', { w: w * 1.12, h: 1.18, d: d * 1.05, rotY: Math.PI / 2 });
-          for (const side of [-1, 1]) {
-            const chG = group(x - w / 2 - 0.32, z + side * 0.43, Math.PI / 2, focus);
-            chG.name = 'reception-staff-chair';
-            mountHqGlb(chG, 'staffChair', { w: 0.54, h: 0.90, d: 0.54, autoRotate: false });
-          }
-          return true;
-        }
         const front = w/2-0.08;
         rounded(o,w-0.10,0.08,d-0.10,0.035,oak,-0.035,0.74,0);
         rounded(o,0.26,0.10,d-0.10,0.04,metal,front-0.07,0.05,0);
@@ -744,19 +690,6 @@ export function buildAuthoredStorey(layout, next, view, kit) {
       case 'guestWorkTable':
       case 'briefTable': {
         const guest = kind === 'guestWorkTable';
-        if (!guest && view.type === 'hq') {
-          mountHqGlb(o, 'meetingTable', { w: w * 1.02, h: 0.78, d: d * 1.05 });
-          mountHqGlb(o, 'projector', { w: 0.36, h: 0.16, d: 0.30, y: 0.76 });
-          for (const side of [-1, 1]) {
-            for (let i = 0; i < 4; i++) {
-              const across = ((i + 0.5) / 4 - 0.5) * (w * 0.86);
-              const chG = group(x + across, z + side * (d / 2 + 0.34), side > 0 ? Math.PI : 0, focus);
-              chG.name = 'briefTable-chair';
-              mountHqGlb(chG, 'armchair', { w: 0.58, h: 0.86, d: 0.58, autoRotate: false });
-            }
-          }
-          return true;
-        }
         table(0.75,oak);
         for (const side of [-1,1]) {
           const count = guest ? 3 : 5;
@@ -1173,10 +1106,6 @@ export function buildAuthoredStorey(layout, next, view, kit) {
     if (view.type === 'hq' || view.type === 'bank') o.name = kind;
     const items = roomActivity(key, view);
     if (plantKind) {
-      if (view.type === 'hq') {
-        mountHqGlb(o, 'monstera', { w: Math.max(w, 0.55), h: 1.05, d: Math.max(d, 0.55), autoRotate: false });
-        continue;
-      }
       plant(o,kind === 'breakdownPlant' ? breakdownSwatches[z < 0 ? 2 : 0] : undefined);
       if (layout.briefGlass || kind !== 'plant') o.scale.setScalar(Math.min(w,d)/0.40);
       continue;
@@ -1211,20 +1140,6 @@ export function buildAuthoredStorey(layout, next, view, kit) {
     const guestSofa = ['guestSofa','chillSofa'].includes(kind);
     const armchair = ['lounge','guestChairSide','guestChairWest','guestChairFront','readingChair'].includes(kind);
     if (kind === 'sofa' || guestSofa || armchair) {
-      if (view.type === 'hq') {
-        if (!armchair && !guestSofa) rug(o, 0.42, w + 0.69, d + 1.52, rugFinish);
-        mountHqGlb(o, armchair ? 'armchair' : 'sofa', { w: w * 1.02, h: 0.88, d: d * 1.05 });
-        if (!armchair && !guestSofa) {
-          const front = z + d / 2 + 0.63;
-          if (clear(x, front, 0.90, 0.45)) {
-            const table = group(x, front, 0, focus);
-            legs(table, 0.90, 0.45, 0.34, oak);
-            rounded(table, 0.90, 0.06, 0.45, 0.11, walnut, 0, 0.37, 0);
-            occupied.push([x - 0.45, front - 0.225, x + 0.45, front + 0.225]);
-          }
-        }
-        continue;
-      }
       const cover = armchair ? linen : fabric;
       if (!armchair && !guestSofa) rug(o,0.42,w+0.69,d+1.52,rugFinish);
       legs(o,w,d,0.16,oak);
