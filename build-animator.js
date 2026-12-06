@@ -20,7 +20,7 @@ const _siteAssets = {
 };
 const _siteAssetListeners = [];
 
-function normalizeGlbTemplate(root, targetSize, byLength = false, yawOffset = 0) {
+function normalizeGlbTemplate(root, targetSize, byLength = false, yawOffset = 0, castShadow = true) {
   root.updateMatrixWorld(true);
   const b = new T.Box3().setFromObject(root);
   const sz = b.getSize(new T.Vector3());
@@ -32,7 +32,7 @@ function normalizeGlbTemplate(root, targetSize, byLength = false, yawOffset = 0)
   root.scale.setScalar(scale);
   root.traverse(o => {
     if (o.isMesh) {
-      o.castShadow = true;
+      o.castShadow = castShadow;
       o.receiveShadow = true;
     }
   });
@@ -46,22 +46,22 @@ function normalizeGlbTemplate(root, targetSize, byLength = false, yawOffset = 0)
 export function preloadConstructionAssets() {
   if (_siteAssets.loaded || _siteAssets.loading) return;
   _siteAssets.loading = true;
-  const loadOne = (url, targetSize, byLength = false, yawOffset = 0) => _glbLoader.loadAsync(url)
-    .then(gltf => normalizeGlbTemplate(gltf.scene, targetSize, byLength, yawOffset))
+  const loadOne = (url, targetSize, byLength = false, yawOffset = 0, castShadow = true) => _glbLoader.loadAsync(url)
+    .then(gltf => normalizeGlbTemplate(gltf.scene, targetSize, byLength, yawOffset, castShadow))
     .catch(() => null);
   Promise.all([
-    loadOne('./models/kit/road_barier_2a.glb', 1.30),
-    loadOne('./models/kit/hazzard_cone_1.glb', 0.85),
-    loadOne('./assets/v23/kenney_nature-kit/tree_oak.glb', 4.6),
-    loadOne('./assets/v23/kenney_nature-kit/tree_pineTallA.glb', 5.2),
-    loadOne('./models/kit/road_barrier_1.glb', 1.10),
-    loadOne('./models/kit/road_barier_2a.glb', 1.25),
-    loadOne('./models/kit/traffic_barell_1.glb', 1.05),
-    loadOne('./models/kit/box.glb', 1.10),
-    loadOne('./models/kit/tractor-shovel.glb', 4.3, true, Math.PI / 2),
-    loadOne('./models/kit/truck.glb', 5.4, true, Math.PI / 2),
-    loadOne('./models/kit/sedan.glb', 3.5, true, Math.PI / 2),
-    loadOne('./models/kit/suv-luxury.glb', 3.7, true, Math.PI / 2)
+    loadOne('./models/kit/road_barier_2a.glb', 1.30, false, 0, false),
+    loadOne('./models/kit/hazzard_cone_1.glb', 0.85, false, 0, false),
+    loadOne('./assets/v23/kenney_nature-kit/tree_oak.glb', 4.6, false, 0, true),
+    loadOne('./assets/v23/kenney_nature-kit/tree_pineTallA.glb', 5.2, false, 0, true),
+    loadOne('./models/kit/road_barrier_1.glb', 1.10, false, 0, false),
+    loadOne('./models/kit/road_barier_2a.glb', 1.25, false, 0, false),
+    loadOne('./models/kit/traffic_barell_1.glb', 1.05, false, 0, false),
+    loadOne('./models/kit/box.glb', 1.10, false, 0, false),
+    loadOne('./models/kit/tractor-shovel.glb', 4.3, true, Math.PI / 2, true),
+    loadOne('./models/kit/truck.glb', 5.4, true, Math.PI / 2, true),
+    loadOne('./models/kit/sedan.glb', 3.5, true, Math.PI / 2, true),
+    loadOne('./models/kit/suv-luxury.glb', 3.7, true, Math.PI / 2, true)
   ]).then(([fence, cone, oak, pine, concreteBarrier, stripedBarrier, barrel, crate, tractor, truck, sedan, suv]) => {
     Object.assign(_siteAssets, {
       fence, cone, oak, pine, concreteBarrier, stripedBarrier, barrel, crate, tractor, truck, sedan, suv,
@@ -403,7 +403,7 @@ function createDistrictFx(slotFrameObj, roadEnd) {
   const parcelHalfW = 17.5;
   const fenceSlots = [];
   // Left & Right outer district boundaries (full length)
-  const sideFenceN = 10;
+  const sideFenceN = 6;
   for (const sideSign of [-1, 1]) {
     for (let i = 0; i < sideFenceN; i++) {
       const s = ((i + 0.5) / sideFenceN) * roadEnd;
@@ -439,7 +439,7 @@ function createDistrictFx(slotFrameObj, roadEnd) {
     coneGroup.add(h);
     coneSlots.push({holder: h, frac: 0.05});
   }
-  const roadConeN = 12;
+  const roadConeN = 8;
   for (let i = 0; i < roadConeN; i++) {
     const s = ((i + 0.5) / roadConeN) * roadEnd;
     const side = (i % 2 === 0 ? 1 : -1) * 4.55;
@@ -1398,7 +1398,7 @@ export function createBuildAnimator({scene, audio = null, onProgress = null, onS
   let lastSec = null;
   function tick(nowSec) {
     if (!jobs.size) { lastSec = nowSec; return false; }
-    const dt = lastSec == null ? 0.016 : Math.min(0.08, Math.max(0.001, nowSec - lastSec));
+    const dt = lastSec == null ? 0.016 : Math.min(0.5, Math.max(0, nowSec - lastSec));
     lastSec = nowSec;
     let active = false;
     for (const job of [...jobs.values()]) {
