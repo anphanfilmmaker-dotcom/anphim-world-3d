@@ -35,8 +35,8 @@
 <div class="top-bar">
   <div class="pill-bar">
     <div class="brand">🎬 ANIMATION STUDIO</div>
-    <button class="btn active" data-mode="district">🏗️ Dựng Quận Mới (10s)</button>
-    <button class="btn" data-mode="project">🏢 Xây Dự Án Mới (4s)</button>
+    <button class="btn active" data-mode="district">🏗️ Dựng Quận Mới (15s)</button>
+    <button class="btn" data-mode="project">🏢 Xây Dự Án Mới (8s)</button>
     <button class="btn" data-mode="character">🚶 Nhân vật (GLB)</button>
   </div>
   <div class="pill-bar">
@@ -57,12 +57,12 @@
       <button class="jump-btn speed-btn" data-speed="3">3x</button>
       <span id="dur-wrap" class="ctrl-group" style="margin-left:6px">
         <span class="hint">Tổng (s):</span>
-        <input id="inp-duration" class="num-input" type="number" min="1" max="60" step="1" value="7">
+        <input id="inp-duration" class="num-input" type="number" min="1" max="60" step="1" value="15">
       </span>
     </div>
     <div class="ctrl-group">
-      <span id="stage-label" class="stage-badge">Giải phóng mặt bằng &amp; San nền</span>
-      <span id="time-readout" class="time-readout">0.0s / 10.0s (0%)</span>
+      <span id="stage-label" class="stage-badge">Chặn đường &amp; Quây rào</span>
+      <span id="time-readout" class="time-readout">0.0s / 15.0s (0%)</span>
     </div>
   </div>
   <input id="scrubber" class="scrubber" type="range" min="0" max="1000" value="0">
@@ -73,7 +73,8 @@
 import * as T from 'three';
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
-import {createBuildAnimator} from './build-animator.js?rev=8';
+import {createBuildAnimator, preloadConstructionAssets} from './build-animator.js?rev=9';
+preloadConstructionAssets();
 import {createArchitecture} from './architecture.js?rev=v48';
 
 const stage = document.getElementById('stage');
@@ -281,10 +282,11 @@ function buildSampleDistrict() {
   activeJob.paused = paused;
 
   quickJumpsEl.innerHTML = [
-    [0.10, '🚜 0-24%: Dọn cây & San nền'],
-    [0.42, '🛣️ 24-58%: Trải nhựa & Cẩu tháp'],
-    [0.72, '🌳 58-84%: Đèn & Cây xanh mọc'],
-    [0.92, '🚗 84-100%: Thông xe & Bàn giao']
+    [0.08, '🚧 0-18%: Chặn đường & Quây rào'],
+    [0.28, '🚜 18-40%: San nền & Bãi tập kết'],
+    [0.52, '🛣️ 40-66%: Rải nhựa & Đổ nền lô'],
+    [0.74, '🌳 66-84%: Đèn, Cây & Mốc +NEW'],
+    [0.92, '🚗 84-100%: Tháo rào & Thông xe']
   ].map(([p, txt]) => `<button class="jump-btn" data-seek="${p}">${txt}</button>`).join('');
 }
 
@@ -363,10 +365,10 @@ function switchMode(nextMode) {
   paused = false;
   syncPlayBtn();
   if (nextMode === 'district') {
-    inpDuration.value = '7';
+    inpDuration.value = '15';
     buildSampleDistrict();
   } else if (nextMode === 'project') {
-    inpDuration.value = '4';
+    inpDuration.value = '8';
     buildSampleProject();
   } else {
     buildCharacterPreview();

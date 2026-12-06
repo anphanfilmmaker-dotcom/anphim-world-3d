@@ -33,7 +33,7 @@ import {createDayNight} from './day-night.js';
 import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts} from './client-districts.js?rev=12';
-import {createBuildAnimator} from './build-animator.js?rev=6';
+import {createBuildAnimator} from './build-animator.js?rev=9';
 import {createOverlookExplorer} from './overlook-explorer.js?rev=29';
 import {createPlayerController} from './player-controller.js?rev=7';
 import {createClientMapLabels} from './client-map-labels.js?rev=2';
@@ -1357,7 +1357,7 @@ async function main() {
             ...target,
             stateOverlayName: 'state:' + target.binding.id,
             label: created.name,
-            duration: 4.0,
+            duration: 8.0,
             onComplete: () => {
               markShadowsDirty();
               window.requestRender?.();
@@ -1380,7 +1380,7 @@ async function main() {
           buildAnimator.animateDistrict({
             ...target,
             label: created.name,
-            duration: 10.0,
+            duration: 15.0,
             onComplete: () => { markShadowsDirty(); window.requestRender?.(); }
           });
           const [cx, cz] = target.frame.center;

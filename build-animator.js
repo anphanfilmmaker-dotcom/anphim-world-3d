@@ -10,17 +10,23 @@ import * as T from 'three';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {getStudioModelById} from './asset-pack-extractor.js?rev=146';
 
-// Preloaded & normalized real GLB construction site assets (total ~42 KB)
+// Preloaded & normalized real GLB construction site assets (cached once for 60fps realtime playback)
 const _glbLoader = new GLTFLoader();
-const _siteAssets = { loaded: false, loading: false, fence: null, cone: null, oak: null, pine: null };
+const _siteAssets = {
+  loaded: false, loading: false,
+  fence: null, cone: null, oak: null, pine: null,
+  concreteBarrier: null, stripedBarrier: null, barrel: null, crate: null,
+  tractor: null, truck: null, sedan: null, suv: null
+};
 const _siteAssetListeners = [];
 
-function normalizeGlbTemplate(root, targetHeight) {
+function normalizeGlbTemplate(root, targetSize, byLength = false, yawOffset = 0) {
   root.updateMatrixWorld(true);
   const b = new T.Box3().setFromObject(root);
   const sz = b.getSize(new T.Vector3());
   const c = b.getCenter(new T.Vector3());
-  const scale = targetHeight / Math.max(0.01, sz.y);
+  const refDim = byLength ? Math.max(0.01, sz.x, sz.z) : Math.max(0.01, sz.y);
+  const scale = targetSize / refDim;
   const wrapper = new T.Group();
   root.position.set(-c.x * scale, -b.min.y * scale, -c.z * scale);
   root.scale.setScalar(scale);
@@ -30,28 +36,37 @@ function normalizeGlbTemplate(root, targetHeight) {
       o.receiveShadow = true;
     }
   });
+  const outer = new T.Group();
   wrapper.add(root);
-  return wrapper;
+  wrapper.rotation.y = yawOffset;
+  outer.add(wrapper);
+  return outer;
 }
 
 export function preloadConstructionAssets() {
   if (_siteAssets.loaded || _siteAssets.loading) return;
   _siteAssets.loading = true;
-  const loadOne = (url, targetH) => _glbLoader.loadAsync(url)
-    .then(gltf => normalizeGlbTemplate(gltf.scene, targetH))
+  const loadOne = (url, targetSize, byLength = false, yawOffset = 0) => _glbLoader.loadAsync(url)
+    .then(gltf => normalizeGlbTemplate(gltf.scene, targetSize, byLength, yawOffset))
     .catch(() => null);
   Promise.all([
     loadOne('./models/construction-fence.glb', 1.45),
     loadOne('./models/construction-cone.glb', 0.85),
     loadOne('./assets/v23/kenney_nature-kit/tree_oak.glb', 4.6),
-    loadOne('./assets/v23/kenney_nature-kit/tree_pineTallA.glb', 5.2)
-  ]).then(([fence, cone, oak, pine]) => {
-    _siteAssets.fence = fence;
-    _siteAssets.cone = cone;
-    _siteAssets.oak = oak;
-    _siteAssets.pine = pine;
-    _siteAssets.loaded = true;
-    _siteAssets.loading = false;
+    loadOne('./assets/v23/kenney_nature-kit/tree_pineTallA.glb', 5.2),
+    loadOne('./models/kit/road_barrier_1.glb', 1.10),
+    loadOne('./models/kit/road_barier_2a.glb', 1.25),
+    loadOne('./models/kit/traffic_barell_1.glb', 1.05),
+    loadOne('./models/kit/box.glb', 1.10),
+    loadOne('./models/kit/tractor-shovel.glb', 4.3, true, Math.PI / 2),
+    loadOne('./models/kit/truck.glb', 5.4, true, Math.PI / 2),
+    loadOne('./models/kit/sedan.glb', 3.5, true, Math.PI / 2),
+    loadOne('./models/kit/suv-luxury.glb', 3.7, true, Math.PI / 2)
+  ]).then(([fence, cone, oak, pine, concreteBarrier, stripedBarrier, barrel, crate, tractor, truck, sedan, suv]) => {
+    Object.assign(_siteAssets, {
+      fence, cone, oak, pine, concreteBarrier, stripedBarrier, barrel, crate, tractor, truck, sedan, suv,
+      loaded: true, loading: false
+    });
     while (_siteAssetListeners.length) _siteAssetListeners.shift()?.();
   });
 }
@@ -239,11 +254,56 @@ function createProjectRig(bounds, centerWorld) {
   ring.position.y = 0.12;
   rig.add(ring);
 
+  // Real GLB perimeter barriers, corner cones & side supply crates around the building lot
+  const lotProps = new T.Group();
+  rig.add(lotProps);
+  let rigDisposed = false;
+  function mountLotProps() {
+    if (rigDisposed || lotProps.children.length > 0) return;
+    const bx = hx + 1.15, bz = hz + 1.15;
+    if (_siteAssets.cone) {
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const cn = _siteAssets.cone.clone(true);
+        cn.position.set(sx * bx, 0, sz * bz);
+        lotProps.add(cn);
+      }
+    }
+    if (_siteAssets.stripedBarrier) {
+      for (const sz of [-1, 1]) {
+        const sb = _siteAssets.stripedBarrier.clone(true);
+        sb.position.set(0, 0, sz * bz);
+        lotProps.add(sb);
+      }
+    }
+    if (_siteAssets.concreteBarrier) {
+      for (const sx of [-1, 1]) {
+        const cb = _siteAssets.concreteBarrier.clone(true);
+        cb.position.set(sx * bx, 0, 0);
+        cb.rotation.y = Math.PI / 2;
+        lotProps.add(cb);
+      }
+    }
+    if (_siteAssets.crate) {
+      for (const [cx0, cy0, cz0] of [[-bx - 0.9, 0, -1.0], [-bx - 0.9, 0, 0.2], [-bx - 0.9, 1.05, -0.4]]) {
+        const cr = _siteAssets.crate.clone(true);
+        cr.position.set(cx0, cy0, cz0);
+        lotProps.add(cr);
+      }
+    }
+  }
+  if (_siteAssets.loaded) mountLotProps();
+  else _siteAssetListeners.push(mountLotProps);
+
   const dummy = new T.Object3D();
   function update(p) {
-    // Scaffold rises 0.00->0.16, holds steady, retracts cleanly 0.86->0.98
-    const rise = easeOutCubic(span(p, 0.0, 0.16));
-    const drop = 1 - easeInOutCubic(span(p, 0.86, 0.98));
+    // Perimeter barriers & crates appear 0.00->0.10, retract 0.84->0.92
+    const propSc = easeOutCubic(span(p, 0.0, 0.10)) * (1 - easeInOutCubic(span(p, 0.84, 0.92)));
+    lotProps.visible = propSc > 0.01;
+    if (lotProps.visible) lotProps.scale.set(1, propSc, 1);
+
+    // Scaffold rises 0.12->0.26, holds steady, retracts cleanly 0.80->0.92
+    const rise = easeOutCubic(span(p, 0.12, 0.26));
+    const drop = 1 - easeInOutCubic(span(p, 0.80, 0.92));
     const scY = Math.max(0.001, rise * drop);
     scaffold.visible = scY > 0.01;
     scaffold.scale.set(1, scY, 1);
@@ -283,26 +343,8 @@ function createProjectRig(bounds, centerWorld) {
       dust.instanceMatrix.needsUpdate = true;
     }
 
-    // 3b. Hot-asphalt reveal glow bar right along leading paving front (0.46 -> 0.78)
-    const pk = span(p, 0.46, 0.78);
-    hotEdge.visible = pk > 0.01 && pk < 0.99;
-    if (hotEdge.visible) {
-      placeAlongRoad(hotEdge, easeOutCubic(pk) * roadEnd, 0, 0.22);
-      hotEdgeMat.opacity = Math.sin(pk * Math.PI) * 0.82;
-    }
-
-    // 3c. Post-paving inspection cars driving both lanes (0.78 -> 1.00)
-    const ck = span(p, 0.78, 1.0);
-    carA.visible = ck > 0.01 && ck < 0.99;
-    carB.visible = ck > 0.12 && ck < 0.99;
-    if (carA.visible) placeAlongRoad(carA, ck * roadEnd * 0.92, 1.35, 0.08);
-    if (carB.visible) {
-      placeAlongRoad(carB, (1 - span(p, 0.80, 1.0)) * roadEnd * 0.92, -1.35, 0.08);
-      carB.rotation.y += Math.PI;
-    }
-
-    // Completion shimmer ring 0.88->1.00
-    const rk = span(p, 0.88, 1.0);
+    // Completion shimmer ring 0.90->1.00
+    const rk = span(p, 0.90, 1.0);
     ring.visible = rk > 0.005 && rk < 0.995;
     if (ring.visible) {
       ring.scale.setScalar(0.85 + easeOutCubic(rk) * 0.55);
@@ -311,6 +353,7 @@ function createProjectRig(bounds, centerWorld) {
   }
 
   function dispose() {
+    rigDisposed = true;
     rig.parent?.remove(rig);
     rig.traverse(o => { if (o.geometry) o.geometry.dispose(); });
     steelMat.dispose();
@@ -586,30 +629,89 @@ function createDistrictFx(slotFrameObj, roadEnd) {
   const carA = makeCar(0xf8fafc);
   const carB = makeCar(0x38bdf8);
 
-  // Upgrade box vehicles with lightweight real GLB models from models/kit/ (Kenney Car Kit, ~170KB each)
-  const swapWithKitGLB = (holder, url, targetLen = 3.6, yawOffset = Math.PI / 2) => {
-    new GLTFLoader().load(url, gltf => {
-      if (!gltf?.scene || !holder.parent) return;
-      const model = gltf.scene;
-      model.updateMatrixWorld(true);
-      const box = new T.Box3().setFromObject(model);
-      const sz = box.getSize(new T.Vector3());
-      const center = box.getCenter(new T.Vector3());
-      const curMax = Math.max(sz.x, sz.z) || 1;
-      const s = targetLen / curMax;
-      const wrap = new T.Group();
-      model.position.set(-center.x, -box.min.y, -center.z);
-      wrap.add(model);
-      wrap.scale.setScalar(s);
-      wrap.rotation.y = yawOffset; // Align +Z GLB front to +X travel direction
-      wrap.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-      while (holder.children.length) holder.remove(holder.children[0]);
-      holder.add(wrap);
-    }, undefined, () => {});
-  };
-  swapWithKitGLB(carA, './models/kit/sedan.glb', 3.5, Math.PI / 2);
-  swapWithKitGLB(carB, './models/kit/suv-luxury.glb', 3.7, Math.PI / 2);
-  swapWithKitGLB(excavator, './models/kit/tractor-shovel.glb', 4.2, Math.PI / 2);
+  // Instant mount of cached GLB vehicles + Entrance Roadblock + Roadside Staging Yard (OFF the road!)
+  const roadblockGroup = new T.Group();
+  const stagingGroup = new T.Group();
+  const barrelGroup = new T.Group();
+  fx.add(roadblockGroup, stagingGroup, barrelGroup);
+
+  function mountCachedDistrictKit() {
+    if (disposed) return;
+    if (_siteAssets.sedan) {
+      while (carA.children.length) carA.remove(carA.children[0]);
+      carA.add(_siteAssets.sedan.clone(true));
+    }
+    if (_siteAssets.suv) {
+      while (carB.children.length) carB.remove(carB.children[0]);
+      carB.add(_siteAssets.suv.clone(true));
+    }
+    if (_siteAssets.tractor) {
+      while (excavator.children.length) excavator.remove(excavator.children[0]);
+      excavator.add(_siteAssets.tractor.clone(true));
+    }
+    // 1. Entrance Roadblock across district entry (2 Concrete Barriers + 1 Striped Barrier)
+    if (roadblockGroup.children.length === 0 && (_siteAssets.concreteBarrier || _siteAssets.stripedBarrier)) {
+      const [u0, v0, tu0, tv0] = slotFrameObj.road.at(1.4);
+      const roadAngle = Math.atan2(-tv0, tu0);
+      const entries = [
+        { off: -2.2, proto: _siteAssets.concreteBarrier || _siteAssets.stripedBarrier },
+        { off:  0.0, proto: _siteAssets.stripedBarrier || _siteAssets.concreteBarrier },
+        { off:  2.2, proto: _siteAssets.concreteBarrier || _siteAssets.stripedBarrier }
+      ];
+      for (const e of entries) {
+        if (!e.proto) continue;
+        const m = e.proto.clone(true);
+        const [wx, wz] = slotFrameObj.toWorld(u0, v0 + e.off);
+        const wy = slotFrameObj.y + slotFrameObj.localHeight(u0, v0 + e.off);
+        m.position.set(wx, wy, wz);
+        m.rotation.y = roadAngle + Math.PI / 2;
+        roadblockGroup.add(m);
+      }
+    }
+    // 2. Corridor Warning Barrels along both sides of road
+    if (barrelGroup.children.length === 0 && _siteAssets.barrel) {
+      for (let i = 0; i < 8; i++) {
+        const s = 4.5 + (i / 7) * Math.max(10, roadEnd - 8);
+        const [u, v] = slotFrameObj.road.at(s);
+        const side = (i % 2 === 0 ? 1 : -1) * 4.85;
+        const [wx, wz] = slotFrameObj.toWorld(u, v + side);
+        const wy = slotFrameObj.y + slotFrameObj.localHeight(u, v + side);
+        const b = _siteAssets.barrel.clone(true);
+        b.position.set(wx, wy, wz);
+        barrelGroup.add(b);
+      }
+    }
+    // 3. Roadside Staging Yard (Lot 1 side — OFF the road: Truck + Supply Crates + Barrels + Concrete Barriers)
+    if (stagingGroup.children.length === 0) {
+      const [us, vs, tus, tvs] = slotFrameObj.road.at(Math.min(12.0, roadEnd * 0.25));
+      const ang = Math.atan2(-tvs, tus);
+      const [sx, sz] = slotFrameObj.toWorld(us, vs + 10.5);
+      const sy = slotFrameObj.y + slotFrameObj.localHeight(us, vs + 10.5);
+      stagingGroup.position.set(sx, sy, sz);
+      stagingGroup.rotation.y = ang;
+      if (_siteAssets.truck) {
+        const tr = _siteAssets.truck.clone(true);
+        tr.position.set(0, 0, 0);
+        stagingGroup.add(tr);
+      }
+      if (_siteAssets.crate) {
+        for (const [cx0, cy0, cz0] of [[-3.4, 0, -1.2], [-3.4, 0, 0.2], [-3.4, 1.05, -0.5]]) {
+          const cr = _siteAssets.crate.clone(true);
+          cr.position.set(cx0, cy0, cz0);
+          stagingGroup.add(cr);
+        }
+      }
+      if (_siteAssets.barrel) {
+        for (const [bx0, bz0] of [[3.2, -1.8], [3.2, 1.8]]) {
+          const br = _siteAssets.barrel.clone(true);
+          br.position.set(bx0, 0, bz0);
+          stagingGroup.add(br);
+        }
+      }
+    }
+  }
+  if (_siteAssets.loaded) mountCachedDistrictKit();
+  else _siteAssetListeners.push(mountCachedDistrictKit);
 
   const dummy = new T.Object3D();
 
@@ -716,38 +818,37 @@ function createDistrictFx(slotFrameObj, roadEnd) {
       mounds.instanceMatrix.needsUpdate = true;
     }
 
-    // 2a. Yellow Excavator (0.06 -> 0.34): digs trenches & grades site
-    const ek = span(p, 0.06, 0.34);
+    // 2a. Real GLB Tractor-Shovel (0.16 -> 0.42): grades dirt roadbed
+    const ek = span(p, 0.16, 0.42);
     excavator.visible = ek > 0.01 && ek < 0.99;
     if (excavator.visible) {
-      placeAlongRoad(excavator, easeOutCubic(ek) * roadEnd, 1.8, Math.abs(Math.sin(p * 52)) * 0.025);
-      excTurret.rotation.y = Math.sin(p * 24) * 0.45;
-      boomPivot.rotation.z = -0.12 + Math.sin(p * 30) * 0.20;
-      stickPivot.rotation.z = Math.cos(p * 30) * 0.28;
+      placeAlongRoad(excavator, easeInOutCubic(ek) * roadEnd, 1.1, Math.abs(Math.sin(p * 52)) * 0.025);
     }
 
-    // 2b. Orange Road Roller / Paver (0.26 -> 0.60): leads asphalt paving front
-    const pk = span(p, 0.26, 0.60);
+    // 2b. Orange Road Roller / Paver (0.38 -> 0.68): leads hot-asphalt paving front
+    const pk = span(p, 0.38, 0.68);
     paver.visible = pk > 0.01 && pk < 0.99;
     if (paver.visible) {
-      placeAlongRoad(paver, easeOutCubic(pk) * roadEnd, 0, Math.abs(Math.sin(p * 60)) * 0.02);
+      placeAlongRoad(paver, easeInOutCubic(pk) * roadEnd, 0, Math.abs(Math.sin(p * 60)) * 0.02);
       drum.rotation.z = -p * 42;
     }
 
-    // 2c. Detailed Yellow Lattice Tower Crane (0.32 -> 0.90)
-    const craneIn = easeOutCubic(span(p, 0.32, 0.42));
-    const craneOut = 1 - easeOutCubic(span(p, 0.82, 0.90));
-    const craneScale = craneIn * craneOut;
-    towerCrane.visible = p >= 0.32 && p <= 0.90 && craneScale > 0.01;
-    if (towerCrane.visible) {
-      towerCrane.position.set(cx, slotFrameObj.y, cz);
-      towerCrane.scale.set(craneScale, craneScale, craneScale);
-      craneJibGroup.rotation.y = Math.sin((p - 0.32) * 11) * 0.85;
-      trolley.position.x = 5.5 + Math.sin((p - 0.32) * 18) * 3.2;
-      craneLoad.position.y = -4.2 - Math.cos((p - 0.32) * 16) * 1.4;
-      craneCable.scale.y = Math.max(0.2, Math.abs(craneLoad.position.y) / 5.5);
-      craneCable.position.y = craneLoad.position.y * 0.5;
-    }
+    // 2c. Entrance Roadblock (0.00 -> 0.84), Corridor Barrels (0.04 -> 0.84), & Roadside Staging Yard (0.12 -> 0.82)
+    // (Tower crane removed from road center — cranes belong ONLY to building lots in animateProject!)
+    towerCrane.visible = false;
+    const rbIn = easeOutCubic(span(p, 0.0, 0.07));
+    const rbOut = 1 - easeOutCubic(span(p, 0.78, 0.84));
+    const rbSc = rbIn * rbOut;
+    roadblockGroup.visible = rbSc > 0.01;
+    if (roadblockGroup.visible) roadblockGroup.scale.set(1, rbSc, 1);
+
+    const brSc = easeOutCubic(span(p, 0.04, 0.12)) * rbOut;
+    barrelGroup.visible = brSc > 0.01;
+    if (barrelGroup.visible) barrelGroup.scale.set(1, brSc, 1);
+
+    const stSc = easeOutCubic(span(p, 0.12, 0.22)) * (1 - easeOutCubic(span(p, 0.76, 0.83)));
+    stagingGroup.visible = stSc > 0.01;
+    if (stagingGroup.visible) stagingGroup.scale.setScalar(stSc);
 
     // 3. Soft Volumetric Earth & Paving Dust
     const dk = p < 0.34 ? span(p, 0.06, 0.34) : span(p, 0.26, 0.60);
@@ -776,13 +877,13 @@ function createDistrictFx(slotFrameObj, roadEnd) {
       dust.instanceMatrix.needsUpdate = true;
     }
 
-    // 4. Handover Cars driving finished boulevard (0.76 -> 1.00)
-    const ck = span(p, 0.76, 1.0);
+    // 4. Handover Cars driving finished boulevard (0.84 -> 1.00, after roadblock clears!)
+    const ck = span(p, 0.84, 1.0);
     carA.visible = ck > 0.01 && ck < 0.99;
     carB.visible = ck > 0.14 && ck < 0.99;
     if (carA.visible) placeAlongRoad(carA, easeInOutCubic(ck) * roadEnd * 0.92, 1.35, 0.04);
     if (carB.visible) {
-      placeAlongRoad(carB, (1 - easeInOutCubic(span(p, 0.78, 1.0))) * roadEnd * 0.92, -1.35, 0.04);
+      placeAlongRoad(carB, (1 - easeInOutCubic(span(p, 0.86, 1.0))) * roadEnd * 0.92, -1.35, 0.04);
       carB.rotation.y += Math.PI;
     }
 
@@ -824,7 +925,7 @@ export function createBuildAnimator({scene, audio = null, onProgress = null, onS
    * Animate a newly placed project building from foundation -> lower -> upper -> roof -> handover.
    * Restores every mesh's exact authored transform and disposes all temporary scaffolding at p = 1.
    */
-  function animateProject({group, sign = null, post = null, stateOverlayName = null, label = 'Dự án mới', duration = 4.0, onComplete = null} = {}) {
+  function animateProject({group, sign = null, post = null, stateOverlayName = null, label = 'Dự án mới', duration = 8.0, onComplete = null} = {}) {
     if (!group) return null;
     const id = 'proj-build-' + (++seq);
     const reduced = isReducedMotion();
@@ -1016,7 +1117,7 @@ export function createBuildAnimator({scene, audio = null, onProgress = null, onS
    * Animate a newly claimed Client District assembling in dependency order:
    * 0. Road & Sidewalk paving sweep -> 1. Ready pads & +NEW plots -> 2. Lamps & sprouting trees -> 3. Landmarks -> 4. Handover.
    */
-  function animateDistrict({group, road = null, marks = null, frame = null, roadEnd = 70, label = 'Quận mới', duration = 7.0, onComplete = null} = {}) {
+  function animateDistrict({group, road = null, marks = null, frame = null, roadEnd = 70, label = 'Quận mới', duration = 15.0, onComplete = null} = {}) {
     if (!group) return null;
     const id = 'dist-build-' + (++seq);
     const reduced = isReducedMotion();
