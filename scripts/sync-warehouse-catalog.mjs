@@ -40,18 +40,41 @@ const PACK_META = {
 };
 
 function inferCategory(packKey, fileName, relPath) {
-  const f = (fileName + ' ' + relPath).toLowerCase();
-  if (packKey === 'kenney_mini-characters') return 'character';
-  if (/(character|avatar|person|worker|human)/.test(f)) return 'character';
-  if (/(office|room|interior|desk|chair|sofa|bed|table|furniture)/.test(f)) return 'interior';
-  if (/(cone|barrier|construction|barrel|hazard|warning|pylon|sign-stop|bollard)/.test(f)) return 'traffic_safety';
-  if (/fence/.test(f) && packKey !== 'kenney_city-kit-suburban_20') return 'traffic_safety';
-  if (/fence/.test(f)) return 'street_prop';
-  if (/(light|lamp|signal|traffic|pole|lantern)/.test(f)) return 'lighting';
-  if (/(car|truck|van|taxi|police|ambulance|firetruck|tractor|suv|sedan|hatchback|delivery|bus|race|garbage|wheel|bulldozer|excavator|forklift|scooter|bike)/.test(f)) return 'vehicle';
-  if (/(road|street|highway|bridge|tile|intersection|crossroad|bend|curve|roundabout|track|curb|sidewalk|asphalt|path)/.test(f)) return 'road';
-  if (/(tree|pine|bush|plant|flower|grass|rock|stone|cliff|mountain|water|river|lake|pond|forest|log|stump|mushroom|cactus|palm|hedge|terrain|ground|hill|snow|sand|dirt|island)/.test(f)) return 'landscape';
-  if (/(building|house|skyscraper|apartment|store|shop|factory|warehouse|garage|roof|wall|door|window|balcony|chimney|awning|tower|pillar|stairs|city_pack)/.test(f)) return 'shop_building';
+  const fn = fileName.replace(/\.glb$/i, '').toLowerCase();
+  const norm = fn.replace(/[-_]+/g, ' ');
+  // 1. Nhân vật 3D thực thụ (chỉ khớp tên file, không dính phụ kiện aid-* / wheelchair-*)
+  if (/\b(character|avatar|person|worker|human)\b/.test(norm)) return 'character';
+  if (/\bwheelchair\b/.test(norm)) return 'vehicle';
+  if (/\baid\b/.test(norm)) return 'interior';
+
+  // 2. Đường bộ bắt đầu bằng road- (kể cả road-*-barrier là đoạn đường có lan can)
+  if (/^road\b/.test(norm) && !/\bsign\b/.test(norm)) return 'road';
+
+  // 3. An toàn thi công (cọc tiêu, rào chắn công trường, thùng phuy cảnh báo, biển báo — loại trừ cây thông "tree cone")
+  if (/\b(construction|barrel|hazard|hazzard|warning|pylon|bollard)\b/.test(norm)) return 'traffic_safety';
+  if (/\bcone\b/.test(norm) && !/\btree\b/.test(norm)) return 'traffic_safety';
+  if (/\b(barrier|barier)\b/.test(norm) && !/^road\b/.test(norm)) return 'traffic_safety';
+  if (/\bfence\b/.test(norm) && packKey === 'campus_kit') return 'traffic_safety';
+  if (/\bfence\b/.test(norm)) return 'street_prop';
+
+  // 4. Thiên nhiên & cảnh quan (check trước interior để tránh mushroom dính "room" hay riverbed dính "bed")
+  if (/\b(tree|pine|bush|plant|flower|grass|rock|stone|cliff|mountain|water|river|riverbed|lake|pond|forest|log|stump|mushroom|mushrooms|cactus|palm|hedge|terrain|ground|hill|snow|sand|dirt|island)\b/.test(norm)) return 'landscape';
+
+  // 5. Nội thất & đạo cụ
+  if (/\b(office|room|rooms|interior|desk|chair|sofa|bed|table|furniture)\b/.test(norm)) return 'interior';
+
+  // 6. Đèn & kỹ thuật
+  if (/\b(light|lamp|signal|traffic|pole|lantern)\b/.test(norm)) return 'lighting';
+
+  // 7. Phương tiện & xe
+  if (/\b(car|truck|van|taxi|police|ambulance|firetruck|tractor|suv|sedan|hatchback|delivery|bus|race|garbage|wheel|bulldozer|excavator|forklift|scooter|bike)\b/.test(norm)) return 'vehicle';
+
+  // 8. Đường & cầu
+  if (/\b(road|street|highway|bridge|tile|intersection|crossroad|bend|curve|roundabout|track|curb|sidewalk|asphalt|path)\b/.test(norm)) return 'road';
+
+  // 9. Kiến trúc & tòa nhà
+  if (/\b(building|house|skyscraper|apartment|store|shop|factory|warehouse|garage|roof|wall|door|window|balcony|chimney|awning|tower|pillar|stairs|city)\b/.test(norm)) return 'shop_building';
+
   return PACK_META[packKey]?.defaultCat || 'street_prop';
 }
 
