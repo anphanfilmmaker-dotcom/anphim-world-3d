@@ -680,7 +680,7 @@ export function buildAuthoredStorey(layout, next, view, kit) {
             ['Reception_4', 'Monitor_01.003_330', 'Textured.002_185', 'OfficeChair_Modern.012_331'],
             {
               w: 2.05, h: 1.25, d: 2.05,
-              x: -0.78, z: 0.72,
+              x: -0.42, z: -0.14,
               rotY: Math.PI,
               recolor: {
                 Pam_desk: 0xe3dcd0, // đá kem ấm đồng bộ tone phòng HQ
