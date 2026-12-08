@@ -7497,15 +7497,7 @@ export function createCampusEditor({
     const cur = path.points[pointIndex];
     const newPt = [Number((cur[0] + 3).toFixed(1)), Number((cur[1] + 2).toFixed(1))];
     const insertIdx = pointIndex + 1;
-    path.points.splice(insertIdx, 0, newPt);
-    if (path.__isAccessRoad) {
-      window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
-      window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
-    } else {
-      rebuildTerrainSurfaces();
-    }
-    selectNativeWalkPoint(path, insertIdx);
-    saveStudioState();
+    editNativeWalkNode({path, index: insertIdx, point: newPt, insert: true, selectionBefore: pointIndex, selectionAfter: insertIdx, type: 'extend_native_walk_pt'});
     showToast(path.__isAccessRoad ? '➕ Đã thêm mốc mới vào Đường Nhựa!' : '➕ Đã thêm mốc mới vào Đường vàng — Kéo mũi tên để dẫn tới vị trí mới!', '#0284c7');
   });
 
@@ -7521,7 +7513,7 @@ export function createCampusEditor({
     finishNativeWalkEdit(path);
   }
 
-  function editNativeWalkNode({path, index, point, insert, selectionBefore, selectionAfter}) {
+  function editNativeWalkNode({path, index, point, insert, selectionBefore, selectionAfter, type = insert ? 'insert_native_walk_pt' : 'delete_native_walk_pt'}) {
     const apply = (add, selectionIndex) => {
       if (add) path.points.splice(index, 0, [...point]);
       else path.points.splice(index, 1);
@@ -7529,7 +7521,7 @@ export function createCampusEditor({
     };
     apply(insert, selectionAfter);
     pushUndo({
-      type: insert ? 'insert_native_walk_pt' : 'delete_native_walk_pt',
+      type,
       undo: () => apply(!insert, selectionBefore),
       redo: () => apply(insert, selectionAfter)
     });
