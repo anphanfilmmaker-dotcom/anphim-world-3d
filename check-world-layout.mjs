@@ -26,7 +26,7 @@ const {createPedestrianRouter} = await import('./pedestrian-router.js');
 const {analyseRoadNetwork} = await import('./road-markings.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 const {approachGeometry} = await import('./district-approach.js');
-const {accessRoadAlignment, isAccessRoadBridgeNode, isAccessRoadBridgeSegment, shiftAccessRoadBridgeIndices} = await import('./access-roads.js');
+const {accessRoadAlignment, isAccessRoadBridgeNode, isAccessRoadBridgeSegment, shiftAccessRoadBridgeIndices, straightenRoadApproaches} = await import('./access-roads.js');
 const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
 const {APPROVED_FLOORS, approvedFloorsFor} = await import('./approved-floor-plans.js');
 const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
@@ -245,6 +245,17 @@ for (const old of plan0.accessRoads || []) {
       baseline.get(id).bridges[0][0] === 3 && land.deck(105, 15) === 3.8 && land.shape(105, 15, 0) < 0,
       'Access road: reloading a node before the east bridge must retain the deck and leave the river bed below water');
   }
+}
+{
+  const original = roads.find(r => r.id === 'road:district-river-south');
+  const road = structuredClone(original);
+  straightenRoadApproaches(road);
+  const riverSide = ([x, z]) => Math.sign(z - terrain.riverZ(x));
+  const crossings = accessRoadAlignment(road).segments.filter(({a, b}) => riverSide(a) !== riverSide(b));
+  check(crossings.length === 1 && crossings[0].bridge &&
+    original.bridges.flat().every(i => road.points[i].every((v, axis) => v === original.points[i][axis])) &&
+    road.points[8][0] !== original.points[8][0],
+    'Access road: straightening the South River approaches must leave the only crossing on the authored deck');
 }
 // S1 and Clevergroup form a 4-way crossroad on the southwest/south-bridge trunk at (-73, 78).
 {

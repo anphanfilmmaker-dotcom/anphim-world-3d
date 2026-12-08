@@ -4,7 +4,7 @@ import { applyCampusPaving, applyWalkwayRibbonPaving, applyWalkwaySDFMaterial, a
 import { buildWalkwaySDFNetwork, buildCarRoadSDFNetwork } from './walkway-graph.js?rev=7';
 import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-3';
 import { migrateHQForecourt } from './hq-forecourt-state.js';
-import { isAccessRoadBridgeNode, isAccessRoadBridgeSegment, shiftAccessRoadBridgeIndices } from './access-roads.js';
+import { isAccessRoadBridgeNode, isAccessRoadBridgeSegment, shiftAccessRoadBridgeIndices, straightenRoadApproaches } from './access-roads.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { getStudioModelById, loadStudioCatalog } from './asset-pack-extractor.js?rev=146';
 import {
@@ -7568,15 +7568,7 @@ export function createCampusEditor({
       showToast('📏 Nhánh đường này đã là đường thẳng 2 đầu!', '#0d9488');
       return;
     }
-    const first = path.points[0];
-    const last = path.points[path.points.length - 1];
-    const n = path.points.length;
-    for (let i = 1; i < n - 1; i++) {
-      if (isAccessRoadBridgeNode(path, i)) continue;
-      const t = i / (n - 1);
-      path.points[i][0] = Number((first[0] + (last[0] - first[0]) * t).toFixed(2));
-      path.points[i][1] = Number((first[1] + (last[1] - first[1]) * t).toFixed(2));
-    }
+    straightenRoadApproaches(path);
     if (path.__isAccessRoad) {
       window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
       window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();

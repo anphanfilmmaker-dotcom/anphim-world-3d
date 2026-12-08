@@ -78,6 +78,21 @@ export function isAccessRoadBridgeSegment(road, index) {
   return road.bridges?.some(([from, to]) => index >= from && index < to);
 }
 
+export function straightenRoadApproaches(road) {
+  const {points} = road;
+  let start = 0;
+  for (let end = 1; end < points.length; end++) {
+    if (end !== points.length - 1 && !isAccessRoadBridgeNode(road, end)) continue;
+    const first = points[start], last = points[end];
+    for (let i = start + 1; i < end; i++) {
+      const t = (i - start) / (end - start);
+      points[i][0] = Number((first[0] + (last[0] - first[0]) * t).toFixed(2));
+      points[i][1] = Number((first[1] + (last[1] - first[1]) * t).toFixed(2));
+    }
+    start = end;
+  }
+}
+
 // Terrain vertices only need nearby road segments, not every bend on the map.
 export function roadSegmentIndex(segments, reach = 16) {
   const bins = new Map(), cell = 16;
