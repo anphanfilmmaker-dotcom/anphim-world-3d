@@ -1008,10 +1008,30 @@ const signContext = {
   measureText: () => ({width: 1, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 1, actualBoundingBoxAscent: 1, actualBoundingBoxDescent: 0})
 };
 globalThis.document = {createElement: () => ({getContext: () => signContext})};
+let clientDistricts;
 try {
-  createClientDistricts({scene: districtScene, terrain, L, dataConnector: data, buildingObjects: projectHosts, clickable: []});
+  clientDistricts = createClientDistricts({scene: districtScene, terrain, L, dataConnector: data, buildingObjects: projectHosts, clickable: []});
 } finally {
   delete globalThis.document;
+}
+{
+  const slot = plan.slots.find(s => s.id === 'district:E1');
+  const frame = slotFrame(slot, tpl);
+  const spine = clientDistricts.streetSpines.find(s => s.id === 'road:district:E1:spine');
+  const [x, z] = frame.toWorld(...frame.road.map(30, 0));
+  const [offX, offZ] = frame.toWorld(...frame.road.map(30, tpl.roadWidth / 2 + 3));
+  const accessClear = roads.every(r =>
+    !turf.booleanIntersects(roadCorridor(turf, sampleCirculationCurve(accessRoadAlignment(r).curve), r.width / 2),
+      placementRectangle(turf, x, z, 1, 1)));
+  check(accessClear && !turf.booleanIntersects(ringCorridor, placementRectangle(turf, x, z, 1, 1)),
+    'Studio placement: Inverse internal street is not covered by the ring or district access roads');
+  const corridor = spine && roadCorridor(turf, spine.points, spine.halfW);
+  check(corridor && turf.booleanIntersects(corridor, placementRectangle(turf, x, z, 1, 1)) &&
+    !turf.booleanIntersects(corridor, placementRectangle(turf, offX, offZ, 1, 1)),
+    'Studio placement: block the Inverse internal street without blocking clear ground beside it');
+  check(clientDistricts.streetSpines.length === clientDistricts.districts.filter(d => d.client).length,
+    'Studio placement: include streets for built districts only');
+  notes.push('Studio building placement: rendered district streets participate in road clearance');
 }
 for(const [pid,lotId] of Object.entries(now.out)) {
   const host=projectHosts.get('bld:project:proj_'+String(projectNumber(pid)).padStart(2,'0'));

@@ -1228,6 +1228,7 @@ async function main() {
   const syncDistrictRoads = () => {
     const plan = districtPlan(L);
     if (!plan) return;
+    roads.districtStreetSpines = clientDistricts.streetSpines;
     const inUse = new Set(clientDistricts.districts.filter(d => d.client).map(d => d.id));
     const gates = plan.slots.filter(s => s.ringXZ && inUse.has(s.id)), half = plan.template.roadWidth / 2;
     roads.crossingRoads = [

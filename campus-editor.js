@@ -466,6 +466,7 @@ export function createCampusEditor({
   }
 
   const curveRoadCorridors = new WeakMap();
+  const districtStreetCorridors = new WeakMap();
   const customRoadCorridors = new WeakMap();
   const districtRoadPlan = districtPlan(L);
 
@@ -487,6 +488,12 @@ export function createCampusEditor({
     for (const p of roads?.extraRoadDefs || []) {
       if (p.hidden || !p.curve) continue;
       yield {name: p.id, feature: corridorForCurve(p.curve, p.halfW)};
+    }
+    for (const spine of roads?.districtStreetSpines || []) {
+      if (!districtStreetCorridors.has(spine)) {
+        districtStreetCorridors.set(spine, roadCorridor(turf, spine.points, spine.halfW));
+      }
+      yield {name: spine.id, feature: districtStreetCorridors.get(spine)};
     }
     for (const r of districtRoadPlan?.roundabouts || []) {
       yield {name: r.id, feature: roadCorridor(turf, [r.center], r.radius)};

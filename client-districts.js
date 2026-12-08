@@ -108,7 +108,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   root.name = 'client-districts';
   scene.add(root);
   // onChange is called after project buildings were added or removed.
-  const api = {root, districts: [], buildings: [], onChange: null, refresh: () => {}, clearLand: () => {}, dispose: () => scene.remove(root)};
+  const api = {root, districts: [], buildings: [], streetSpines: [], onChange: null, refresh: () => {}, clearLand: () => {}, dispose: () => scene.remove(root)};
   if (!plan) return api;
   const tpl = plan.template;
 
@@ -615,7 +615,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const strip = (from, to, o, width) => {
       if (to <= from) return;
       const n = Math.ceil(to - from);
-      path(Array.from({length: n + 1}, (_, i) => road.map(from + (to - from) * i / n, o)), width);
+      const points = Array.from({length: n + 1}, (_, i) => frame.toWorld(...road.map(from + (to - from) * i / n, o)));
+      zone.path(points, width);
+      return points;
     };
     const footprint = (s, o, r) => road.clear(s, o) && free(...road.map(s, o), r);
     for (const mark of slot.landmarks || []) if (mark.path?.length > 1 && mark.kind !== 'hill-sign') zone.path(mark.path, 2.3);
@@ -690,7 +692,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const openEntry = true;
     if (!openEntry) flatB.flat(M.plaza, roundedRect(tpl.gatePlaza[0], -12, tpl.gatePlaza[1], 12, 1.2), 0.09);
     b.strip(surface, -1.5, roadEnd, 0, tpl.roadWidth, 0, 0.12);
-    strip(-1.5, roadEnd, 0, tpl.roadWidth);
+    const streetSpine = {id: `road:${slot.id}:spine`, points: strip(-1.5, roadEnd, 0, tpl.roadWidth), halfW: rw};
     if (!openEntry) for (const side of [-1, 1]) strip(tpl.gatePlaza[0], tpl.gatePlaza[1], side * (rw + sw / 2), sw);
     if (!road.joins) {
       if (form?.end === 'court' && !slot.road?.tierRise) {
@@ -726,7 +728,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       link(walk, lot.s, lot.side * curb, lot.side * (lot.setback + 0.1), 1.4, 0.12);
     }
     const park = road.joins ? landmarks.park(road, b, flatB, {accent, rand, path, disk, free, defer, entry: parkAccess == null ? null : road.map(parkAccess, -rw)}) : null;
-    const built = {group, open, roadEnd, marks: null, newPlotHits};
+    const built = {group, open, roadEnd, marks: null, newPlotHits, streetSpine};
     defer(() => {
 
       // Street lamps along the road.
@@ -1486,6 +1488,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       }
     }
     for (const dress of dressing) dress();
+    api.streetSpines = [...districts.values()].flatMap(d => d.streetSpine ? [d.streetSpine] : []);
     api.districts = [...districts.values()].map(d => {
       const f = slotFrame(d.slot, tpl);
       return {id: d.slot.id, label: d.slot.label, client: d.client, landscape: d.client ? (LANDSCAPES[d.slot.landscape] || LANDSCAPES.meadow).label : null, lots: d.slot.lots, depth: d.slot.depth, open: d.open, projects: d.projects, center: [f.center[0], f.y, f.center[1]], gate: [d.slot.gateXZ[0], f.y, d.slot.gateXZ[1]]};
