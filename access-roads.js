@@ -23,7 +23,7 @@ export function accessRoadAlignment(road) {
   });
   // Monotone vertical tangents keep crests gentle without overshooting a gate
   // height or putting the road below its bridge deck at either abutment.
-  const slopes = lengths.map((d, i) => road.points[i][2] != null && road.points[i + 1][2] != null
+  const slopes = lengths.map((d, i) => d > 0 && road.points[i][2] != null && road.points[i + 1][2] != null
     ? (road.points[i + 1][2] - road.points[i][2]) / d : null);
   const grades = points.map((p, i) => {
     const a = slopes[i - 1], b = slopes[i];

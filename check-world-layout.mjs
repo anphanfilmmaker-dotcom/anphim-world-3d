@@ -17,7 +17,7 @@ const three = pathToFileURL('./vendor/three.module.js').href;
 register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
 const T = await import('three'), {createTerrain} = await import('./terrain.js');
 const {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} = await import('./district-layout.js');
-const {createWorldBackdrop, SEA_LEVEL} = await import('./world-landscape.js'), {DataConnector} = await import('./data-connector.js');
+const {createWorldBackdrop, createWorldLandform, SEA_LEVEL} = await import('./world-landscape.js'), {DataConnector} = await import('./data-connector.js');
 const {createRoads} = await import('./roads.js');
 const {createHQGardens} = await import('./hq-gardens.js');
 const {buildCourtFurniture} = await import('./court-furniture.js');
@@ -213,6 +213,15 @@ for (const old of plan0.accessRoads || []) {
   road.points = road.points.map(p => [...p]);
   road.points[4][2] += 1;
   check(hasNode(accessRoadAlignment(road), road.points[4]), 'Access road: restored coordinates must replace the cached grade');
+}
+{
+  const edited = structuredClone(L);
+  const road = districtPlan(edited).accessRoads.find(r => r.id === 'road:district-studio-ascent');
+  const [x, z] = road.points[3];
+  road.points[4] = [x, z, road.points[4][2]];
+  check(accessRoadAlignment(road).points.every(p => Number.isFinite(p[2])) &&
+    Number.isFinite(createWorldLandform(edited).shape(x, z, 0)),
+    'Access road: overlapping elevated nodes must not poison the road grade or terrain heights');
 }
 // S1 and Clevergroup form a 4-way crossroad on the southwest/south-bridge trunk at (-73, 78).
 {
