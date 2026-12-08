@@ -4076,6 +4076,9 @@ export function createCampusEditor({
       }
     }
 
+    undoStack.length = 0;
+    redoStack.length = 0;
+
     // 1. Restore heights
     let needPosSync = false;
     if (savedState.heightDiffs) {
