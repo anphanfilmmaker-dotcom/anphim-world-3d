@@ -3922,7 +3922,7 @@ export function createCampusEditor({
     return {
       version: '2.6',
       layoutRevision: LAYOUT_REVISION,
-      campusRev2: true,
+      campusRev3: true,
       timestamp: Date.now(),
       grid: [nx, nz],
       land: GRID.land,
