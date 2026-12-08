@@ -8013,6 +8013,7 @@ export function createCampusEditor({
     updateFoliageListUI();
   });
   document.querySelector('#btn-foliage-delete')?.addEventListener('click', () => {
+    if (!selectedObject?.userData?.isFoliage) return;
     deleteSelectedAsset();
     updateFoliageListUI();
   });
