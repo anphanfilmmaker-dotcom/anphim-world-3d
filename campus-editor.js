@@ -8019,7 +8019,7 @@ export function createCampusEditor({
   });
   document.querySelector('#btn-foliage-clear')?.addEventListener('click', () => {
     if (confirm('Dọn dẹp toàn bộ cây cối mới trồng?')) {
-      clearAllCustomAssets(obj => obj.userData?.isFoliage);
+      clearAllCustomAssets(obj => obj.userData?.isFoliage && obj.name.startsWith(`asset_${obj.userData.assetType}_`));
     }
   });
   document.querySelectorAll('input[name="foliage-place-mode"]').forEach(rad => {
