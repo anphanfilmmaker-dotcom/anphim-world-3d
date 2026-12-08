@@ -3603,20 +3603,48 @@ export function createCampusEditor({
     return null;
   }
 
-  function clearAllCustomAssets(matches = () => true) {
-    for (let i = customPlacedObjects.length - 1; i >= 0; i--) {
-      const obj = customPlacedObjects[i];
-      if (!matches(obj)) continue;
-      scene.remove(obj);
-      customPlacedObjects.splice(i, 1);
-      const cIdx = clickable.indexOf(obj);
-      if (cIdx > -1) clickable.splice(cIdx, 1);
+  function clearAllCustomAssets(matches = () => true, undoable = false) {
+    const syncAssets = () => {
+      deselect();
+      updateHierarchyUI();
+      updatePropsListUI();
+      updateFoliageListUI();
+      saveStudioState();
+    };
+    const removeAssets = filter => {
+      for (let i = customPlacedObjects.length - 1; i >= 0; i--) {
+        const obj = customPlacedObjects[i];
+        if (!filter(obj)) continue;
+        scene.remove(obj);
+        customPlacedObjects.splice(i, 1);
+        const cIdx = clickable.indexOf(obj);
+        if (cIdx > -1) clickable.splice(cIdx, 1);
+      }
+      syncAssets();
+    };
+    if (undoable) {
+      const removed = customPlacedObjects
+        .map((obj, index) => ({ obj, index, wasClickable: clickable.includes(obj) }))
+        .filter(({ obj }) => matches(obj));
+      if (removed.length === 0) return;
+      const removedObjects = new Set(removed.map(({ obj }) => obj));
+      const redo = () => removeAssets(obj => removedObjects.has(obj));
+      redo();
+      pushUndo({
+        type: 'clear_foliage',
+        undo: () => {
+          for (const { obj, index, wasClickable } of removed) {
+            scene.add(obj);
+            customPlacedObjects.splice(index, 0, obj);
+            if (wasClickable) clickable.push(obj);
+          }
+          syncAssets();
+        },
+        redo
+      });
+    } else {
+      removeAssets(matches);
     }
-    deselect();
-    updateHierarchyUI();
-    updatePropsListUI();
-    updateFoliageListUI();
-    saveStudioState();
     showToast('Đã dọn dẹp tất cả cảnh quan tự đặt', '#64748b');
   }
 
@@ -8019,7 +8047,7 @@ export function createCampusEditor({
   });
   document.querySelector('#btn-foliage-clear')?.addEventListener('click', () => {
     if (confirm('Dọn dẹp toàn bộ cây cối mới trồng?')) {
-      clearAllCustomAssets(obj => obj.userData?.isFoliage && obj.name.startsWith(`asset_${obj.userData.assetType}_`));
+      clearAllCustomAssets(obj => obj.userData?.isFoliage && obj.name.startsWith(`asset_${obj.userData.assetType}_`), true);
     }
   });
   document.querySelectorAll('input[name="foliage-place-mode"]').forEach(rad => {
