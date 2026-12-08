@@ -30,19 +30,6 @@ const WOOD = new Set(['drive', 'hermes', 'database', 'oracle', 'google', 'telegr
 
 const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
 
-function hull(points) {
-  const p = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const half = list => {
-    const out = [];
-    for (const q of list) {
-      while (out.length > 1 && cross(out[out.length - 2], out[out.length - 1], q) <= 0) out.pop();
-      out.push(q);
-    }
-    return out.slice(0, -1);
-  };
-  return half(p).concat(half(p.reverse()));
-}
-
 /** Drops corners that barely bend (tessellation noise); real corners and curves stay. */
 function simplify(points, eps) {
   const out = [...points];
@@ -54,28 +41,12 @@ function simplify(points, eps) {
   return out;
 }
 
-/** Outline of an object seen from above: the convex hull [[x, z], ...] of its meshes, around the object's own position. */
-export function footprintOf(object) {
-  object.updateMatrixWorld(true);
-  const origin = new T.Vector3().setFromMatrixPosition(object.matrixWorld), v = new T.Vector3(), points = [];
-  object.traverse(m => {
-    const pos = m.isMesh && m.geometry?.attributes?.position;
-    if (!pos) return;
-    const step = Math.max(1, Math.floor(pos.count / 3000));
-    for (let i = 0; i < pos.count; i += step) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
-      points.push([v.x - origin.x, v.z - origin.z]);
-    }
-  });
-  return points.length > 2 ? hull(points) : null;
-}
-
 /**
  * Room plan for a building outline (null: a plain width x depth box). The outline keeps its shape and is
  * scaled evenly until a MIN_W x MIN_D work area fits inside; an outline thinner than MAX_ASPECT is widened to it.
  * Returns {outline, hx, hz: half sizes of the work area, span: camera span that frames the room}.
  */
-export function roomPlan(footprint, width = MIN_W, depth = MIN_D) {
+function roomPlan(footprint, width = MIN_W, depth = MIN_D) {
   let pts = footprint?.length > 2 ? footprint : [[-width / 2, -depth / 2], [width / 2, -depth / 2], [width / 2, depth / 2], [-width / 2, depth / 2]];
   const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
   const x0 = Math.min(...xs), z0 = Math.min(...zs);

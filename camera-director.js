@@ -18,7 +18,7 @@ const WHEEL_STEP = 0.95; // same step per notch as OrbitControls
 const NAV_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
 // Starts from rest, moves early, then a long ease-out into the final framing.
-export const easeCamera = t => {
+const easeCamera = t => {
   const s = t * t * (3 - 2 * t);
   return 1 - Math.pow(1 - s, 3);
 };
