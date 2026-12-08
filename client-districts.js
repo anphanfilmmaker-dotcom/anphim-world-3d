@@ -755,7 +755,115 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
     if (parkAccess != null) spokes.push(parkAccess);
 
-    street.strip(surface, -1.5, roadEnd, 0, tpl.roadWidth, 0, 0.12, road.streetGrade);
+    const incomingAccess = !road.grade ? (plan.accessRoads || []).find(r => {
+      const end = r.points?.[r.points.length - 1];
+      return end && Math.hypot(end[0] - slot.gateXZ[0], end[1] - slot.gateXZ[1]) < 0.5;
+    }) : null;
+    const entryBlend = incomingAccess ? 3.5 : 0;
+    const entryStart = incomingAccess ? entryBlend : -1.5;
+
+    // Helper: add a flat-topped 2D polygon prism in local (u, v) to the district batch.
+    const addPrism = (material, pts, y0, y1) => {
+      if (pts.length < 3) return;
+      let area = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], c = pts[(i + 1) % pts.length];
+        area += a[0] * c[1] - c[0] * a[1];
+      }
+      // In Three.js XZ (+X right, +Z down), clockwise in (u,v) gives +Y normal via (b-a)x(c-a).
+      const poly = area > 0 ? pts.slice().reverse() : pts;
+      const pos = [], nor = [];
+      const tri = (a, c, d) => {
+        const ux = c[0] - a[0], uy = c[1] - a[1], uz = c[2] - a[2];
+        const vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1;
+        pos.push(...a, ...c, ...d);
+        for (let k = 0; k < 3; k++) nor.push(nx / l, ny / l, nz / l);
+      };
+      for (let i = 1; i < poly.length - 1; i++) {
+        tri([poly[0][0], y1, poly[0][1]], [poly[i][0], y1, poly[i][1]], [poly[i + 1][0], y1, poly[i + 1][1]]);
+      }
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i], q = poly[(i + 1) % poly.length];
+        tri([p[0], y0, p[1]], [p[0], y1, p[1]], [q[0], y0, q[1]]);
+        tri([q[0], y0, q[1]], [p[0], y1, p[1]], [q[0], y1, q[1]]);
+      }
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
+      g.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
+      b.raw.add(material, g);
+    };
+
+    // Smoothly transition asphalt, curbs, and sidewalks from an incoming access road's arrival tangent
+    // and approachGeometry heights at gateXZ into the district's straight strip at s = entryBlend.
+    if (incomingAccess) {
+      // Match approachGeometry's exact end chord tangent so curved access roads meet flush with zero wedge gap.
+      const accCurve = accessRoadAlignment(incomingAccess).curve;
+      const accLen = accCurve.getLength();
+      const accChord = Math.min(incomingAccess.width / 2 + tpl.sidewalkWidth + 1.05, accLen / 2);
+      const tWorld = accCurve.getPointAt(1).sub(accCurve.getPointAt(Math.max(0, accLen - accChord) / accLen)).normalize();
+      const cos = Math.round(Math.cos(frame.rotY)), sin = Math.round(Math.sin(frame.rotY));
+      const tu0 = tWorld.x * cos - tWorld.z * sin, tv0 = tWorld.x * sin + tWorld.z * cos;
+      const steps = 10;
+      const sampleEdge = (idx, o, yApp, yDist) => {
+        const t = idx / steps, a = t * t * (3 - 2 * t);
+        const s = idx === 0 ? -0.05 : t * entryBlend;
+        let cu, cv, tu, tv;
+        if (idx === 0) {
+          cu = s * tu0; cv = s * tv0; tu = tu0; tv = tv0;
+        } else {
+          const [u, v, tu1, tv1] = road.at(s);
+          cu = u; cv = v;
+          const tx = T.MathUtils.lerp(tu0, tu1, a), tz = T.MathUtils.lerp(tv0, tv1, a);
+          const l = Math.hypot(tx, tz) || 1;
+          tu = tx / l; tv = tz / l;
+        }
+        const u = cu - tv * o, v = cv + tu * o;
+        const [wx, wz] = frame.toWorld(u, v);
+        const y0 = roadHeight(wx, wz) - frame.y + yApp;
+        return [u, T.MathUtils.lerp(y0, yDist, a), v];
+      };
+      const addBlendRibbon = (material, oL, oR, yAppL, yAppR, yDistL, yDistR) => {
+        const pos = [], nor = [];
+        const tri = (a, c, d) => {
+          const ux = c[0] - a[0], uy = c[1] - a[1], uz = c[2] - a[2];
+          const vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
+          const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1;
+          pos.push(...a, ...c, ...d);
+          for (let k = 0; k < 3; k++) nor.push(nx / l, ny / l, nz / l);
+        };
+        const cut = i => {
+          const lt = sampleEdge(i, oL, yAppL, yDistL), rt = sampleEdge(i, oR, yAppR, yDistR);
+          return {lt, rt, lb: [lt[0], 0, lt[2]], rb: [rt[0], 0, rt[2]]};
+        };
+        let prev = cut(0);
+        for (let i = 1; i <= steps; i++) {
+          const next = cut(i);
+          tri(prev.lt, prev.rt, next.lt); tri(prev.rt, next.rt, next.lt);
+          tri(prev.lb, prev.lt, next.lb); tri(prev.lt, next.lt, next.lb);
+          tri(prev.rb, next.rb, prev.rt); tri(prev.rt, next.rb, next.rt);
+          prev = next;
+        }
+        const g = new T.BufferGeometry();
+        g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+        g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
+        g.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
+        b.raw.add(material, g);
+      };
+      addBlendRibbon(surface, -rw, rw, APPROACH_LIFT, APPROACH_LIFT, 0.12, 0.12);
+      for (const side of [-1, 1]) {
+        const w = sides.includes(side) ? walkWidth(side) : sw;
+        const oIn = side * rw, oKerb = side * (rw + 0.18), oOut = side * (rw + w);
+        const [cL, cR] = side > 0 ? [oIn, oKerb] : [oKerb, oIn];
+        addBlendRibbon(M.curb, cL, cR, 0.155, 0.155, 0.22, 0.22);
+        const [wL, wR, yAL, yAR] = side > 0 ? [oKerb, oOut, 0.155, 0.105] : [oOut, oKerb, 0.105, 0.155];
+        const wMat = sides.includes(side) && side === form?.promenade ? boardwalk : walk;
+        addBlendRibbon(wMat, wL, wR, yAL, yAR, 0.2, 0.2);
+      }
+    }
+
+    street.strip(surface, entryStart, roadEnd, 0, tpl.roadWidth, 0, 0.12, road.streetGrade);
     const streetSpine = {id: `road:${slot.id}:spine`, points: strip(-1.5, roadEnd, 0, tpl.roadWidth), halfW: rw};
     if (!road.joins) {
       if (form?.end === 'court' && !slot.road?.tierRise) {
@@ -770,17 +878,55 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     if (!form?.unmarked) for (let u = 0.2; u < roadEnd - tpl.turnaroundRadius - 1; u += 3.2) {
       if (!spokes.some(c => Math.abs(u + 0.8 - c) < 2.2)) roadPaint.box(M.line, 1.6, 0.01, 0.16, u + 0.8, 0.125, 0);
     }
+
+    // For loop districts (road.joins), find where the entry stem's inner-side edge meets the return arm's outer edge
+    // so the approach sidewalk & curb continue seamlessly into the loop Y-junction without leaving bare ground.
+    let loopJoin = null;
+    if (road.joins && road.lotSide) {
+      const innerSide = -road.lotSide;
+      const findMeet = off => {
+        let best = {d: Infinity, s1: 10, s2: roadEnd - 3, p1: [0, 0], p2: [0, 0]};
+        for (let s1 = 4; s1 <= 20; s1 += 0.1) {
+          const p1 = road.map(s1, innerSide * off);
+          for (let s2 = Math.max(20, roadEnd - 15); s2 <= roadEnd; s2 += 0.1) {
+            const p2 = road.map(s2, -innerSide * off);
+            const d = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
+            if (d < best.d) best = {d, s1, s2, p1, p2};
+          }
+        }
+        return best;
+      };
+      const inner = findMeet(rw), outer = findMeet(rw + sw);
+      if (inner.d < 1 && outer.d < 1) loopJoin = {innerSide, inner, outer};
+    }
+
     for (const side of [-1, 1]) {
       const outside = sides.includes(side), width = walkWidth(side);
-      const end = roadEnd - (road.joins && !outside ? tpl.roadWidth : 3);
+      const end = loopJoin && outside ? loopJoin.outer.s2 : roadEnd - (road.joins && !outside ? tpl.roadWidth : 3);
+      const curbEnd = loopJoin && outside ? loopJoin.inner.s2 : end;
       const cut = side < 0 && backlot ? [service - 2.2, service + 2.2] : !outside && parkAccess != null ? [parkAccess - 1.2, parkAccess + 1.2] : null;
-      const bands = start => cut ? [[start, cut[0]], [cut[1], end]] : [[start, end]];
-      if (outside) for (const [from, to] of bands(-1.5)) {
+      const bands = (start, stop = end) => cut ? [[start, cut[0]], [cut[1], stop]] : [[start, stop]];
+      const walkStart = entryStart;
+      if (outside) for (const [from, to] of bands(walkStart)) {
         street.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, 0.2, road.streetGrade);
         strip(from, to, side * (rw + width / 2), width);
+      } else if (loopJoin && side === loopJoin.innerSide) {
+        const stemEnd = loopJoin.outer.s1;
+        b.strip(walk, walkStart, stemEnd, side * (rw + sw / 2), sw, 0, 0.2);
+        strip(0, stemEnd, side * (rw + sw / 2), sw);
+        b.strip(M.curb, entryStart, loopJoin.inner.s1, side * (rw + 0.09), 0.18, 0, 0.22);
+        // Mitered sidewalk corner joining the entry-stem sidewalk cleanly into the return-arm sidewalk.
+        const pOuter = [(loopJoin.outer.p1[0] + loopJoin.outer.p2[0]) / 2, (loopJoin.outer.p1[1] + loopJoin.outer.p2[1]) / 2];
+        const pInner = [(loopJoin.inner.p1[0] + loopJoin.inner.p2[0]) / 2, (loopJoin.inner.p1[1] + loopJoin.inner.p2[1]) / 2];
+        addPrism(walk, [
+          pOuter,
+          road.map(loopJoin.outer.s1, side * rw),
+          pInner,
+          road.map(loopJoin.outer.s2, -side * rw)
+        ], 0, 0.2);
       }
-      const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : -1.5;
-      for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, 0.22, road.streetGrade);
+      const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : entryStart;
+      for (const [from, to] of bands(curbStart, curbEnd)) street.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, 0.22, road.streetGrade);
     }
     for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) roadPaint.box(M.line, 2.2, 0.012, 0.55, u, 0.125, i * 1.1);
 
