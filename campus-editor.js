@@ -3603,13 +3603,15 @@ export function createCampusEditor({
     return null;
   }
 
-  function clearAllCustomAssets() {
-    for (const obj of customPlacedObjects) {
+  function clearAllCustomAssets(matches = () => true) {
+    for (let i = customPlacedObjects.length - 1; i >= 0; i--) {
+      const obj = customPlacedObjects[i];
+      if (!matches(obj)) continue;
       scene.remove(obj);
+      customPlacedObjects.splice(i, 1);
       const cIdx = clickable.indexOf(obj);
       if (cIdx > -1) clickable.splice(cIdx, 1);
     }
-    customPlacedObjects.length = 0;
     deselect();
     updateHierarchyUI();
     updatePropsListUI();
@@ -7205,9 +7207,8 @@ export function createCampusEditor({
       }
     });
 
-    // The options drawer stays hidden for every tool except Roads, where it holds the road type and the drawing mode
     if (bottomDrawer) {
-      const showDrawer = editModeActive && targetTab === 'roads';
+      const showDrawer = editModeActive && ['roads', 'foliage', 'terrain'].includes(targetTab);
       bottomDrawer.hidden = !showDrawer;
       bottomDrawer.style.display = showDrawer ? 'block' : 'none';
       // Sit just above the dock, whatever height the dock has at this window size
@@ -8016,7 +8017,9 @@ export function createCampusEditor({
     updateFoliageListUI();
   });
   document.querySelector('#btn-foliage-clear')?.addEventListener('click', () => {
-    if (confirm('Dọn dẹp toàn bộ cây cối mới trồng?')) clearAllCustomAssets();
+    if (confirm('Dọn dẹp toàn bộ cây cối mới trồng?')) {
+      clearAllCustomAssets(obj => obj.userData?.isFoliage);
+    }
   });
   document.querySelectorAll('input[name="foliage-place-mode"]').forEach(rad => {
     rad.addEventListener('change', e => {
