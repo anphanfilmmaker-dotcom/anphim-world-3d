@@ -107,7 +107,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   const root = new T.Group();
   root.name = 'client-districts';
   scene.add(root);
-  // onChange is called after project buildings were added or removed.
+  // onChange is called after districts or project buildings change.
   const api = {root, districts: [], buildings: [], streetSpines: [], onChange: null, refresh: () => {}, clearLand: () => {}, dispose: () => scene.remove(root)};
   if (!plan) return api;
   const tpl = plan.template;
@@ -1428,6 +1428,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         const built = client ? buildDistrict(slot, client, used, defer, occupiedLots) : buildReserve(slot);
         d = {slot, client, key, road: client ? gateRoad(slot) : null, ...built};
         districts.set(slot.id, d);
+        changed = true;
         root.add(d.group);
         if (d.road) access.add(d.road);
         defer(() => {

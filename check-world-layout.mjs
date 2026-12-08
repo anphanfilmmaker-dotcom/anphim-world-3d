@@ -1003,6 +1003,9 @@ if (pedestal && telegramUpper) {
 
 const projectHosts = new Map();
 const districtScene = new T.Scene();
+let addedDistrictClient;
+const districtData = Object.create(data);
+districtData.getClients = () => addedDistrictClient ? [...data.getClients(), addedDistrictClient] : data.getClients();
 const signContext = {
   fillRect() {}, strokeRect() {}, fillText() {}, clearRect() {}, translate() {}, scale() {},
   measureText: () => ({width: 1, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 1, actualBoundingBoxAscent: 1, actualBoundingBoxDescent: 0})
@@ -1010,7 +1013,7 @@ const signContext = {
 globalThis.document = {createElement: () => ({getContext: () => signContext})};
 let clientDistricts;
 try {
-  clientDistricts = createClientDistricts({scene: districtScene, terrain, L, dataConnector: data, buildingObjects: projectHosts, clickable: []});
+  clientDistricts = createClientDistricts({scene: districtScene, terrain, L, dataConnector: districtData, buildingObjects: projectHosts, clickable: []});
 } finally {
   delete globalThis.document;
 }
@@ -1283,6 +1286,26 @@ check(arrivalSurfaces.length > 0 && arrivalSurfaces.every((m, i) =>
 check(stairLawns.every((m, i) =>
   Math.abs(m.geometry.attributes.position.getY(0) - lawnY[i] - .5) < 1e-5
 ), 'HQ stair lawns must follow a terrain height sync');
+
+{
+  const reserve = clientDistricts.districts.find(d => !d.client);
+  const spineId = `road:${reserve.id}:spine`;
+  let syncedSpines = clientDistricts.streetSpines;
+  const buildingCount = projectHosts.size;
+  check(!syncedSpines.some(s => s.id === spineId), 'Studio placement: reserve has no street before client creation');
+  clientDistricts.onChange = () => { syncedSpines = clientDistricts.streetSpines; };
+  addedDistrictClient = {id: 'layout-test-client', name: 'Layout test client', aliases: [], kind: 'client', slotId: reserve.id, landscape: 'grassland'};
+  globalThis.document = {createElement: () => ({getContext: () => signContext})};
+  try {
+    clientDistricts.refresh();
+  } finally {
+    delete globalThis.document;
+  }
+  check(projectHosts.size === buildingCount && clientDistricts.districts.find(d => d.id === reserve.id)?.projects === 0 &&
+    syncedSpines.some(s => s.id === spineId),
+    'Studio placement: notify the placement corridor consumer after a client is created without projects');
+  notes.push('Studio building placement: district-only refresh publishes new street corridors');
+}
 
 for (const n of notes) console.log('ok   ' + n);
 const unique = [...new Set(fails)];
