@@ -671,7 +671,7 @@ export function buildDistrictJunctionsSDF(roadDefs, options = {}) {
       if (l2 < 1e-4) continue;
       segs.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, dx, dz, l2 });
     }
-    if (segs.length) polys.push({ id: rd.id || `r_${rIdx}`, halfAsphalt, halfOuter, segs });
+    if (segs.length) polys.push({ id: rd.id || `r_${rIdx}`, halfAsphalt, halfOuter, segs, junctionPatchHalf: rd.junctionPatchHalf ?? patchHalf });
   }
 
   const ptSegDist = (px, pz, s) => {
@@ -681,16 +681,17 @@ export function buildDistrictJunctionsSDF(roadDefs, options = {}) {
 
   // 2. Auto-detect all junction centers where two different roads meet/cross
   const junctions = [];
-  const addJunction = (x, z) => {
+  const addJunction = (x, z, half) => {
     for (const j of junctions) {
       if (Math.hypot(j.x - x, j.z - z) < 9.5) {
         j.x = (j.x * j.n + x) / (j.n + 1);
         j.z = (j.z * j.n + z) / (j.n + 1);
+        j.half = Math.max(j.half, half);
         j.n++;
         return;
       }
     }
-    junctions.push({ x, z, n: 1 });
+    junctions.push({ x, z, n: 1, half });
   };
 
   for (let i = 0; i < polys.length; i++) {
@@ -702,7 +703,7 @@ export function buildDistrictJunctionsSDF(roadDefs, options = {}) {
         const mx = (sA.ax + sA.bx) * 0.5, mz = (sA.az + sA.bz) * 0.5;
         for (const sB of pB.segs) {
           if (ptSegDist(mx, mz, sB) < thresh) {
-            addJunction(mx, mz);
+            addJunction(mx, mz, Math.max(pA.junctionPatchHalf, pB.junctionPatchHalf));
             break;
           }
         }
@@ -729,17 +730,17 @@ export function buildDistrictJunctionsSDF(roadDefs, options = {}) {
 
   // 3. Build one local SDF patch per junction
   const patches = [];
-  const reachSq = (patchHalf + 8) * (patchHalf + 8);
-
   for (const junc of junctions) {
+    const {half} = junc;
+    const reachSq = (half + 8) * (half + 8);
     const localPolys = polys.filter(p =>
       p.segs.some(s => ((s.ax - junc.x) ** 2 + (s.az - junc.z) ** 2) < reachSq || ((s.bx - junc.x) ** 2 + (s.bz - junc.z) ** 2) < reachSq)
     );
     if (localPolys.length < 2) continue;
 
-    const minX = junc.x - patchHalf, maxX = junc.x + patchHalf;
-    const minZ = junc.z - patchHalf, maxZ = junc.z + patchHalf;
-    const span = patchHalf * 2;
+    const minX = junc.x - half;
+    const minZ = junc.z - half;
+    const span = half * 2;
     const texData = new Uint8Array(texSize * texSize * 4);
     const outerField = new Float32Array(texSize * texSize);
 
@@ -762,7 +763,7 @@ export function buildDistrictJunctionsSDF(roadDefs, options = {}) {
         }
 
         const radial = Math.hypot(wx - junc.x, wz - junc.z);
-        const feather = Math.max(0, Math.min(1, (patchHalf - 0.8 - radial) / 2.2));
+        const feather = Math.max(0, Math.min(1, (half - 0.8 - radial) / 2.2));
         const pOff = iz * texSize + ix;
         outerField[pOff] = dOuter;
 
@@ -805,7 +806,7 @@ export function buildDistrictJunctionsSDF(roadDefs, options = {}) {
       const cz = minZ + (iz + 0.5) * step;
       for (let ix = 0; ix < nGrid; ix++) {
         const cx = minX + (ix + 0.5) * step;
-        if (Math.hypot(cx - junc.x, cz - junc.z) > patchHalf - 0.4) continue;
+        if (Math.hypot(cx - junc.x, cz - junc.z) > half - 0.4) continue;
         if (inBridgeDeck(cx, cz)) continue;
         const tx = Math.min(texSize - 1, Math.max(0, Math.floor(((cx - minX) / span) * texSize)));
         const tz = Math.min(texSize - 1, Math.max(0, Math.floor(((cz - minZ) / span) * texSize)));

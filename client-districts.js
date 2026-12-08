@@ -1711,7 +1711,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         id: r.id,
         curve: alignments.get(r).curve,
         width: r.width,
-        sidewalk: tpl.sidewalkWidth
+        sidewalk: tpl.sidewalkWidth,
+        junctionPatchHalf: r.id === 'road:district-branch-northwest' ? 12.5 : undefined
       })),
       ...gates.map(([a, b], idx) => ({
         id: `gate_${idx}`,

@@ -1071,6 +1071,23 @@ notes.push('hillside neighborhoods: six rising levels, continuous road grades, f
   check(Math.hypot(...gate)>150&&f.frame.y>=10&&accessRoadAlignment(ascent).curve.getLength()>110,
     'Film Studio must sit away from HQ beyond a long uphill approach');
   districtScene.updateMatrixWorld(true);
+  const collars = [];
+  districtScene.getObjectByName('client-district-access').traverse(mesh => {
+    if (mesh.name === 'district-junction-sdf') collars.push(mesh);
+  });
+  const sidewalkAt = (x, z) => {
+    const ray = new T.Raycaster(new T.Vector3(x, 50, z), new T.Vector3(0, -1, 0));
+    return ray.intersectObjects(collars, false).some(hit => {
+      if (hit.point.y <= terrain.height(x, z)) return false;
+      const uniforms = {};
+      hit.object.material.onBeforeCompile({uniforms, vertexShader: '', fragmentShader: ''});
+      const {data, width, height} = uniforms.uDistSdfMap.value.image;
+      const i = 4 * (Math.floor(hit.uv.y * height) * width + Math.floor(hit.uv.x * width));
+      return data[i] < 128 && data[i + 1] > 128 && data[i + 2] >= Math.ceil(0.45 * 255);
+    });
+  };
+  for (const [x, z] of [[-46.06, -104.80], [-45.90, -104.63], [-45.80, -104.44]])
+    check(sidewalkAt(x, z), `Film Studio fork: opaque sidewalk must cover the tip at (${x}, ${z})`);
   const [x,z]=f.frame.toWorld(-3,0),[tx,tz]=f.frame.toWorld(7,0);
   const direction=new T.Vector3(tx-x,0,tz-z).normalize();
   const atHeight=y=>new T.Raycaster(new T.Vector3(x,f.frame.y+y,z),direction,0,10).intersectObject(districtScene.getObjectByName('district:N1'),true);
