@@ -21,6 +21,7 @@ import {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} from './distr
 import {createLandmarks, landmarkClearings} from './district-landmarks.js';
 import {buildDistrictJunctionsSDF} from './walkway-graph.js?rev=8';
 import {applyDistrictJunctionSDFMaterial, applyStoneGrain} from './paving-pattern.js?rev=11';
+import {getStudioModelById} from './asset-pack-extractor.js';
 
 /** Landscape of the land, keyed by `landscape` on the topology slot. */
 const LAMP_HEAD = new T.BoxGeometry(0.34, 0.12, 0.5);
@@ -63,6 +64,26 @@ const projectNumber = id => {
 
 export function createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, circulation = createCampusCirculation({paths: []}, L)}) {
   const plan = districtPlan(L);
+  // Snapshot baseline access road nodes & restore any user node edits from localStorage
+  const ACCESS_ROAD_STORE_KEY = 'anphim_access_road_nodes_v1';
+  const initialAccessRoads = (plan?.accessRoads || []).map(r => ({
+    id: r.id,
+    points: (r.points || []).map(p => [...p]),
+  }));
+  try {
+    const savedRaw = localStorage.getItem(ACCESS_ROAD_STORE_KEY);
+    if (savedRaw && plan?.accessRoads) {
+      const savedMap = JSON.parse(savedRaw);
+      for (const r of plan.accessRoads) {
+        const pts = savedMap?.[r.id];
+        if (Array.isArray(pts) && pts.length >= 2) {
+          r.points = pts.map(p => p.length >= 3 ? [Number(p[0]), Number(p[1]), Number(p[2])] : [Number(p[0]), Number(p[1])]);
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('[client-districts] Could not restore saved access road nodes:', e);
+  }
   const root = new T.Group();
   root.name = 'client-districts';
   scene.add(root);
@@ -455,15 +476,41 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   let hoveredPlotId = null;
 
   /** Builds a soft rounded-corner 3D terrain-hugging hover highlight (glowing translucent fill + bright perimeter ring). */
-  function createPlotHighlight(parent, {id, x0, z0, x1, z1, radius, ringWidth, fillHex, borderHex, yAt, rotY = 0, center = [0, 0], signGroup = null}) {
+  function organicParcelShape(u0, v0, u1, v1, seed, offset = 0, flipY = false, segments = 64) {
+    const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
+    const rx = Math.max(4, (u1 - u0) / 2), ry = Math.max(4, (v1 - v0) / 2);
+    const p1 = (seed * 1.73) % (Math.PI * 2), p2 = (seed * 3.19 + 1.1) % (Math.PI * 2), p3 = (seed * 5.41 + 2.4) % (Math.PI * 2);
+    const pts = [];
+    for (let i = 0; i < segments; i++) {
+      const a = (i / segments) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      // Soft superellipse base + multi-harmonic organic wave: no straight 90° edges or boxy corners.
+      const superR = Math.pow(Math.pow(Math.abs(ca), 2.35) + Math.pow(Math.abs(sa), 2.35), -1 / 2.35);
+      const wave = 0.88 + 0.095 * Math.sin(2 * a + p1) + 0.065 * Math.cos(3 * a + p2) + 0.038 * Math.sin(5 * a + p3);
+      const rScale = superR * wave;
+      const px = ca * rx * rScale, py = sa * ry * rScale;
+      const len = Math.hypot(px, py) || 1;
+      const x = cu + px + (px / len) * offset;
+      const y = cv + py + (py / len) * offset;
+      pts.push(new T.Vector2(x, flipY ? -y : y));
+    }
+    if (flipY) pts.reverse();
+    const shape = new T.Shape();
+    shape.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i].x, pts[i].y);
+    shape.closePath();
+    return shape;
+  }
+
+  function createPlotHighlight(parent, {id, x0, z0, x1, z1, radius, ringWidth, fillHex, borderHex, yAt, rotY = 0, center = [0, 0], signGroup = null, customShapes = null}) {
     const w = x1 - x0, d = z1 - z0, r = Math.min(radius, w * 0.44, d * 0.44);
-    const outer = roundedRect(-w / 2, -d / 2, w / 2, d / 2, r);
-    const fillGeo = new T.ShapeGeometry(outer, 14);
+    const outer = customShapes ? customShapes.fill : roundedRect(-w / 2, -d / 2, w / 2, d / 2, r);
+    const fillGeo = new T.ShapeGeometry(outer, customShapes ? 1 : 14);
     fillGeo.rotateX(-Math.PI / 2);
-    const ringShape = roundedRect(-w / 2 - ringWidth * 0.4, -d / 2 - ringWidth * 0.4, w / 2 + ringWidth * 0.4, d / 2 + ringWidth * 0.4, r + ringWidth * 0.35);
-    const innerHole = roundedRect(-w / 2 + ringWidth * 0.6, -d / 2 + ringWidth * 0.6, w / 2 - ringWidth * 0.6, d / 2 - ringWidth * 0.6, Math.max(0.2, r - ringWidth * 0.55));
+    const ringShape = customShapes ? customShapes.ringOuter : roundedRect(-w / 2 - ringWidth * 0.4, -d / 2 - ringWidth * 0.4, w / 2 + ringWidth * 0.4, d / 2 + ringWidth * 0.4, r + ringWidth * 0.35);
+    const innerHole = customShapes ? customShapes.ringInner : roundedRect(-w / 2 + ringWidth * 0.6, -d / 2 + ringWidth * 0.6, w / 2 - ringWidth * 0.6, d / 2 - ringWidth * 0.6, Math.max(0.2, r - ringWidth * 0.55));
     ringShape.holes.push(innerHole);
-    const ringGeo = new T.ShapeGeometry(ringShape, 14);
+    const ringGeo = new T.ShapeGeometry(ringShape, customShapes ? 1 : 14);
     ringGeo.rotateX(-Math.PI / 2);
 
     const cos = Math.cos(rotY), sin = Math.sin(rotY);
@@ -928,8 +975,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     });
     const {depth, half} = frame, peg = mat(0xf28c28);
     const insetU0 = hasEndCulDeSac ? 8.2 : 4, insetU1 = depth - 4, halfW = half - 2.5, rCorner = 12;
-    const signU = hasEndCulDeSac ? 8.8 : 1.8;
-    const loopPts = roundedRect(insetU0, -halfW, insetU1, halfW, rCorner).getSpacedPoints(56);
+    const cu = (insetU0 + insetU1) / 2;
+    const seed = [...slot.id].reduce((acc, ch) => acc * 31 + ch.charCodeAt(0), 7);
+    const loopPts = organicParcelShape(insetU0, -halfW, insetU1, halfW, seed, 0, false, 64).getSpacedPoints(60);
     const pegGeo = new T.CylinderGeometry(0.14, 0.18, 0.92, 8);
     for (let i = 0; i < loopPts.length - 1; i++) {
       const p0 = loopPts[i], p1 = loopPts[i + 1];
@@ -946,45 +994,98 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       }
     }
     pegGeo.dispose();
-    const y0 = frame.localHeight(signU, 0);
-    for (const v of [-3.3, 3.3]) b.box(M.pole, 0.24, 4.6, 0.24, signU, y0, v);
     b.build(group);
 
+    // Rustic 3-plank wooden signboard (#0621 kenney_platformer-kit/sign.glb) placed right at the center of the organic reserve land
+    const y0 = frame.localHeight(cu, 0);
     const signGroup = new T.Group();
-    signGroup.position.set(signU, y0 + 3.45, 0);
-    const signCore = new T.Mesh(new T.BoxGeometry(0.16, 2.28, 7.45), mat(0x18242c));
-    signGroup.add(signCore);
-    for (const s of [-1, 1]) {
-      const sign = board('reserve:' + slot.label, 7.4, 2.25, 64, (ctx, w, h) => {
-        ctx.fillStyle = '#14262b';
-        ctx.fillRect(0, 0, w, h);
-        ctx.strokeStyle = '#2dd4bf';
-        ctx.lineWidth = 10;
-        ctx.strokeRect(5, 5, w - 10, h - 10);
-        ctx.fillStyle = '#2dd4bf';
-        ctx.fillRect(14, 14, 72, h - 28);
-        ctx.fillStyle = '#0f1f24';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.font = '900 58px "Be Vietnam Pro", Arial, sans-serif';
-        ctx.fillText('+', 50, h / 2 + 2);
-        ctx.fillStyle = '#ffffff';
-        ctx.textAlign = 'left';
-        ctx.font = '800 34px "Be Vietnam Pro", Arial, sans-serif';
-        ctx.fillText('NEW CLIENT · ' + slot.label, 108, h * 0.37);
-        ctx.fillStyle = '#99f6e4';
-        ctx.font = '600 22px "Be Vietnam Pro", Arial, sans-serif';
-        ctx.fillText('Đất dự trữ · Bấm để mở quận mới', 108, h * 0.72);
-      });
-      sign.position.set(s * 0.11, 0, 0);
-      sign.rotation.y = s * Math.PI / 2;
-      signGroup.add(sign);
-    }
+    signGroup.name = 'reserve-signpost:' + slot.id;
+    signGroup.position.set(cu, y0, 0);
+    // Cancel slot rotation so every reserve signboard (E2, S1, S2, S3) faces directly toward the default campus camera (SSE, ~+0.62 rad).
+    signGroup.rotation.y = -frame.rotY + 0.62;
     group.add(signGroup);
 
-    // Terrain-hugging rounded 3D hover highlight & clickable hit volume for New Client reserve
+    getStudioModelById('#0621').then(model => {
+      if (!model) return;
+      model.updateMatrixWorld(true);
+      const rawBox = new T.Box3().setFromObject(model);
+      const rawSize = rawBox.getSize(new T.Vector3());
+      const targetH = 4.6;
+      const scale = targetH / Math.max(0.2, rawSize.y);
+      model.scale.multiplyScalar(scale);
+      model.updateMatrixWorld(true);
+      const box = new T.Box3().setFromObject(model);
+      const size = box.getSize(new T.Vector3());
+      signGroup.add(model);
+
+      // Measure the exact 3-plank board bounds (middle-upper 36%..90% of model height) so text decals sit 100% flush on both faces.
+      const yMinCut = box.min.y + size.y * 0.36, yMaxCut = box.max.y - size.y * 0.08;
+      const pBox = new T.Box3();
+      const vTmp = new T.Vector3();
+      model.traverse(o => {
+        if (!o.isMesh || !o.geometry?.attributes?.position) return;
+        const posAttr = o.geometry.attributes.position;
+        for (let vi = 0; vi < posAttr.count; vi++) {
+          vTmp.fromBufferAttribute(posAttr, vi).applyMatrix4(o.matrixWorld);
+          if (vTmp.y >= yMinCut && vTmp.y <= yMaxCut) pBox.expandByPoint(vTmp);
+        }
+      });
+      const pSize = pBox.isEmpty() ? new T.Vector3(size.x, size.y * 0.52, 0.28) : pBox.getSize(new T.Vector3());
+      const pCenter = pBox.isEmpty() ? new T.Vector3(0, box.min.y + size.y * 0.62, 0) : pBox.getCenter(new T.Vector3());
+      const plankWideX = pSize.x >= pSize.z;
+      const plankW = (plankWideX ? pSize.x : pSize.z) * 0.86;
+      const plankH = Math.max(0.9, pSize.y * 0.94);
+      const plankHalfThick = (plankWideX ? pSize.z : pSize.x) * 0.5;
+      for (const s of [-1, 1]) {
+        const labelMesh = board('reserve-wood:' + slot.label + ':' + s, plankW, plankH, 128, (ctx, w, h) => {
+          ctx.clearRect(0, 0, w, h);
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          // Bảng 1 (trên): Số lô đất — căn chính giữa bảng trên
+          ctx.save();
+          ctx.translate(w * 0.5, h * 0.175);
+          ctx.rotate(s * 0.035);
+          ctx.fillStyle = '#fef3c7';
+          ctx.font = '800 ' + Math.round(h * 0.175) + 'px "Be Vietnam Pro", Arial, sans-serif';
+          ctx.fillText('LÔ ' + slot.label, 0, 0, w * 0.86);
+          ctx.restore();
+
+          // Bảng 2 (giữa): NEW CLIENT — căn chính giữa bảng giữa
+          ctx.save();
+          ctx.translate(w * 0.5, h * 0.505);
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '900 ' + Math.round(h * 0.205) + 'px "Be Vietnam Pro", Arial, sans-serif';
+          ctx.fillText('NEW CLIENT', 0, 0, w * 0.88);
+          ctx.restore();
+
+          // Bảng 3 (dưới): chữ thường nghiêng — căn chính giữa bảng dưới
+          ctx.save();
+          ctx.translate(w * 0.5, h * 0.835);
+          ctx.rotate(s * -0.025);
+          ctx.fillStyle = '#fef3c7';
+          ctx.font = 'italic 500 ' + Math.round(h * 0.145) + 'px "Be Vietnam Pro", Arial, sans-serif';
+          ctx.fillText('bấm để mở quận mới', 0, 0, w * 0.86);
+          ctx.restore();
+        });
+        labelMesh.material.transparent = true;
+        labelMesh.material.alphaTest = 0.05;
+        labelMesh.material.polygonOffset = true;
+        labelMesh.material.polygonOffsetFactor = -2;
+        if (plankWideX) {
+          labelMesh.position.set(pCenter.x, pCenter.y, pCenter.z + s * (plankHalfThick + 0.03));
+          labelMesh.rotation.y = s > 0 ? 0 : Math.PI;
+        } else {
+          labelMesh.position.set(pCenter.x + s * (plankHalfThick + 0.03), pCenter.y, pCenter.z);
+          labelMesh.rotation.y = s * Math.PI / 2;
+        }
+        signGroup.add(labelMesh);
+      }
+    }).catch(err => console.warn('[ReserveSignpost] Failed loading #0621:', err));
+
+    // Terrain-hugging organic 3D hover highlight & clickable hit volume for New Client reserve
     const plotId = 'newclient:' + slot.id;
-    const cu = (insetU0 + insetU1) / 2;
+    const relU0 = insetU0 - cu, relU1 = insetU1 - cu;
     const hlEntry = createPlotHighlight(group, {
       id: plotId,
       x0: insetU0, z0: -halfW,
@@ -996,7 +1097,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       yAt: (u, v) => frame.localHeight(u, v),
       rotY: 0,
       center: [cu, 0],
-      signGroup
+      signGroup,
+      customShapes: {
+        fill: organicParcelShape(relU0, -halfW, relU1, halfW, seed, 0, true, 64),
+        ringOuter: organicParcelShape(relU0, -halfW, relU1, halfW, seed, 0.45, true, 64),
+        ringInner: organicParcelShape(relU0, -halfW, relU1, halfW, seed, -0.65, true, 64)
+      }
     });
 
     // Translucent blueprint preview of planned road & buildings shown on hover
@@ -1657,11 +1763,15 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       }
       return false;
     });
-    // In front of and behind the sign of each empty slot, so that it reads from both sides. Only scenery goes from
-    // here: what was placed there in Studio stays.
+    // Clear a tidy circle around each empty slot's center signpost so trees never clip into it.
     const signs = [...districts.values()].filter(d => !d.client).map(d => {
       const f = slotFrame(d.slot, tpl);
-      return (x, z) => { const [u, v] = f.toLocal(x, z); return u >= -4 && u <= 26 && Math.abs(v) <= 7; };
+      const hasEndCulDeSac = (plan.accessRoads || []).some(r => {
+        const e = r.points[r.points.length - 1];
+        return e[0] === d.slot.gateXZ[0] && e[1] === d.slot.gateXZ[1];
+      });
+      const cu = ((hasEndCulDeSac ? 8.2 : 4) + (f.depth - 4)) / 2;
+      return (x, z) => { const [u, v] = f.toLocal(x, z); return Math.hypot(u - cu, v) <= 7.5; };
     });
     // Round each landmark too, and along the path that leads to it.
     for (const d of districts.values()) for (const mark of d.client && d.slot.landmarks || []) {
@@ -1800,6 +1910,35 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     dressBranches();
   };
   api.clearLand = clearLand;
+  api.getAccessRoads = () => plan.accessRoads || [];
+  api.saveAccessRoads = () => {
+    try {
+      const payload = {};
+      for (const r of plan.accessRoads || []) {
+        payload[r.id] = (r.points || []).map(p => p.length >= 3 ? [Number(p[0].toFixed(2)), Number(p[1].toFixed(2)), Number(p[2].toFixed(2))] : [Number(p[0].toFixed(2)), Number(p[1].toFixed(2))]);
+      }
+      localStorage.setItem(ACCESS_ROAD_STORE_KEY, JSON.stringify(payload));
+    } catch (e) {
+      console.warn('[client-districts] Save access road nodes failed:', e);
+    }
+  };
+  api.rebuildAccessRoads = () => {
+    dressBranches();
+  };
+  api.resetAccessRoads = (roadId = null) => {
+    for (const r of plan.accessRoads || []) {
+      if (roadId && r.id !== roadId) continue;
+      const orig = initialAccessRoads.find(x => x.id === r.id);
+      if (orig) r.points = orig.points.map(p => [...p]);
+    }
+    if (!roadId) {
+      try { localStorage.removeItem(ACCESS_ROAD_STORE_KEY); } catch {}
+    } else {
+      api.saveAccessRoads();
+    }
+    dressBranches();
+  };
+  window.__ANPHIM_DISTRICTS__ = api;
   refresh();
   dressBranches();
   terrain.onHeightSync?.(() => {

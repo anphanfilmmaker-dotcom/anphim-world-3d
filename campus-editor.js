@@ -307,11 +307,12 @@ export function createCampusEditor({
           });
         } else if (snap.kind === 'walk') {
           const curPt = snap.path.points[snap.pointIndex];
-          const newPt = [curPt[0], curPt[1]];
+          const newPt = curPt.length >= 3 ? [curPt[0], curPt[1], curPt[2]] : [curPt[0], curPt[1]];
+          const origPt = snap.pt.length >= 3 ? [snap.pt[0], snap.pt[1], snap.pt[2]] : [snap.pt[0], snap.pt[1]];
           pushUndo({
             type: 'move_native_walk_pt',
             undo: () => {
-              snap.path.points[snap.pointIndex] = [snap.pt[0], snap.pt[1]];
+              snap.path.points[snap.pointIndex] = [...origPt];
               if (snap.connectedNodes) {
                 for (const node of snap.connectedNodes) {
                   if (node.path.points && node.path.points[node.pointIndex]) {
@@ -319,11 +320,17 @@ export function createCampusEditor({
                   }
                 }
               }
-              rebuildTerrainSurfaces();
+              if (snap.path.__isAccessRoad) {
+                window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
+                window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
+              } else {
+                rebuildTerrainSurfaces();
+              }
+              rebuildNativeSurfaceHandles();
               saveStudioState();
             },
             redo: () => {
-              snap.path.points[snap.pointIndex] = [newPt[0], newPt[1]];
+              snap.path.points[snap.pointIndex] = [...newPt];
               if (snap.connectedNodes) {
                 for (const node of snap.connectedNodes) {
                   if (node.path.points && node.path.points[node.pointIndex]) {
@@ -331,10 +338,20 @@ export function createCampusEditor({
                   }
                 }
               }
-              rebuildTerrainSurfaces();
+              if (snap.path.__isAccessRoad) {
+                window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
+                window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
+              } else {
+                rebuildTerrainSurfaces();
+              }
+              rebuildNativeSurfaceHandles();
               saveStudioState();
             }
           });
+          if (snap.path.__isAccessRoad) {
+            window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
+            window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
+          }
         }
         rebuildTerrainSurfaces();
         syncNativeSurfaceUI();
@@ -553,6 +570,15 @@ export function createCampusEditor({
     };
   }
 
+  let _accessRoadRebuildTimer = null;
+  function scheduleAccessRoadRebuild() {
+    if (_accessRoadRebuildTimer) return;
+    _accessRoadRebuildTimer = setTimeout(() => {
+      _accessRoadRebuildTimer = null;
+      window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
+    }, 90);
+  }
+
   function onTransformChange() {
     if (!selectedObject) return;
     if (selectedObject === nativeProxyObj) {
@@ -564,13 +590,18 @@ export function createCampusEditor({
         selectedNativeCourt.z = nz;
         selectedNativeCourt.rotY = Number(nativeProxyObj.rotation.y.toFixed(3));
       } else if (selectedNativeWalk) {
-        selectedNativeWalk.path.points[selectedNativeWalk.pointIndex] = [nx, nz];
+        const prevPt = selectedNativeWalk.path.points[selectedNativeWalk.pointIndex];
+        selectedNativeWalk.path.points[selectedNativeWalk.pointIndex] =
+          (prevPt && prevPt.length >= 3) ? [nx, nz, prevPt[2]] : [nx, nz];
         if (nativeDragStartSnapshot && nativeDragStartSnapshot.connectedNodes) {
           for (const node of nativeDragStartSnapshot.connectedNodes) {
             if (node.path.points && node.path.points[node.pointIndex]) {
               node.path.points[node.pointIndex] = [nx, nz];
             }
           }
+        }
+        if (selectedNativeWalk.path.__isAccessRoad) {
+          scheduleAccessRoadRebuild();
         }
       }
       rebuildNativeSurfaceHandles();
@@ -2179,6 +2210,39 @@ export function createCampusEditor({
         });
       }
     }
+
+    // 3. Build Blue/Cyan Sphere Handles & guide lines for all Asphalt Access Roads (plan.accessRoads — nối các quận)
+    const accessRoads = window.__ANPHIM_DISTRICTS__?.getAccessRoads?.() || [];
+    for (const road of accessRoads) {
+      if (!road.points || road.points.length < 2) continue;
+      road.__isAccessRoad = true;
+      const isRoadSel = selectedNativeWalk && selectedNativeWalk.path === road;
+
+      const linePts = road.points.map(pt => {
+        const py = pt.length >= 3 ? pt[2] : terrain.height(pt[0], pt[1]);
+        return new T.Vector3(pt[0], py + 0.32, pt[1]);
+      });
+      const lGeo = new T.BufferGeometry().setFromPoints(linePts);
+      const lMat = new T.LineBasicMaterial({ color: isRoadSel ? 0xffffff : 0x38bdf8, depthWrite: false });
+      const guideLine = new T.Line(lGeo, lMat);
+      guideLine.raycast = () => {};
+      nativeHandlesGroup.add(guideLine);
+
+      road.points.forEach((pt, idx) => {
+        const isPtSel = isRoadSel && selectedNativeWalk.pointIndex === idx;
+        const spRadius = isPtSel ? 0.85 : 0.62;
+        const spGeo = new T.SphereGeometry(spRadius, 16, 16);
+        const spMat = new T.MeshBasicMaterial({ color: isPtSel ? 0x10b981 : 0x0ea5e9, depthTest: false });
+        const sp = new T.Mesh(spGeo, spMat);
+        const baseY = pt.length >= 3 ? pt[2] : terrain.height(pt[0], pt[1]);
+        sp.position.set(pt[0], baseY + 0.65, pt[1]);
+        sp.renderOrder = 9999;
+        sp.userData.isNativeWalkHandle = true;
+        sp.userData.walkRef = road;
+        sp.userData.pointIndex = idx;
+        nativeHandlesGroup.add(sp);
+      });
+    }
   }
 
   function syncNativeSurfaceUI() {
@@ -2221,7 +2285,11 @@ export function createCampusEditor({
       const { path, pointIndex } = selectedNativeWalk;
       const pt = path.points[pointIndex] || [0, 0];
       if (statusEl) {
-        statusEl.innerHTML = `🟡 Đang chọn Đường Vàng: <b>${path.id}</b> (Mốc #${pointIndex + 1}: [${pt[0].toFixed(1)}, ${pt[1].toFixed(1)}])`;
+        if (path.__isAccessRoad) {
+          statusEl.innerHTML = `🛣️ Đang chọn Đường Nhựa: <b>${path.id}</b> (Mốc #${pointIndex + 1}/${path.points.length}: [${pt[0].toFixed(1)}, ${pt[1].toFixed(1)}])`;
+        } else {
+          statusEl.innerHTML = `🟡 Đang chọn Đường Vàng: <b>${path.id}</b> (Mốc #${pointIndex + 1}: [${pt[0].toFixed(1)}, ${pt[1].toFixed(1)}])`;
+        }
       }
       if (courtBox) courtBox.hidden = true;
       if (walkBox) walkBox.hidden = false;
@@ -2233,7 +2301,7 @@ export function createCampusEditor({
       if (rngW && document.activeElement !== rngW) rngW.value = w;
     } else {
       if (statusEl) {
-        statusEl.innerHTML = '👉 Click vào <b>Hộp màu cam (🟠)</b> hoặc <b>Nút tròn màu vàng (🟡)</b> trên mặt đất để kéo dời / chỉnh kích thước!';
+        statusEl.innerHTML = '👉 Click vào <b>Hộp cam (🟠)</b>, <b>Nút vàng (🟡 Đường đi bộ)</b> hoặc <b>Nút xanh (🔵 Đường nhựa)</b> để kéo uốn / thêm / xóa mốc!';
       }
       if (courtBox) courtBox.hidden = true;
       if (walkBox) walkBox.hidden = true;
@@ -3854,6 +3922,7 @@ export function createCampusEditor({
     return {
       version: '2.6',
       layoutRevision: LAYOUT_REVISION,
+      campusRev2: true,
       timestamp: Date.now(),
       grid: [nx, nz],
       land: GRID.land,
@@ -4064,9 +4133,11 @@ export function createCampusEditor({
       }
     }
 
-    // 5. Restore buildings
+    // 5. Restore buildings (skip stale pre-rev3 transforms for officially relocated/redesigned google, schedule, reserve)
+    const relocatedRev2 = new Set(['bld:facility:google', 'bld:facility:schedule', 'bld:facility:reserve']);
     if (savedState.buildingTransforms) {
       for (const [id, t] of Object.entries(savedState.buildingTransforms)) {
+        if (!savedState.campusRev3 && relocatedRev2.has(id)) continue;
         const fp = buildingFootprints.get(id);
         if (fp) {
           fp.group.position.set(t.position[0], t.position[1], t.position[2]);
@@ -4142,15 +4213,10 @@ export function createCampusEditor({
             });
           }
         }
-        // Force critical infrastructure groups to remain visible
+        // Force critical infrastructure groups to remain visible (preserve layer visibility toggles)
         nativeWalkwaysGroup.visible = true;
         nativeCourtsSmoothGroup.visible = true;
         roadsGroup.visible = true;
-        if (layers) {
-          for (const l of Object.values(layers)) {
-            if (l) l.visible = true;
-          }
-        }
       };
       applyDemolished();
       setTimeout(applyDemolished, 1200); // Re-apply after async GLB bushes finish loading
@@ -4283,15 +4349,10 @@ export function createCampusEditor({
     }
   }
 
-  // Ensure groups and layers are visible
+  // Ensure critical infrastructure groups are visible (preserve layer visibility settings)
   nativeWalkwaysGroup.visible = true;
   nativeCourtsSmoothGroup.visible = true;
   roadsGroup.visible = true;
-  if (layers) {
-    for (const l of Object.values(layers)) {
-      if (l) l.visible = true;
-    }
-  }
 
   rebuildTerrainSurfaces();
 
@@ -7426,7 +7487,12 @@ export function createCampusEditor({
   document.querySelector('#rng-walk-w')?.addEventListener('change', e => {
     if (!selectedNativeWalk) return;
     selectedNativeWalk.path.width = parseFloat(e.target.value) || 2.0;
-    rebuildTerrainSurfaces();
+    if (selectedNativeWalk.path.__isAccessRoad) {
+      window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
+      window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
+    } else {
+      rebuildTerrainSurfaces();
+    }
     syncNativeSurfaceUI();
     saveStudioState();
   });
@@ -7442,10 +7508,15 @@ export function createCampusEditor({
     const newPt = [Number((cur[0] + 3).toFixed(1)), Number((cur[1] + 2).toFixed(1))];
     const insertIdx = pointIndex + 1;
     path.points.splice(insertIdx, 0, newPt);
-    rebuildTerrainSurfaces();
+    if (path.__isAccessRoad) {
+      window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
+      window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
+    } else {
+      rebuildTerrainSurfaces();
+    }
     selectNativeWalkPoint(path, insertIdx);
     saveStudioState();
-    showToast('➕ Đã thêm mốc mới vào Đường vàng — Kéo mũi tên để dẫn tới vị trí mới!', '#ca8a04');
+    showToast(path.__isAccessRoad ? '➕ Đã thêm mốc mới vào Đường Nhựa!' : '➕ Đã thêm mốc mới vào Đường vàng — Kéo mũi tên để dẫn tới vị trí mới!', '#0284c7');
   });
 
   document.querySelector('#btn-walk-split-seg')?.addEventListener('click', () => {
@@ -7457,17 +7528,22 @@ export function createCampusEditor({
     const midPt = [Number(((pA[0] + pB[0]) / 2).toFixed(2)), Number(((pA[1] + pB[1]) / 2).toFixed(2))];
     const insertAt = Math.min(pointIndex, nextIdx) + 1;
     path.points.splice(insertAt, 0, midPt);
-    rebuildTerrainSurfaces();
+    if (path.__isAccessRoad) {
+      window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
+      window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
+    } else {
+      rebuildTerrainSurfaces();
+    }
     selectNativeWalkPoint(path, insertAt);
     saveStudioState();
-    showToast('🔹 Đã chèn điểm giữa đoạn Đường vàng để uốn cong!', '#0284c7');
+    showToast(path.__isAccessRoad ? '🔹 Đã chèn mốc giữa đoạn Đường Nhựa để uốn mượt!' : '🔹 Đã chèn điểm giữa đoạn Đường vàng để uốn cong!', '#0284c7');
   });
 
   document.querySelector('#btn-walk-straighten')?.addEventListener('click', () => {
     if (!selectedNativeWalk) return;
     const { path } = selectedNativeWalk;
     if (path.points.length <= 2) {
-      showToast('📏 Nhánh đường vàng này đã là đường thẳng 2 đầu!', '#0d9488');
+      showToast('📏 Nhánh đường này đã là đường thẳng 2 đầu!', '#0d9488');
       return;
     }
     const first = path.points[0];
@@ -7478,16 +7554,25 @@ export function createCampusEditor({
       path.points[i][0] = Number((first[0] + (last[0] - first[0]) * t).toFixed(2));
       path.points[i][1] = Number((first[1] + (last[1] - first[1]) * t).toFixed(2));
     }
-    rebuildTerrainSurfaces();
+    if (path.__isAccessRoad) {
+      window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
+      window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
+    } else {
+      rebuildTerrainSurfaces();
+    }
     selectNativeWalkPoint(path, selectedNativeWalk.pointIndex);
     saveStudioState();
-    showToast('📏 Đã căn thẳng tắp toàn bộ các điểm của nhánh Đường vàng!', '#0d9488');
+    showToast('📏 Đã căn thẳng tắp toàn bộ các mốc của tuyến đường!', '#0d9488');
   });
 
   document.querySelector('#btn-walk-del-pt')?.addEventListener('click', () => {
     if (!selectedNativeWalk) return;
     const { path, pointIndex } = selectedNativeWalk;
     if (path.points.length <= 2) {
+      if (path.__isAccessRoad) {
+        showToast('⚠️ Tuyến Đường Nhựa cần ít nhất 2 mốc!', '#d97706');
+        return;
+      }
       path.hidden = true;
       selectedNativeWalk = null;
       deselect();
@@ -7499,15 +7584,26 @@ export function createCampusEditor({
     }
     path.points.splice(pointIndex, 1);
     const nextIdx = Math.max(0, pointIndex - 1);
-    rebuildTerrainSurfaces();
+    if (path.__isAccessRoad) {
+      window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
+      window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
+    } else {
+      rebuildTerrainSurfaces();
+    }
     selectNativeWalkPoint(path, nextIdx);
     saveStudioState();
-    showToast('✂️ Đã xóa 1 mốc của Đường vàng!', '#ea580c');
+    showToast(path.__isAccessRoad ? '✂️ Đã xóa 1 mốc của Đường Nhựa!' : '✂️ Đã xóa 1 mốc của Đường vàng!', '#ea580c');
   });
 
   document.querySelector('#btn-walk-delete')?.addEventListener('click', () => {
     if (!selectedNativeWalk) return;
     const p = selectedNativeWalk.path;
+    if (p.__isAccessRoad) {
+      window.__ANPHIM_DISTRICTS__?.resetAccessRoads?.(p.id);
+      selectNativeWalkPoint(p, 0);
+      showToast(`↺ Đã khôi phục tuyến Đường Nhựa (${p.id}) về nguyên bản!`, '#0284c7');
+      return;
+    }
     p.hidden = true;
     selectedNativeWalk = null;
     deselect();
@@ -8238,7 +8334,8 @@ agentAPI.placeGridRoadTile = (gx, gz, type, stepSize) => placeGridRoadTile(gx, g
         { key: 'street_prop', label: '🪑 Tiện Ích Vỉa Hè (Studio 146 Models)' },
         { key: 'traffic_safety', label: '🚧 An Toàn Thi Công (Studio 146 Models)' },
         { key: 'lighting', label: '💡 Đèn & Kỹ Thuật (Studio 146 Models)' },
-        { key: 'road', label: '🛣️ Đường & Vỉa Hè Modular (Studio 146 Models)' }
+        { key: 'road', label: '🛣️ Đường & Vỉa Hè Modular (Studio 146 Models)' },
+        { key: 'terrain', label: '⛰️ Tinh Chỉnh Terrain (Block, Dốc, Vách Đá)' }
       ];
       for (const g of groups) {
         const items = catalog.filter(it => it.catKey === g.key);
