@@ -56,6 +56,7 @@ export function createCampusEditor({
   let groundSnapEnabled = true;
 
   const buildingFootprints = new Map();
+  const deletedBuildings = new Map();
   const customPlacedObjects = [];
   const customRoadsList = [];
   const demolishedNativeItems = []; // Persists bulldozed native Campus trees/bushes across reloads
@@ -3484,6 +3485,35 @@ export function createCampusEditor({
     return placed;
   }
 
+  function setBuildingDeleted(id, deleted) {
+    if (deleted) {
+      const fp = buildingFootprints.get(id);
+      if (!fp) return;
+      const {group} = fp;
+      const footprint = group.userData.footprint;
+      const clickIndex = clickable.indexOf(group);
+      deletedBuildings.set(id, {fp, parent: group.parent, footprintParent: footprint?.parent, visible: group.visible, clickIndex});
+      buildingFootprints.delete(id);
+      group.removeFromParent();
+      footprint?.removeFromParent();
+      group.visible = false;
+      if (clickIndex !== -1) clickable.splice(clickIndex, 1);
+      if (selectedObject === fp || selectedObject === group) deselect();
+    } else {
+      const record = deletedBuildings.get(id);
+      if (!record) return;
+      const {fp, parent, footprintParent, visible, clickIndex} = record;
+      const {group} = fp;
+      parent?.add(group);
+      footprintParent?.add(group.userData.footprint);
+      group.visible = visible;
+      if (clickIndex !== -1) clickable.splice(clickIndex, 0, group);
+      buildingFootprints.set(id, fp);
+      deletedBuildings.delete(id);
+    }
+    window.markShadowsDirty?.();
+  }
+
   function deleteSelectedAsset() {
     if (!selectedObject) return false;
     const target = selectedObject.group || selectedObject;
@@ -3494,6 +3524,29 @@ export function createCampusEditor({
         (layers && Object.values(layers).includes(target))) {
       showToast('Không thể xóa hệ thống nền / đường chính!', '#dc2626');
       return false;
+    }
+
+    const buildingId = target.userData?.buildingId;
+    if (buildingFootprints.get(buildingId)?.group === target) {
+      setBuildingDeleted(buildingId, true);
+      pushUndo({
+        type: 'delete_building',
+        undo: () => {
+          setBuildingDeleted(buildingId, false);
+          updateBuildingsQuickList();
+          saveStudioState();
+        },
+        redo: () => {
+          setBuildingDeleted(buildingId, true);
+          updateBuildingsQuickList();
+          saveStudioState();
+        }
+      });
+      updateBuildingsQuickList();
+      updateHierarchyUI();
+      saveStudioState();
+      showToast('🗑️ Đã xóa đối tượng!', '#ef4444');
+      return true;
     }
 
     const parent = target.parent || scene;
@@ -3892,7 +3945,7 @@ export function createCampusEditor({
     }));
 
     const buildingTransforms = {};
-    for (const [id, fp] of buildingFootprints) {
+    for (const [id, fp] of [...buildingFootprints, ...Array.from(deletedBuildings, ([id, {fp}]) => [id, fp])]) {
       const p = fp.group.position;
       const r = fp.group.rotation.y;
       buildingTransforms[id] = {
@@ -3934,6 +3987,7 @@ export function createCampusEditor({
       nativeWalksState,
       demolishedNativeItems,
       assetsData,
+      deletedBuildingIds: [...deletedBuildings.keys()],
       buildingTransforms
     };
   }
@@ -4034,7 +4088,7 @@ export function createCampusEditor({
     // nếu không tòa mới sẽ bị kéo về chỗ cũ. Sân / lối đi người dùng tự thêm (id không thuộc bố cục gốc), đường, địa hình và vật thể vẫn giữ.
     if ((savedState.layoutRevision || null) !== LAYOUT_REVISION) {
       const courtIds = new Set(initialNativeCourts.map(c => c.id)), walkIds = new Set(initialNativeWalks.map(w => w.id));
-      savedState = {...savedState, buildingTransforms: null};
+      savedState = {...savedState, buildingTransforms: null, deletedBuildingIds: []};
       if (Array.isArray(savedState.nativeCourtsState)) {
         savedState.nativeCourtsState = [...initialNativeCourts.map(c => ({...c})), ...savedState.nativeCourtsState.filter(c => c && !courtIds.has(c.id))];
       }
@@ -4138,13 +4192,18 @@ export function createCampusEditor({
     if (savedState.buildingTransforms) {
       for (const [id, t] of Object.entries(savedState.buildingTransforms)) {
         if (!savedState.campusRev3 && relocatedRev2.has(id)) continue;
-        const fp = buildingFootprints.get(id);
+        const fp = buildingFootprints.get(id) || deletedBuildings.get(id)?.fp;
         if (fp) {
           fp.group.position.set(t.position[0], t.position[1], t.position[2]);
           fp.group.rotation.y = t.rotationY;
         }
       }
     }
+    const savedDeletedBuildings = new Set(Array.isArray(savedState.deletedBuildingIds) ? savedState.deletedBuildingIds : []);
+    for (const id of deletedBuildings.keys()) {
+      if (!savedDeletedBuildings.has(id)) setBuildingDeleted(id, false);
+    }
+    for (const id of savedDeletedBuildings) setBuildingDeleted(id, true);
 
     // 6. Restore demolished native Campus trees/bushes/objects
     if (savedState.demolishedNativeItems && Array.isArray(savedState.demolishedNativeItems)) {
@@ -4301,6 +4360,7 @@ export function createCampusEditor({
     }
 
     syncRoadMarkings();
+    updateBuildingsQuickList();
     updateHierarchyUI();
     showToast('✅ Đã phục hồi dữ liệu Campus!', '#0284c7');
     return { ok: true };
@@ -5445,6 +5505,8 @@ export function createCampusEditor({
   }
 
   function restoreAllDemolishedNativeItems() {
+    for (const id of deletedBuildings.keys()) setBuildingDeleted(id, false);
+    updateBuildingsQuickList();
     for (const snap of _demolishedRuntimeSnapshots) {
       if (snap.kind === 'instanced' && snap.mesh) {
         snap.mesh.setMatrixAt(snap.instanceId, snap.origMatrix);
@@ -8068,7 +8130,7 @@ export function createCampusEditor({
   });
 
   document.querySelector('#btn-select-tool-del')?.addEventListener('click', () => {
-    if (selectedObject && selectedObject.userData?.isCustomAsset) {
+    if (selectedObject && (selectedObject.userData?.isCustomAsset || buildingFootprints.get(selectedObject.id) === selectedObject)) {
       deleteSelectedAsset();
       updateSelectTargetInfoUI();
     } else if (selectedNativeCourt) {

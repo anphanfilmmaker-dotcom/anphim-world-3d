@@ -6,7 +6,7 @@ import {migrateHQForecourt} from './hq-forecourt-state.js';
 import * as T from './vendor/three.module.js';
 
 const source = readFileSync(new URL('./campus-editor.js', import.meta.url), 'utf8');
-const functions = ['serializeStudioState', 'loadStudioState'].map(name =>
+const functions = ['serializeStudioState', 'loadStudioState', 'setBuildingDeleted', 'deleteSelectedAsset'].map(name =>
   source.match(new RegExp(`^  function ${name}\\([^\\n]*\\n[\\s\\S]*?^  }`, 'm'))[0]);
 const {layoutRevision} = JSON.parse(readFileSync(new URL('./physical-topology.json', import.meta.url), 'utf8'));
 const relocated = ['google', 'schedule', 'reserve'].map(name => 'bld:facility:' + name);
@@ -15,24 +15,57 @@ const ids = [...relocated, hq];
 
 // Execute the editor's persistence routines without initializing its DOM or WebGL UI.
 function fixture() {
-  const buildingFootprints = new Map(ids.map(id => [id, {group: new T.Group()}]));
-  for (const {group} of buildingFootprints.values()) group.position.set(1, 2, 3);
+  const scene = new T.Scene();
+  const footprints = new T.Group();
+  scene.add(footprints);
+  const buildingFootprints = new Map(ids.map(id => [id, {id, group: new T.Group()}]));
+  const groups = new Map();
+  const clickable = [];
+  for (const [id, {group}] of buildingFootprints) {
+    group.position.set(1, 2, 3);
+    group.userData.buildingId = id;
+    group.userData.footprint = new T.Object3D();
+    footprints.add(group.userData.footprint);
+    scene.add(group);
+    clickable.push(group);
+    groups.set(id, group);
+  }
   const noop = () => {};
-  const {serializeStudioState, loadStudioState} = runInNewContext(
-    functions.join('\n') + '\n({serializeStudioState, loadStudioState})', {
-      buildingFootprints, LAYOUT_REVISION: layoutRevision, GRID: {land: 12}, nx: 1, nz: 1,
+  let action;
+  const context = {
+      buildingFootprints, deletedBuildings: new Map(), scene, clickable, tMesh: null, layers: null,
+      LAYOUT_REVISION: layoutRevision, GRID: {land: 12}, nx: 1, nz: 1,
       modifiedHeightIndices: [], modifiedColorIndices: [], baseColorArray: null,
       customRoadsList: [], gridRoadsMap: new Map(), customPlacedObjects: [], demolishedNativeItems: [],
       initialNativeCourts: [], initialNativeWalks: [], terrain: null, roads: null,
       migrateHQForecourt, clearCustomRoads: noop, clearAllCustomAssets: noop,
       T,
       nativeWalkwaysGroup: {}, nativeCourtsSmoothGroup: {}, roadsGroup: {}, setTimeout: noop,
-      renderRoadsDynamicList: noop, window: {}, syncRoadMarkings: noop, updateHierarchyUI: noop, showToast: noop
-    }
+      renderRoadsDynamicList: noop, window: {}, syncRoadMarkings: noop, updateHierarchyUI: noop, showToast: noop,
+      updateBuildingsQuickList: noop, saveStudioState: noop, selectedObject: null,
+      deselect: () => { context.selectedObject = null; },
+      pushUndo: next => { action = next; }
+  };
+  const {serializeStudioState, loadStudioState, deleteSelectedAsset} = runInNewContext(
+    functions.join('\n') + '\n({serializeStudioState, loadStudioState, deleteSelectedAsset})', context
   );
   return {
     save: () => JSON.parse(JSON.stringify(serializeStudioState())),
     load: loadStudioState,
+    remove(id) {
+      context.selectedObject = buildingFootprints.get(id);
+      assert.equal(deleteSelectedAsset(), true);
+    },
+    undo: () => action.undo(),
+    redo: () => action.redo(),
+    assertPresent(id, present) {
+      const group = groups.get(id);
+      assert.equal(group.parent, present ? scene : null);
+      assert.equal(group.userData.footprint.parent, present ? footprints : null);
+      assert.equal(group.visible, present);
+      assert.equal(clickable.includes(group), present);
+      assert.equal(buildingFootprints.has(id), present);
+    },
     edit(id) {
       const {group} = buildingFootprints.get(id);
       group.position.set(4, 5, 6);
@@ -63,4 +96,41 @@ test('Studio still skips stale relocated transforms and rejects transforms from 
   const olderLayout = fixture();
   olderLayout.load({...edited.save(), layoutRevision: 'older-layout'});
   assert.deepEqual(olderLayout.save().buildingTransforms, original);
+});
+
+test('Studio saves building deletions by ID and restores their transforms with undo and redo', () => {
+  const editor = fixture();
+  const reserve = relocated[2];
+  const schedule = relocated[1];
+  editor.edit(reserve);
+  editor.remove(reserve);
+  editor.assertPresent(reserve, false);
+  editor.undo();
+  editor.assertPresent(reserve, true);
+  assert.deepEqual(editor.save().deletedBuildingIds, []);
+  editor.redo();
+  editor.assertPresent(reserve, false);
+  editor.remove(schedule);
+  const saved = editor.save();
+  assert.deepEqual(saved.deletedBuildingIds, [reserve, schedule]);
+  assert.deepEqual(saved.demolishedNativeItems, []);
+
+  const reloaded = fixture();
+  assert.equal(reloaded.load({...saved, deletedBuildingIds: [...saved.deletedBuildingIds, 'unknown']}).ok, true);
+  reloaded.assertPresent(reserve, false);
+  reloaded.assertPresent(schedule, false);
+  reloaded.assertPresent(hq, true);
+  assert.deepEqual(reloaded.save().deletedBuildingIds, saved.deletedBuildingIds);
+  assert.deepEqual(reloaded.save().buildingTransforms, saved.buildingTransforms);
+
+  const {deletedBuildingIds, ...legacy} = saved;
+  reloaded.load(legacy);
+  reloaded.assertPresent(reserve, true);
+  reloaded.assertPresent(schedule, true);
+  assert.deepEqual(reloaded.save().buildingTransforms, saved.buildingTransforms);
+
+  const olderLayout = fixture();
+  olderLayout.load({...saved, layoutRevision: 'older-layout'});
+  olderLayout.assertPresent(reserve, true);
+  olderLayout.assertPresent(schedule, true);
 });
