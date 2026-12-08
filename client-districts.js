@@ -62,19 +62,16 @@ const projectNumber = id => {
   return m ? parseInt(m[1], 10) : null;
 };
 
-export function createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, circulation = createCampusCirculation({paths: []}, L)}) {
-  const plan = districtPlan(L);
-  // Snapshot baseline access road nodes & restore any user node edits from localStorage
-  const ACCESS_ROAD_STORE_KEY = 'anphim_access_road_nodes_v1';
-  const initialAccessRoads = (plan?.accessRoads || []).map(r => ({
-    id: r.id,
-    points: (r.points || []).map(p => [...p]),
-  }));
+const ACCESS_ROAD_STORE_KEY = 'anphim_access_road_nodes_v1';
+
+export function restoreAccessRoadNodes(L) {
+  const roads = districtPlan(L)?.accessRoads || [];
+  const baseline = new Map(roads.map(r => [r.id, r.points.map(p => [...p])]));
   try {
-    const savedRaw = localStorage.getItem(ACCESS_ROAD_STORE_KEY);
-    if (savedRaw && plan?.accessRoads) {
+    const savedRaw = globalThis.localStorage?.getItem(ACCESS_ROAD_STORE_KEY);
+    if (savedRaw) {
       const savedMap = JSON.parse(savedRaw);
-      for (const r of plan.accessRoads) {
+      for (const r of roads) {
         const pts = savedMap?.[r.id];
         if (Array.isArray(pts) && pts.length >= 2) {
           r.points = pts.map(p => p.length >= 3 ? [Number(p[0]), Number(p[1]), Number(p[2])] : [Number(p[0]), Number(p[1])]);
@@ -84,6 +81,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   } catch (e) {
     console.warn('[client-districts] Could not restore saved access road nodes:', e);
   }
+  return baseline;
+}
+
+export function createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, initialAccessRoads = restoreAccessRoadNodes(L), circulation = createCampusCirculation({paths: []}, L)}) {
+  const plan = districtPlan(L);
   const root = new T.Group();
   root.name = 'client-districts';
   scene.add(root);
@@ -1630,7 +1632,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     branchDress.clear();
     const posts = batch(), heads = [];
     const gates = [...districts.values()].filter(d => d.road).map(d => [d.slot.ringXZ || d.slot.roadJoinXZ, d.slot.gateXZ]);
-    const clearOf = (other, x, z, r) => accessRoadAlignment(other).segments.every(({a,b}) => segGap(x, z, a, b) >= other.width / 2 + r);
+    const alignments = new Map((plan.accessRoads || []).map(road => [road, accessRoadAlignment(road)]));
+    const clearOf = (other, x, z, r) => alignments.get(other).segments.every(({a,b}) => segGap(x, z, a, b) >= other.width / 2 + r);
     const base = ([x, z], r) => ringGap(x, z) >= ringHalf + r && gates.every(([a, b]) => segGap(x, z, a, b) >= tpl.roadWidth / 2 + r)
       && (plan.roundabouts || []).every(c => Math.hypot(x - c.center[0], z - c.center[1]) >= c.radius + r);
     // Identify finished cul-de-sac turnarounds: explicit road turnarounds + unopened reserves where an access road terminates.
@@ -1639,7 +1642,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const end = road.points[road.points.length - 1];
       const reserveEnd = [...districts.values()].some(d => !d.client && d.slot.gateXZ[0] === end[0] && d.slot.gateXZ[1] === end[1]);
       if (road.turnaround || reserveEnd) {
-        const {curve} = accessRoadAlignment(road);
+        const {curve} = alignments.get(road);
         const len = curve.getLength();
         const tEnd = curve.getTangentAt(1);
         const radius = 5.4;
@@ -1654,7 +1657,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const others = (plan.accessRoads || []).filter(o => o !== road);
       const clearCul = (p, pad = 0) => culDeSacs.every(c => Math.hypot(p[0] - c.cx, p[1] - c.cz) >= c.radius + pad);
       const free = (p, r) => base(p, r) && others.every(o => clearOf(o, p[0], p[1], r));
-      const {curve} = accessRoadAlignment(road);
+      const {curve} = alignments.get(road);
       const len = curve.getLength();
       const reach = road.width / 2 + tpl.sidewalkWidth;
       const mesh = approach(curve, road.width,
@@ -1684,7 +1687,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const juncRoadDefs = [
       ...(plan.accessRoads || []).map(r => ({
         id: r.id,
-        curve: accessRoadAlignment(r).curve,
+        curve: alignments.get(r).curve,
         width: r.width,
         sidewalk: tpl.sidewalkWidth
       })),
@@ -1915,7 +1918,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     try {
       const payload = {};
       for (const r of plan.accessRoads || []) {
-        payload[r.id] = (r.points || []).map(p => p.length >= 3 ? [Number(p[0].toFixed(2)), Number(p[1].toFixed(2)), Number(p[2].toFixed(2))] : [Number(p[0].toFixed(2)), Number(p[1].toFixed(2))]);
+        payload[r.id] = r.points;
       }
       localStorage.setItem(ACCESS_ROAD_STORE_KEY, JSON.stringify(payload));
     } catch (e) {
@@ -1924,21 +1927,22 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   };
   api.rebuildAccessRoads = () => {
     dressBranches();
+    api.onAccessRoadsRebuilt?.();
   };
   api.resetAccessRoads = (roadId = null) => {
     for (const r of plan.accessRoads || []) {
       if (roadId && r.id !== roadId) continue;
-      const orig = initialAccessRoads.find(x => x.id === r.id);
-      if (orig) r.points = orig.points.map(p => [...p]);
+      const orig = initialAccessRoads.get(r.id);
+      if (orig) r.points = orig.map(p => [...p]);
     }
     if (!roadId) {
       try { localStorage.removeItem(ACCESS_ROAD_STORE_KEY); } catch {}
     } else {
       api.saveAccessRoads();
     }
-    dressBranches();
+    api.rebuildAccessRoads();
   };
-  window.__ANPHIM_DISTRICTS__ = api;
+  if (typeof window !== 'undefined') window.__ANPHIM_DISTRICTS__ = api;
   refresh();
   dressBranches();
   terrain.onHeightSync?.(() => {

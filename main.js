@@ -32,7 +32,7 @@ import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
 import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
-import {createClientDistricts} from './client-districts.js?rev=12';
+import {createClientDistricts, restoreAccessRoadNodes} from './client-districts.js?rev=12';
 import {createBuildAnimator} from './build-animator.js?rev=10';
 import {createOverlookExplorer} from './overlook-explorer.js?rev=29';
 import {createPlayerController} from './player-controller.js?rev=7';
@@ -369,6 +369,7 @@ async function main() {
 
   const V23 = await fetchJSON('./assets-manifest.json?rev=local-v23');
   const A = createArchitecture(P), adapter = createAdapter(P), registry = createAssetRegistry(adapter, report);
+  const initialAccessRoads = restoreAccessRoadNodes(L);
   const terrain = createTerrain(scene, P, L), roads = await createRoads(scene, P, L, terrain, adapter, report);
   const circulation = createCampusCirculation(roads, L);
   console.log('[STEP 3] roads created');
@@ -1194,7 +1195,7 @@ async function main() {
   window.__urbanEngine = urbanEngine;
 
   // Client districts around the ring road: land from the topology, clients and projects from the data (đã nạp song song).
-  const clientDistricts = createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, circulation});
+  const clientDistricts = createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, initialAccessRoads, circulation});
   const worldBackdrop = createWorldBackdrop({scene, terrain, camera, controls, circulation});
   clientDistricts.clearLand();
   urbanEngine.enforceUrbanSpatialClearance(scene);
@@ -1242,6 +1243,10 @@ async function main() {
       (plan.accessRoads || []).map(r => ({...districtDef(r.id, r.points, r.width / 2), curve: accessRoadAlignment(r).curve}))
     );
     roads.syncRoadNetwork?.();
+  };
+  clientDistricts.onAccessRoadsRebuilt = () => {
+    syncDistrictRoads();
+    markShadowsDirty();
   };
   syncDistrictRoads();
   cutawayAnimator = new CutawayAnimator(scene, camera, controls, buildingObjects, setSpan, () => span, director);

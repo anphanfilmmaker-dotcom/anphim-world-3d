@@ -4,7 +4,9 @@ import * as T from 'three';
 // junctions/gates and bridge anchors; round the bends BETWEEN those fixed points.
 const alignments = new WeakMap();
 export function accessRoadAlignment(road) {
-  if (alignments.has(road)) return alignments.get(road);
+  const signature = JSON.stringify([road.points, road.bridges]);
+  const cached = alignments.get(road);
+  if (cached?.signature === signature) return cached.alignment;
   const points = road.points.map(([x, z]) => new T.Vector3(x, 0, z));
   const lengths = points.slice(1).map((p, i) => p.distanceTo(points[i]));
   const bridge = i => (road.bridges || []).some(([a, b]) => i >= a && i < b);
@@ -60,7 +62,7 @@ export function accessRoadAlignment(road) {
     }
   }
   const alignment = {curve, segments, points: segments.map(s => s.a).concat([segments.at(-1).b])};
-  alignments.set(road, alignment);
+  alignments.set(road, {signature, alignment});
   return alignment;
 }
 

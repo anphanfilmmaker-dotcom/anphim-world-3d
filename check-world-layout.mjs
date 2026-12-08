@@ -202,6 +202,18 @@ for (const old of plan0.accessRoads || []) {
   check(k87k && studio && studio.points.some(q => q[0] === k87k.points[0][0] && q[1] === k87k.points[0][1] && q[2] === k87k.points[0][2]),
     'road:district-branch-northwest must branch from a shared junction on road:district-studio-ascent');
 }
+{
+  const road = structuredClone(roads.find(r => r.id === 'road:district-studio-ascent'));
+  const original = accessRoadAlignment(road);
+  check(accessRoadAlignment(road) === original, 'Access road: unchanged points should reuse the cached alignment');
+  road.points[4][0] += 6;
+  const moved = accessRoadAlignment(road);
+  const hasNode = (alignment, [x,z,y]) => alignment.points.some(p => p[0] === x && p[1] === z && p[2] === y);
+  check(moved !== original && hasNode(moved, road.points[4]), 'Access road: moving an authored node must rebuild the curve and grade');
+  road.points = road.points.map(p => [...p]);
+  road.points[4][2] += 1;
+  check(hasNode(accessRoadAlignment(road), road.points[4]), 'Access road: restored coordinates must replace the cached grade');
+}
 // S1 and Clevergroup form a 4-way crossroad on the southwest/south-bridge trunk at (-73, 78).
 {
   const trunk = roads.find(r => r.id === 'road:district-river-south');
