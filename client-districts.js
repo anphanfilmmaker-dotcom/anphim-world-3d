@@ -1934,6 +1934,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   api.getAccessRoads = () => plan.accessRoads || [];
   api.saveAccessRoads = () => {
     try {
+      if (typeof localStorage === 'undefined') return;
       const payload = {};
       for (const r of plan.accessRoads || []) {
         payload[r.id] = r.bridges ? {points: r.points, bridges: r.bridges} : r.points;
@@ -1956,7 +1957,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       if (orig.bridges) r.bridges = orig.bridges.map(span => [...span]);
     }
     if (!roadId) {
-      try { localStorage.removeItem(ACCESS_ROAD_STORE_KEY); } catch {}
+      try { if (typeof localStorage !== 'undefined') localStorage.removeItem(ACCESS_ROAD_STORE_KEY); } catch {}
     } else {
       api.saveAccessRoads();
     }
