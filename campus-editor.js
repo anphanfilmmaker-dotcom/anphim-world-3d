@@ -4,7 +4,7 @@ import { applyCampusPaving, applyWalkwayRibbonPaving, applyWalkwaySDFMaterial, a
 import { buildWalkwaySDFNetwork, buildCarRoadSDFNetwork } from './walkway-graph.js?rev=7';
 import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-3';
 import { migrateHQForecourt } from './hq-forecourt-state.js';
-import { shiftAccessRoadBridgeIndices } from './access-roads.js';
+import { isAccessRoadBridgeNode, isAccessRoadBridgeSegment, shiftAccessRoadBridgeIndices } from './access-roads.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { getStudioModelById, loadStudioCatalog } from './asset-pack-extractor.js?rev=146';
 import {
@@ -580,6 +580,10 @@ export function createCampusEditor({
         selectedNativeCourt.rotY = Number(nativeProxyObj.rotation.y.toFixed(3));
       } else if (selectedNativeWalk) {
         const {path, pointIndex} = selectedNativeWalk;
+        if (isAccessRoadBridgeNode(path, pointIndex)) {
+          syncNativeProxyToTarget();
+          return;
+        }
         const prevPt = path.points[pointIndex];
         if (prevPt &&
             (nativeProxyObj.position.x !== prevPt[0] || nativeProxyObj.position.z !== prevPt[1]) &&
@@ -2339,15 +2343,17 @@ export function createCampusEditor({
     selectedObject = nativeProxyObj;
     transformControls.attach(nativeProxyObj);
     transformControls.setMode('translate');
-    transformControls.showX = true;
-    transformControls.showZ = true;
+    const isBridgeNode = isAccessRoadBridgeNode(walkPath, pointIndex);
+    transformControls.showX = !isBridgeNode;
+    transformControls.showZ = !isBridgeNode;
     transformControls.showY = false;
     helper.visible = true;
 
     nativeHandlesGroup.visible = true;
     rebuildNativeSurfaceHandles();
     syncNativeSurfaceUI();
-    showToast(`🟡 Đã chọn Mốc #${pointIndex + 1} của Đường vàng (${walkPath.id}) — Kéo mũi tên để uốn đường!`, '#ca8a04');
+    if (isBridgeNode) showToast('🛣️ Không thể di chuyển mốc trên mặt cầu!', '#d97706');
+    else showToast(`🟡 Đã chọn Mốc #${pointIndex + 1} của Đường vàng (${walkPath.id}) — Kéo mũi tên để uốn đường!`, '#ca8a04');
     return selectedNativeWalk;
   }
 
@@ -5106,6 +5112,10 @@ export function createCampusEditor({
     if (selectedObject === nativeProxyObj) {
       if (selectedNativeWalk) {
         const { path, pointIndex } = selectedNativeWalk;
+        if (isAccessRoadBridgeNode(path, pointIndex)) {
+          showToast('🛣️ Không thể di chuyển mốc trên mặt cầu!', '#d97706');
+          return false;
+        }
         const curPt = path.points[pointIndex];
         const oldX = curPt[0], oldZ = curPt[1];
         const newX = Math.round((oldX + dx) * 10) / 10;
@@ -7495,6 +7505,10 @@ export function createCampusEditor({
   document.querySelector('#btn-walk-add-pt')?.addEventListener('click', () => {
     if (!selectedNativeWalk) return;
     const { path, pointIndex } = selectedNativeWalk;
+    if (isAccessRoadBridgeSegment(path, pointIndex)) {
+      showToast('⚠️ Không thể thêm mốc trên mặt cầu!', '#d97706');
+      return;
+    }
     const cur = path.points[pointIndex];
     const newPt = [Number((cur[0] + 3).toFixed(1)), Number((cur[1] + 2).toFixed(1))];
     const insertIdx = pointIndex + 1;
@@ -7533,11 +7547,16 @@ export function createCampusEditor({
     if (!selectedNativeWalk) return;
     const { path, pointIndex } = selectedNativeWalk;
     const nextIdx = pointIndex < path.points.length - 1 ? pointIndex + 1 : Math.max(0, pointIndex - 1);
+    const insertAfter = Math.min(pointIndex, nextIdx);
+    if (isAccessRoadBridgeSegment(path, insertAfter)) {
+      showToast('⚠️ Không thể chèn mốc trên mặt cầu!', '#d97706');
+      return;
+    }
     const pA = path.points[Math.min(pointIndex, nextIdx)];
     const pB = path.points[Math.max(pointIndex, nextIdx)];
     const midPt = [Number(((pA[0] + pB[0]) / 2).toFixed(2)), Number(((pA[1] + pB[1]) / 2).toFixed(2))];
     if (path.__isAccessRoad && pA[2] != null && pB[2] != null) midPt.push((pA[2] + pB[2]) / 2);
-    const insertAt = Math.min(pointIndex, nextIdx) + 1;
+    const insertAt = insertAfter + 1;
     editNativeWalkNode({path, index: insertAt, point: midPt, insert: true, selectionBefore: pointIndex, selectionAfter: insertAt});
     showToast(path.__isAccessRoad ? '🔹 Đã chèn mốc giữa đoạn Đường Nhựa để uốn mượt!' : '🔹 Đã chèn điểm giữa đoạn Đường vàng để uốn cong!', '#0284c7');
   });
@@ -7553,6 +7572,7 @@ export function createCampusEditor({
     const last = path.points[path.points.length - 1];
     const n = path.points.length;
     for (let i = 1; i < n - 1; i++) {
+      if (isAccessRoadBridgeNode(path, i)) continue;
       const t = i / (n - 1);
       path.points[i][0] = Number((first[0] + (last[0] - first[0]) * t).toFixed(2));
       path.points[i][1] = Number((first[1] + (last[1] - first[1]) * t).toFixed(2));
@@ -7565,7 +7585,7 @@ export function createCampusEditor({
     }
     selectNativeWalkPoint(path, selectedNativeWalk.pointIndex);
     saveStudioState();
-    showToast('📏 Đã căn thẳng tắp toàn bộ các mốc của tuyến đường!', '#0d9488');
+    showToast(path.bridges?.length ? '📏 Đã căn thẳng các mốc ngoài mặt cầu!' : '📏 Đã căn thẳng tắp toàn bộ các mốc của tuyến đường!', '#0d9488');
   });
 
   document.querySelector('#btn-walk-del-pt')?.addEventListener('click', () => {

@@ -26,7 +26,7 @@ const {createPedestrianRouter} = await import('./pedestrian-router.js');
 const {analyseRoadNetwork} = await import('./road-markings.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 const {approachGeometry} = await import('./district-approach.js');
-const {accessRoadAlignment, shiftAccessRoadBridgeIndices} = await import('./access-roads.js');
+const {accessRoadAlignment, isAccessRoadBridgeNode, isAccessRoadBridgeSegment, shiftAccessRoadBridgeIndices} = await import('./access-roads.js');
 const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
 const {APPROVED_FLOORS, approvedFloorsFor} = await import('./approved-floor-plans.js');
 const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
@@ -232,6 +232,10 @@ for (const old of plan0.accessRoads || []) {
   check(bridges[0][0] === 4 && bridges[0][1] === 5 &&
     JSON.stringify(shiftAccessRoadBridgeIndices(bridges, index, false)) === JSON.stringify(original.bridges),
     'Access road: inserting before the east bridge must shift and undo must restore its abutment indices');
+  const shifted = {bridges};
+  check(!isAccessRoadBridgeNode(shifted, 3) && isAccessRoadBridgeNode(shifted, 4) && isAccessRoadBridgeNode(shifted, 5) &&
+    !isAccessRoadBridgeSegment(shifted, 3) && isAccessRoadBridgeSegment(shifted, 4) && !isAccessRoadBridgeSegment(shifted, 5),
+    'Access road: bridge edit locks must cover both abutments and the deck between them, but not the approach');
   for (const saved of [{points, bridges}, points]) {
     const edited = structuredClone(L);
     const baseline = restoreAccessRoadNodes(edited, {getItem: () => JSON.stringify({[id]: saved})});
