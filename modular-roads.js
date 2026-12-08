@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
-import { getStudioModelById } from './asset-pack-extractor.js?rev=146';
+import { getStudioModelById } from './asset-pack-extractor.js?rev=147';
 import { analyseRoadNetwork, sideOpenings, isInside, buildMarkingBoxes, createMarkingMesh } from './road-markings.js?rev=10';
 import { junctionReturns, RING_SURFACE_HALF_WIDTH } from './road-surfaces.js?rev=1';
 import { applyStoneGrain } from './paving-pattern.js?rev=11';
@@ -266,9 +266,71 @@ export async function createModularRoadSystem(scene, terrain, roads) {
     return model;
   }
 
-  // 1. Nhà chờ xe buýt hiện đại (#141) đặt tại 2 vị trí vỉa hè đón khách (đặt lùi ra ngoài vỉa hè z=29.5 an toàn)
-  await placeProp('#141', -22.0, 29.5, 0, 1.0);
-  await placeProp('#141',  22.0, 29.5, 0, 1.0);
+  // 1. Đã gỡ 2 trạm chờ xe buýt (#069) theo yêu cầu Sếp; đặt hộp thư Mailbox chuẩn phong cách AN PHIM tại vị trí trạm xe bên phải (x=17.5, z=30.2)
+  {
+    const mb = new T.Group();
+    mb.name = 'campus-entrance-mailbox';
+    const stoneMat = new T.MeshStandardMaterial({ color: 0xe6decb, roughness: 0.85 });
+    const navyMat  = new T.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.45, metalness: 0.25 });
+    const orangeMat = new T.MeshStandardMaterial({ color: 0xe8833a, roughness: 0.42, metalness: 0.15 });
+    const darkMat  = new T.MeshStandardMaterial({ color: 0x111827, roughness: 0.65 });
+    const redMat   = new T.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 });
+    const whiteMat = new T.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.50 });
+
+    const addPart = (geo, mat, px, py, pz, rx = 0, ry = 0, rz = 0) => {
+      const m = new T.Mesh(geo, mat);
+      m.position.set(px, py, pz);
+      m.rotation.set(rx, ry, rz);
+      m.castShadow = m.receiveShadow = true;
+      m.userData.keepInArrivalZone = true;
+      mb.add(m);
+      return m;
+    };
+
+    // Bệ đá vỉa hè + chân đế vững chắc
+    addPart(new T.BoxGeometry(1.55, 0.14, 1.35), stoneMat, 0, 0.07, 0);
+    // 4 chân trụ ngắn nâng thân thùng thư
+    for (const sx of [-0.36, 0.36]) {
+      for (const sz of [-0.30, 0.30]) {
+        addPart(new T.BoxGeometry(0.14, 0.28, 0.14), darkMat, sx, 0.26, sz);
+      }
+    }
+    // Thân hộp thư xanh navy chuẩn bưu điện
+    addPart(new T.BoxGeometry(1.06, 1.18, 0.88), navyMat, 0, 0.96, 0);
+    // Vòm mái tròn cổ điển phía trên hộp thư
+    addPart(new T.CylinderGeometry(0.44, 0.44, 1.08, 16, 1, false, 0, Math.PI), navyMat, 0, 1.55, 0, 0, Math.PI / 2, Math.PI / 2);
+    // Viền cam thương hiệu AN PHIM ngang thân hộp thư
+    addPart(new T.BoxGeometry(1.10, 0.14, 0.92), orangeMat, 0, 0.72, 0);
+    // Khe bỏ thư phía trước (+Z) có nắp che mưa & khe đen
+    addPart(new T.BoxGeometry(0.76, 0.22, 0.12), whiteMat, 0, 1.28, 0.46);
+    addPart(new T.BoxGeometry(0.62, 0.07, 0.06), darkMat, 0, 1.28, 0.51);
+    addPart(new T.BoxGeometry(0.80, 0.06, 0.18), orangeMat, 0, 1.40, 0.48, 0.22, 0, 0);
+    // Lá cờ báo thư đỏ gắn bên hông phải (+X)
+    addPart(new T.BoxGeometry(0.06, 0.42, 0.06), redMat, 0.57, 1.32, 0.12);
+    addPart(new T.BoxGeometry(0.06, 0.16, 0.24), redMat, 0.57, 1.48, 0.22);
+
+    // Bảng chữ "MAIL" rõ nét mặt trước
+    const cv = document.createElement('canvas');
+    cv.width = 256; cv.height = 96;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#1e3a5f';
+    ctx.fillRect(0, 0, 256, 96);
+    ctx.fillStyle = '#fff8e7';
+    ctx.font = 'bold 62px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('MAIL', 128, 50);
+    const tex = new T.CanvasTexture(cv);
+    tex.colorSpace = T.SRGBColorSpace;
+    const badge = addPart(new T.PlaneGeometry(0.72, 0.27), new T.MeshBasicMaterial({ map: tex, toneMapped: false }), 0, 0.98, 0.455);
+    badge.castShadow = false;
+
+    const mx = 17.5, mz = 30.2;
+    mb.position.set(mx, terrain.height(mx, mz), mz);
+    mb.userData.isRoadProp = true;
+    mb.userData.keepInArrivalZone = true;
+    roadRoot.add(mb);
+  }
 
   // 2. HỆ THỐNG ĐÈN ĐƯỜNG ĐỐI XỨNG CAMPUS (SYMMETRIC PAIRED BOULEVARD LAMPS) DÙNG INSTANCEDMESH
   // - Đặt đối xứng hai bên (mép trong & mép ngoài) dọc các tuyến thẳng của đường vành đai Campus,
@@ -390,8 +452,11 @@ export async function createModularRoadSystem(scene, terrain, roads) {
     roadRoot.add(headInst);
     roadRoot.add(capInst);
 
-    // Upgrade placeholder cylinder poles with real GLB streetlamps (catalog #123/#122/#120 if packs exist,
-    // falling back immediately to the bundled ./assets/city-pack/streetLight.glb so real GLB lamps always render)
+    // Upgrade placeholder cylinder poles with curated Warehouse GLB streetlamps:
+    // - Boulevard Ring: #059 (Arc Light cần vòm hiện đại, fallback #123 -> bundled streetLight.glb)
+    // - HQ Gate & Inner Paths: #122 (Đèn công viên cần cong bóng cầu vàng, fallback #061 -> bundled streetLight.glb)
+    // Attach a dedicated `userData.nightLamp = true` bulb mesh at every lamp head so day-night.js
+    // lights up every boulevard & HQ lamp with warm emissive glow, camera-facing halo, and ground light pool at night!
     const glbStreetFurniture = new T.Group();
     glbStreetFurniture.name = 'campus-glb-lamps-and-traffic-lights';
     roadRoot.add(glbStreetFurniture);
@@ -408,11 +473,59 @@ export async function createModularRoadSystem(scene, terrain, roads) {
         resolve(root);
       }, undefined, () => resolve(null));
     });
+
+    const nightBulbMat = new T.MeshStandardMaterial({
+      color: 0xfff8e7,
+      emissive: 0xffd28a,
+      emissiveIntensity: 0.35,
+      roughness: 0.2,
+    });
+    nightBulbMat.userData.nightLamp = true;
+    const bulbGeo = new T.SphereGeometry(0.14, 10, 8);
+
+    // Find the overhang head position at the top 15% of a normalized lamp prototype
+    const attachNightBulb = (proto, targetH) => {
+      if (!proto) return null;
+      proto.updateMatrixWorld(true);
+      const fullBox = new T.Box3().setFromObject(proto);
+      const h = fullBox.getSize(new T.Vector3()).y || 1;
+      proto.scale.multiplyScalar(targetH / h);
+      proto.updateMatrixWorld(true);
+
+      const scaledBox = new T.Box3().setFromObject(proto);
+      const yThresh = scaledBox.min.y + (scaledBox.max.y - scaledBox.min.y) * 0.84;
+      const topBox = new T.Box3();
+      const v = new T.Vector3();
+      proto.traverse(o => {
+        if (!o.isMesh) return;
+        o.castShadow = true;
+        o.receiveShadow = true;
+        const pos = o.geometry?.attributes?.position;
+        if (!pos) return;
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+          if (v.y >= yThresh) topBox.expandByPoint(v);
+        }
+      });
+      const headCenter = topBox.isEmpty()
+        ? new T.Vector3(0, scaledBox.max.y - 0.22, 0)
+        : topBox.getCenter(new T.Vector3());
+      const bulb = new T.Mesh(bulbGeo, nightBulbMat);
+      bulb.name = 'street-lamp-head';
+      // Place bulb just under the luminaire cap so halo & ground pool align cleanly with the overhang
+      bulb.position.set(headCenter.x, Math.max(0.5, headCenter.y - 0.14), headCenter.z);
+      bulb.castShadow = false;
+      proto.add(bulb);
+      return proto;
+    };
+
     Promise.all([
+      getStudioModelById('#059', { addEntrySocket: false }).then(m => m || getStudioModelById('#123', { addEntrySocket: false })),
+      getStudioModelById('#122', { addEntrySocket: false }).then(m => m || getStudioModelById('#061', { addEntrySocket: false })),
       loadGLBProto('./assets/city-pack/streetLight.glb'),
       loadGLBProto('./models/kit/traffic_light_2.glb')
-    ]).then(([bundledLamp, trafficLight]) => {
-      const normalizeHeight = (proto, targetH) => {
+    ]).then(([boulevardGlb, parkGlb, bundledLamp, trafficLight]) => {
+      const normalizeTraffic = (proto, targetH) => {
         if (!proto) return null;
         proto.updateMatrixWorld(true);
         const box = new T.Box3().setFromObject(proto);
@@ -421,9 +534,9 @@ export async function createModularRoadSystem(scene, terrain, roads) {
         proto.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
         return proto;
       };
-      const blProto = normalizeHeight(bundledLamp, 4.4);
-      const plProto = normalizeHeight(bundledLamp ? bundledLamp.clone(true) : null, 3.8);
-      const tlProto = normalizeHeight(trafficLight, 4.8);
+      const blProto = attachNightBulb(boulevardGlb || bundledLamp, 4.6);
+      const plProto = attachNightBulb(parkGlb || (bundledLamp ? bundledLamp.clone(true) : null), 3.9);
+      const tlProto = normalizeTraffic(trafficLight, 4.8);
       if (!blProto && !plProto) return;
 
       for (let i = 0; i < lanternLampData.length; i++) {
@@ -437,18 +550,24 @@ export async function createModularRoadSystem(scene, terrain, roads) {
         glbStreetFurniture.add(inst);
       }
 
-      // Symmetric Traffic Lights (#120) at main Campus Ring gateway & VistaX west junction
+      // Symmetric Traffic Lights at main Campus Ring gateway & VistaX west junction (with glowing green/red lenses)
       if (tlProto) {
+        const greenLensMat = new T.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 1.8, roughness: 0.2 });
+        const redLensMat = new T.MeshStandardMaterial({ color: 0xf87171, emissive: 0xef4444, emissiveIntensity: 1.6, roughness: 0.2 });
+        const lensGeo = new T.SphereGeometry(0.085, 8, 8);
         const trafficPlacements = [
-          { x: -12.6, z: 40.8, rotY: Math.PI },
-          { x:  12.6, z: 40.8, rotY: Math.PI },
-          { x: -47.0, z: 19.6, rotY: -Math.PI / 2 },
-          { x: -47.0, z: 10.4, rotY: -Math.PI / 2 }
+          { x: -12.6, z: 40.8, rotY: Math.PI, green: true },
+          { x:  12.6, z: 40.8, rotY: Math.PI, green: true },
+          { x: -47.0, z: 19.6, rotY: -Math.PI / 2, green: false },
+          { x: -47.0, z: 10.4, rotY: -Math.PI / 2, green: false }
         ];
         for (const tp of trafficPlacements) {
           const tl = tlProto.clone(true);
           tl.position.set(tp.x, terrain.height(tp.x, tp.z), tp.z);
           tl.rotation.y = tp.rotY;
+          const lens = new T.Mesh(lensGeo, tp.green ? greenLensMat : redLensMat);
+          lens.position.set(0, tp.green ? 3.85 : 4.25, 0.28);
+          tl.add(lens);
           glbStreetFurniture.add(tl);
         }
       }
