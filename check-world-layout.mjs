@@ -28,6 +28,7 @@ const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await impo
 const {approachGeometry} = await import('./district-approach.js');
 const {accessRoadAlignment, isAccessRoadBridgeNode, isAccessRoadBridgeSegment, shiftAccessRoadBridgeIndices, straightenRoadApproaches} = await import('./access-roads.js');
 const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
+const {roadCorridor, placementRectangle} = await import('./building-road-placement.js');
 const {APPROVED_FLOORS, approvedFloorsFor} = await import('./approved-floor-plans.js');
 const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
 const {floorFromRings, insideFloor} = await import('./floor-geometry.js');
@@ -586,6 +587,24 @@ studioRoads.paths[1].hidden = true;
 studioCirculation.syncCampusWalks();
 check(studioCirculation.walkRevision() > restoredWalkRevision && studioCirculation.clear(0, 22), 'Studio circulation: hiding the last walkway clears its footprint');
 notes.push('circulation: restored and hidden Studio walkways replace footprints and invalidate construction clearance');
+
+await import('./vendor/turf.min.js');
+const turf = globalThis.turf;
+const studioLane = roadCorridor(turf, [[30, -130], [55, -130]], 2);
+const overlapsStudioLane = (x, z, w, d, yaw = 0) =>
+  turf.booleanIntersects(studioLane, placementRectangle(turf, x, z, w, d, yaw));
+check(overlapsStudioLane(43, -127, 3, 3), 'Studio placement: reject overlap even if the building origin is clear');
+check(!overlapsStudioLane(43, -126, 6, 2) && overlapsStudioLane(43, -126, 6, 2, Math.PI / 3),
+  'Studio placement: honor the rotated footprint at the edge of a lane');
+const studioRing = (await createRoads(null, null, L, terrain)).paths.find(p => p.id === 'road:campus-ring');
+const ringCorridor = roadCorridor(turf, sampleCirculationCurve(studioRing.curve), RING_SURFACE_HALF_WIDTH);
+const ringCenterline = studioRing.curve.getPointAt(0.35);
+check(turf.booleanIntersects(ringCorridor, placementRectangle(turf, ringCenterline.x, ringCenterline.z, 1, 1)),
+  'Studio placement: reject a footprint on the campus ring asphalt');
+check(!turf.booleanIntersects(ringCorridor, placementRectangle(turf, 0, 0, 1, 1)),
+  'Studio placement: the interior of the campus ring is not itself a road');
+notes.push('Studio building placement: metric road corridors and rotated footprint intersections');
+
 notes.push(`districts: ${frames.filter(f => f.frame.road.curved).length} of ${frames.length} on a curved road of their own, lot 1 nearest the gate, lots clear of each other and of the road, every road long enough for all its lots`);
 notes.push(`roads: ${roads.length} access roads dry and outside the districts, ${roads.reduce((n, r) => n + (r.bridges || []).length, 0)} bridges (${bridgeLength.toFixed(0)} m)`);
 

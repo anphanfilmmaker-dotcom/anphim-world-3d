@@ -5,6 +5,10 @@ import { buildWalkwaySDFNetwork, buildCarRoadSDFNetwork } from './walkway-graph.
 import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-3';
 import { migrateHQForecourt } from './hq-forecourt-state.js';
 import { isAccessRoadBridgeNode, isAccessRoadBridgeSegment, shiftAccessRoadBridgeIndices, straightenRoadApproaches } from './access-roads.js';
+import { roadCorridor, placementRectangle } from './building-road-placement.js';
+import { sampleCirculationCurve } from './circulation.js';
+import { RING_SURFACE_HALF_WIDTH } from './road-surfaces.js?rev=1';
+import { districtPlan } from './district-layout.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { getStudioModelById, loadStudioCatalog } from './asset-pack-extractor.js?rev=146';
 import {
@@ -236,10 +240,21 @@ export function createCampusEditor({
   scene.add(helper);
 
   let objectDragStartSnapshot = null;
+  let placementStatusTimer;
+  const placementStatus = document.querySelector('#building-placement-status');
+
+  function showPlacementStatus(message, clearAfter = 0) {
+    if (!placementStatus) return;
+    clearTimeout(placementStatusTimer);
+    placementStatus.textContent = message;
+    placementStatus.hidden = !message;
+    if (clearAfter) placementStatusTimer = setTimeout(() => showPlacementStatus(''), clearAfter);
+  }
 
   transformControls.addEventListener('dragging-changed', event => {
     controls.enabled = !event.value;
     if (event.value) {
+      showPlacementStatus('');
       // Drag started: snapshot if editing native court or walk, OR building/prop/foliage
       if (selectedObject === nativeProxyObj) {
         if (selectedNativeCourt) {
@@ -279,7 +294,9 @@ export function createCampusEditor({
             grp,
             pos: grp.position.clone(),
             rotY: grp.rotation.y,
-            scale: grp.scale.clone()
+            scale: grp.scale.clone(),
+            building: transformControls.mode === 'translate' && buildingFootprints.get(selectedObject.id) === selectedObject
+              ? selectedObject : null
           };
         }
       }
@@ -331,6 +348,16 @@ export function createCampusEditor({
       } else if (objectDragStartSnapshot) {
         const snap = objectDragStartSnapshot;
         objectDragStartSnapshot = null;
+        showPlacementStatus('');
+        if (snap.building && (snap.grp.position.x !== snap.pos.x || snap.grp.position.z !== snap.pos.z)) {
+          const collision = evaluateCollision(snap.building);
+          if (collision.state === 'ROAD_COLLISION') {
+            snap.grp.position.copy(snap.pos);
+            onTransformChange({preserveHeight: true});
+            showPlacementStatus(`${collision.msg} Đã hủy di chuyển.`, 2500);
+            return;
+          }
+        }
         const newPos = snap.grp.position.clone();
         const newRot = snap.grp.rotation.y;
         const newScale = snap.grp.scale.clone();
@@ -402,6 +429,9 @@ export function createCampusEditor({
     const group = buildingObjects.get(b.id);
     if (!group) continue;
     const gradeDims = L.grades[b.grade] || [10, 8, 10];
+    const geo = group.userData.footprint?.geometry;
+    geo?.computeBoundingBox();
+    const bounds = geo?.boundingBox;
     buildingFootprints.set(b.id, {
       id: b.id,
       name: b.name,
@@ -410,7 +440,12 @@ export function createCampusEditor({
       d: gradeDims[2],
       grade: b.grade,
       binding: b,
-      lot: group.userData.lot || null
+      lot: group.userData.lot || null,
+      roadFootprint: group.userData.lot || {
+        x: 0, z: 0, w: bounds ? bounds.max.x - bounds.min.x : gradeDims[0],
+        d: bounds ? bounds.max.y - bounds.min.y : gradeDims[2]
+      },
+      footprintScale: group.scale.clone()
     });
   }
 
@@ -424,8 +459,64 @@ export function createCampusEditor({
         w: 4.4,
         d: 1.5,
         grade: 'kiosk',
-        binding: L.schedule
+        binding: L.schedule,
+        footprintScale: sg.scale.clone()
       });
+    }
+  }
+
+  const curveRoadCorridors = new WeakMap();
+  const customRoadCorridors = new WeakMap();
+  const districtRoadPlan = districtPlan(L);
+
+  function corridorForCurve(curve, halfWidth) {
+    let cached = curveRoadCorridors.get(curve);
+    if (!cached || cached.halfWidth !== halfWidth) {
+      cached = {halfWidth, feature: roadCorridor(turf, sampleCirculationCurve(curve), halfWidth)};
+      curveRoadCorridors.set(curve, cached);
+    }
+    return cached.feature;
+  }
+
+  function* buildingRoadCorridors() {
+    for (const p of roads?.paths || []) {
+      if (p.hidden || p.isCustomRoad || p.class < 2 || !p.curve) continue;
+      const halfWidth = p.id === 'road:campus-ring' ? RING_SURFACE_HALF_WIDTH : p.width / 2;
+      yield {name: p.id, feature: corridorForCurve(p.curve, halfWidth + 1.5)};
+    }
+    for (const p of roads?.extraRoadDefs || []) {
+      if (p.hidden || !p.curve) continue;
+      yield {name: p.id, feature: corridorForCurve(p.curve, p.halfW)};
+    }
+    for (const r of districtRoadPlan?.roundabouts || []) {
+      yield {name: r.id, feature: roadCorridor(turf, [r.center], r.radius)};
+    }
+    for (const r of customRoadsList) {
+      if ((r.type !== 'road_asphalt' && r.type !== 'road_car') || !r.mesh?.parent || r.mesh.visible === false) continue;
+      const signature = JSON.stringify([r.width, r.points]);
+      let cached = customRoadCorridors.get(r);
+      if (!cached || cached.signature !== signature) {
+        // Match the centerline used by the Studio asphalt surface.
+        const points = [];
+        for (const [x, z] of r.points || []) {
+          const prev = points.at(-1);
+          if (!prev || Math.hypot(x - prev.x, z - prev.z) >= 0.25) points.push(new T.Vector3(x, 0, z));
+        }
+        const feature = points.length >= 2 ? corridorForCurve(
+          new T.CatmullRomCurve3(points, false, 'centripetal'), Math.max(2, (r.width || 6) / 2) + 0.95
+        ) : null;
+        cached = {signature, feature};
+        customRoadCorridors.set(r, cached);
+      }
+      yield {name: r.name, feature: cached.feature};
+    }
+    for (const tile of gridRoadsMap.values()) {
+      if (tile.type !== 'road_asphalt' && tile.type !== 'road_car') continue;
+      const size = tile.step + 0.03;
+      yield {
+        name: 'Đường nhựa',
+        feature: placementRectangle(turf, tile.gx * tile.step, tile.gz * tile.step, size, size)
+      };
     }
   }
 
@@ -462,11 +553,25 @@ export function createCampusEditor({
     const rotY = grp.rotation.y;
     const w = bldOrTarget.w || 2.0;
     const d = bldOrTarget.d || 2.0;
-    const currentPolys = [calcFootprintPolygon(x, z, w, d, rotY), lotPolygon(bldOrTarget)].filter(Boolean);
+    const lot = lotPolygon(bldOrTarget);
+    const currentPolys = [calcFootprintPolygon(x, z, w, d, rotY), lot].filter(Boolean);
+    const isBuilding = buildingFootprints.get(bldOrTarget.id) === bldOrTarget;
+    let roadPolys = currentPolys;
+    if (isBuilding) {
+      const fp = bldOrTarget.roadFootprint || {x: 0, z: 0, w, d};
+      const sx = grp.scale.x / bldOrTarget.footprintScale.x;
+      const sz = grp.scale.z / bldOrTarget.footprintScale.z;
+      const c = Math.cos(rotY), s = Math.sin(rotY);
+      roadPolys = [placementRectangle(turf,
+        x + fp.x * sx * c + fp.z * sz * s,
+        z - fp.x * sx * s + fp.z * sz * c,
+        fp.w * Math.abs(sx), fp.d * Math.abs(sz), rotY
+      )];
+    }
 
-    for (const rBuf of roadBuffers) {
+    for (const rBuf of isBuilding ? buildingRoadCorridors() : roadBuffers) {
       try {
-        if (currentPolys.some(poly => turf.booleanIntersects(poly, rBuf.feature))) {
+        if (rBuf.feature && roadPolys.some(poly => turf.booleanIntersects(poly, rBuf.feature))) {
           return {
             state: 'ROAD_COLLISION',
             safe: false,
@@ -569,7 +674,7 @@ export function createCampusEditor({
     return (baseY ?? terrain.height(pt[0], pt[1])) + (path.__isAccessRoad ? 0.65 : 0.25);
   }
 
-  function onTransformChange() {
+  function onTransformChange({preserveHeight = false} = {}) {
     if (!selectedObject) return;
     if (selectedObject === nativeProxyObj) {
       const nx = Number(nativeProxyObj.position.x.toFixed(2));
@@ -608,7 +713,7 @@ export function createCampusEditor({
 
     const x = grp.position.x;
     const z = grp.position.z;
-    if (groundSnapEnabled && !transformControls.showY) {
+    if (!preserveHeight && groundSnapEnabled && !transformControls.showY) {
       grp.position.y = terrain.height(x, z);
     }
     const y = grp.position.y;
@@ -641,6 +746,9 @@ export function createCampusEditor({
     }
 
     const res = evaluateCollision(selectedObject);
+    if (objectDragStartSnapshot?.building === selectedObject) {
+      showPlacementStatus(res.state === 'ROAD_COLLISION' ? res.msg : '');
+    }
     const hud = document.querySelector('#collision-hud');
     if (hud) {
       if (res.safe) {
@@ -7367,6 +7475,7 @@ export function createCampusEditor({
     }
 
     if (!active) {
+      showPlacementStatus('');
       deselect();
       setEyedropperMode(false);
       brushMarker.visible = false;
