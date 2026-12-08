@@ -64,18 +64,36 @@ const projectNumber = id => {
 
 const ACCESS_ROAD_STORE_KEY = 'anphim_access_road_nodes_v1';
 
-export function restoreAccessRoadNodes(L) {
+export function restoreAccessRoadNodes(L, storage) {
   const roads = districtPlan(L)?.accessRoads || [];
-  const baseline = new Map(roads.map(r => [r.id, r.points.map(p => [...p])]));
+  const baseline = new Map(roads.map(r => [r.id, {
+    points: r.points.map(p => [...p]),
+    bridges: r.bridges?.map(span => [...span])
+  }]));
   try {
-    const savedRaw = globalThis.localStorage?.getItem(ACCESS_ROAD_STORE_KEY);
+    const savedRaw = (storage ?? globalThis.localStorage)?.getItem(ACCESS_ROAD_STORE_KEY);
     if (savedRaw) {
       const savedMap = JSON.parse(savedRaw);
       for (const r of roads) {
-        const pts = savedMap?.[r.id];
-        if (Array.isArray(pts) && pts.length >= 2) {
-          r.points = pts.map(p => p.length >= 3 ? [Number(p[0]), Number(p[1]), Number(p[2])] : [Number(p[0]), Number(p[1])]);
+        const saved = savedMap?.[r.id];
+        const legacy = Array.isArray(saved);
+        const pts = legacy ? saved : saved?.points;
+        if (!Array.isArray(pts) || pts.length < 2 || !pts.every(p => Array.isArray(p) && p.length >= 2)) continue;
+        const points = pts.map(p => p.slice(0, 3).map(Number));
+        if (!points.every(p => p.every(Number.isFinite))) continue;
+        if (r.bridges) {
+          const spans = !legacy ? saved.bridges : points.length === r.points.length ? r.bridges
+            : r.bridges.map(span => span.map(index => {
+              const anchor = r.points[index];
+              return points.findIndex(p => anchor.every((v, axis) => p[axis] === v));
+            }));
+          if (!Array.isArray(spans) || spans.length !== r.bridges.length || !spans.every(span =>
+            Array.isArray(span) && span.length === 2 && span[0] < span[1] &&
+            span.every(index => Number.isInteger(index) && points[index]?.length === 3)
+          )) continue;
+          r.bridges = spans;
         }
+        r.points = points;
       }
     }
   } catch (e) {
@@ -1918,7 +1936,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     try {
       const payload = {};
       for (const r of plan.accessRoads || []) {
-        payload[r.id] = r.points;
+        payload[r.id] = r.bridges ? {points: r.points, bridges: r.bridges} : r.points;
       }
       localStorage.setItem(ACCESS_ROAD_STORE_KEY, JSON.stringify(payload));
     } catch (e) {
@@ -1933,7 +1951,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     for (const r of plan.accessRoads || []) {
       if (roadId && r.id !== roadId) continue;
       const orig = initialAccessRoads.get(r.id);
-      if (orig) r.points = orig.map(p => [...p]);
+      if (!orig) continue;
+      r.points = orig.points.map(p => [...p]);
+      if (orig.bridges) r.bridges = orig.bridges.map(span => [...span]);
     }
     if (!roadId) {
       try { localStorage.removeItem(ACCESS_ROAD_STORE_KEY); } catch {}

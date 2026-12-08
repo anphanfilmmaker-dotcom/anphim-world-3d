@@ -4,6 +4,7 @@ import { applyCampusPaving, applyWalkwayRibbonPaving, applyWalkwaySDFMaterial, a
 import { buildWalkwaySDFNetwork, buildCarRoadSDFNetwork } from './walkway-graph.js?rev=7';
 import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-3';
 import { migrateHQForecourt } from './hq-forecourt-state.js';
+import { shiftAccessRoadBridgeIndices } from './access-roads.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { getStudioModelById, loadStudioCatalog } from './asset-pack-extractor.js?rev=146';
 import {
@@ -7517,6 +7518,7 @@ export function createCampusEditor({
     const apply = (add, selectionIndex) => {
       if (add) path.points.splice(index, 0, [...point]);
       else path.points.splice(index, 1);
+      if (path.bridges) path.bridges = shiftAccessRoadBridgeIndices(path.bridges, index, add);
       finishNativeWalkNodeEdit(path, selectionIndex);
     };
     apply(insert, selectionAfter);
@@ -7569,6 +7571,10 @@ export function createCampusEditor({
   document.querySelector('#btn-walk-del-pt')?.addEventListener('click', () => {
     if (!selectedNativeWalk) return;
     const { path, pointIndex } = selectedNativeWalk;
+    if (path.bridges?.some(span => span.includes(pointIndex))) {
+      showToast('⚠️ Không thể xóa mốc đầu cầu!', '#d97706');
+      return;
+    }
     if (path.points.length <= 2) {
       if (path.__isAccessRoad) {
         showToast('⚠️ Tuyến Đường Nhựa cần ít nhất 2 mốc!', '#d97706');

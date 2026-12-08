@@ -66,6 +66,10 @@ export function accessRoadAlignment(road) {
   return alignment;
 }
 
+export function shiftAccessRoadBridgeIndices(bridges, index, add) {
+  return bridges.map(span => span.map(anchor => anchor >= index ? anchor + (add ? 1 : -1) : anchor));
+}
+
 // Terrain vertices only need nearby road segments, not every bend on the map.
 export function roadSegmentIndex(segments, reach = 16) {
   const bins = new Map(), cell = 16;
