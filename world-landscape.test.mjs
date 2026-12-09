@@ -6,12 +6,40 @@ import test from 'node:test';
 const three = new URL('./vendor/three.module.js', import.meta.url).href;
 register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
 const T = await import(three);
+const {OrbitControls} = await import('./vendor/OrbitControls.js');
+const {createCameraDirector} = await import('./camera-director.js');
+const {districtGroundPads} = await import('./district-layout.js');
 const {createTerrain} = await import('./terrain.js');
 const {createWorldBackdrop, SEA_LEVEL} = await import('./world-landscape.js');
 const json = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
 const scene = new T.Scene();
-const terrain = createTerrain(scene, json('./campus-palette.json'), json('./physical-topology.json'));
-const backdrop = createWorldBackdrop({scene, terrain});
+const topology = json('./physical-topology.json');
+const terrain = createTerrain(scene, json('./campus-palette.json'), topology);
+const camera = new T.OrthographicCamera(-100, 100, 50, -50, 0.1, 800);
+const controls = new OrbitControls(camera);
+const backdrop = createWorldBackdrop({scene, terrain, camera, controls});
+
+test('holding Up from the Film Studio district view pans to Z=-300', () => {
+  const savedWindow = globalThis.window, savedDocument = globalThis.document;
+  globalThis.window = new EventTarget();
+  globalThis.document = {activeElement: null};
+  try {
+    let span = 94.5;
+    const director = createCameraDirector({
+      camera, controls, getSpan: () => span, setSpan: value => { span = value; },
+      districtPads: districtGroundPads(topology)
+    });
+    director.flyTo({
+      target: [-28.9, 52.4, -226.6], position: [-6.2, 108.8, -95.2], span
+    }, {immediate: true});
+    window.dispatchEvent(Object.assign(new Event('keydown'), {code: 'ArrowUp'}));
+    for (let frame = 1; frame <= 120; frame++) director.update(frame * 1000 / 60);
+    assert.equal(controls.target.z, -300);
+  } finally {
+    if (savedWindow === undefined) delete globalThis.window; else globalThis.window = savedWindow;
+    if (savedDocument === undefined) delete globalThis.document; else globalThis.document = savedDocument;
+  }
+});
 
 test('the river and coast share one surface and no terrain paint seam at the mouth', () => {
   const sea = backdrop.getObjectByName('world-sea');

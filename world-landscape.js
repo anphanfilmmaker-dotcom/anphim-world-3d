@@ -782,7 +782,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     camera.updateProjectionMatrix();
   }
   if (controls) {
-    const lim = [x0 - 60, z0 - 60, x1 + 60, Math.max(z1 + 60, 720)], d = new T.Vector3();
+    const lim = [x0 - 60, Math.min(z0 - 60, -300), x1 + 60, Math.max(z1 + 60, 720)], d = new T.Vector3();
     controls.addEventListener('change', () => {
       d.set(T.MathUtils.clamp(controls.target.x, lim[0], lim[2]) - controls.target.x, 0, T.MathUtils.clamp(controls.target.z, lim[1], lim[3]) - controls.target.z);
       if (d.lengthSq() === 0) return;
