@@ -14,7 +14,7 @@ import {composeCapture} from './capture.js?rev=hq9';
 import {createEcosystemDesign} from './ecosystem-design.js?rev=sep_master_plan_v10';
 import {createNetwork} from './network.js?rev=21';
 import {OrbitControls} from './vendor/OrbitControls.js';
-import {createCameraDirector} from './camera-director.js?rev=4';
+import {createCameraDirector} from './camera-director.js?rev=5';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {createArchitecture} from './architecture.js?rev=v57';
 import {createAdapter, nightWindowGlow} from './materials.js?rev=10';
@@ -350,6 +350,7 @@ async function main() {
   const director = createCameraDirector({
     camera, controls, domElement: renderer.domElement,
     getSpan: () => span, setSpan,
+    districtPads: districtGroundPads(L),
     minSpan: () => cutawayAnimator?.isInspecting ? 3.6 : 6,
     keyboardEnabled: () => !(cutawayAnimator && cutawayAnimator.isInspecting),
     leftDragRotates: () => !editor.isEditMode() || !!(cutawayAnimator && cutawayAnimator.isInspecting),
