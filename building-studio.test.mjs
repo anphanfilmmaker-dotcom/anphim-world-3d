@@ -1,10 +1,58 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { register } from 'node:module';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import * as THREE from './vendor/three.module.js';
 
 const source = readFileSync(new URL('./building-studio.html', import.meta.url), 'utf8');
+const three = new URL('./vendor/three.module.js', import.meta.url).href;
+register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
+const { createArchitecture } = await import('./architecture.js');
+
+test('HQ Studio toggles hide only their own meshes and restore them when turned back on', () => {
+  const palette = JSON.parse(readFileSync(new URL('./campus-palette.json', import.meta.url), 'utf8'));
+  const currentBuildingGroup = createArchitecture(palette).HQ();
+  const toggleSource = source.match(/^    function setToggleComponentVisibility\([^\n]*\n[\s\S]*?^    }/m)[0];
+  const toggle = runInNewContext(`${toggleSource}\nsetToggleComponentVisibility`, {
+    currentBuildingGroup, applyDeletedPartsFilter() {}, measureDimensions() {}
+  });
+
+  const hidden = () => {
+    const meshes = [];
+    currentBuildingGroup.traverse(mesh => {
+      if (!mesh.isMesh) return;
+      for (let part = mesh; part; part = part.parent) {
+        if (!part.visible) {
+          meshes.push(mesh.parent.name === 'hq-anphim-3d-logo' ? 'logo' :
+            mesh.position.toArray().map(value => Number(value.toFixed(3))));
+          break;
+        }
+      }
+    });
+    return meshes;
+  };
+  const expected = {
+    canopy: [
+      [-0.65, 4.625, 9.7], [-4.5, 2.475, 10.7], [3.2, 2.475, 10.7], [-0.65, 4.577, 11.29],
+      [-4.5, 2.45, 11.01], [3.2, 2.45, 11.01], [-0.65, 4.32, 9.7],
+      ...[9, 9.5, 10].map(z => [-0.65, 4.25, z]),
+    ],
+    fins: [
+      ...[10.1, 10.55, 11, 11.45, 11.9, 12.35].map(x => [x, 3.55, 11.04]),
+      ...[-1.7, -1.4, -1.1].map(x => [x, 2.9, 8.08]),
+    ],
+    shoulder: [[0, 0, 2.4], ...Array(6).fill('logo')],
+    solar: [-3.8, -1.7, 1].map(x => [x, 26.375, -3.8]),
+  };
+  for (const [key, expectedHidden] of Object.entries(expected)) {
+    toggle(key, false);
+    assert.deepEqual(hidden(), expectedHidden, key);
+    toggle(key, true);
+    assert.deepEqual(hidden(), [], key);
+  }
+});
+
 const functions = ['tagBuildingParts', 'getStudioSaveData'].map(name =>
   source.match(new RegExp(`^    function ${name}\\([^\\n]*\\n[\\s\\S]*?^    }`, 'm'))[0]
 );
