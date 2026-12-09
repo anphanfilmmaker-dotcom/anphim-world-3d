@@ -219,7 +219,8 @@ export function createPlayerController({
 
   // ---- 3rd-Person Play Mode ----
   function groundY(x, z) {
-    return terrain.surfaceHeight ? terrain.surfaceHeight(x, z) : terrain.height(x, z);
+    return clientDistricts?.streetSurfaceHeight?.(x, z) ??
+      (terrain.surfaceHeight ? terrain.surfaceHeight(x, z) : terrain.height(x, z));
   }
 
   function setPlayerLayer(layer) {

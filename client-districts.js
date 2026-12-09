@@ -140,16 +140,18 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   // ---- geometry helpers: collect by material, merge once per district ----
   function batch(grade=null) {
     const byMat = new Map();
-    const add = (material, geo, pane, surfaceGrade = grade) => {
+    const add = (material, geo, pane, streetGrade) => {
+      const surfaceGrade = streetGrade ?? grade;
       if(surfaceGrade) {
         const p=geo.attributes.position;
         for(let i=0;i<p.count;i++)p.setY(i,p.getY(i)+surfaceGrade(p.getX(i),p.getZ(i)));
         geo.computeVertexNormals();
       }
-      if (!byMat.has(material)) byMat.set(material, {geos: [], panes: [], count: 0});
+      if (!byMat.has(material)) byMat.set(material, {geos: [], panes: [], streetRanges: [], count: 0});
       const bucket = byMat.get(material), geometry = geo.index ? geo.toNonIndexed() : geo;
       const count = geometry.attributes.position.count;
       if (pane) bucket.panes.push({...pane, start: bucket.count, count});
+      if (streetGrade) bucket.streetRanges.push([bucket.count / 3, (bucket.count + count) / 3]);
       bucket.geos.push(geometry);
       bucket.count += count;
     };
@@ -181,12 +183,18 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       add(material, g);
     };
     const build = (parent, {shadow = true, studioPassThrough = false} = {}) => {
-      for (const [material, {geos, panes}] of byMat) {
+      for (const [material, {geos, panes, streetRanges}] of byMat) {
         for (const g of geos) for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
         const mesh = new T.Mesh(mergeGeometries(geos, false), material);
         mesh.castShadow = shadow;
         mesh.receiveShadow = true;
         if (panes.length) mesh.userData.windowPanes = panes;
+        if (streetRanges.length) {
+          const street = new Uint8Array(mesh.geometry.attributes.position.count);
+          for (const [a, b] of streetRanges) street.fill(1, a * 3, b * 3);
+          mesh.geometry.setAttribute('walkableStreet', new T.BufferAttribute(street, 1));
+          mesh.geometry.computeBoundingBox();
+        }
         if (studioPassThrough) mesh.userData.studioPassThrough = true;
         parent.add(mesh);
         geos.forEach(g => g.dispose());
@@ -1270,6 +1278,15 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
 
   const byProject = new Map();   // project number -> {group, binding, lot, slotId}
   const districts = new Map();   // slot id -> {slot, client, group, open, key}
+  let walkableStreets = [];
+  const footRay = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+  api.streetSurfaceHeight = (x, z) => {
+    if (!root.parent) return undefined;
+    footRay.ray.origin.set(x, 1000, z);
+    const hits = footRay.intersectObjects(walkableStreets.filter(mesh => mesh.visible && mesh.parent.visible), false);
+    const hit = hits.find(({object, face}) => object.geometry.getAttribute('walkableStreet').getX(face.a) === 1);
+    return hit?.point.y;
+  };
   const signs = new T.Group();
   signs.name = 'client-district-signs';
   root.add(signs);
@@ -1457,6 +1474,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       }
     }
     for (const dress of dressing) dress();
+    walkableStreets = [...districts.values()].flatMap(d => d.group.children.filter(mesh => mesh.geometry?.hasAttribute('walkableStreet')));
+    root.updateMatrixWorld(true);
     api.streetSpines = [...districts.values()].flatMap(d => d.streetSpine ? [d.streetSpine] : []);
     api.districts = [...districts.values()].map(d => {
       const f = slotFrame(d.slot, tpl);
