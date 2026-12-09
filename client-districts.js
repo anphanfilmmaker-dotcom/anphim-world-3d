@@ -114,18 +114,17 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   const tpl = plan.template;
   let backdropGeometry, backdropTree;
   const down = new T.Ray(new T.Vector3(), new T.Vector3(0, -1, 0));
+  const prepareStreetGround = (geometry = scene.getObjectByName('world-land')?.geometry) => {
+    if (geometry !== backdropGeometry) {
+      backdropGeometry = geometry;
+      backdropTree = geometry ? new MeshBVH(geometry, {indirect: true}) : null;
+    }
+  };
   const streetGround = (x, z) => {
-    if (x < fine.min.x || z < fine.min.z || x > fine.max.x || z > fine.max.z) {
-      const geometry = scene.getObjectByName('world-land')?.geometry;
-      if (geometry) {
-        if (geometry !== backdropGeometry) {
-          backdropGeometry = geometry;
-          backdropTree = new MeshBVH(geometry, {indirect: true});
-        }
-        down.origin.set(x, 1000, z);
-        const hit = backdropTree.raycastFirst(down);
-        if (hit) return hit.point.y;
-      }
+    if (backdropTree && (x < fine.min.x || z < fine.min.z || x > fine.max.x || z > fine.max.z)) {
+      down.origin.set(x, 1000, z);
+      const hit = backdropTree.raycastFirst(down);
+      if (hit) return hit.point.y;
     }
     return terrain.height(x, z);
   };
@@ -296,6 +295,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
           }
           pos.needsUpdate = true;
           mesh.geometry.computeVertexNormals();
+          mesh.geometry.computeBoundingBox();
           mesh.geometry.computeBoundingSphere();
         };
         mesh.userData.syncRoadHeight = sync;
@@ -993,7 +993,10 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
 
       flatB.build(group, {shadow: false});
       b.build(group);
-      if (street !== b) street.build(group);
+      if (street !== b) {
+        prepareStreetGround();
+        street.build(group);
+      }
       if (lampHeads.length) {
         const heads = new T.InstancedMesh(LAMP_HEAD, M.lampHead, lampHeads.length), m = new T.Matrix4();
         lampHeads.forEach(([u, v, turn], i) => heads.setMatrixAt(i, m.makeRotationY(turn).setPosition(u, 4.26+frame.localHeight(u,v), v)));
@@ -1798,7 +1801,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
    * is in use, on its backdrop or on an access road is taken away; empty slots keep their trees.
    */
   function clearLand() {
-    if (scene.getObjectByName('world-land')?.geometry !== backdropGeometry) syncDistrictStreetHeights();
+    const geometry = scene.getObjectByName('world-land')?.geometry;
+    if (geometry !== backdropGeometry) {
+      prepareStreetGround(geometry);
+      syncDistrictStreetHeights();
+    }
     const zones = [...districts.values()].filter(d => d.client).map(d => {
       // The district's land, and the ground past the far end of its road, which is its backdrop.
       const f = slotFrame(d.slot, tpl), [eu, ev, tu, tv] = f.road.at(f.depth);
@@ -2000,13 +2007,26 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   if (typeof window !== 'undefined') window.__ANPHIM_DISTRICTS__ = api;
   refresh();
   dressBranches();
-  function syncDistrictStreetHeights() {
-    for (const {group} of districts.values()) group.children.forEach(o => o.userData.syncRoadHeight?.());
+  function syncDistrictStreetHeights(brush) {
+    const radius = brush && brush.radius + Math.hypot(terrain.grid.stepX, terrain.grid.stepZ);
+    for (const {group, slot} of districts.values()) {
+      const [u, v] = brush ? slotFrame(slot, tpl).toLocal(brush.x, brush.z) : [];
+      for (const mesh of group.children) {
+        const sync = mesh.userData.syncRoadHeight;
+        if (!sync) continue;
+        if (brush) {
+          const {min, max} = mesh.geometry.boundingBox;
+          if (u + radius < min.x || u - radius > max.x || v + radius < min.z || v - radius > max.z) continue;
+        }
+        sync();
+      }
+    }
   }
-  terrain.onHeightSync?.(() => {
+  terrain.onHeightSync?.(brush => {
     if (!root.parent) return;
     access.traverse(o => o.userData.syncRoadHeight?.());
-    syncDistrictStreetHeights();
+    prepareStreetGround();
+    syncDistrictStreetHeights(brush);
   });
   dataConnector.subscribe?.(api.refresh);
   return api;

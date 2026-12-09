@@ -1048,6 +1048,17 @@ try {
     check(walkClearance > 0.02 && curbClearance > 0.02,
       `K87K: terrain cuts the sidewalk or curb between stations ${from} and ${to} (${walkClearance.toFixed(3)} m walk, ${curbClearance.toFixed(3)} m curb)`);
   }
+  const streetMeshes = id => districtScene.getObjectByName(id).children.filter(o => o.userData.syncRoadHeight);
+  const versions = meshes => meshes.map(m => m.geometry.attributes.position.version);
+  const k87k = streetMeshes(slot.id), studio = streetMeshes('district:N1');
+  const beforeK87k = versions(k87k), beforeStudio = versions(studio);
+  terrain.syncLiveBuffers(true, false, {x: 0, z: 0, radius: 3});
+  check(k87k.length > 0 && studio.length > 0 && String(versions(k87k)) === String(beforeK87k) && String(versions(studio)) === String(beforeStudio),
+    'Studio brush: a campus sculpt must not resample distant hillside streets');
+  const [x, z] = frame.toWorld(...frame.road.map(42, tpl.roadWidth / 2 + 1));
+  terrain.syncLiveBuffers(true, false, {x, z, radius: 3});
+  check(versions(k87k).some((v, i) => v > beforeK87k[i]) && String(versions(studio)) === String(beforeStudio),
+    'Studio brush: a K87K sculpt must resample its street without resampling Film Studio');
   notes.push('K87K curved sidewalks: continuous paving and curbs above terrain');
 }
 {
