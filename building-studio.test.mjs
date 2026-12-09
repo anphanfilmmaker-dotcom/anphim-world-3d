@@ -90,7 +90,12 @@ function fixture(config) {
   studio.updateSceneBuilding();
   return {
     save: studio.saveStudioConfig,
-    importJSON: data => fields.get('file-import-json').onchange({ target: { files: [JSON.stringify(data)] } }),
+    importJSON(data) {
+      const input = fields.get('file-import-json');
+      input.files = [JSON.stringify(data)];
+      input.value = 'config.json';
+      input.onchange({ target: input });
+    },
     mesh: () => context.currentBuildingGroup.children[0],
     solar: () => context.currentBuildingGroup.children[1],
     fields,
@@ -123,6 +128,7 @@ test('JSON import applies and saves settings before reload', () => {
     modifiedParts: [{ partId: 'hq_part_0', position: { x: 2, y: 0, z: 0 } }]
   };
   studio.importJSON(imported);
+  assert.equal(studio.fields.get('file-import-json').value, '');
 
   const [{ data }] = studio.writes;
   assert.deepEqual(data.colors, imported.colors);
@@ -152,6 +158,7 @@ test('importing another building’s JSON does not overwrite the active building
     modifiedParts: [{ partId: 'bank_part_0', rotation: { x: 1, y: 0, z: 0 } }]
   });
 
+  assert.equal(studio.fields.get('file-import-json').value, '');
   assert.equal(studio.writes.length, 0);
   assert.equal(studio.mesh().rotation.y, 1);
   assert.equal(studio.mesh().material.color.getHexString(), '2d8781');
