@@ -1769,7 +1769,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         sidewalk: tpl.sidewalkWidth,
         junctionPatchHalf: r === northwest ? 12.5 : undefined,
         startDistance: r === northwest ? northwestStart : undefined,
-        junctionLift: r === northwest ? 0.18 : undefined // Keep the fillet above the ends of the raised curbs.
+        junctionShoulderLift: r === northwest ? 0.18 : undefined
       })),
       ...gates.map(([a, b], idx) => ({
         id: `gate_${idx}`,

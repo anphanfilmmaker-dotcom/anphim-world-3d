@@ -1155,8 +1155,11 @@ notes.push('hillside neighborhoods: six rising levels, continuous road grades, f
     const curb = rayAt(x, z).intersectObjects(approaches, false).find(hit => hit.face.materialIndex === 1);
     check(curb && collarSamplesAt(x, z).some(({height, sdf: [outer, , feather]}) =>
       outer < 128 && feather >= Math.ceil(0.45 * 255) && height > curb.point.y),
-    `Film Studio fork: the smooth collar must cover the curb join at (${x}, ${z})`);
+      `Film Studio fork: the smooth collar must cover the curb join at (${x}, ${z})`);
   }
+  for (const [x, z] of [[-37.32, -91.39], [-38.48, -93.01]])
+    check(collarSamplesAt(x, z).every(({height}) => height < terrain.height(x, z) + 0.13),
+      `Film Studio fork: the collar must stay below the centre markings at (${x}, ${z})`);
   const [x,z]=f.frame.toWorld(-3,0),[tx,tz]=f.frame.toWorld(7,0);
   const direction=new T.Vector3(tx-x,0,tz-z).normalize();
   const atHeight=y=>new T.Raycaster(new T.Vector3(x,f.frame.y+y,z),direction,0,10).intersectObject(districtScene.getObjectByName('district:N1'),true);
