@@ -1038,8 +1038,26 @@ try {
   districtScene.updateMatrixWorld(true);
   const sidewalk = district.children.filter(o => o.material?.color?.getHex() === 0xb6c6cc);
   const curb = district.children.filter(o => o.material?.color?.getHex() === 0xb9bec4);
+  const asphalt = district.children.filter(o => o.userData.syncRoadHeight && o.material.color.getHex() === 0x59646a);
+  const paint = district.children.filter(o => o.userData.syncRoadHeight && o.material.color.getHex() === 0xf8fafc);
+  const walkGeometry = sidewalk.find(o => o.userData.syncRoadHeight).geometry;
+  const {position: walkPos, normal: walkNormal} = walkGeometry.attributes, walkIndex = walkGeometry.index;
+  const topNormals = new Map();
+  let smoothTop = true;
+  for (let i = 0; i < (walkIndex?.count ?? walkPos.count); i += 3) {
+    const a = walkIndex?.getX(i) ?? i, b = walkIndex?.getX(i + 1) ?? i + 1, c = walkIndex?.getX(i + 2) ?? i + 2;
+    if ((walkPos.getZ(b) - walkPos.getZ(a)) * (walkPos.getX(c) - walkPos.getX(a)) <=
+        (walkPos.getX(b) - walkPos.getX(a)) * (walkPos.getZ(c) - walkPos.getZ(a))) continue;
+    for (const v of [a, b, c]) {
+      const key = `${walkPos.getX(v)},${walkPos.getY(v)},${walkPos.getZ(v)}`;
+      const normal = `${walkNormal.getX(v)},${walkNormal.getY(v)},${walkNormal.getZ(v)}`;
+      if (topNormals.has(key) && topNormals.get(key) !== normal) smoothTop = false;
+      topNormals.set(key, normal);
+    }
+  }
+  check(smoothTop && topNormals.size > 0, 'K87K sidewalk: adjacent top faces must shade continuously');
   const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
-  const clearanceAt = (s, o, meshes) => {
+  const heightsAt = (s, o, meshes) => {
     const [x, z] = frame.toWorld(...frame.road.map(s, o));
     ray.ray.origin.set(x, 100, z);
     const visible = ray.intersectObjects(meshes, false)[0];
@@ -1049,9 +1067,25 @@ try {
       T.Mesh.prototype.raycast.call(coast, ray, hits);
       land = hits[0]?.point.y;
     }
-    return visible && land !== undefined ? visible.point.y - land : -Infinity;
+    return [visible?.point.y ?? -Infinity, land ?? Infinity];
   };
-  for (const [side, from, to] of [[-1, 21, 24], [1, 41, 44], [1, 62, 65], [-1, 110, 112], [1, 138, 141]]) {
+  const clearanceAt = (...args) => {
+    const [top, land] = heightsAt(...args);
+    return top - land;
+  };
+  const lots = slotLots(slot, tpl), crossing = (lots[0].s + lots[2].s) / 2;
+  const checkPaint = (station, offset, halfLength, halfWidth, label) => {
+    let clearance = Infinity;
+    for (let i = -10; i <= 10; i++) for (let j = -2; j <= 2; j++) {
+      const s = station + i * halfLength / 10, o = offset + j * halfWidth / 2;
+      const [roadY, landY] = heightsAt(s, o, asphalt), [paintY] = heightsAt(s, o, paint);
+      clearance = Math.min(clearance, paintY - Math.max(roadY, landY));
+    }
+    check(clearance > 0.005, `K87K entry ${label}: paint must stay above the asphalt and snow (${clearance.toFixed(3)} m)`);
+  };
+  for (let i = -2; i <= 2; i++) checkPaint(crossing, i * 1.1, 1.02, 0.24, `zebra bar ${i + 3}`);
+  for (const s of [20.2, 23.4, 29.8, 36.2]) checkPaint(s, 0, 0.75, 0.07, `dash at station ${s}`);
+  for (const [side, from, to] of [[-1, 21, 24], [1, 41, 44], [1, 62, 65], [-1, 95, 100], [-1, 105, 109], [-1, 110, 112], [1, 105, 109], [1, 138, 141]]) {
     const half = tpl.roadWidth / 2;
     let walkClearance = Infinity, curbClearance = Infinity;
     for (let s = from; s <= to; s += 0.125) {
