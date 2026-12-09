@@ -1187,23 +1187,37 @@ notes.push('hillside neighborhoods: six rising levels, continuous road grades, f
   check(Math.hypot(...gate)>150&&f.frame.y>=10&&accessRoadAlignment(ascent).curve.getLength()>110,
     'Film Studio must sit away from HQ beyond a long uphill approach');
   districtScene.updateMatrixWorld(true);
-  const collars = [];
+  const collars = [], approaches = [];
   districtScene.getObjectByName('client-district-access').traverse(mesh => {
     if (mesh.name === 'district-junction-sdf') collars.push(mesh);
+    if (mesh.name === 'district-approach-surface') approaches.push(mesh);
   });
-  const sidewalkAt = (x, z) => {
-    const ray = new T.Raycaster(new T.Vector3(x, 50, z), new T.Vector3(0, -1, 0));
-    return ray.intersectObjects(collars, false).some(hit => {
-      if (hit.point.y <= terrain.height(x, z)) return false;
+  const rayAt = (x, z) => new T.Raycaster(new T.Vector3(x, 50, z), new T.Vector3(0, -1, 0));
+  const collarSamplesAt = (x, z) => rayAt(x, z).intersectObjects(collars, false)
+    .filter(hit => hit.point.y > terrain.height(x, z)).map(hit => {
       const uniforms = {};
       hit.object.material.onBeforeCompile({uniforms, vertexShader: '', fragmentShader: ''});
       const {data, width, height} = uniforms.uDistSdfMap.value.image;
       const i = 4 * (Math.floor(hit.uv.y * height) * width + Math.floor(hit.uv.x * width));
-      return data[i] < 128 && data[i + 1] > 128 && data[i + 2] >= Math.ceil(0.45 * 255);
+      return {height: hit.point.y, sdf: data.subarray(i, i + 3)};
     });
-  };
+  const sidewalkAt = (x, z) => collarSamplesAt(x, z).some(({sdf: [outer, asphalt, feather]}) =>
+    outer < 128 && asphalt > 128 && feather >= Math.ceil(0.45 * 255));
   for (const [x, z] of [[-46.06, -104.80], [-45.90, -104.63], [-45.80, -104.44]])
     check(sidewalkAt(x, z), `Film Studio fork: opaque sidewalk must cover the tip at (${x}, ${z})`);
+  for (const [x, z] of [[-36.87, -96.51], [-37.33, -97.74]]) {
+    check(rayAt(x, z).intersectObjects(approaches, false).some(hit => hit.face.materialIndex === 1),
+      `Film Studio fork: the branch must not interrupt the opposite curb at (${x}, ${z})`);
+  }
+  for (const [x, z] of [[-42.01, -92.89], [-36.49, -95.71]]) {
+    const curb = rayAt(x, z).intersectObjects(approaches, false).find(hit => hit.face.materialIndex === 1);
+    check(curb && collarSamplesAt(x, z).some(({height, sdf: [outer, , feather]}) =>
+      outer < 128 && feather >= Math.ceil(0.45 * 255) && height > curb.point.y),
+      `Film Studio fork: the smooth collar must cover the curb join at (${x}, ${z})`);
+  }
+  for (const [x, z] of [[-37.32, -91.39], [-38.48, -93.01]])
+    check(collarSamplesAt(x, z).every(({height}) => height < terrain.height(x, z) + 0.13),
+      `Film Studio fork: the collar must stay below the centre markings at (${x}, ${z})`);
   const [x,z]=f.frame.toWorld(-3,0),[tx,tz]=f.frame.toWorld(7,0);
   const direction=new T.Vector3(tx-x,0,tz-z).normalize();
   const atHeight=y=>new T.Raycaster(new T.Vector3(x,f.frame.y+y,z),direction,0,10).intersectObject(districtScene.getObjectByName('district:N1'),true);
