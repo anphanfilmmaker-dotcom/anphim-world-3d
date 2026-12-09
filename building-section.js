@@ -601,7 +601,7 @@ export function buildShell(host, layer, open = true) {
   };
   host.updateMatrixWorld(true);
   host.traverseVisible(m => {
-    if (!m.isMesh || m.userData.exteriorOnly || !m.geometry?.attributes?.position) return;
+    if (!m.isMesh || m.userData.exteriorOnly || m.userData.cutawayHidden || !m.geometry?.attributes?.position) return;
     if (open && m.userData.windowPane) windows.push({mesh:m, ...m.userData.windowPane});
     if (open && m.userData.windowPanes) for (const pane of m.userData.windowPanes) windows.push({mesh:m, ...pane});
     const source = m.userData.svOriginalMaterial || m.material;

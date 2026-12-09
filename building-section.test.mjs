@@ -15,6 +15,27 @@ const {insideFloor, slabEdgeGeometry} = await import('./floor-geometry.js');
 const perimeter = shell => shell.group.getObjectByName('cutaway-perimeter');
 const positions = ({geometry}) => [...geometry.attributes.position.array.slice(0, geometry.drawRange.count * 3)];
 
+test('Schedule pavilion keeps its exterior glazing but opens the view to a selected calendar tile', t => {
+  globalThis.document = {createElement: () => ({getContext: () => ({fillRect() {}, fillText() {}})})};
+  t.after(() => { delete globalThis.document; });
+  const palette = JSON.parse(readFileSync(new URL('./campus-palette.json', import.meta.url)));
+  const host = createArchitecture(palette).scheduleKiosk();
+  const camera = new T.Vector3(0.60, 3.68, 10.52);
+  const tile = new T.Vector3(0, 0.98, 1.85);
+  const ray = new T.Raycaster(camera, tile.clone().sub(camera).normalize(), 0, camera.distanceTo(tile));
+
+  host.updateMatrixWorld(true);
+  const blockers = new Set(ray.intersectObject(host, true).map(hit => hit.object));
+  assert.equal(blockers.size, 4, 'the door, glazing and upper plinth stay on the campus model');
+
+  const shell = buildShell(host, 1, false);
+  t.after(() => shell.dispose());
+  shell.group.updateMatrixWorld(true);
+  ray.layers.set(1);
+  assert.deepEqual(ray.intersectObject(shell.group, true), [], 'the room has a clear view of the selected tile');
+  assert.ok(shell.group.children.some(mesh => mesh.geometry.type === 'TorusGeometry'), 'the pavilion keeps its dome ribs');
+});
+
 test('Database Tầng 4 slab closes the exposed front and curtain-wall seams below the parquet', () => {
   const {slabOutline, slabDepth} = FLOOR_PLANS['bld:facility:supabase'][3];
   const rim = new T.Mesh(slabEdgeGeometry(slabOutline, slabDepth));

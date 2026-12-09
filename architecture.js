@@ -2159,11 +2159,12 @@ export function createArchitecture(P) {
     cylinder(g, 3.85, 0.28, 0, 0.18, 0, M.stone, 24);
 
     // 2. Panoramic recessed turquoise glass drum + warm cream base ring
-    cylinder(g, 3.25, 0.55, 0, 0.46, 0, M.cream, 20);
+    cylinder(g, 3.25, 0.55, 0, 0.46, 0, M.cream, 20).userData.cutawayHidden = true;
     const glassDrum = new T.Mesh(new T.CylinderGeometry(3.10, 3.10, 2.25, 20), domeGlassMat);
     glassDrum.position.set(0, 2.10, 0);
     glassDrum.castShadow = true;
     glassDrum.receiveShadow = true;
+    glassDrum.userData.cutawayHidden = true;
     g.add(glassDrum);
 
     // 8 architectural columns around the pavilion perimeter
@@ -2233,8 +2234,8 @@ export function createArchitecture(P) {
 
     // 6. Welcoming Front Portico facing +Z
     box(g, 2.9, 0.28, 1.35, 0, 2.95, 3.65, M.orange);
-    box(g, 2.4, 2.45, 0.28, 0, 0.46, 3.32, M.dark);
-    box(g, 1.9, 2.20, 0.14, 0, 0.50, 3.44, domeGlassMat);
+    box(g, 2.4, 2.45, 0.28, 0, 0.46, 3.32, M.dark).userData.cutawayHidden = true;
+    box(g, 1.9, 2.20, 0.14, 0, 0.50, 3.44, domeGlassMat).userData.cutawayHidden = true;
     sign(g, 'LỊCH LÀM VIỆC', 2.8, 0.48, 0, 3.38, 3.92);
 
     const socket = new T.Object3D();
