@@ -7889,14 +7889,36 @@ export async function createCampusEditor({
       hidden: false,
       curve
     };
-    roads.paths.push(newWalk);
-    rebuildTerrainSurfaces();
-    selectNativeWalkPoint(newWalk, 1);
-    saveStudioState();
+    const add = () => {
+      newWalk.hidden = false;
+      roads.paths.push(newWalk);
+      rebuildTerrainSurfaces();
+      if (editModeActive) selectNativeWalkPoint(newWalk, 1);
+      saveStudioState();
+    };
+    add();
+    pushUndo({
+      type: 'add_native_walk',
+      undo: () => {
+        const index = roads.paths.indexOf(newWalk);
+        if (index !== -1) roads.paths.splice(index, 1);
+        if (selectedNativeWalk?.path === newWalk) selectedNativeWalk = null;
+        if (selectedObject === nativeProxyObj && !selectedNativeCourt && !selectedNativeWalk) deselect();
+        rebuildTerrainSurfaces();
+        syncNativeSurfaceUI();
+        saveStudioState();
+      },
+      redo: add
+    });
   });
 
   document.querySelector('#btn-reset-native-surfaces')?.addEventListener('click', () => {
     if (!confirm('Khôi phục toàn bộ Hộp màu cam & Đường màu vàng về trạng thái mặc định ban đầu?')) return;
+    for (const stack of [undoStack, redoStack]) {
+      for (let i = stack.length - 1; i >= 0; i--) {
+        if (stack[i].type === 'add_native_walk') stack.splice(i, 1);
+      }
+    }
     if (terrain && terrain.courts) {
       terrain.courts.length = 0;
       for (const ic of initialNativeCourts) terrain.courts.push({ ...ic });
