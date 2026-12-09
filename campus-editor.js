@@ -4246,7 +4246,7 @@ export function createCampusEditor({
           console.warn('[Urban Planning] Pruned legacy asset violating arrival corridor:', a);
           continue;
         }
-        const scale = a.scale ?? 1.0;
+        const scale = a.scale || 1.0;
         const axes = Array.isArray(scale) ? scale : [scale, scale, scale];
         const obj = spawnAsset(a.type, a.position[0], a.position[2], axes, a.rotationY, a.id);
         // On land re-laid since the state was saved the saved height is the old ground's: the prop stays on the new ground.

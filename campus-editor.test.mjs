@@ -114,6 +114,15 @@ test('Studio restores legacy scalar asset scale uniformly', () => {
   assert.deepEqual(editor.assets[0].scale.toArray(), [2, 2, 2]);
 });
 
+test('Studio retains the default scale for legacy scalar zero', () => {
+  const editor = fixture();
+  assert.equal(editor.load({
+    layoutRevision,
+    assetsData: [{id: 'legacy-tree', type: 'tree_round', position: [40, 0, 50], rotationY: 0, scale: 0}]
+  }).ok, true);
+  assert.deepEqual(editor.assets[0].scale.toArray(), [1, 1, 1]);
+});
+
 test('the foliage Duplicate button copies every scale axis', () => {
   const editor = fixture();
   const original = editor.placeTree();
