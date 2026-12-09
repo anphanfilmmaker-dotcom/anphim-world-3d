@@ -23,7 +23,7 @@ export const CONTRACT = {
   },
   clients: [{id: 'str', name: 'str', kind: 'enum:client,internal?', aliases: ['str', '?']}],
   projects: [{
-    id: 'str', name: 'str', client: 'str', type: 'str?',
+    id: 'str', name: 'str', client: 'str', clientId: 'str?', type: 'str?',
     status: 'enum:Đang làm,Chờ feedback,Cần revise,Tạm dừng,Hoàn thành',
     budget: 'num', budgetFormatted: 'str', received: 'num', receivedFormatted: 'str',
     paymentd1: 'num?', paymentd2: 'num?', paymentd3: 'num?',
@@ -69,6 +69,7 @@ export const NOTES = {
   projects: 'Mỗi dự án một tòa. Thứ tự trong danh sách là thứ tự nhận lô đất trong khu.',
   'projects[].id': 'Kết thúc bằng số (proj_5). Số này nối với projectId trong physical-topology.json, không đổi.',
   'projects[].client': 'Tên, id hoặc alias của một khách trong clients.',
+  'projects[].clientId': 'Id chính xác trong clients để xếp dự án vào đúng khu; nếu thiếu, dùng client.',
   'projects[].status': 'Quyết định hình ngoài của tòa: giàn giáo, cờ, biển delay.',
   'projects[].duedate': 'Hạn giao. Quá hạn mà chưa Hoàn thành thì tòa hiện trễ hạn.',
   'projects[].lot': 'Số lô cố định trong khu (1..n). Bỏ trống thì nhận lô trống đầu tiên.',

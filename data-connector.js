@@ -266,10 +266,13 @@ export class DataConnector {
   getClient(key) {
     const k = plain(key);
     if (!k) return null;
-    return this.getClients().find(c => [c.id, c.name, ...c.aliases].some(n => plain(n) === k)) || null;
+    const clients = this.getClients();
+    return clients.find(c => c.id === key)
+      || clients.find(c => [c.id, c.name, ...c.aliases].some(n => plain(n) === k)) || null;
   }
 
   getProjectClient(project) {
+    if (project?.clientId) return this.getClients().find(c => c.id === project.clientId) || null;
     return this.getClient(project?.client);
   }
 
@@ -994,6 +997,7 @@ export class DataConnector {
       if (!row.duedate || !/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(String(row.duedate).trim())) continue;
       const snapP = snapProjectsByNum.get(n);
       const meta = this._parseCampusMeta(row.notes);
+      const clientId = typeof meta?.clientId === 'string' ? meta.clientId : null;
       const budget = Number(row.budget) || 0;
       const received = Number(row.received) || 0;
       const rawStatus = String(row.status || 'Đang làm').trim();
@@ -1013,7 +1017,8 @@ export class DataConnector {
         id: snapP ? snapP.id : String(row.id),
         name: String(row.name || snapP?.name || row.id).trim(),
         // Preserve snapshot client assignment for existing projects (e.g. Film Studio N1) when not overridden by campus meta
-        client: meta?.lot ? String(row.client || '').trim() : (snapP?.client || String(row.client || 'Internal').trim()),
+        client: clientId || meta?.lot ? String(row.client || '').trim() : (snapP?.client || String(row.client || 'Internal').trim()),
+        ...(clientId ? {clientId} : {}),
         type: String(row.projecttype || snapP?.type || 'AI Film'),
         status,
         budget,
@@ -1119,7 +1124,7 @@ export class DataConnector {
       nextaction: project.nextaction,
       projecttype: project.type,
       milestones: project.milestones,
-      notes: this._encodeCampusMeta({lot: project.lot})
+      notes: this._encodeCampusMeta({lot: project.lot, clientId: project.clientId})
     });
     if (error) throw new Error(error.message);
   }
@@ -1193,7 +1198,7 @@ export class DataConnector {
   }
 
   /** Creates a new project right on an empty NEW lot in a client district and updates the 3D scene live. */
-  async addProject({name, clientName, lot, type = 'AI Film', status = 'Đang làm', budget = 100000000}) {
+  async addProject({name, clientId, clientName, lot, type = 'AI Film', status = 'Đang làm', budget = 100000000}) {
     const cleanName = String(name || '').trim();
     if (!cleanName) return null;
     const existing = new Set(this.getProjects().map(p => projectNumber(p.id)));
@@ -1212,6 +1217,7 @@ export class DataConnector {
       id,
       name: cleanName,
       client: clientName,
+      ...(clientId ? {clientId} : {}),
       lot: Number(lot),
       type: String(type || 'AI Film'),
       status: String(status || 'Đang làm'),
