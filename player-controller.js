@@ -99,8 +99,9 @@ export function createPlayerController({
   // ---- Styles & HUD Elements ----
   const style = document.createElement('style');
   style.textContent = `
+    /* Below the cockpit frame (z-index 45) so its menus and modals open over the picker. */
     #ap-lobby {
-      position: fixed; top: 74px; left: 74px; z-index: 60; width: 278px;
+      position: fixed; top: 74px; left: 74px; z-index: 44; width: 278px;
       background: rgba(14, 19, 27, 0.88); color: #eef3f8;
       border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;
       padding: 14px; backdrop-filter: blur(14px);
