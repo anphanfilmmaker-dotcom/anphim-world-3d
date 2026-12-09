@@ -348,6 +348,16 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
   }
 
   const isSea = (x, z) => seaGap(x, z) < 40 || waters.some(w => basin(x, z, w) < 1.3);
+  const coastInfluence = (x, z) => waters.reduce(
+    (m, w) => Math.max(m, 1 - smooth((basin(x, z, w) - 1.38) / 0.48)),
+    1 - smooth((seaGap(x, z) - 26) / 28)
+  );
+  const sandCover = (x, z, depth, coast) => {
+    if (depth <= -3.1 || coast === 0) return 0;
+    const fringe = 0.42 * (noise(x * 0.08, z * 0.08) - 0.5);
+    return (1 - smooth((-depth - 0.85 - fringe) / 2.15)) * coast;
+  };
+  const onBeach = (x, z, y) => sandCover(x, z, SEA_LEVEL - y, coastInfluence(x, z)) >= 0.38;
   /** Height of the bridge deck over a point, or null where no bridge passes. */
   function deck(x, z) {
     for (const g of decks) {
@@ -476,15 +486,10 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         cover = Math.max(cover, white);
       }
       // Every coastal & lagoon shoreline with waves gets a warm golden sandy beach rim transitioning into wet sand & shallows.
-      const still = waters.reduce((m, w) => Math.max(m, 1 - smooth((basin(x, z, w) - 1.38) / 0.48)), 0);
-      const seaDist = seaGap(x, z);
-      const seaProx = 1 - smooth((seaDist - 2) / 15);
-      const nearCoast = isSea(x, z) || seaDist < 17 || still > 0;
       const depth = SEA_LEVEL - y;
-      if (depth > -3.1 && nearCoast) {
-        const fringe = 0.42 * (noise(x * 0.08, z * 0.08) - 0.5);
-        const coastWeight = Math.max(seaProx, isSea(x, z) ? 1 : 0, still);
-        const shore = (1 - smooth((-depth - 0.85 - fringe) / 2.15)) * coastWeight;
+      const coast = coastInfluence(x, z);
+      const shore = sandCover(x, z, depth, coast);
+      if (shore > 0) {
         if (!cover) c.copy(b);
         const damp = (1 - smooth((Math.abs(depth) - 0.08) / 0.52)) * 0.54;
         c.lerp(s1.copy(sand).lerp(seabed, Math.max(damp, smooth((depth - 0.38) / 1.15))).lerp(abyss, smooth((depth - 1.6) / 3.5)), shore);
@@ -493,7 +498,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
       // The same bed colours follow the river out into the sea.
       const river = Math.abs(z - riverZ(x));
       if (depth > -0.65 && river < 14) {
-        const bed = (1 - smooth((river - 6) / 8)) * (1 - smooth((-depth - 0.03) / 0.62)) * (1 - smooth((depth - 0.65) / 0.65));
+        const bed = (1 - coast) * (1 - smooth((river - 6) / 8)) * (1 - smooth((-depth - 0.03) / 0.62)) * (1 - smooth((depth - 0.65) / 0.65));
         if (!cover) c.copy(b);
         c.lerp(s1.copy(sand).lerp(seabed, 0.32 + 0.5 * (1 - smooth(depth / 0.4))), bed);
         cover = Math.max(cover, bed);
@@ -523,7 +528,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
   }
   const onPad = (x, z, margin = 0, includeReserve = true) => slots.some(s => (includeReserve || s.occupied) && s.pad(x, z) <= margin);
   const onRoad = (x, z, margin = 0) => roadGap(x,z) < margin;
-  return {shape, paint, growth, isSea, deck, onPad, onRoad, landformDetail:sculpted.detail, campus: CAMPUS};
+  return {shape, paint, growth, isSea, onBeach, deck, onPad, onRoad, landformDetail:sculpted.detail, campus: CAMPUS};
 }
 
 /** The land past the campus ground, the sea, the river's upper course and the forests. */
@@ -659,6 +664,9 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       if (circulation && !circulation.clear(px, pz, scale * 1.8)) continue;
       const y = ground(px, pz);
       if (y < 1.2 || y > 60 || Math.abs(ground(px + 2, pz) - y) > 2.6 || Math.abs(ground(px, pz + 2) - y) > 2.6) continue;
+      const radius = 1.5 * scale;
+      if (world.onBeach(px, pz, y) || [[radius, 0], [-radius, 0], [0, radius], [0, -radius]].some(([dx, dz]) =>
+        world.onBeach(px + dx, pz + dz, ground(px + dx, pz + dz)))) continue;
       // Here and there a tree in blossom among the green ones.
       const pink = hash(i + 77, j + 19) < g.blossom;
       spots[pink ? 'round' : g.kind].push({x: px, y, z: pz, s: scale, r: hash(i + 7, j + 5), color: pink ? BLOSSOM[Math.floor(hash(i + 41, j + 2) * BLOSSOM.length)] : g.colors[Math.floor(hash(i + 41, j + 2) * g.colors.length)]});
