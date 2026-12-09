@@ -1033,6 +1033,31 @@ try {
   delete globalThis.document;
 }
 {
+  const {slot, frame} = frames.find(f => f.slot.id === 'district:N2');
+  const district = districtScene.getObjectByName(slot.id);
+  const half = tpl.roadWidth / 2, inner = -frame.road.lotSide;
+  const road = roads.find(r => r.id === 'road:district-branch-southwest');
+  const curve = accessRoadAlignment(road).curve;
+  const length = curve.getLength(), chord = Math.min(road.width / 2 + tpl.sidewalkWidth + 1.05, length / 2);
+  const tangent = curve.getPointAt(1).sub(curve.getPointAt(1 - chord / length)).normalize();
+  district.updateMatrixWorld(true);
+  const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+  const hasSurface = (x, z, color) => {
+    ray.ray.origin.set(x, frame.y + 5, z);
+    return ray.intersectObjects(district.children).some(h =>
+      h.object.material.color?.getHex() === color && h.point.y > terrain.height(x, z));
+  };
+  for (const offset of [-half + 0.15, 0, half - 0.15]) {
+    const [x, z] = slot.gateXZ;
+    check(hasSurface(x - tangent.z * offset, z + tangent.x * offset, terrain.materials[1].color.getHex()),
+      'Clevergroup: the entry asphalt must meet the access road across its full width');
+  }
+  for (const station of [4, 5, 6, 7, 8]) {
+    const [x, z] = frame.toWorld(...frame.road.map(station, inner * (half + 0.6)));
+    check(hasSurface(x, z, terrain.materials[2].color.getHex()), 'Clevergroup: the inner entry stem must have continuous sidewalk');
+  }
+}
+{
   const slot = plan.slots.find(s => s.id === 'district:W3');
   const frame = slotFrame(slot, tpl), district = districtScene.getObjectByName(slot.id);
   districtScene.updateMatrixWorld(true);
