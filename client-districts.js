@@ -672,7 +672,6 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     group.rotation.y = frame.rotY;
     group.userData.groundLift=frame.localHeight;
     const {depth, road} = frame, b = along(road), flatB = along(road);
-    const street = road.curved && road.grade ? along(road, (u, v) => streetGround(...frame.toWorld(u, v)) - frame.y) : b;
     const streetStart = slot.flushAccessRoad ? 0 : -1.5;
     const rw = tpl.roadWidth / 2, sw = tpl.sidewalkWidth, loop = tpl.walkLoopOffset, lots = slotLots(slot, tpl);
     let gateHeight = frame.y;
@@ -683,17 +682,13 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         gateHeight = Math.max(gateHeight, roadHeight(...frame.toWorld(...road.map(0, reach * i / steps))));
       }
     };
-    const gatePaving = slot.flushAccessRoad && along(road, (u, v) => {
+    const gateGrade = (u, v) => {
+      if (u >= GATE_TRANSITION) return 0;
       const blend = 1 - T.MathUtils.smoothstep(u, 0, GATE_TRANSITION);
       return blend * (Math.max(gateHeight, roadHeight(...frame.toWorld(u, v))) - frame.y);
-    });
-    const paveStreet = (material, from, to, ...profile) => {
-      if (gatePaving && from < GATE_TRANSITION) {
-        gatePaving.strip(material, from, Math.min(to, GATE_TRANSITION), ...profile);
-        from = GATE_TRANSITION;
-      }
-      street.strip(material, from, to, ...profile);
     };
+    const street = slot.flushAccessRoad ? along(road, gateGrade)
+      : road.curved && road.grade ? along(road, (u, v) => streetGround(...frame.toWorld(u, v)) - frame.y) : b;
     const paint = (s, o, length, width, thickness) => {
       if (street === b) flatB.box(M.line, length, thickness, width, s, 0.125, o);
       else if (road.clear(s, o)) street.strip(M.line, s - length / 2, s + length / 2, o, width, STREET_TOP + 0.03, thickness);
@@ -785,7 +780,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
     if (parkAccess != null) spokes.push(parkAccess);
 
-    paveStreet(surface, streetStart, roadEnd, 0, tpl.roadWidth, 0, STREET_TOP, road.streetGrade);
+    street.strip(surface, streetStart, roadEnd, 0, tpl.roadWidth, 0, STREET_TOP, road.streetGrade);
     const streetSpine = {id: `road:${slot.id}:spine`, points: strip(streetStart, roadEnd, 0, tpl.roadWidth), halfW: rw};
     if (!road.joins) {
       if (form?.end === 'court' && !slot.road?.tierRise) {
@@ -806,11 +801,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const cut = side < 0 && backlot ? [service - 2.2, service + 2.2] : !outside && parkAccess != null ? [parkAccess - 1.2, parkAccess + 1.2] : null;
       const bands = start => cut ? [[start, cut[0]], [cut[1], end]] : [[start, end]];
       if (outside) for (const [from, to] of bands(streetStart)) {
-        paveStreet(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, STREET_WALK_TOP, road.streetGrade);
+        street.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, STREET_WALK_TOP, road.streetGrade);
         strip(from, to, side * (rw + width / 2), width);
       }
       const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : streetStart;
-      for (const [from, to] of bands(curbStart)) paveStreet(M.curb, from, to, side * (rw + DISTRICT_CURB_WIDTH / 2), DISTRICT_CURB_WIDTH, 0, STREET_CURB_TOP, road.streetGrade);
+      for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + DISTRICT_CURB_WIDTH / 2), DISTRICT_CURB_WIDTH, 0, STREET_CURB_TOP, road.streetGrade);
     }
     for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) paint(u, i * 1.1, 2.2, 0.55, 0.012);
 
@@ -821,8 +816,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
     const park = road.joins ? landmarks.park(road, b, flatB, {accent, rand, path, disk, free, defer, entry: parkAccess == null ? null : road.map(parkAccess, -rw)}) : null;
     const built = {group, open, roadEnd, marks: null, newPlotHits, streetSpine};
-    if (gatePaving) Object.assign(built, {updateGateHeight, gateHeight: () => gateHeight, buildGateApron: () => {
-      const apron = new T.Group(), paving = along(road, (u, v) => Math.max(gateHeight, roadHeight(...frame.toWorld(u, v))) - frame.y);
+    if (slot.flushAccessRoad) Object.assign(built, {updateGateHeight, gateHeight: () => gateHeight, buildGateApron: () => {
+      const apron = new T.Group(), paving = along(road, gateGrade);
       apron.name = 'district-gate-apron';
       apron.position.copy(group.position);
       apron.rotation.copy(group.rotation);
@@ -1046,11 +1041,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       b.build(group);
       if (street !== b) {
         prepareStreetGround();
+        if (slot.flushAccessRoad) updateGateHeight();
         street.build(group, {smoothMaterial: slot.landscape === 'snow-mountain' ? walk : undefined});
-      }
-      if (gatePaving) {
-        updateGateHeight();
-        gatePaving.build(group);
       }
       if (lampHeads.length) {
         const heads = new T.InstancedMesh(LAMP_HEAD, M.lampHead, lampHeads.length), m = new T.Matrix4();

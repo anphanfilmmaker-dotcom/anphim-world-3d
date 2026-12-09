@@ -1079,6 +1079,14 @@ try {
     check(!approachAt(-0.005, o).length && !streetAt(0.005, o).length,
       'F35Story entrance: outside edges must match the district sidewalk width');
   }
+  for (const o of [0, -half - 0.9, half + 0.9]) {
+    const [x, z] = frame.toWorld(...frame.road.map(5, o));
+    const [ex, ez] = frame.toWorld(...frame.road.map(7, o));
+    const direction = new T.Vector3(ex - x, 0, ez - z);
+    const inside = new T.Raycaster(new T.Vector3(x, frame.y + 0.06, z), direction.clone().normalize(), 0, direction.length());
+    check(!inside.intersectObjects(paving, false).length,
+      `F35Story entrance: no paved end caps inside the grade transition at offset ${o}`);
+  }
   const brush = {x: slot.gateXZ[0] - 1, z: slot.gateXZ[1], radius: 5};
   const changed = [];
   for (let i = 0; i < terrain.basePosArray.length; i += 3) {
