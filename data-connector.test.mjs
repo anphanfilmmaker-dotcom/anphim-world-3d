@@ -134,7 +134,7 @@ test('failed refresh retains real campus projects and dashboard links when a sna
 });
 
 for (const [table, method, add, get, info] of [
-  ['clients', 'upsert', 'addClient', 'getClient', {name: 'New customer', slotId: 'reserve-1'}],
+  ['clients', 'insert', 'addClient', 'getClient', {name: 'New customer', slotId: 'reserve-1'}],
   ['projects', 'insert', 'addProject', 'getProject', {name: 'New project', clientName: 'AN PHIM', lot: 1}]
 ]) {
   test(`new ${table} are published only after Supabase confirms the save`, async t => {
@@ -175,6 +175,61 @@ for (const [table, method, add, get, info] of [
     assert.equal(notifications, 1);
   });
 }
+
+test('a new client named after an alias does not replace the existing alias match', async t => {
+  const data = new DataConnector();
+  data._store(snapshot, 'api');
+  t.mock.method(supabase, 'from', () => ({insert: async () => ({error: null})}));
+
+  const added = await data.addClient({name: 'Winterland87', slotId: 'district:E2'});
+  assert.equal(data.getClient(added.id)?.id, added.id);
+  assert.equal(data.getClient('Winterland87')?.id, 'k87k');
+});
+
+test('concurrent client creations with the same normalized name keep both districts', {timeout: 3000}, async t => {
+  const attempts = [];
+  const records = new Map();
+  let start;
+  const bothWritesStarted = new Promise(resolve => { start = resolve; });
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === '/api/db') return Response.json(snapshot);
+    assert.equal(new URL(url).pathname, '/rest/v1/clients');
+    assert.equal(options.method, 'POST');
+    assert.doesNotMatch(new Headers(options.headers).get('prefer') || '', /resolution=/);
+    const row = JSON.parse(options.body);
+    attempts.push(row.id);
+    const duplicate = records.has(row.id);
+    if (!duplicate) records.set(row.id, row);
+    if (attempts.length === 2) start();
+    await bothWritesStarted;
+    if (duplicate) return Response.json({code: '23505', message: 'Duplicate ID'}, {status: 409});
+    return new Response(null, {status: 201});
+  });
+
+  const tabs = [new DataConnector(), new DataConnector()];
+  await Promise.all(tabs.map(tab => tab.load()));
+  const clients = [
+    {name: 'Élan Media', slotId: 'district:E2', landscape: 'pine-forest'},
+    {name: 'Elan Media', slotId: 'district:S3', landscape: 'flower-hills'}
+  ];
+  const [first, second] = await Promise.all(clients.map((info, i) => tabs[i].addClient(info)));
+
+  assert.deepEqual(attempts.slice(0, 2), ['elan-media', 'elan-media']);
+  assert.notEqual(first.id, second.id);
+  assert.equal(attempts.length, 3);
+  assert.equal(records.size, 2);
+  for (const [i, {id}] of [first, second].entries()) {
+    const {name, slotId, landscape} = clients[i];
+    assert.deepEqual(records.get(id), {id, name, notes: `[campus:${JSON.stringify({slotId, landscape})}]`});
+    assert.deepEqual(tabs[i].getClient(id), {id, name, aliases: [], kind: 'client', slotId, landscape});
+  }
+
+  const reloaded = new DataConnector();
+  reloaded._store({...snapshot, clients: [...snapshot.clients, first, second]}, 'api');
+  assert.deepEqual(reloaded.getClient('Élan Media'), first);
+  assert.deepEqual(reloaded.getClient(' Elan Media '), second);
+  assert.deepEqual(reloaded.getProjectClient({client: 'Elan Media'}), second);
+});
 
 test('concurrent project creations from the same snapshot insert distinct projects', {timeout: 3000}, async t => {
   const writes = [];

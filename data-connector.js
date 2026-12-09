@@ -271,9 +271,13 @@ export class DataConnector {
 
   /** A client by id, name or alias ("Winterland87" finds K87K). */
   getClient(key) {
-    const k = plain(key);
-    if (!k) return null;
-    return this.getClients().find(c => [c.id, c.name, ...c.aliases].some(n => plain(n) === k)) || null;
+    const raw = String(key || '').trim();
+    if (!raw) return null;
+    const clients = this.getClients();
+    const exact = clients.find(c => [c.id, c.name, ...c.aliases].includes(raw));
+    if (exact) return exact;
+    const k = plain(raw);
+    return (k && clients.find(c => [c.id, c.name, ...c.aliases].some(n => plain(n) === k))) || null;
   }
 
   getProjectClient(project) {
@@ -1101,14 +1105,13 @@ export class DataConnector {
     };
   }
 
-  async _persistClientToSupabase(client) {
-    if (!supabase || (typeof location !== 'undefined' && new URLSearchParams(location.search).get('test') === '1')) return;
-    const {error} = await supabase.from('clients').upsert({
+  async _insertClientToSupabase(client) {
+    const {error} = await supabase.from('clients').insert({
       id: client.id,
       name: client.name,
       notes: this._encodeCampusMeta({slotId: client.slotId, landscape: client.landscape})
-    }, {onConflict: 'id'});
-    if (error) throw new Error(error.message);
+    });
+    return error;
   }
 
   async _persistProjectToSupabase(project) {
@@ -1186,13 +1189,23 @@ export class DataConnector {
     const cleanName = String(name || '').trim();
     if (!cleanName) return null;
     const slug = plain(cleanName).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || ('client-' + Date.now());
-    const existing = this.getClients();
-    const id = existing.some(c => c.id === slug) ? `${slug}-${existing.length + 1}` : slug;
-    const client = {id, name: cleanName, aliases: [], kind: 'client', slotId: slotId || null, landscape};
-    if (supabase) await this._persistClientToSupabase(client);
-    else this._saveCustomClients([...this._loadCustomClients(), client]);
+    const existing = new Set(this.getClients().map(c => c.id));
+    const saveRemotely = supabase && !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('test') === '1');
+    const client = {id: slug, name: cleanName, aliases: [], kind: 'client', slotId: slotId || null, landscape};
+    for (let attempt = 1; ; attempt++) {
+      while (existing.has(client.id)) {
+        client.id = `${slug}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
+      }
+      if (!saveRemotely) break;
+      const error = await this._insertClientToSupabase(client);
+      if (!error) break;
+      if (error.code !== '23505' || attempt === 3) throw new Error(error.message);
+      existing.add(client.id);
+    }
+    if (!supabase) this._saveCustomClients([...this._loadCustomClients(), client]);
     const base = this.cache || this._getDefaults();
-    const nextClients = [...(base.clients || []).filter(c => c.id !== id), client];
+    const clients = base.clients || [];
+    const nextClients = clients.some(c => c.id === client.id) ? clients : [...clients, client];
     this.cache = this.source === 'api'
       ? {...base, clients: nextClients}
       : this._mergeCustomProjects({...base, clients: nextClients});
