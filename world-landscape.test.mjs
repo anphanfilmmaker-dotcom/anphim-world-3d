@@ -13,6 +13,23 @@ const scene = new T.Scene();
 const terrain = createTerrain(scene, json('./campus-palette.json'), json('./physical-topology.json'));
 const backdrop = createWorldBackdrop({scene, terrain});
 
+test('K87K snow fades into grass across several terrain cells', () => {
+  for (const z of [-154, -147, -139]) {
+    const positions = [], normals = [], colors = [];
+    for (let x = -92; x <= -72; x += 0.25) {
+      positions.push(x, terrain.height(x, z), z);
+      normals.push(0, 1, 0);
+      colors.push(1, 1, 1);
+    }
+    terrain.world.paint(positions, colors, normals, terrain.materials[0].color);
+    const red = colors.filter((_, i) => i % 3 === 0);
+    assert.ok(red[0] > 5 && red.at(-1) < 1.5, `snow or grass missing at z=${z}`);
+    for (let i = 1; i < red.length; i++) {
+      assert.ok(Math.abs(red[i] - red[i - 1]) < 0.4, `hard snow edge at x=${-92 + i * 0.25}, z=${z}`);
+    }
+  }
+});
+
 test('the river and coast share one surface and no terrain paint seam at the mouth', () => {
   const sea = backdrop.getObjectByName('world-sea');
   assert.equal(sea.position.y, SEA_LEVEL);

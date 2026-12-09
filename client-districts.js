@@ -14,7 +14,7 @@ import * as T from 'three';
 import {buildHillsideHomes} from './hillside-homes.js';
 import {districtRoadCurve,campusRingCurve} from './road-surfaces.js?rev=1';
 import {accessRoadAlignment} from './access-roads.js';
-import {APPROACH_LIFT, DISTRICT_CURB_WIDTH, approachGeometry} from './district-approach.js';
+import {APPROACH_LIFT, DISTRICT_PAVING, approachGeometry} from './district-approach.js';
 import {createCampusCirculation, sampleCirculationCurve} from './circulation.js';
 import {mergeGeometries, mergeVertices} from './vendor/BufferGeometryUtils.js';
 import {MeshBVH} from './vendor/three-mesh-bvh.module.js';
@@ -26,7 +26,7 @@ import {getStudioModelById} from './asset-pack-extractor.js';
 
 /** Landscape of the land, keyed by `landscape` on the topology slot. */
 const LAMP_HEAD = new T.BoxGeometry(0.34, 0.12, 0.5);
-const STREET_TOP = 0.12, STREET_WALK_TOP = 0.2, STREET_CURB_TOP = 0.22;
+const {asphalt: STREET_TOP, sidewalk: STREET_WALK_TOP, curb: STREET_CURB_TOP, curbWidth: DISTRICT_CURB_WIDTH} = DISTRICT_PAVING;
 const GATE_TRANSITION = 6;
 const LANDSCAPES = {
   grassland: {label: 'Đồng cỏ', ground: 0x9ccb6b, verge: 0x7fb659, lot: 0xe4dcc4, accent: 0x2f8f4e, walls: [0xf4efe2, 0xe6edd8, 0xfbf6ea], tree: 'round', canopy: [0x4f9c46, 0x6bb04f]},
@@ -362,9 +362,10 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   /** Height a road runs at: the ground, or the deck of a bridge where one carries it over water. */
   const roadHeight = (x, z) => Math.max(terrain.height(x, z), terrain.world?.deck?.(x, z) ?? -Infinity);
   const approachMaterials = [M.asphalt, M.curb, mat(0xc3bdb0), mat(0xffffff, {vertexColors: true, transparent: true, depthWrite: false})];
-  function approach(curve, width, shoulder, verge, join) {
-    const {geometry, syncHeight, at} = approachGeometry(curve, {width, sidewalk: tpl.sidewalkWidth, surface: roadHeight, shoulder, verge, join});
-    const mesh = new T.Mesh(geometry, approachMaterials);
+  function approach(curve, width, shoulder, verge, endJoin) {
+    const {geometry, syncHeight, at} = approachGeometry(curve, {width, sidewalk: tpl.sidewalkWidth, surface: roadHeight, shoulder, verge, endJoin});
+    const materials = endJoin && typeof endJoin.height !== 'function' ? [M.asphalt, M.curb, M.walk, approachMaterials[3]] : approachMaterials;
+    const mesh = new T.Mesh(geometry, materials);
     mesh.name = 'district-approach-surface';
     mesh.receiveShadow = true;
     mesh.userData.studioPassThrough = true;
@@ -672,7 +673,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     group.rotation.y = frame.rotY;
     group.userData.groundLift=frame.localHeight;
     const {depth, road} = frame, b = along(road), flatB = along(road);
-    const streetStart = slot.flushAccessRoad ? 0 : -1.5;
+    const streetStart = slot.flushAccessRoad || slot.road?.joinAccessPaving ? 0 : -1.5;
     const rw = tpl.roadWidth / 2, sw = tpl.sidewalkWidth, loop = tpl.walkLoopOffset, lots = slotLots(slot, tpl);
     let gateHeight = frame.y;
     const updateGateHeight = () => {
@@ -1778,20 +1779,21 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const reach = road.width / 2 + tpl.sidewalkWidth;
       const [endX, endZ] = road.points.at(-1);
       const gate = [...districts.values()].find(({slot, buildGateApron}) => buildGateApron && slot.flushAccessRoad === road.id);
-      let join;
-      if (gate && gate.slot.gateXZ[0] === endX && gate.slot.gateXZ[1] === endZ) {
-        const frame = slotFrame(gate.slot, tpl);
-        const [, , tu, tv] = frame.road.at(0);
-        const [x, z] = frame.toWorld(tu, tv);
-        join = {direction: new T.Vector3(x - endX, 0, z - endZ).normalize(), width: tpl.roadWidth,
-          height: gate.gateHeight, asphalt: STREET_TOP, walk: STREET_WALK_TOP, curb: STREET_CURB_TOP};
+      const joined = !myCul && road.width === tpl.roadWidth && [...districts.values()].find(d =>
+        d.client && (d === gate || d.slot.road?.joinAccessPaving) && d.slot.gateXZ[0] === endX && d.slot.gateXZ[1] === endZ);
+      let endJoin;
+      if (joined) {
+        const f = slotFrame(joined.slot, tpl);
+        const [, , tu, tv] = f.road.at(0);
+        const [x, z] = f.toWorld(tu, tv);
+        endJoin = {height: joined.gateHeight ?? f.y, tangent: new T.Vector3(x - endX, 0, z - endZ).normalize()};
       } else if (gate) {
         branchDress.add(gate.buildGateApron());
       }
       const mesh = approach(curve, road.width,
         (d, s, at) => free(at(d, s * (reach - tpl.sidewalkWidth / 2)), tpl.sidewalkWidth / 2 + 0.2) && (!myCul || d < len - myCul.radius + 0.7),
         (d, s, at) => free(at(d, s * reach), 1.05) && railTop(road, at(d, s * reach)) == null && (!myCul || d < len - myCul.radius + 0.7),
-        join);
+        endJoin);
       const at = mesh.userData.approachAt;
       branchDress.add(mesh);
       const dashEnd = myCul ? len - myCul.radius - 1.2 : len - 3.5;

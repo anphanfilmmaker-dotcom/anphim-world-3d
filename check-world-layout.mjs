@@ -26,7 +26,7 @@ const {createPedestrianRouter} = await import('./pedestrian-router.js');
 const {createPlayerGroundHeight} = await import('./player-controller.js');
 const {analyseRoadNetwork} = await import('./road-markings.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
-const {approachGeometry} = await import('./district-approach.js');
+const {DISTRICT_PAVING, approachGeometry} = await import('./district-approach.js');
 const {accessRoadAlignment, isAccessRoadBridgeNode, isAccessRoadBridgeSegment, shiftAccessRoadBridgeIndices, straightenRoadApproaches} = await import('./access-roads.js');
 const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
 const {roadCorridor, placementRectangle} = await import('./building-road-placement.js');
@@ -1079,13 +1079,17 @@ try {
     check(!approachAt(-0.005, o).length && !streetAt(0.005, o).length,
       'F35Story entrance: outside edges must match the district sidewalk width');
   }
-  for (const o of [0, -half - 0.9, half + 0.9]) {
-    const [x, z] = frame.toWorld(...frame.road.map(5, o));
-    const [ex, ez] = frame.toWorld(...frame.road.map(7, o));
-    const direction = new T.Vector3(ex - x, 0, ez - z);
-    const inside = new T.Raycaster(new T.Vector3(x, frame.y + 0.06, z), direction.clone().normalize(), 0, direction.length());
-    check(!inside.intersectObjects(paving, false).length,
-      `F35Story entrance: no paved end caps inside the grade transition at offset ${o}`);
+  for (const mesh of paving) {
+    const {position} = mesh.geometry.attributes;
+    const index = mesh.geometry.index;
+    let caps = 0;
+    for (let i = 0; i < (index?.count ?? position.count); i += 3) {
+      const vertices = [i, i + 1, i + 2].map(j => index ? index.getX(j) : j);
+      const stations = vertices.map(j => position.getX(j));
+      const offsets = vertices.map(j => position.getZ(j));
+      if (stations.every(s => Math.abs(s - 6) < 0.0001) && Math.max(...offsets) - Math.min(...offsets) > 0.1) caps++;
+    }
+    check(!caps, 'F35Story entrance: no cross-street end caps at the grade transition');
   }
   const brush = {x: slot.gateXZ[0] - 1, z: slot.gateXZ[1], radius: 5};
   const changed = [];
@@ -1118,6 +1122,43 @@ try {
   clientDistricts.rebuildAccessRoads();
   check(!access.getObjectByName('district-gate-apron'), 'F35Story entrance: do not overlap paving once the endpoint returns to the gate');
   notes.push('F35Story entrance: flush asphalt, curbs and sidewalks without overlapping the gate');
+}
+{
+  const slot = plan.slots.find(s => s.clientId === '9kolor');
+  const frame = slotFrame(slot, tpl), district = districtScene.getObjectByName(slot.id);
+  const approaches = [];
+  districtScene.traverse(o => { if (o.name === 'district-approach-surface') approaches.push(o); });
+  districtScene.updateMatrixWorld(true);
+  const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+  const hits = (s, o, meshes) => {
+    const [x, z] = frame.toWorld(...frame.road.map(s, o));
+    ray.ray.origin.set(x, frame.y + 1, z);
+    return ray.intersectObjects(meshes, false);
+  };
+  const half = tpl.roadWidth / 2;
+  const {asphalt, curb, sidewalk, curbWidth} = DISTRICT_PAVING;
+  for (const [o, h] of [[0, asphalt], ...[-1, 1].flatMap(side => [
+    [side * (half - 0.01), asphalt], [side * (half + curbWidth / 2), curb],
+    [side * (half + curbWidth + 0.01), sidewalk], [side * (half + tpl.sidewalkWidth - 0.01), sidewalk]
+  ])]) {
+    const branch = hits(-0.001, o, approaches)[0], street = hits(0.001, o, district.children)[0];
+    check(branch && street && Math.abs(branch.point.y - (frame.y + h)) < 0.001 &&
+      Math.abs(street.point.y - branch.point.y) < 0.001, `9KOLOR paving: surfaces don't meet at offset ${o}`);
+    check(!hits(-0.001, o, district.children).length && !hits(0.001, o, approaches).length,
+      `9KOLOR paving: entrance surfaces overlap at offset ${o}`);
+  }
+  const branch = hits(-0.001, 0, approaches)[0]?.object.geometry;
+  if (branch) {
+    const {position: p} = branch.attributes, {array: indices} = branch.index;
+    let folds = 0;
+    for (let i = 0; i < indices.length; i += 3) {
+      const [a, b, c] = indices.subarray(i, i + 3);
+      if ((p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) -
+        (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a)) < -1e-6) folds++;
+    }
+    check(folds === 0, `9KOLOR paving: approach contains ${folds} folded triangles`);
+  }
+  notes.push('9KOLOR entrance: flush asphalt, curbs and sidewalks without overlapping paving');
 }
 {
   const slot = plan.slots.find(s => s.id === 'district:W3');

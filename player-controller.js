@@ -47,6 +47,7 @@ export function createPlayerController({
   onEnterBuilding,
   onEnterDistrict,
   onFocusRoomObject,
+  onExitBuilding,
   cutawayAnimator
 }) {
   let playing = false;
@@ -186,7 +187,13 @@ export function createPlayerController({
   const actionPill = playHud.querySelector('#ap-action-pill');
   const whoEl = playHud.querySelector('#ap-ctrl-who');
   playHud.querySelector('#ap-exit-btn').addEventListener('click', () => exitPlayMode());
-  actionPill.addEventListener('click', () => triggerAction());
+  actionPill.addEventListener('click', () => {
+    if (cutawayAnimator?.isInspecting && cutawayAnimator.staged && !nearestRoomFocus) {
+      onExitBuilding?.();
+    } else {
+      triggerAction();
+    }
+  });
 
   function renderLobby() {
     const roster = getRoster();
