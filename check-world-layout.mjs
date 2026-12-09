@@ -66,6 +66,19 @@ notes.push(`identity: ${(L.buildings || []).length} campus buildings (proj_25 & 
 const projectNumber = id => Number(String(id).match(/(\d+)\s*$/)?.[1]);
 const data = new DataConnector();
 data.cache = live;
+{
+  const hq = L.buildings.find(b => b.id === 'bld:facility:hq');
+  const overview = data.getBuildingView(hq);
+  const project = data.getProject('proj_14');
+  const focused = data.getBuildingView(hq, {focusedProjectId: project.id});
+  check(!overview.focusedProject && !overview.projects.some(p => p.id === project.id) &&
+    focused.focusedProject?.id === project.id && focused.focusedProject.progress === data.getProjectProgress(project),
+    'HQ project document: proj_14 must be available on focus without being listed by default');
+  check(JSON.stringify(focused.projects) === JSON.stringify(overview.projects) && focused.runningKpi === overview.runningKpi &&
+    !data.getBuildingView(hq, {focusedProjectId: overview.projects[0].id}).focusedProject &&
+    !data.getBuildingView(hq, {focusedProjectId: 'unknown'}).focusedProject,
+    'HQ project document: focus must preserve running statistics and never add duplicate or missing projects');
+}
 function allocate(p, topology) {
   const fixed = new Set((topology.buildings || []).filter(x => x.kind === 'project').map(x => projectNumber(x.projectId ?? x.id)));
   const out = {}, used = {}, clients = data.getClients();

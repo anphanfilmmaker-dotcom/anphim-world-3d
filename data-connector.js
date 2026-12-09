@@ -590,7 +590,7 @@ export class DataConnector {
    * two can never disagree. `building` is the topology entry. Returns null for a building with no
    * approved interior. Shape: {type, id, title, subtitle, page, connected, missions, agents, ...type data}.
    */
-  getBuildingView(building) {
+  getBuildingView(building, {focusedProjectId} = {}) {
     const type = this.getBuildingType(building);
     if (!type) return null;
     const missions = this.getMissions();
@@ -609,6 +609,10 @@ export class DataConnector {
       view.allMissions = missions;
       view.inputCount = missions.open.filter(m => m.tag === 'Cần Input').length;
       view.projects = this.getRunningProjects().map(p => ({...p, progress: this.getProjectProgress(p)}));
+      const focusedProject = this.getProject(focusedProjectId);
+      if (focusedProject && !view.projects.some(p => p.id === focusedProject.id)) {
+        view.focusedProject = {...focusedProject, progress: this.getProjectProgress(focusedProject)};
+      }
       // The top bar shows the dashboard's own "Dự án đang chạy" KPI; the list below is counted from the
       // project list. When the two disagree the room and the panel say so instead of showing two numbers.
       const kpiCount = Number(this.cache?.kpi?.activeProjectsCount);
