@@ -275,6 +275,69 @@ test('Studio saves building deletions by ID and restores their transforms with u
   olderLayout.assertPresent(schedule, true);
 });
 
+test('typing a rotation angle records an Undo step that restores the previous angle', () => {
+  const extract = name => source.match(new RegExp(`^  function ${name}\\([^\\n]*\\n[\\s\\S]*?^  }`, 'm'))[0];
+  const onChange = source.match(/querySelector\('#inp-rotate-y'\)\?\.addEventListener\('change', (.+)\);$/m)[1];
+  const group = new T.Group();
+  group.rotation.y = Math.PI / 2;
+  const noop = () => {};
+  const context = {
+    selectedObject: {id: hq, group}, nativeProxyObj: null, selectedNativeCourt: null, undoStack: [], redoStack: [],
+    showToast: noop, syncNativeProxyToTarget: noop, syncRoadMarkings: noop, syncUI: noop,
+    onTransformChange: noop, saveStudioState: noop
+  };
+  const {handler, executeUndo, executeRedo} = runInNewContext(
+    ['pushUndo', 'executeUndo', 'executeRedo', 'setRotationSelectedObject'].map(extract).join('\n') +
+      `\n({handler: ${onChange}, executeUndo, executeRedo})`,
+    context
+  );
+
+  handler({target: {value: '135'}});
+  assert.equal(group.rotation.y, (135 * Math.PI) / 180);
+  assert.equal(context.undoStack.length, 1);
+
+  assert.equal(executeUndo().ok, true);
+  assert.equal(group.rotation.y, Math.PI / 2);
+  assert.equal(executeRedo().ok, true);
+  assert.equal(group.rotation.y, (135 * Math.PI) / 180);
+
+  handler({target: {value: '135'}});
+  assert.equal(context.undoStack.length, 1);
+});
+
+test('typing an orange court angle undoes that court even after another court is selected', () => {
+  const extract = name => source.match(new RegExp(`^  function ${name}\\([^\\n]*\\n[\\s\\S]*?^  }`, 'm'))[0];
+  const onChange = source.match(/querySelector\('#inp-rotate-y'\)\?\.addEventListener\('change', (.+)\);$/m)[1];
+  const nativeProxyObj = new T.Object3D();
+  const first = {x: 0, z: 0, rotY: 0};
+  const second = {x: 5, z: 5, rotY: Math.PI / 4};
+  const noop = () => {};
+  const context = {
+    nativeProxyObj, selectedObject: nativeProxyObj, selectedNativeCourt: first, selectedNativeWalk: null,
+    undoStack: [], redoStack: [], Math,
+    showToast: noop, syncRoadMarkings: noop, syncUI: noop, onTransformChange: noop, saveStudioState: noop,
+    rebuildTerrainSurfaces: noop, syncNativeSurfaceUI: noop
+  };
+  const {handler, executeUndo, executeRedo} = runInNewContext(
+    ['pushUndo', 'syncNativeProxyToTarget', 'executeUndo', 'executeRedo', 'rotateSelectedObject', 'setRotationSelectedObject']
+      .map(extract).join('\n') + `\n({handler: ${onChange}, executeUndo, executeRedo})`,
+    context
+  );
+
+  handler({target: {value: '90'}});
+  assert.ok(Math.abs(first.rotY - Math.PI / 2) < 1e-9);
+  assert.equal(context.undoStack.length, 1);
+
+  context.selectedNativeCourt = second;
+  nativeProxyObj.rotation.y = second.rotY;
+  assert.equal(executeUndo().ok, true);
+  assert.equal(first.rotY, 0);
+  assert.equal(second.rotY, Math.PI / 4);
+  assert.equal(executeRedo().ok, true);
+  assert.ok(Math.abs(first.rotY - Math.PI / 2) < 1e-9);
+  assert.equal(second.rotY, Math.PI / 4);
+});
+
 const three = new URL('./vendor/three.module.js', import.meta.url).href;
 register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
 const {createUrbanPlanningEngine} = await import('./urban-planning-engine.js');
