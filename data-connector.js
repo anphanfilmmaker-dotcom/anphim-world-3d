@@ -272,8 +272,9 @@ export class DataConnector {
   }
 
   getProjectClient(project) {
-    if (project?.clientId) return this.getClients().find(c => c.id === project.clientId) || null;
-    return this.getClient(project?.client);
+    const clientId = project?.clientId;
+    const client = clientId && this.getClients().find(c => c.id === clientId);
+    return client || this.getClient(project?.client);
   }
 
   /** A client's projects in data order, which is the order they take lots in the district. */

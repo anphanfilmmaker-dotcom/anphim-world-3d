@@ -69,7 +69,7 @@ export const NOTES = {
   projects: 'Mỗi dự án một tòa. Thứ tự trong danh sách là thứ tự nhận lô đất trong khu.',
   'projects[].id': 'Kết thúc bằng số (proj_5). Số này nối với projectId trong physical-topology.json, không đổi.',
   'projects[].client': 'Tên, id hoặc alias của một khách trong clients.',
-  'projects[].clientId': 'Id chính xác trong clients để xếp dự án vào đúng khu; nếu thiếu, dùng client.',
+  'projects[].clientId': 'Id chính xác trong clients để xếp dự án vào đúng khu; nếu không tìm thấy id, dùng client.',
   'projects[].status': 'Quyết định hình ngoài của tòa: giàn giáo, cờ, biển delay.',
   'projects[].duedate': 'Hạn giao. Quá hạn mà chưa Hoàn thành thì tòa hiện trễ hạn.',
   'projects[].lot': 'Số lô cố định trong khu (1..n). Bỏ trống thì nhận lô trống đầu tiên.',

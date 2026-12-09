@@ -187,6 +187,27 @@ test('projects stay in the selected Elan Media district after a Supabase reload'
   }
 });
 
+test('projects remain assigned when a saved client replaces an inferred district', async t => {
+  const clientName = 'Inferred Client';
+  const legacy = {...snapshot.projects[0], client: clientName};
+  const data = new DataConnector();
+  data._store({...snapshot, projects: [legacy]}, 'api');
+  t.mock.method(supabase, 'from', () => ({
+    insert: async () => ({error: null}),
+    upsert: async () => ({error: null})
+  }));
+
+  const clientId = data.getClient(clientName).id;
+  const project = await data.addProject({name: 'Saved project', clientId, clientName, lot: 3});
+  const projectIds = [legacy.id, project.id];
+  assert.deepEqual(data.getClientProjects(clientId).map(p => p.id), projectIds);
+
+  const client = await data.addClient({name: clientName, slotId: 'reserve-1'});
+  assert.notEqual(client.id, clientId);
+  assert.ok(!data.getClients().some(c => c.id === clientId));
+  assert.deepEqual(data.getClientProjects(client.id).map(p => p.id), projectIds);
+});
+
 test('concurrent project creations from the same snapshot insert distinct projects', {timeout: 3000}, async t => {
   const writes = [];
   const records = new Map();
