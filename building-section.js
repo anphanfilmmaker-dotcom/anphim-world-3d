@@ -17,6 +17,7 @@ const CELL = 0.2;
 export const STUB_H = 0;   // the camera side opens all the way to the floor
 const MAX_FLOORS = 6;
 const SLAB_CLEARANCE = 0.001;
+const BLOCK_EPSILON = 1e-4;
 
 export function aboveSlabCutAt(section, floor) {
   const {y, shellSlabY} = section.floors[floor];
@@ -171,7 +172,7 @@ function blockFloor(blocks) {
   const xs = edges(0), zs = edges(2), position = [], uv = [], cells = new Set();
   for (let i = 1; i < xs.length; i++) for (let j = 1; j < zs.length; j++) {
     const x0 = xs[i-1], x1 = xs[i], z0 = zs[j-1], z1 = zs[j];
-    if (x1-x0 < 1e-4 || z1-z0 < 1e-4 || !bounds.some(([a,b,c,d]) => x0 >= a && x1 <= b && z0 >= c && z1 <= d)) continue;
+    if (x1-x0 < BLOCK_EPSILON || z1-z0 < BLOCK_EPSILON || !bounds.some(([a,b,c,d]) => x0 >= a && x1 <= b && z0 >= c && z1 <= d)) continue;
     cells.add((j - 1) * xs.length + i - 1);
     for (const [x,z] of [[x0,z0], [x0,z1], [x1,z1], [x0,z0], [x1,z1], [x1,z0]]) {
       position.push(x, 0, z);
@@ -182,7 +183,27 @@ function blockFloor(blocks) {
   geometry.setAttribute('position', new T.Float32BufferAttribute(position, 3));
   geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
   geometry.computeVertexNormals();
-  return {geometry, outline: gridPerimeter(xs, zs, (x, z) => cells.has(z * xs.length + x))};
+  const occupied = (x, z) => cells.has(z * xs.length + x);
+  let rect, best = 0;
+  for (let z0 = 0; z0 < zs.length - 1; z0++) {
+    const columns = Array(xs.length - 1).fill(true);
+    for (let z1 = z0 + 1; z1 < zs.length; z1++) {
+      const hz = (zs[z1] - zs[z0]) / 2 - 0.2;
+      let x0 = 0;
+      for (let x1 = 1; x1 < xs.length; x1++) {
+        const x = x1 - 1;
+        if (xs[x1] - xs[x] >= BLOCK_EPSILON && zs[z1] - zs[z1 - 1] >= BLOCK_EPSILON) {
+          columns[x] &&= occupied(x, z1 - 1);
+        }
+        if (!columns[x]) { x0 = x1; continue; }
+        const hx = (xs[x1] - xs[x0]) / 2 - 0.2;
+        if (hx <= 0 || hz <= 0 || hx * hz <= best) continue;
+        best = hx * hz;
+        rect = {cx: (xs[x0] + xs[x1]) / 2, cz: (zs[z0] + zs[z1]) / 2, hx, hz};
+      }
+    }
+  }
+  return {geometry, rect, outline: gridPerimeter(xs, zs, occupied)};
 }
 
 // Trace only the outer edges of the occupied cells; holes and shared edges aren't exterior walls.
@@ -239,9 +260,13 @@ function gridPerimeter(xs, zs, occupied, tolerance = 0) {
 export function planOf(section, floor) {
   if (section.plans[floor] !== undefined) return section.plans[floor];
   const {tris, box} = section, {y, top, layout, blocks, slabOutline} = section.floors[floor];
-  if (layout || blocks) {
-    const {geometry, outline} = layout ? {geometry: floorFromRings(layout.outline), outline: layout.outline} : blockFloor(blocks);
-    return (section.plans[floor] = {...planFromGeometry(geometry), outline, layout});
+  if (layout) {
+    const geometry = floorFromRings(layout.outline);
+    return (section.plans[floor] = {...planFromGeometry(geometry), outline: layout.outline, layout});
+  }
+  if (blocks) {
+    const {geometry, outline, rect} = blockFloor(blocks);
+    return (section.plans[floor] = {...planFromGeometry(geometry), outline, rect, generated: true});
   }
   const y1 = y + 0.3, y2 = Math.min(y + 1.2, top - 0.15);
   const x0 = box.x0 - CELL * 2, z0 = box.z0 - CELL * 2;
