@@ -368,6 +368,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
    */
   function paint(pos, col, normal, base) {
     const n = pos.length / 3, c = new T.Color(), t = new T.Color(), s1 = new T.Color(), b = lin(base);
+    const geologyPaint = {canyon: 0};
     const colour = Object.fromEntries(Object.entries(LAND).map(([k, v]) => [k, {pad: v.pad != null ? lin(v.pad) : null, wild: v.wild != null ? lin(v.wild) : null}]));
     const rock = lin(0x758e9c), snow = lin(0xf1f8ff), ice = lin(0x94c6d8), sand = lin(0xf3e2b4), seabed = lin(0xd9cf9c), abyss = lin(0x14508f), cliff = lin(0x9d8a72), clay = lin(0xb74d2b), sandstone = lin(0xe18b49), flowers = FLOWERS.map(lin), gold = lin(0xd8d27a), mesaTop = lin(0xf4b574);
     for (let i = 0; i < n; i++) {
@@ -449,31 +450,22 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
           }
         }
       }
-      // Give authored geology clear material boundaries: orange sandstone
-      // benches, blue-grey alpine faces and earthy cuts below green headlands.
-      const geology = sculpted.biome(x,z), face = smooth((slope-.4)/.7);
-      if (geology === 'red-canyon') {
-        const band = .5+.5*Math.sin(y*1.65+.28*Math.sin(x*.17));
-        c.copy(mesaTop).lerp(s1.copy(clay).lerp(sandstone,.22+.64*band),face);
-        cover = 1;
-      } else if (x > 155 && z < -80 && z > -120 && y > SEA_LEVEL + 0.35) {
-        // Keep the southern foot of the Red Canyon cliffs warm sandstone down to the strait beach (no stray green grass patch under orange cliffs).
-        const canyonFoot = smooth((x - 155) / 20) * smooth((-80 - z) / 8);
-        if (canyonFoot > 0) {
-          if (!cover) c.copy(b);
-          const band = .5+.5*Math.sin(y*1.65+.28*Math.sin(x*.17));
-          c.lerp(s1.copy(mesaTop).lerp(clay, face * (0.45 + 0.35 * band)), canyonFoot);
-          cover = Math.max(cover, canyonFoot);
-        }
-      } else if (geology === 'snow-mountain') {
+      const geology = sculpted.biome(x,z,geologyPaint), face = smooth((slope-.4)/.7);
+      if (geology === 'snow-mountain') {
         c.copy(snowAt(t));
         cover = 1;
-      } else if (geology && geology !== 'film-set' && face > 0) {
+      } else if (geology && geology !== 'film-set' && geology !== 'red-canyon' && face > 0) {
         // Coastal geology may have no paintable biome beneath it. Blend its
         // exposed strata from the base lawn, never the black accumulator.
         if (!cover) c.copy(b);
         c.lerp(s1.copy(cliff).lerp(sandstone,.12),face*.92);
         cover = 1;
+      }
+      if (geologyPaint.canyon > 0) {
+        if (!cover) c.copy(b);
+        const band = .5+.5*Math.sin(y*1.65+.28*Math.sin(x*.17));
+        c.lerp(t.copy(mesaTop).lerp(s1.copy(clay).lerp(sandstone,.22+.64*band),face),geologyPaint.canyon);
+        cover = Math.max(cover, geologyPaint.canyon);
       }
       // The snow line: high ground beside the snow mountains is snow too, whatever grows lower down.
       let snowy = 0;

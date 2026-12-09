@@ -106,6 +106,20 @@ notes.push(`projects: ${Object.keys(now.out).length} district projects (includin
 
 // ---- 3 + 4. land and roads, on the ground the app builds ----
 const terrain = createTerrain(new T.Scene(), json('./campus-palette.json'), L);
+// Sample the Canyon bank's paint independently of the slope and surf effects.
+{
+  const base = terrain.materials[0].color;
+  for (const x of [132, 140, 148]) {
+    let previous;
+    for (let i = 0; i <= 160; i++) {
+      const color = [1, 1, 1];
+      terrain.world.paint([x, 2.5, -104 + i / 10], color, [0, 1, 0], base);
+      if (previous) check(color.every((value, k) => Math.abs(value - previous[k]) < 0.25),
+        `F35Story bank paint jumps across the Canyon edge (x=${x}, sample ${i})`);
+      previous = color;
+    }
+  }
+}
 // Sub-grid transects through the three reported K87K hairpin bisectors:
 // nearest-chord grading formerly dropped up to 8.7 m within 25 cm here.
 for(const [a,b,z] of [[-180,-178,-99.875],[-142.5,-140.5,-161.93],[-107,-105,-110.219]]) {
@@ -116,7 +130,7 @@ for(const [a,b,z] of [[-180,-178,-99.875],[-142.5,-140.5,-161.93],[-107,-105,-11
     previous=h;
   }
 }
-check(terrain.grid.land === 12 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
+check(terrain.grid.land === 13 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
 notes.push('shoreline: Studio land mask preserves inland edits and replaces the re-painted river bed');
 check(terrain.grid.kept(5, 0, terrain.riverZ(0), 'height'), 'shoreline: the revision-5 river sculpt must survive the colour-only revision');
 notes.push('shoreline: revision-5 river sculpt kept independently of paint');
