@@ -145,7 +145,10 @@ export class CutawayAnimator {
     const [gx = 0, gz = 1] = section.gate || [0, 1];
     if (!floors.length) {
       const {box, pos} = section;
-      const floorY = pos.y + 0.05;
+      const floorOffsetY = this.currentInterior?.userData.playerFloorOffsetY;
+      const floorY = floorOffsetY !== undefined
+        ? this.currentInterior.localToWorld(new T.Vector3(0, floorOffsetY, 0)).y
+        : pos.y + 0.05;
       const cx = (box.x0 + box.x1) / 2;
       const cz = (box.z0 + box.z1) / 2;
       const ax = cx + Math.sign(gx) * Math.max(0.8, (box.x1 - box.x0) * 0.25);
@@ -637,7 +640,7 @@ export class CutawayAnimator {
 /**
  * Interactive Password HUD for the Underground Bank Vault (mounted only while inside Kho Dự Trữ)
  */
-let _vaultUiEl = null;
+let _vaultUi = null;
 let _vaultKeyHandler = null;
 
 function unmountVaultPasswordUI() {
@@ -645,9 +648,10 @@ function unmountVaultPasswordUI() {
     window.removeEventListener('keydown', _vaultKeyHandler);
     _vaultKeyHandler = null;
   }
-  if (_vaultUiEl) {
-    _vaultUiEl.remove();
-    _vaultUiEl = null;
+  if (_vaultUi) {
+    _vaultUi.pill.remove();
+    _vaultUi.wrap.remove();
+    _vaultUi = null;
   }
 }
 
@@ -664,11 +668,12 @@ function mountVaultPasswordUI(getVaultGroup, onStateChange) {
   wrap.id = 'anphim-vault-security-ui';
   wrap.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1800;font-family:"Be Vietnam Pro",system-ui,sans-serif;';
 
-  // Floating action pill above bottom dock
+  const playHud = document.querySelector('#ap-play-hud.active');
   const pill = document.createElement('button');
   pill.id = 'btn-vault-password-trigger';
   pill.style.cssText = [
-    'position:fixed;left:50%;bottom:84px;transform:translateX(-50%);pointer-events:auto;',
+    playHud ? '' : 'position:fixed;left:50%;bottom:84px;transform:translateX(-50%);',
+    'pointer-events:auto;max-width:calc(100vw - 24px);',
     'display:flex;align-items:center;gap:10px;padding:11px 22px;border-radius:999px;',
     'background:rgba(15,23,34,0.92);color:#fef3c7;border:1.5px solid #e8833a;',
     'box-shadow:0 10px 30px rgba(0,0,0,0.55),0 0 18px rgba(232,131,58,0.28);',
@@ -819,10 +824,10 @@ function mountVaultPasswordUI(getVaultGroup, onStateChange) {
   };
   window.addEventListener('keydown', _vaultKeyHandler);
 
-  wrap.appendChild(pill);
+  (playHud || wrap).prepend(pill);
   wrap.appendChild(backdrop);
   document.body.appendChild(wrap);
-  _vaultUiEl = wrap;
+  _vaultUi = {wrap, pill};
 }
 
 /**
@@ -944,10 +949,12 @@ function buildUndergroundMegaVault(origin) {
   // =========================================================================
   // Main chamber bedrock sub-slab (x in [-14.8 .. +7.4], z in [-8.0 .. +8.0]) — NO empty dead spaces beside the stairs!
   addBox(g, 22.2, 0.75, 16.0, -3.7, -0.75, 0, earthMat);
+  const floorThickness = 0.10;
   // LEFT ZONE: Grand Bank Vault Chamber floor (x in [-14.2 .. -1.4], z in [-7.4 .. +7.4]) — Checkered Marble!
-  addBox(g, 12.8, 0.10, 14.8, -7.8, 0, 0, vaultFloorMat);
+  addBox(g, 12.8, floorThickness, 14.8, -7.8, 0, 0, vaultFloorMat);
   // CENTER ZONE: Security Screening Lobby floor (x in [-1.4 .. +7.0], z in [-7.4 .. +7.4])
-  addBox(g,  8.4, 0.10, 14.8,  2.8, 0, 0, lobbyFloorMat);
+  addBox(g,  8.4, floorThickness, 14.8,  2.8, 0, 0, lobbyFloorMat);
+  g.userData.playerFloorOffsetY = floorThickness;
   // Cyan illuminated security zone strips in the lobby
   addBox(g, 7.6, 0.02, 0.12, 2.8, 0.10,  5.6, cyanGlowMat);
   addBox(g, 7.6, 0.02, 0.12, 2.8, 0.10, -5.6, cyanGlowMat);

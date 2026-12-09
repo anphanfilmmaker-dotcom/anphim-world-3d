@@ -276,8 +276,17 @@ async function main() {
 
   // Ngăn chặn context menu trình duyệt khi kéo chuột phải & autoscroll chuột giữa
   renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+  const cameraTools = document.querySelector('#camera-tools');
+  let pointerDown;
   renderer.domElement.addEventListener('pointerdown', e => {
     if (e.button === 1) e.preventDefault();
+    // OrbitControls already received this event; do not start a pick or editor gesture.
+    if (cameraTools.matches(':popover-open')) {
+      pointerDown = null;
+      e.stopImmediatePropagation();
+      return;
+    }
+    pointerDown = [e.clientX, e.clientY];
   });
 
   let postPipeline = null;
@@ -311,30 +320,30 @@ async function main() {
   }
 
   const views = {
-    junction: {pos:[0, 90, 20], target:[0, 4, 32], span: 26},
-    stairZoom: {pos:[0, 60, 0], target:[0, 6, 12], span: 20},
-    arrivalLow: {pos:[22,13,42],target:[0,5,17],span:32},
-    internalLow: {pos:[58,12,-8],target:[34,4,-23],span:35},
-    forecourt: {pos:[22,28,34],target:[0,6,7],span:28},
-    overview: {pos: [92, 121, 153], target: [8, 5, 0], span: 79},
-    top: {pos: [-10, 190, -6], target: [-10, 0, -7], span: 118},
-    arrival: {pos: [30, 42, 62], target: [0, 9, 12], span: 58},
-    vistax: {pos: [196, 38, 10], target: [168, 4, -13], span: 40},
-    uturn_top: {pos: [0, 52, 25.5], target: [0, 4.5, 25.0], span: 26},
-    hqref: {pos: [0, 80, 94], target: [0, 9, 9], span: 60},
-    commons: {pos: [25, 40, -55], target: [0, 5, -21], span: 36},
-    admin: {pos: [-55, 42, -5], target: [-24, 4, -19], span: 45},
-    finance: {pos: [-58, 42, 40], target: [-25, 4, 15], span: 45},
-    it: {pos: [62, 45, 40], target: [32.5, 4, 15], span: 48},
-    internal: {pos: [62, 48, -6], target: [33, 4, -20], span: 55},
-    oracle: {pos: [52, 28, 25], target: [38, 4, 10], span: 32},
-    cluster: {pos: [71, 65, 70], target: [31, 2, -6], span: 76},
-    hero: {pos: [31, 30, 48], target: [0, 12, -4], span: 31},
-    showcase: {pos: [136, 42, 52], target: [86, 6, 2], span: 54},
-    front: {pos: [0, 30, 75], target: [0, 13, -5], span: 23},
-    side: {pos: [-75, 30, -5], target: [0, 13, -5], span: 23},
-    back: {pos: [0, 18, -75], target: [0, 12, -5], span: 29},
-    hqRearAngle: {pos: [-25, 42, -35], target: [0, 10, -5], span: 28}
+    overview: {label: 'Tổng quan campus', pos: [92, 121, 153], target: [8, 5, 0], span: 79},
+    top: {label: 'Nhìn từ trên xuống', pos: [-10, 190, -6], target: [-10, 0, -7], span: 118},
+    arrival: {label: 'Lối vào HQ', pos: [30, 42, 62], target: [0, 9, 12], span: 58},
+    junction: {label: 'Nút giao trước HQ', pos:[0, 90, 20], target:[0, 4, 32], span: 26},
+    stairZoom: {label: 'Cận cảnh bậc thang HQ', pos:[0, 60, 0], target:[0, 6, 12], span: 20},
+    arrivalLow: {label: 'Lối vào HQ · góc thấp', pos:[22,13,42],target:[0,5,17],span:32},
+    internalLow: {label: 'Sân nội bộ · góc thấp', pos:[58,12,-8],target:[34,4,-23],span:35},
+    forecourt: {label: 'Quảng trường trước HQ', pos:[22,28,34],target:[0,6,7],span:28},
+    vistax: {label: 'Khu VistaX', pos: [196, 38, 10], target: [168, 4, -13], span: 40},
+    uturn_top: {label: 'Điểm quay đầu · từ trên', pos: [0, 52, 25.5], target: [0, 4.5, 25.0], span: 26},
+    hqref: {label: 'Góc tham chiếu HQ', pos: [0, 80, 94], target: [0, 9, 9], span: 60},
+    commons: {label: 'Không gian chung', pos: [25, 40, -55], target: [0, 5, -21], span: 36},
+    admin: {label: 'Sân hành chính', pos: [-55, 42, -5], target: [-24, 4, -19], span: 45},
+    finance: {label: 'Sân tài chính', pos: [-58, 42, 40], target: [-25, 4, 15], span: 45},
+    it: {label: 'Sân công nghệ', pos: [62, 45, 40], target: [32.5, 4, 15], span: 48},
+    internal: {label: 'Sân bậc nội bộ', pos: [62, 48, -6], target: [33, 4, -20], span: 55},
+    oracle: {label: 'Oracle Cloud', pos: [52, 28, 25], target: [38, 4, 10], span: 32},
+    cluster: {label: 'Cụm công trình', pos: [71, 65, 70], target: [31, 2, -6], span: 76},
+    hero: {label: 'Toàn cảnh HQ', pos: [31, 30, 48], target: [0, 12, -4], span: 31},
+    showcase: {label: 'Khu trưng bày', pos: [136, 42, 52], target: [86, 6, 2], span: 54},
+    front: {label: 'Mặt trước HQ', pos: [0, 30, 75], target: [0, 13, -5], span: 23},
+    side: {label: 'Mặt bên HQ', pos: [-75, 30, -5], target: [0, 13, -5], span: 23},
+    back: {label: 'Mặt sau HQ', pos: [0, 18, -75], target: [0, 12, -5], span: 29},
+    hqRearAngle: {label: 'Góc chéo sau HQ', pos: [-25, 42, -35], target: [0, 10, -5], span: 28}
   };
 
   let cutawayAnimator = null;
@@ -362,7 +371,23 @@ async function main() {
   window.setCameraView = view;
   window.cameraDirector = director;
 
-  document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => view(b.dataset.view));
+  const cameraToggle = document.querySelector('#camera-tools-toggle');
+  document.addEventListener('keydown', e => {
+    if ((e.key === 'Escape' && cameraTools.matches(':popover-open')) ||
+        (e.key === 'Enter' && (e.target === cameraToggle || cameraTools.contains(e.target)))) {
+      e.stopPropagation();
+    }
+  });
+  const cameraPresets = cameraTools.querySelector('#camera-presets');
+  for (const [key, preset] of Object.entries(views)) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.view = key;
+    button.textContent = preset.label;
+    button.setAttribute('aria-pressed', 'false');
+    button.onclick = () => view(key);
+    cameraPresets.append(button);
+  }
   size();
   view(new URLSearchParams(location.search).get('view') || 'overview', {immediate: true});
 
@@ -1536,8 +1561,6 @@ async function main() {
 
   // Pointer picking
   const ray = new T.Raycaster(), mouse = new T.Vector2();
-  let pointerDown;
-  renderer.domElement.addEventListener('pointerdown', e => pointerDown = [e.clientX, e.clientY]);
   renderer.domElement.addEventListener('pointerup', e => {
     if (editor && editor.isEditMode()) return;
     if (!pointerDown || Math.hypot(e.clientX - pointerDown[0], e.clientY - pointerDown[1]) > 5) return;
