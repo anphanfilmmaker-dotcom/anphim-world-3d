@@ -35,6 +35,8 @@ python -m http.server 8080
 ```
 Then navigate to `http://localhost:8080` in your web browser.
 
+Static servers load bare imports through the import map in `index.html`: `three` from `vendor/three.module.js` and `@supabase/supabase-js` from the bundled `vendor/supabase-js.module.js`. After upgrading `@supabase/supabase-js`, run `npm install && npm run vendor:supabase` to regenerate that bundle.
+
 ### Option 2: Node.js / Vite
 ```bash
 npm install

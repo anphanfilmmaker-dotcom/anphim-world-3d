@@ -10,7 +10,8 @@
     "serve": "npx serve .",
     "check:layout": "node check-world-layout.mjs",
     "check:terrain": "node check-terrain-migration.mjs",
-    "check:data": "node check-data-contract.mjs"
+    "check:data": "node check-data-contract.mjs",
+    "vendor:supabase": "esbuild node_modules/@supabase/supabase-js/dist/index.mjs --bundle --format=esm --minify --platform=browser --target=es2022 --legal-comments=eof --outfile=vendor/supabase-js.module.js"
   },
   "keywords": [
     "threejs",
