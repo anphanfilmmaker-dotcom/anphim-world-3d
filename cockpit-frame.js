@@ -362,6 +362,9 @@ body.cf-frame:not(.cf-tools) #main-aside-panel{visibility:hidden}
 body.cf-frame:not(.cf-tools) .footer{display:none}
 body.cf-frame.cf-tools #game-shader-dock{top:var(--cf-dock-top,126px)!important}
 body.cf-frame.cf-tools #cockpit-frame-root .cf-side,body.cf-frame.cf-tools #cockpit-frame-root .cf-dock{top:var(--cf-tools-top,166px);max-height:calc(100vh - var(--cf-tools-top,166px) - var(--cf-bh,49px) - 35px)}
+/* The Hollywood character picker also starts below the builder toolbar, so its close button stays clickable. */
+body.cf-frame.cf-tools #ap-lobby{top:var(--cf-tools-top,166px);max-height:calc(100vh - var(--cf-tools-top,166px) - var(--cf-bh,49px) - 35px);overflow-y:auto}
+body.cf-frame.cf-tools #ap-lobby .ap-lb-list{min-height:96px}
 /* Inside a building the existing detail wing takes the right side; its KPI header and left wing are replaced by this frame. */
 body.cf-frame #cockpit-hud-root{inset:82px 0 70px auto!important;width:392px!important;padding:0 14px 0 0!important;z-index:44!important}
 body.cf-frame #cockpit-hud-root>header,body.cf-frame #cockpit-hud-root aside:first-of-type{display:none!important}
