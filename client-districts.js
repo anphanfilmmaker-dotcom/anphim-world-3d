@@ -20,7 +20,7 @@ import {mergeGeometries, mergeVertices} from './vendor/BufferGeometryUtils.js';
 import {MeshBVH} from './vendor/three-mesh-bvh.module.js';
 import {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} from './district-layout.js';
 import {createLandmarks, landmarkClearings} from './district-landmarks.js';
-import {buildDistrictJunctionsSDF} from './walkway-graph.js?rev=8';
+import {buildDistrictJunctionsSDF} from './walkway-graph.js?rev=9';
 import {applyDistrictJunctionSDFMaterial, applyStoneGrain} from './paving-pattern.js?rev=11';
 import {getStudioModelById} from './asset-pack-extractor.js';
 
@@ -153,6 +153,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     snow: mat(0xffffff, {flatShading: true}),
     water: mat(0x4fb7d6, {roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.9})
   };
+  // Dashes of a street running on through a junction sort after its see-through collar (renderOrder 2), which would otherwise cut them up.
+  const dashLine = Object.assign(M.line.clone(), {transparent: true});
 
   // ---- geometry helpers: collect by material, merge once per district ----
   function batch(grade=null) {
@@ -1720,8 +1722,28 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const northwestCurve = alignments.get(northwest)?.curve;
     const start = northwestCurve?.getPointAt(0), tangent = northwestCurve?.getTangentAt(0);
     const northwestStart = start && ((x, z) => (start.x - x) * tangent.x + (start.z - z) * tangent.z);
+    // Each end's point and outward direction; two roads leaving one point in opposite directions are one street.
+    const endsOf = new Map([...alignments].map(([road, {curve}]) => [road,
+      [[curve.getPointAt(0), curve.getTangentAt(0).negate()], [curve.getPointAt(1), curve.getTangentAt(1)]]]));
+    const continues = (a, b, p) => a !== b && endsOf.get(b).some(([q, v]) => q.distanceTo(p) < 0.05 &&
+      endsOf.get(a).some(([o, u]) => o.distanceTo(p) < 0.05 && u.dot(v) < -0.8));
+    const roadList = plan.accessRoads || [];
+    // An end that stops inside a street running on through it (a T-junction stub) is cut flat there,
+    // so it does not reach past that street's centre into its far sidewalk.
+    const capsOf = new Map(roadList.map(road => [road, endsOf.get(road).map(([p, u]) => {
+      const through = roadList.some(o => o !== road && !continues(road, o, p) && !endsOf.get(o).some(([q]) => q.distanceTo(p) < o.width / 2) &&
+        alignments.get(o).segments.some(({a, b}) => segGap(p.x, p.z, a, b) < o.width / 2)) ||
+        roadList.some(a => a !== road && roadList.some(b => b !== road && continues(a, b, p)));
+      return through ? (x, z) => (x - p.x) * u.x + (z - p.z) * u.z : undefined;
+    })]));
     const clearOf = (other, x, z, r) => (other === northwest && northwestStart?.(x, z) >= r) ||
+      capsOf.get(other).some(cap => cap?.(x, z) >= r) ||
       alignments.get(other).segments.every(({a,b}) => segGap(x, z, a, b) >= other.width / 2 + r);
+    const streetOf = new Map();
+    for (const road of roadList) {
+      const partner = roadList.find(o => streetOf.has(o) && endsOf.get(road).some(([p]) => continues(road, o, p)));
+      streetOf.set(road, partner ? streetOf.get(partner) : road.id);
+    }
     const base = ([x, z], r) => ringGap(x, z) >= ringHalf + r && gates.every(([a, b]) => segGap(x, z, a, b) >= tpl.roadWidth / 2 + r)
       && (plan.roundabouts || []).every(c => Math.hypot(x - c.center[0], z - c.center[1]) >= c.radius + r);
     // Identify finished cul-de-sac turnarounds: explicit road turnarounds + unopened reserves where an access road terminates.
@@ -1742,7 +1764,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     for (const road of plan.accessRoads || []) {
       // Sidewalks and centre lines also stop where another branch road joins or leaves this one, or inside a cul-de-sac bulb.
       const myCul = culDeSacs.find(c => c.road === road);
-      const others = (plan.accessRoads || []).filter(o => o !== road);
+      const others = roadList.filter(o => o !== road && streetOf.get(o) !== streetOf.get(road));
+      const throughStreet = others.length < roadList.length - 1;
       const clearCul = (p, pad = 0) => culDeSacs.every(c => Math.hypot(p[0] - c.cx, p[1] - c.cz) >= c.radius + pad);
       const free = (p, r) => base(p, r) && others.every(o => clearOf(o, p[0], p[1], r));
       const {curve} = alignments.get(road);
@@ -1767,7 +1790,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const dashEnd = myCul ? len - myCul.radius - 1.2 : len - 3.5;
       for (let d = 2; d < dashEnd; d += 3.2) {
         const dash = [at(d, 0), at(d + 0.8, 0), at(d + 1.6, 0)];
-        if (dash.every(p => free(p, 0.6))) branchDress.add(drapedRibbon(dash, 0.16, M.line, APPROACH_LIFT + 0.055));
+        if (dash.every(p => free(p, 0.6))) branchDress.add(throughStreet
+          ? Object.assign(drapedRibbon(dash, 0.16, dashLine, APPROACH_LIFT + 0.055), {renderOrder: 3})
+          : drapedRibbon(dash, 0.16, M.line, APPROACH_LIFT + 0.055));
       }
       // Street lamps, on alternate sides, behind the sidewalk; on a bridge they stand on its parapet.
       const lampEnd = myCul ? len - myCul.radius - 2.5 : len - 6;
@@ -1790,7 +1815,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         width: r.width,
         sidewalk: tpl.sidewalkWidth,
         junctionPatchHalf: r === northwest ? 12.5 : undefined,
-        startDistance: r === northwest ? northwestStart : undefined,
+        startDistance: r === northwest ? northwestStart : capsOf.get(r)[0],
+        endDistance: capsOf.get(r)[1],
+        group: streetOf.get(r),
         junctionShoulderLift: r === northwest ? 0.18 : undefined
       })),
       ...gates.map(([a, b], idx) => ({

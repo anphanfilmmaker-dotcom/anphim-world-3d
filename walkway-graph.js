@@ -672,8 +672,8 @@ export function buildDistrictJunctionsSDF(roadDefs, options = {}) {
       segs.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, dx, dz, l2 });
     }
     if (segs.length) polys.push({ id: rd.id || `r_${rIdx}`, halfAsphalt, halfOuter, segs,
-      junctionPatchHalf: rd.junctionPatchHalf ?? patchHalf, startDistance: rd.startDistance,
-      junctionShoulderLift: rd.junctionShoulderLift ?? lift });
+      junctionPatchHalf: rd.junctionPatchHalf ?? patchHalf, startDistance: rd.startDistance, endDistance: rd.endDistance,
+      group: rd.group, junctionShoulderLift: rd.junctionShoulderLift ?? lift });
   }
 
   const ptSegDist = (px, pz, s) => {
@@ -701,6 +701,7 @@ export function buildDistrictJunctionsSDF(roadDefs, options = {}) {
     const pA = polys[i];
     for (let j = i + 1; j < polys.length; j++) {
       const pB = polys[j];
+      if (pA.group != null && pA.group === pB.group) continue;
       const thresh = pA.halfAsphalt + pB.halfAsphalt + 1.2;
       for (const sA of pA.segs) {
         const mx = (sA.ax + sA.bx) * 0.5, mz = (sA.az + sA.bz) * 0.5;
@@ -739,7 +740,7 @@ export function buildDistrictJunctionsSDF(roadDefs, options = {}) {
     const reachSq = (half + 8) * (half + 8);
     const localPolys = polys.filter(p =>
       p.segs.some(s => ((s.ax - junc.x) ** 2 + (s.az - junc.z) ** 2) < reachSq || ((s.bx - junc.x) ** 2 + (s.bz - junc.z) ** 2) < reachSq)
-    );
+    ).sort((a, b) => (a.group == null) - (b.group == null) || String(a.group ?? '').localeCompare(String(b.group ?? '')));
     if (localPolys.length < 2) continue;
 
     const minX = junc.x - half;
@@ -755,17 +756,27 @@ export function buildDistrictJunctionsSDF(roadDefs, options = {}) {
         let dOuter = sdfRange + 1.0;
         let dAsphalt = sdfRange + 1.0;
 
+        // Roads of one street (sharing a group) join with a hard union; only different streets get the fillet.
+        let gOuter = Infinity, gAsphalt = Infinity, gKey;
+        const flush = () => {
+          if (gOuter === Infinity) return;
+          dOuter = smin(dOuter, gOuter, filletK);
+          dAsphalt = smin(dAsphalt, gAsphalt, filletK);
+          gOuter = gAsphalt = Infinity;
+        };
         for (let p = 0; p < localPolys.length; p++) {
           const poly = localPolys[p];
+          if (poly.group == null || poly.group !== gKey) { flush(); gKey = poly.group; }
           let minC = 1e9;
           for (let s = 0; s < poly.segs.length; s++) {
             const d = ptSegDist(wx, wz, poly.segs[s]);
             if (d < minC) minC = d;
           }
-          const cap = poly.startDistance?.(wx, wz) ?? -Infinity;
-          dOuter = smin(dOuter, Math.max(minC - poly.halfOuter, cap), filletK);
-          dAsphalt = smin(dAsphalt, Math.max(minC - poly.halfAsphalt, cap), filletK);
+          const cap = Math.max(poly.startDistance?.(wx, wz) ?? -Infinity, poly.endDistance?.(wx, wz) ?? -Infinity);
+          gOuter = Math.min(gOuter, Math.max(minC - poly.halfOuter, cap));
+          gAsphalt = Math.min(gAsphalt, Math.max(minC - poly.halfAsphalt, cap));
         }
+        flush();
 
         const radial = Math.hypot(wx - junc.x, wz - junc.z);
         const feather = Math.max(0, Math.min(1, (half - 0.8 - radial) / 2.2));
