@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {register} from 'node:module';
+import test from 'node:test';
+
+const three = new URL('./vendor/three.module.js', import.meta.url).href;
+register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
+const T = await import(three);
+const {createTerrain} = await import('./terrain.js');
+const {createWorldBackdrop, SEA_LEVEL} = await import('./world-landscape.js');
+const json = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
+const scene = new T.Scene();
+const terrain = createTerrain(scene, json('./campus-palette.json'), json('./physical-topology.json'));
+const backdrop = createWorldBackdrop({scene, terrain});
+
+test('the river and coast share one surface and no terrain paint seam at the mouth', () => {
+  const sea = backdrop.getObjectByName('world-sea');
+  assert.equal(sea.position.y, SEA_LEVEL);
+  assert.equal(scene.getObjectByName('river-only').visible, false);
+  for (const offset of [0, 10]) {
+    const positions = [], normals = [], colors = [];
+    for (let x = 58; x <= 70; x += 0.25) {
+      positions.push(x, offset ? SEA_LEVEL + 1 : SEA_LEVEL - 0.4, terrain.riverZ(x) + offset);
+      colors.push(1, 1, 1);
+      normals.push(0, 1, 0);
+    }
+    terrain.world.paint(positions, colors, normals, terrain.materials[0].color);
+    for (let i = 3; i < colors.length; i++) {
+      assert.ok(Math.abs(colors[i] - colors[i - 3]) < 0.12, `hard paint edge at x=${58 + Math.floor(i / 3) * 0.25}, offset=${offset}`);
+    }
+  }
+});
+
+test('the sandy bank stays clear of forest canopies', () => {
+  assert.ok(terrain.world.onBeach(76, 167, SEA_LEVEL + 1.25));
+  assert.ok(!terrain.world.onBeach(76, 167, SEA_LEVEL + 4));
+  const matrix = new T.Matrix4(), center = new T.Vector3(), scale = new T.Vector3();
+  let nearby = 0;
+  for (const kind of ['conifer', 'round']) {
+    const forest = backdrop.getObjectByName('world-forest-' + kind);
+    for (let i = 0; i < forest.count; i++) {
+      forest.getMatrixAt(i, matrix);
+      center.setFromMatrixPosition(matrix);
+      scale.setFromMatrixScale(matrix);
+      if (center.x < 25 || center.x > 105 || Math.abs(center.z - terrain.riverZ(center.x)) > 50) continue;
+      nearby++;
+      const r = scale.x * 1.49;
+      for (const [dx, dz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) {
+        const x = center.x + dx, z = center.z + dz;
+        assert.ok(!terrain.world.onBeach(x, z, terrain.height(x, z)), `forest canopy on sand at (${x}, ${z})`);
+      }
+    }
+  }
+  assert.ok(nearby > 0, 'the forest must still surround the mouth');
+});
+
+test('the right bank turns into the sea without a pointed shoulder', () => {
+  let previous;
+  for (let z = 159; z <= 174; z++) {
+    let x = 58;
+    assert.ok(terrain.height(x, z) > SEA_LEVEL, `missing bank at z=${z}`);
+    while (x < 78 && terrain.height(x, z) > SEA_LEVEL) x += 0.25;
+    assert.ok(x < 78, `missing shoreline at z=${z}`);
+    if (previous != null) assert.ok(Math.abs(x - previous) <= 1.75, `shoreline kinks at z=${z}`);
+    previous = x;
+  }
+  for (let x = 50; x <= 85; x++) assert.ok(terrain.height(x, terrain.riverZ(x)) < SEA_LEVEL);
+});
