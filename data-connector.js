@@ -46,6 +46,7 @@ const PROJECT_MODE = {
 };
 
 const plain = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').trim().toLowerCase();
+const isRunningProject = p => PROJECT_MODE[plain(p.status)] === 'building';
 
 /** "dd/mm/yyyy" or ISO -> Date at local midnight, or null. */
 const parseDay = s => {
@@ -412,7 +413,7 @@ export class DataConnector {
 
   /** Running projects, by the dashboard's rule: "Dự án đang chạy" counts status "Đang làm" only. */
   getRunningProjects() {
-    return this.getProjects().filter(p => PROJECT_MODE[plain(p.status)] === 'building');
+    return this.getProjects().filter(isRunningProject);
   }
 
   /**
@@ -1069,7 +1070,7 @@ export class DataConnector {
     const totalReceived = projects.reduce((s, p) => s + (Number(p.received) || 0), 0);
     const totalBudget = projects.reduce((s, p) => s + (Number(p.budget) || 0), 0);
     const receivable = Math.max(0, totalBudget - totalReceived);
-    const activeProjectsCount = projects.filter(p => p.status !== 'Hoàn thành').length;
+    const activeProjectsCount = projects.filter(isRunningProject).length;
 
     const projIdByNum = new Map(projects.map(p => [projectNumber(p.id), p.id]));
     const projIdSet = new Set(projects.map(p => p.id));
@@ -1191,7 +1192,7 @@ export class DataConnector {
     const added = custom.filter(p => !existingIds.has(p.id));
     if (!added.length) return out;
     const projects = [...(out.projects || []), ...added];
-    const activeCount = projects.filter(p => p.status !== 'Hoàn thành').length;
+    const activeCount = projects.filter(isRunningProject).length;
     return {
       ...out,
       projects,
@@ -1273,11 +1274,10 @@ export class DataConnector {
     if (supabase) await this._persistProjectToSupabase(project);
     else this._saveCustomProjects([...this._loadCustomProjects(), project]);
     const base = this.cache || this._getDefaults();
-    const nextProjects = [...(base.projects || []).filter(p => p.id !== id), project];
-    const activeCount = nextProjects.filter(p => p.status !== 'Hoàn thành').length;
-    this.cache = this.source === 'api'
-      ? {...base, projects: nextProjects, kpi: base.kpi ? {...base.kpi, activeProjectsCount: activeCount} : base.kpi}
-      : this._mergeCustomProjects({...base, projects: nextProjects});
+    const next = {...base, projects: [...(base.projects || []).filter(p => p.id !== id), project]};
+    const merged = this.source === 'api' ? next : this._mergeCustomProjects(next);
+    const activeProjectsCount = merged.projects.filter(isRunningProject).length;
+    this.cache = merged.kpi ? {...merged, kpi: {...merged.kpi, activeProjectsCount}} : merged;
     this.listeners.forEach(fn => fn());
     return project;
   }

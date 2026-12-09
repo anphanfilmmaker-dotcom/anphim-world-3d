@@ -424,3 +424,43 @@ test('new project paperwork and the missing-project count survive a Supabase rel
   assert.deepEqual(board.rows.find(row => row.project.id === project.id)?.slots, [true, false, false, false, false, false]);
   assert.equal(board.missingCount, before + 1);
 });
+
+function assertRunningCount(data, count) {
+  const hq = data.getBuildingView({id: 'bld:facility:hq'});
+  assert.equal(data.getKPI().activeProjectsCount, count);
+  assert.equal(hq.projects.length, count);
+  assert.equal(hq.runningKpi, null);
+}
+
+test('the Supabase and post-create KPIs count only running projects', async t => {
+  const projects = ['Đang làm', 'Tạm dừng', 'Chờ feedback', 'Cần revise', 'Hoàn thành'].map((status, i) => ({
+    id: `proj_${i + 1}`, status, duedate: '01/12/2026'
+  }));
+  t.mock.method(globalThis, 'fetch', async () => Response.json({...snapshot, projects: []}));
+  t.mock.method(supabase, 'from', table => ({
+    select: async () => ({data: table === 'projects' ? projects : []}),
+    insert: async () => ({error: null})
+  }));
+  const data = new DataConnector();
+  data._store(await data._loadFromSupabase(), 'api');
+  assertRunningCount(data, 1);
+
+  await data.addProject({name: 'Paused project', status: 'Tạm dừng'});
+  assertRunningCount(data, 1);
+  await data.addProject({name: 'Running project', status: 'Đang làm'});
+  assertRunningCount(data, 2);
+});
+
+test('the snapshot KPI stays in sync after merging custom projects and creating a project', async t => {
+  const [running, waiting] = snapshot.projects;
+  const paused = {...running, id: 'proj_100', status: 'Tạm dừng'};
+  const data = new DataConnector();
+  t.mock.method(data, '_loadCustomProjects', () => [paused]);
+  t.mock.method(supabase, 'from', () => ({insert: async () => ({error: null})}));
+  data._store({...snapshot, projects: [running, waiting]}, 'snapshot');
+  assert.ok(data.getProject(paused.id));
+  assertRunningCount(data, 1);
+
+  await data.addProject({name: 'Running project', status: 'Đang làm'});
+  assertRunningCount(data, 2);
+});
