@@ -3121,7 +3121,7 @@ export function createCampusEditor({
         <button class="btn-del-single-road" data-road-id="${r.id}" style="background:#ef4444;color:#fff;border:none;border-radius:3px;font-size:8px;padding:2px 5px;cursor:pointer;">🗑️ Xóa</button>
       </div>`;
     });
-    listEl.innerHTML = html;
+    listEl.innerHTML = summaryHtml + html;
 
     listEl.querySelectorAll('.road-list-row').forEach(row => {
       row.addEventListener('click', e => {

@@ -99,6 +99,28 @@ test('Studio still skips stale relocated transforms and rejects transforms from 
   assert.deepEqual(olderLayout.save().buildingTransforms, original);
 });
 
+test('the road list keeps the grid count when a custom road is added', () => {
+  const renderSource = source.match(/^  function renderRoadsDynamicList\([^\n]*\n[\s\S]*?^  }/m)[0];
+  const list = { innerHTML: '', querySelectorAll: () => [] };
+  const customRoadsList = [];
+  const renderRoadsDynamicList = runInNewContext(renderSource + '\nrenderRoadsDynamicList', {
+    document: {
+      querySelector: selector => selector === '#roads-dynamic-list' ? list : { value: 'grid' }
+    },
+    gridRoadsMap: new Map([['0,0', {}], ['1,0', {}]]),
+    customRoadsList,
+    selectedRoad: null
+  });
+
+  renderRoadsDynamicList();
+  assert.match(list.innerHTML, /Đã lát: 2 ô đường SimCity/);
+
+  customRoadsList.push({ id: 'spline-1', name: 'Campus Loop', width: 6 });
+  renderRoadsDynamicList();
+  assert.match(list.innerHTML, /Campus Loop \(6m\)/);
+  assert.match(list.innerHTML, /Đã lát: 2 ô đường SimCity/);
+});
+
 test('Studio saves building deletions by ID and restores their transforms with undo and redo', () => {
   const editor = fixture();
   const reserve = relocated[2];
