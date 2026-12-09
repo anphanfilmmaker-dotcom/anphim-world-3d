@@ -1128,6 +1128,7 @@ export function createArchitecture(P) {
     const shoulder = new T.Mesh(new T.ExtrudeGeometry(shoulderShape, { depth: 2.3, bevelEnabled: false }), M.cream);
     shoulder.position.z = 2.4;
     shoulder.castShadow = true;
+    shoulder.userData.toggleKey = 'shoulder';
     g.add(shoulder);
     // Mái che đua ban công tầng 3 (chỉ bắt đầu từ mép phải tháp kính x = 2.7 ra x = 6.55, chạy sâu z: [-10.05, +4.75])
     box(g, 3.85, 0.30, 14.8, 4.625, 17.50, -2.65, M.cream);
@@ -1346,13 +1347,19 @@ export function createArchitecture(P) {
 
     // 7. Entrance Canopy & Signature Steps
     windows(g, 7.2, 3.6, 0.15, -0.65, 0.7, 9.3, 1, 3);
-    box(g, 8.6, 0.45, 3.1, -0.65, 4.4, 9.7, M.orange);
-    for (const x of [-4.5, 3.2]) box(g, 0.5, 4.25, 0.55, x, 0.35, 10.7, M.orange);
-    box(g, 7.8, 0.055, 0.08, -0.65, 4.55, 11.29, M.white);
-    for (const x of [-4.5, 3.2]) box(g, 0.055, 3.6, 0.065, x, 0.65, 11.01, M.white);
-    box(g, 7.7, 0.12, 2.45, -0.65, 4.26, 9.7, M.moss);
+    box(g, 8.6, 0.45, 3.1, -0.65, 4.4, 9.7, M.orange).userData.toggleKey = 'canopy';
+    for (const x of [-4.5, 3.2]) {
+      box(g, 0.5, 4.25, 0.55, x, 0.35, 10.7, M.orange).userData.toggleKey = 'canopy';
+    }
+    box(g, 7.8, 0.055, 0.08, -0.65, 4.55, 11.29, M.white).userData.toggleKey = 'canopy';
+    for (const x of [-4.5, 3.2]) {
+      box(g, 0.055, 3.6, 0.065, x, 0.65, 11.01, M.white).userData.toggleKey = 'canopy';
+    }
+    box(g, 7.7, 0.12, 2.45, -0.65, 4.26, 9.7, M.moss).userData.toggleKey = 'canopy';
     for (const x of [-3.8, 2.5]) box(g, 0.16, 3.6, 0.25, x, 0.7, 9.45, M.stone);
-    for (const z of [9, 9.5, 10]) box(g, 7.1, 0.04, 0.06, -0.65, 4.23, z, M.stone);
+    for (const z of [9, 9.5, 10]) {
+      box(g, 7.1, 0.04, 0.06, -0.65, 4.23, z, M.stone).userData.toggleKey = 'canopy';
+    }
 
     for (let i = 0; i < 4; i++) {
       box(g, 8.6 - i * 0.25, 0.12, 1.2, -0.65, 0.12 * i, 11.1 - i * 0.65, M.stone);
@@ -1365,10 +1372,10 @@ export function createArchitecture(P) {
 
     // 9. Vertical Orange Accent Fins
     for (const x of [10.1, 10.55, 11, 11.45, 11.9, 12.35]) {
-      box(g, 0.19, 5.9, 0.3, x, 0.6, 11.04, M.orange);
+      box(g, 0.19, 5.9, 0.3, x, 0.6, 11.04, M.orange).userData.toggleKey = 'fins';
     }
     for (const x of [-1.7, -1.4, -1.1]) {
-      box(g, 0.12, 4.5, 0.22, x, 0.65, 8.08, M.orange);
+      box(g, 0.12, 4.5, 0.22, x, 0.65, 8.08, M.orange).userData.toggleKey = 'fins';
     }
 
     // 10. LOGO CHỮ NỔI 3D "AN PHIM" MÀU XANH THƯƠNG HIỆU trên mảng tường phẳng mặt trước Tầng 3 (bỏ các sọc cũ)
@@ -1439,6 +1446,7 @@ export function createArchitecture(P) {
       const totalW = seq.reduce((sum, it) => sum + (it.w ?? it.gap), 0);
       const logoG = new T.Group();
       logoG.name = 'hq-anphim-3d-logo';
+      logoG.userData.toggleKey = 'shoulder';
       let cx = -totalW / 2;
       for (const it of seq) {
         if (it.gap) { cx += it.gap; continue; }
@@ -1473,14 +1481,6 @@ export function createArchitecture(P) {
     // Floor 3 rear glazing (left of lift core & tower right bay x = [1.15, 2.55] — bên phải x = 2.7..6.4 là ban công mở!)
     addSlantedRearPane(13.5, 17.2, liftL - 0.15, 3);
     windows(g, 1.40, 3.8, 0.10, 1.85, 13.4, -10.12, 1, 1);
-
-    for (const part of g.children) {
-      if (part.userData.toggleKey) continue;
-      const {x,y,z} = part.position;
-      if (z >= 9 && y <= 5) part.userData.toggleKey = 'canopy';
-      if ((x >= 9.5 && z >= 10.5) || (x <= -1 && z >= 7.8 && z <= 8.5)) part.userData.toggleKey = 'fins';
-      if (part === shoulder) part.userData.toggleKey = 'shoulder';
-    }
 
     const socket = new T.Object3D();
     socket.name = 'entry-socket';
