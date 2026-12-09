@@ -511,7 +511,7 @@ async function main() {
     return group;
   }
 
-  function label(text, x, y, z, width = 10, height = 1.8, parent = layers.labels, flat = false) {
+  function label(text, x, y, z, width = 10, height = 1.8, parent = layers.labels) {
     const c = document.createElement('canvas');
     c.width = 1024; c.height = 192;
     const ctx = c.getContext('2d');
@@ -524,7 +524,6 @@ async function main() {
     tx.colorSpace = T.SRGBColorSpace;
     const m = new T.Mesh(new T.PlaneGeometry(width, height), new T.MeshBasicMaterial({map: tx, transparent: true, depthWrite: false, side: T.DoubleSide}));
     m.position.set(x, y, z);
-    if (flat) m.rotation.x = -Math.PI / 2;
     parent.add(m);
     return m;
   }
@@ -562,22 +561,6 @@ async function main() {
   }
   document.querySelector('#close').onclick = () => document.querySelector('#selection').hidden = true;
 
-  const STYLIZED_BUILDING_MAP = {
-    'telegram': { id: '#023', rotY: Math.PI, maxHeight: 18 },  // Tháp Phát Sóng & Quan Sát Đỏ
-    'bank':     { id: '#016', rotY: 0, maxHeight: 16 },        // Tháp Văn Phòng Kính Xanh Mái Xéo
-    'documents':{ id: '#004', rotY: Math.PI, maxHeight: 8 },   // Tòa Nhà Phố Shophouse Cam 3 Tầng
-    'reserve':  { id: '#019', rotY: Math.PI, maxHeight: 7.5 }, // Khối Đế Thương Mại Kính Hoa Văn
-    'drive':    { id: '#007', rotY: 0, maxHeight: 5.5 },       // Cửa Hàng Showroom 1 Tầng Vách Kính
-    'ai':       { id: '#020', rotY: 0, maxHeight: 11 },        // Tháp Cao Ốc Neon Tím Xanh
-    'hermes':   { id: '#010', rotY: 0, maxHeight: 9.5 },       // Tòa Nhà Văn Phòng Kính Tím Hiện Đại
-    'supabase': { id: '#018', rotY: 0, maxHeight: 8.5 },       // Tòa Văn Phòng Kính Xanh 3 Tầng
-    'oracle':   { id: '#012', rotY: 0, maxHeight: 15 },        // Tháp Cao Ốc Trắng Giật Cấp
-    'google':   { id: '#009', rotY: Math.PI, maxHeight: 7 },   // Tòa Nhà Văn Phòng Kính Ngang 4 Tầng
-    'proj_24':  { id: '#002', rotY: Math.PI, maxHeight: 7.5 }, // Cửa Hàng Thời Trang Clothes 2 Tầng
-    'proj_25':  { id: '#003', rotY: Math.PI, maxHeight: 6.5 }, // Tòa Nhà Thương Mại 3 Tầng Biển Cam
-    'proj_05':  { id: '#005', rotY: 0, maxHeight: 7 }          // Tòa Chung Cư Vàng 5 Tầng Có Ban Công
-  };
-
   // --- ĐỒNG BỘ CẤU HÌNH TỪ BUILDING STUDIO SANG CAMPUS (VERSION 2 - PART_ID CỐ ĐỊNH) ---
   function getStudioConfig(type) {
     // 100% NGUỒN CHUẨN TỪ FILE JSON RIÊNG BIỆT TRONG THƯ MỤC buildings_config/
@@ -596,9 +579,7 @@ async function main() {
     });
   }
 
-  function applyStudioConfigToBuilding(group, type, config) {
-    if (!config) return group;
-
+  function applyStudioConfigToBuilding(group, config) {
     // 1. Phân loại và lọc toggles (Hỗ trợ tất cả các tòa nhà theo dynamic toggleKey)
     if (config.toggles) {
       const toRemove = [];
@@ -674,7 +655,7 @@ async function main() {
       let rawBuilding = hqA.HQ();
       tagBuildingPartsForCampus(rawBuilding, 'hq');
       if (studioCfg) {
-        rawBuilding = applyStudioConfigToBuilding(rawBuilding, 'hq', studioCfg);
+        rawBuilding = applyStudioConfigToBuilding(rawBuilding, studioCfg);
       }
 
       const src = mergeBuilding(rawBuilding);
@@ -719,12 +700,12 @@ async function main() {
       else if (b.legacyId === 'ai' || b.style === 'office') rawBuilding = currentA.officeBuilding();
       // Các tòa nhỏ (tài liệu, drive, google, tòa dự án) dựng bằng code theo ảnh tham chiếu thay cho model GLB mặt phẳng
       else if (isSmallBuilding) rawBuilding = currentA.smallCampusBuilding(b.legacyId);
-      else rawBuilding = await registry.building(V23.bindings[b.legacyId], currentA, b.legacyId);
+      else rawBuilding = await registry.building(V23.bindings[b.legacyId], currentA);
 
       if (bldType) {
         tagBuildingPartsForCampus(rawBuilding, bldType);
         if (studioCfg) {
-          rawBuilding = applyStudioConfigToBuilding(rawBuilding, bldType, studioCfg);
+          rawBuilding = applyStudioConfigToBuilding(rawBuilding, studioCfg);
         }
       }
 
@@ -822,7 +803,7 @@ async function main() {
     roads.walk('door:' + b.id, doorPoints);
 
     if (b.legacyId !== 'hq') {
-      const lbl = label(b.name, door.x, b.position[1] + 1.2, door.z + 0.10, Math.min(6, b.name.length * 0.27), 0.55, layers.labels, false);
+      const lbl = label(b.name, door.x, b.position[1] + 1.2, door.z + 0.10, Math.min(6, b.name.length * 0.27), 0.55, layers.labels);
       if (rotY !== undefined) lbl.rotation.y = rotY;
     }
     const btn = document.createElement('button');
