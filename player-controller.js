@@ -456,12 +456,13 @@ export function createPlayerController({
           setPlayerLayer(1);
           applyPlayerScale(indoorScale);
         }
-        activeRoomPose = pose;
         playerRoot.position.copy(pose.pos);
         yaw = pose.yaw;
         playerRoot.rotation.y = yaw;
       }
+      if (pose) activeRoomPose = pose;
       if (activeRoomPose) {
+        playerRoot.position.y = activeRoomPose.floorY;
         let f = 0, s = 0;
         if (keys.has('KeyW')) f += 1;
         if (keys.has('KeyS')) f -= 1;
@@ -484,7 +485,8 @@ export function createPlayerController({
           const cos = Math.cos(rRot), sin = Math.sin(rRot);
           let lx = T.MathUtils.clamp(dx * cos - dz * sin, activeRoomPose.bounds.x0, activeRoomPose.bounds.x1);
           let lz = T.MathUtils.clamp(dx * sin + dz * cos, activeRoomPose.bounds.z0, activeRoomPose.bounds.z1);
-          playerRoot.position.set(rPos.x + lx * cos + lz * sin, activeRoomPose.floorY, rPos.z - lx * sin + lz * cos);
+          playerRoot.position.x = rPos.x + lx * cos + lz * sin;
+          playerRoot.position.z = rPos.z - lx * sin + lz * cos;
 
           const targetYaw = Math.atan2(_move.x, _move.z);
           let diff = ((targetYaw - yaw + Math.PI) % (Math.PI * 2)) - Math.PI;
