@@ -867,7 +867,8 @@
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xdceaf0);
 
-    const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.5, 500);
+    const studioCameraFar = 500;
+    const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.5, studioCameraFar);
     camera.position.set(52, 36, 62);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
@@ -1500,6 +1501,7 @@
       controls.maxDistance = Math.max(studioMaxCameraDistance, distance);
       controls.target.copy(target);
       camera.position.copy(target).addScaledVector(back, distance);
+      camera.far = Math.max(studioCameraFar, controls.maxDistance + bounds.getBoundingSphere(new THREE.Sphere()).radius);
       camera.setViewOffset(width, height, (width - right) / 2, (height - top - bottom) / 2, width, height);
       controls.update();
     }
@@ -1516,6 +1518,7 @@
           frameElevation(activeElevationAzimuth);
           return;
         }
+        camera.far = studioCameraFar;
         camera.clearViewOffset();
         controls.maxDistance = studioMaxCameraDistance;
 

@@ -45,7 +45,7 @@ test('Front, Back, and Side presets fit the whole HQ and release their framing f
   const buildingTabs = source.split('    // Building Tabs\n')[1].split('    // Sliders')[0];
   const cameraViews = source.split('    // Camera Views\n')[1].split('    // Bottom Tools')[0];
   const context = {
-    THREE, currentBuildingGroup, window, camera, controls, document, studioMaxCameraDistance: 140,
+    THREE, currentBuildingGroup, window, camera, controls, document, studioMaxCameraDistance: 140, studioCameraFar: 500,
     currentBuildingType: 'hq', currentDeletedPartIds: new Set(), deletedHistory: [], buildingTitles: {},
     updateReturnLinks() {},
     updateSceneBuilding() {
@@ -56,7 +56,7 @@ test('Front, Back, and Side presets fit the whole HQ and release their framing f
 
   const directions = { front: new THREE.Vector3(0, 0, 1), back: new THREE.Vector3(0, 0, -1), side: new THREE.Vector3(-1, 0, 0) };
   for (const [mode, direction] of Object.entries(directions)) {
-    for (const width of [1366, 710]) {
+    for (const width of [1366, 710, 425]) {
       window.innerWidth = width;
       rects['sidebar-panel'].left = width - 370;
       buttons.find(btn => btn.dataset.cam === mode).onclick();
@@ -84,6 +84,7 @@ test('Front, Back, and Side presets fit the whole HQ and release their framing f
 
   buttons.find(btn => btn.dataset.cam === 'iso').onclick();
   assert.equal(camera.view.enabled, false);
+  assert.equal(camera.far, 500);
   assert.equal(controls.maxDistance, 140);
   assert.deepEqual(controls.target.toArray(), [0, 9, 0]);
   assert.ok(camera.position.distanceTo(new THREE.Vector3(45, 30, 55)) < 1e-8);
@@ -94,6 +95,7 @@ test('Front, Back, and Side presets fit the whole HQ and release their framing f
   buttons.find(btn => btn.dataset.cam === 'back').onclick();
   buttons.find(btn => btn.dataset.cam === 'top').onclick();
   assert.equal(camera.view.enabled, false);
+  assert.equal(camera.far, 500);
   assert.equal(controls.maxDistance, 140);
   assert.deepEqual(controls.target.toArray(), [0, 0, 0]);
   assert.ok(camera.position.distanceTo(new THREE.Vector3(0, 68, 0.1)) < 1e-8);
