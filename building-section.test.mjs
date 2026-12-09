@@ -177,6 +177,60 @@ test('Play Mode blocks the vault bulkhead and only allows passage through the op
   t.diagnostic(`Relocked doorway from inside: X=${x().toFixed(3)}, Z=${z().toFixed(3)}`);
 });
 
+test('the Play Mode exit pill leaves the room without replacing nearby interaction', t => {
+  const pill = Object.assign(new EventTarget(), {classList: {add() {}, remove() {}}});
+  const makeElement = () => Object.assign(new EventTarget(), {
+    classList: {add() {}, remove() {}},
+    querySelector: selector => selector === '#ap-action-pill' ? pill : new EventTarget(),
+    getContext: () => ({
+      createRadialGradient: () => ({addColorStop() {}}),
+      fillRect() {}
+    })
+  });
+  const setGlobal = (name, value) => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, {configurable: true, value});
+    t.after(() => original ? Object.defineProperty(globalThis, name, original) : delete globalThis[name]);
+  };
+  const window = new EventTarget();
+  setGlobal('window', window);
+  setGlobal('document', {createElement: makeElement, head: {appendChild() {}}, body: {appendChild() {}}});
+  t.mock.method(GLTFLoader.prototype, 'load', () => {});
+
+  let nearby = null;
+  const animator = {
+    isInspecting: true,
+    staged: true,
+    getPlayerRoomPose: () => ({pos: new T.Vector3(), yaw: 0, floorY: 0}),
+    getNearestInteriorFocus: () => nearby
+  };
+  const exit = t.mock.fn(() => { animator.isInspecting = false; });
+  const focusRoomObject = t.mock.fn();
+  const controller = createPlayerController({
+    scene: new T.Scene(),
+    terrain: {grid: {x0: 0, z0: 0, nx: 1, nz: 1, stepX: 1, stepZ: 1}, height: () => 0},
+    director: {flyTo() {}},
+    cutawayAnimator: animator,
+    onExitBuilding: exit,
+    onFocusRoomObject: focusRoomObject
+  });
+  controller.enterPlayMode({name: 'Tester'});
+  nearby = {focus: {section: 'vault'}};
+  controller.tick(0);
+  pill.dispatchEvent(new Event('click'));
+  assert.deepEqual(focusRoomObject.mock.calls[0].arguments, [nearby.focus]);
+  assert.equal(exit.mock.callCount(), 0);
+
+  nearby = null;
+  controller.tick(0);
+  assert.match(pill.innerHTML, /Ra khỏi tòa nhà/);
+  window.dispatchEvent(Object.assign(new Event('keydown'), {code: 'KeyE'}));
+  assert.equal(exit.mock.callCount(), 0);
+  pill.dispatchEvent(new Event('click'));
+  assert.equal(exit.mock.callCount(), 1);
+  assert.equal(controller.isPlaying(), true);
+});
+
 test('Database Tầng 4 slab closes the exposed front and curtain-wall seams below the parquet', () => {
   const {slabOutline, slabDepth} = FLOOR_PLANS['bld:facility:supabase'][3];
   const rim = new T.Mesh(slabEdgeGeometry(slabOutline, slabDepth));
