@@ -47,7 +47,7 @@ export function createSculptedLandforms() {
   const forms=[...SHELVES,...MASSIFS];
   for(const f of forms) {
     const reach=f.points?null:Math.max(f.rx,f.rz)*1.2;
-    const margin=f.kind==='meadow'?22:9;
+    const margin=f.kind==='meadow'?22:f.kind==='red-canyon'?10:9;
     const box=f.points?[Math.min(...f.points.map(p=>p[0]))-margin,Math.min(...f.points.map(p=>p[1]))-margin,Math.max(...f.points.map(p=>p[0]))+margin,Math.max(...f.points.map(p=>p[1]))+margin]:[f.x-reach,f.z-reach,f.x+reach,f.z+reach];
     for(let i=Math.floor(box[0]/cell);i<=Math.floor(box[2]/cell);i++)for(let j=Math.floor(box[1]/cell);j<=Math.floor(box[3]/cell);j++) {
       const key=i+','+j;
@@ -56,17 +56,17 @@ export function createSculptedLandforms() {
     }
   }
   const nearby=(x,z)=>bins.get(Math.floor(x/cell)+','+Math.floor(z/cell))||[];
-  function sample(f,x,z) {
+  function sample(f,x,z,withPaint=false) {
     if(f.points) {
       const d=polygonDistance(x,z,f.points)+1.1*Math.sin(x*.13+z*.07)+.65*Math.sin(z*.23-x*.09);
       // The reserve meadow is a broad rolling shoulder, not a stack of
       // polygonal green walls. Keep the rock/snow shelves deliberately tiered.
       if(f.kind==='meadow')return d< -20?null:{height:f.foot+(f.top-f.foot)*smooth((d+20)/42),weight:smooth((d+20)/20)};
       if(f.kind==='snow-mountain')return d< -8?null:{height:f.foot+(f.top-f.foot)*smooth((d+8)/22),weight:smooth((d+8)/10)};
-      if(d< -5)return null;
+      if(d<(withPaint?-8:-5))return null;
       // Three planted benches with smooth beveled rock faces (wide enough for 0.75m grid without diagonal sawtooth ribbing).
       const step=.25*smooth((d+1.2)/4.2)+.3*smooth((d-4.2)/4.0)+.45*smooth((d-9.0)/4.6);
-      return {height:f.foot+(f.top-f.foot)*step,weight:smooth((d+5)/5)};
+      return {height:f.foot+(f.top-f.foot)*step,weight:smooth((d+5)/5),paint:smooth((d+8)/5)};
     }
     const dx=x-f.x,dz=z-f.z,u0=(dx*f.cos+dz*f.sin)/f.rx,v0=(-dx*f.sin+dz*f.cos)/f.rz;
     // Two-stage domain warping (CK42BB procedural-landscapes recipe) for natural curved spurs & valleys.
@@ -114,10 +114,12 @@ export function createSculptedLandforms() {
     }
     return y;
   }
-  function biome(x,z) {
+  function biome(x,z,paint) {
     let best=null,weight=0;
+    if(paint)paint.canyon=0;
     for(const f of nearby(x,z)) {
-      const s=sample(f,x,z);
+      const s=sample(f,x,z,!!paint);
+      if(paint && s && f.kind==='red-canyon')paint.canyon=Math.max(paint.canyon,s.paint ?? smooth(s.weight/.25));
       if(s && s.weight>weight){best=f.kind;weight=s.weight;}
     }
     return weight>.25?best:null;
