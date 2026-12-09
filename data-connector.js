@@ -125,6 +125,7 @@ export class DataConnector {
   constructor() {
     this.cache = null;
     this.lastFetched = null;
+    this._loadGeneration = 0;
     this.ttl = 30000; // 30s cache TTL
     this.source = 'offline'; // 'snapshot' | 'api' | 'offline'
     this.listeners = new Set();
@@ -137,6 +138,7 @@ export class DataConnector {
     if (!force && this.cache && !this.problem && (Date.now() - this.lastFetched < this.ttl)) {
       return this.cache;
     }
+    const generation = ++this._loadGeneration;
     const failures = [];
     const errors = [];
     const cachedLive = this.source === 'api' && this.cache && this.cache.sample !== true;
@@ -160,6 +162,7 @@ export class DataConnector {
         failures.push(`${source}: ${err?.name === 'SyntaxError' ? 'không phải JSON' : err?.message || err}`);
         continue;
       }
+      if (generation !== this._loadGeneration) return this.cache || this._getDefaults();
       const check = validateCampusData(data);
       if (!check.ok) {
         failures.push(`${source}: ${check.errors.length} lỗi cấu trúc`);
@@ -176,7 +179,9 @@ export class DataConnector {
       if (url === 'supabase') this._ensureRealtime();
       return this._store(data, source);
     }
-    this._setProblem({state: errors.length ? 'invalid' : 'failed', detail: failures.join(' · '), errors});
+    if (generation === this._loadGeneration) {
+      this._setProblem({state: errors.length ? 'invalid' : 'failed', detail: failures.join(' · '), errors});
+    }
     return this.cache || this._getDefaults();
   }
 
