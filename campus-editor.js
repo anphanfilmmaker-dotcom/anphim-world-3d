@@ -62,6 +62,7 @@ export function createCampusEditor({
   const buildingFootprints = new Map();
   const deletedBuildings = new Map();
   const customPlacedObjects = [];
+  const unavailableCatalogAssets = [];
   const customRoadsList = [];
   const demolishedNativeItems = []; // Persists bulldozed native Campus trees/bushes across reloads
   const modifiedHeightIndices = new Set();
@@ -2984,7 +2985,7 @@ export function createCampusEditor({
     return true;
   }
 
-  function clearCustomRoads(persist = true) {
+  function clearCustomRoads() {
     for (const r of customRoadsList) {
       if (r.mesh) roadsGroup.remove(r.mesh);
       if (roads && roads.paths) {
@@ -3019,7 +3020,7 @@ export function createCampusEditor({
     showToast('Đã xóa tất cả đường mới vẽ', '#64748b');
     deselectRoad();
     renderRoadsDynamicList();
-    if (persist) saveStudioState();
+    saveStudioState();
   }
 
   function renderRoadsDynamicList() {
@@ -3193,7 +3194,7 @@ export function createCampusEditor({
     const alert = document.querySelector('#catalog-load-error');
     if (!alert) return;
     alert.hidden = false;
-    alert.textContent = `Không thể tải mô hình ${types.join(', ')}: tệp GLB bị thiếu, lỗi hoặc không có lưới 3D. ${restoring ? 'Đã bỏ qua khi phục hồi.' : 'Không đặt mô hình.'}`;
+    alert.textContent = `Không thể tải mô hình ${types.join(', ')}: tệp GLB bị thiếu, lỗi hoặc không có lưới 3D. ${restoring ? 'Mô hình không hiển thị, nhưng vị trí đã lưu vẫn được giữ lại.' : 'Không đặt mô hình.'}`;
     clearTimeout(alert._timer);
     alert._timer = setTimeout(() => { alert.hidden = true; }, 7000);
   }
@@ -3729,13 +3730,13 @@ export function createCampusEditor({
     return null;
   }
 
-  function clearAllCustomAssets(matches = () => true, undoable = false, persist = true) {
+  function clearAllCustomAssets(matches = null, undoable = false) {
     const syncAssets = () => {
       deselect();
       updateHierarchyUI();
       updatePropsListUI();
       updateFoliageListUI();
-      if (persist) saveStudioState();
+      saveStudioState();
     };
     const removeAssets = filter => {
       for (let i = customPlacedObjects.length - 1; i >= 0; i--) {
@@ -3769,7 +3770,8 @@ export function createCampusEditor({
         redo
       });
     } else {
-      removeAssets(matches);
+      if (!matches) unavailableCatalogAssets.length = 0;
+      removeAssets(matches || (() => true));
     }
     showToast('Đã dọn dẹp tất cả cảnh quan tự đặt', '#64748b');
   }
@@ -4089,7 +4091,7 @@ export function createCampusEditor({
       nativeCourtsState,
       nativeWalksState,
       demolishedNativeItems,
-      assetsData,
+      assetsData: assetsData.concat(unavailableCatalogAssets),
       deletedBuildingIds: [...deletedBuildings.keys()],
       buildingTransforms
     };
@@ -4179,24 +4181,20 @@ export function createCampusEditor({
     }
   }
 
-  async function restoreStudioState(savedState, cached = null) {
+  async function restoreStudioState(savedState) {
     const types = new Set(savedState?.assetsData?.map(a => a.type).filter(isCatalogAsset));
     const catalogRoots = new Map(types.size ? await Promise.all(
       [...types].map(async type => [type, await loadCatalogAsset(type, false)])
     ) : []);
     const failedTypes = [...types].filter(type => !catalogRoots.get(type));
-    const result = loadStudioState(savedState, catalogRoots, cached === null || failedTypes.length === 0);
+    const result = loadStudioState(savedState, catalogRoots);
     if (result.ok && failedTypes.length) {
       showCatalogLoadError(failedTypes, true);
-      if (cached !== null && localStorage.getItem(STORAGE_KEY) === cached) {
-        const assetsData = savedState.assetsData.filter(a => !failedTypes.includes(a.type));
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...savedState, assetsData }));
-      }
     }
     return result;
   }
 
-  function loadStudioState(savedState, catalogRoots = new Map(), persist = true) {
+  function loadStudioState(savedState, catalogRoots = new Map()) {
     if (!savedState) return { ok: false };
 
     savedState = migrateHQForecourt(savedState, initialNativeWalks, initialNativeCourts);
@@ -4253,7 +4251,7 @@ export function createCampusEditor({
 
     // 3. Restore roads (both Spline roads and SimCity Grid-Tile roads)
     if (savedState.roadsData || savedState.gridRoadsData) {
-      clearCustomRoads(persist);
+      clearCustomRoads();
       if (savedState.roadsData) {
         for (const r of savedState.roadsData) {
           const mesh = generateRoadMesh(r.points, r.width || 6.0, r.type);
@@ -4292,7 +4290,7 @@ export function createCampusEditor({
 
     // 4. Restore assets
     if (savedState.assetsData) {
-      clearAllCustomAssets(undefined, false, persist);
+      clearAllCustomAssets();
       for (const a of savedState.assetsData) {
         // AAA Urban Integrity: loại bỏ vĩnh viễn cây cối/asset xâm lấn đường U-turn hoặc trước sảnh
         if (Math.abs(a.position[0]) < 10.5 && a.position[2] > 14 && a.position[2] < 34) {
@@ -4300,8 +4298,12 @@ export function createCampusEditor({
           continue;
         }
         const obj = spawnAsset(a.type, a.position[0], a.position[2], a.scale || 1.0, a.rotationY, a.id, catalogRoots.get(a.type));
+        if (!obj) {
+          unavailableCatalogAssets.push(a);
+          continue;
+        }
         // On land re-laid since the state was saved the saved height is the old ground's: the prop stays on the new ground.
-        if (obj && [-0.5, 0.5].every(i => [-0.5, 0.5].every(j => landKept(a.position[0] + i * GRID.stepX, a.position[2] + j * GRID.stepZ, landOf(savedState), 'height')))) {
+        if ([-0.5, 0.5].every(i => [-0.5, 0.5].every(j => landKept(a.position[0] + i * GRID.stepX, a.position[2] + j * GRID.stepZ, landOf(savedState), 'height')))) {
           obj.position.y = a.position[1];
         }
       }
@@ -4490,7 +4492,7 @@ export function createCampusEditor({
   try {
     const cached = localStorage.getItem(STORAGE_KEY);
     if (cached) {
-      restoreStudioState(JSON.parse(cached), cached).catch(e => console.warn('[Editor] Auto-restore warning:', e));
+      restoreStudioState(JSON.parse(cached)).catch(e => console.warn('[Editor] Auto-restore warning:', e));
     }
   } catch (e) {
     console.warn('[Editor] Auto-restore warning:', e);

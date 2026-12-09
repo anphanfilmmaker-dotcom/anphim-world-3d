@@ -44,7 +44,7 @@ function fixture({getStudioModelById, storedState = null} = {}) {
       buildingFootprints, deletedBuildings: new Map(), scene, clickable, tMesh: null, layers: null,
       LAYOUT_REVISION: layoutRevision, GRID: {land: 12}, nx: 1, nz: 1,
       modifiedHeightIndices: [], modifiedColorIndices: [], baseColorArray: null,
-      customRoadsList: [], gridRoadsMap: new Map(), customPlacedObjects: [], demolishedNativeItems: [],
+      customRoadsList: [], gridRoadsMap: new Map(), customPlacedObjects: [], unavailableCatalogAssets: [], demolishedNativeItems: [],
       initialNativeCourts: [], initialNativeWalks: [], terrain: null, roads: null,
       undoStack: [], redoStack: [],
       migrateHQForecourt, clearCustomRoads: noop, clearAllCustomAssets: noop,
@@ -72,7 +72,8 @@ function fixture({getStudioModelById, storedState = null} = {}) {
     save: () => JSON.parse(JSON.stringify(serializeStudioState())),
     load: loadStudioState,
     placeCatalog: () => placeSingleAsset('#030', 2, 3, 0.5, noop),
-    restoreCached: () => restoreStudioState(JSON.parse(cached), cached),
+    restoreCached: () => restoreStudioState(JSON.parse(cached)),
+    persist: () => doActualSave(),
     catalogStatus: () => ({
       alert, undo: action, selected: context.selectedObject,
       sceneAssets: scene.children.filter(obj => obj.userData.isCustomAsset).map(obj => obj.name),
@@ -280,21 +281,27 @@ test('a valid #030 is saved and can be restored with its mesh and transform', as
   assert.deepEqual(reloaded.save().assetsData, stored.assetsData);
 });
 
-test('restoring an old save removes the failed GLB entry without discarding other saved assets', async t => {
+test('an unavailable saved model stays out of the scene but survives saves and can be restored later', async t => {
   const loader = await catalogLoader(t, 'legacy', new Response('<!doctype html>'));
   const healthy = {id: 'bench', type: 'bench', position: [4, 2, 5], rotationY: 0, scale: 1};
-  const ghost = {...healthy, id: 'ghost', type: '#030'};
-  const storedState = {layoutRevision, timestamp: 123, assetsData: [ghost, healthy]};
+  const unavailable = {...healthy, id: 'saved-model', type: '#030'};
+  const storedState = {layoutRevision, timestamp: 123, assetsData: [unavailable, healthy]};
   const editor = fixture({...loader, storedState});
 
   assert.equal((await editor.restoreCached()).ok, true);
-  const {sceneAssets, clickableAssets, stored, alert} = editor.catalogStatus();
+  const {sceneAssets, clickableAssets, alert} = editor.catalogStatus();
   assert.deepEqual(sceneAssets, ['bench']);
   assert.deepEqual(clickableAssets, ['bench']);
-  assert.deepEqual(editor.save().assetsData.map(({scale, ...asset}) => asset), [
-    {id: 'bench', type: 'bench', position: [4, 2, 5], rotationY: 0}
-  ]);
-  assert.deepEqual(stored, {...storedState, assetsData: [healthy]});
+  assert.equal(editor.persist().ok, true);
+  const {stored} = editor.catalogStatus();
+  assert.equal(stored.assetsData.length, 2);
+  assert.deepEqual(stored.assetsData.find(asset => asset.id === unavailable.id), unavailable);
   assert.equal(alert.hidden, false);
-  assert.match(alert.textContent, /Không thể tải mô hình #030.*Đã bỏ qua khi phục hồi/);
+  assert.match(alert.textContent, /Không thể tải mô hình #030.*vị trí đã lưu vẫn được giữ lại/);
+
+  const recoveredLoader = await catalogLoader(t, 'legacy-recovered', new Response(catalogGlb(true)));
+  const recovered = fixture({...recoveredLoader, storedState: stored});
+  assert.equal((await recovered.restoreCached()).ok, true);
+  assert.deepEqual(recovered.catalogStatus().sceneAssets, ['bench', unavailable.id]);
+  assert.deepEqual(recovered.save().assetsData.find(asset => asset.id === unavailable.id), unavailable);
 });
