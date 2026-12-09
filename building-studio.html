@@ -1696,6 +1696,10 @@
         try {
           const data = JSON.parse(evt.target.result);
           if (!data?.version || data.version < 3) throw new Error('Unsupported Studio config version');
+          if (data.buildingType !== undefined && data.buildingType !== currentBuildingType) {
+            showToast(`Không thể nạp cấu hình của ${data.buildingType} vào ${currentBuildingType}.`);
+            return;
+          }
           currentDeletedPartIds.clear();
           deletedHistory.length = 0;
           updateSceneBuilding(false, data);

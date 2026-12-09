@@ -46,6 +46,7 @@ function fixture(config) {
   const noop = () => {};
   const fields = new Map();
   const writes = [];
+  const toasts = [];
   const context = {
     THREE, canSaveStudio: true, scene: new THREE.Scene(),
     currentBuildingType: 'hq', currentBuildingGroup: null,
@@ -82,7 +83,7 @@ function fixture(config) {
     localStorage: { removeItem: noop },
     deselectPart: noop, measureDimensions: noop, applyWireframe: noop,
     renderComponentToggles: noop, getFriendlyPartName: () => 'Test part',
-    showToast: noop, alert: assert.fail
+    showToast: message => toasts.push(message), alert: assert.fail
   };
   const studio = runInNewContext(`${studioFunctions.join('\n')}\n${importHandler}
     ({ updateSceneBuilding, saveStudioConfig })`, context);
@@ -93,7 +94,8 @@ function fixture(config) {
     mesh: () => context.currentBuildingGroup.children[0],
     solar: () => context.currentBuildingGroup.children[1],
     fields,
-    writes
+    writes,
+    toasts
   };
 }
 
@@ -134,4 +136,24 @@ test('JSON import applies and saves settings before reload', () => {
     assert.equal(view.fields.get('lbl-tower-scale').textContent, '120 %');
     assert.equal(view.fields.get('lbl-podium-scale').textContent, '90 %');
   }
+});
+
+test('importing another building’s JSON does not overwrite the active building', () => {
+  const studio = fixture({
+    buildingType: 'hq',
+    version: 3,
+    modifiedParts: [{ partId: 'hq_part_0', rotation: { x: 0, y: 1, z: 0 } }]
+  });
+
+  studio.importJSON({
+    buildingType: 'bank',
+    version: 3,
+    colors: { glassColor: '#38bdf8' },
+    modifiedParts: [{ partId: 'bank_part_0', rotation: { x: 1, y: 0, z: 0 } }]
+  });
+
+  assert.equal(studio.writes.length, 0);
+  assert.equal(studio.mesh().rotation.y, 1);
+  assert.equal(studio.mesh().material.color.getHexString(), '2d8781');
+  assert.match(studio.toasts.at(-1), /bank.*hq/);
 });
