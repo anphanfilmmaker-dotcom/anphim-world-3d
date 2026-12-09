@@ -871,6 +871,12 @@ export function createCampusEditor({
     let deg = parseFloat(targetDeg) % 360;
     if (isNaN(deg)) deg = 0;
     if (deg < 0) deg += 360;
+    if (recordUndo && selectedObject === nativeProxyObj && selectedNativeCourt) {
+      const currentDeg = ((selectedNativeCourt.rotY || 0) * 180) / Math.PI;
+      const deltaDeg = ((((deg - currentDeg) % 360) + 540) % 360) - 180;
+      if (Math.abs(deltaDeg) > 1e-6) rotateSelectedObject(deltaDeg);
+      return;
+    }
     const newRot = (deg * Math.PI) / 180;
     grp.rotation.y = newRot;
     if (recordUndo && newRot !== oldRot) {
