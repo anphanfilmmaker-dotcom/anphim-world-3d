@@ -1471,6 +1471,7 @@ async function main() {
   playerController = createPlayerController({
     scene,
     terrain,
+    backdropLand: worldBackdrop.getObjectByName('world-land'),
     camera,
     controls,
     director,

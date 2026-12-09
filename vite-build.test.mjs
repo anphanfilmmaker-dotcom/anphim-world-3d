@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { build } from 'vite';
+import { fileURLToPath } from 'node:url';
+import { build, createServer as createViteServer } from 'vite';
 
 test('production build emits each tool page linked from the campus', async t => {
   const outDir = await mkdtemp(join(tmpdir(), 'anphim-build-'));
@@ -26,4 +28,39 @@ test('production build emits each tool page linked from the campus', async t => 
   for (const asset of ['catalog-extra.json', 'TERRAIN_INTEGRATION.md', 'GROUND_PLANE_CHANGES.md']) {
     await access(join(outDir, asset));
   }
+
+  const studio = await readPage('building-studio.html');
+  assert.match(studio, /id="btn-save-studio" disabled/);
+  assert.match(studio, /KHÔNG THỂ LƯU TRÊN BẢN TĨNH/);
+  const script = studio.match(/<script type="module"[^>]*src="([^"]+)"/)?.[1];
+  assert.ok(script, 'Building Studio has a bundled module');
+  assert.doesNotMatch(await readPage(script), /\/api\/save-building-config/);
+});
+
+test('Vite dev saves Building Studio configs to their building JSON files', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'anphim-studio-'));
+  await mkdir(join(root, 'buildings_config'));
+  const vite = await createViteServer({
+    root,
+    configFile: fileURLToPath(new URL('./vite.config.js', import.meta.url)),
+    logLevel: 'error',
+    server: { middlewareMode: true, hmr: false }
+  });
+  const http = createHttpServer(vite.middlewares);
+  t.after(async () => {
+    await new Promise(resolve => http.close(resolve));
+    await vite.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
+  const save = data => fetch(`http://127.0.0.1:${http.address().port}/api/save-building-config`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ buildingType: data.buildingType, data })
+  });
+
+  const data = { buildingType: 'hq', version: 3, colors: { glassColor: '#38bdf8' } };
+  assert.equal((await save(data)).status, 204);
+  assert.deepEqual(JSON.parse(await readFile(join(root, 'buildings_config', 'hq.json'), 'utf8')), data);
+  assert.equal((await save({ ...data, buildingType: '../hq' })).status, 400);
 });

@@ -490,9 +490,13 @@
       box-shadow: 0 4px 14px rgba(237, 128, 56, 0.35);
       transition: all 0.15s ease;
     }
-    .btn-action-primary:hover {
+    .btn-action-primary:hover:not(:disabled) {
       background: linear-gradient(135deg, #f08d4b 0%, #e0742d 100%);
       transform: translateY(-1px);
+    }
+    #btn-save-studio:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
     }
     .btn-action-secondary {
       background: #f1f5f9;
@@ -824,8 +828,8 @@
 
     <!-- ACTION BUTTONS: SAVE & EXPORT -->
     <div class="action-btns" style="display:flex;flex-direction:column;gap:8px;">
-      <button class="btn-action-primary" id="btn-save-studio" style="background:#0f766e;color:#ffffff;font-size:12px;font-weight:900;padding:11px;border-radius:10px;border:none;box-shadow:0 4px 14px rgba(15,118,110,0.35);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">
-        <span>💾</span> <span>LƯU CẤU HÌNH [Ctrl + S]</span>
+      <button class="btn-action-primary" id="btn-save-studio" disabled style="background:#0f766e;color:#ffffff;font-size:12px;font-weight:900;padding:11px;border-radius:10px;border:none;box-shadow:0 4px 14px rgba(15,118,110,0.35);display:flex;align-items:center;justify-content:center;gap:6px;">
+        <span>💾</span> <span id="save-studio-label">KHÔNG THỂ LƯU TRÊN BẢN TĨNH</span>
       </button>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
@@ -855,6 +859,8 @@
     import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
     import { TransformControls } from './vendor/TransformControls.js';
     import { createArchitecture } from './architecture.js?rev=v28_restored';
+
+    const canSaveStudio = import.meta.env?.DEV === true;
 
     // 1. SCENE SETUP
     const container = document.getElementById('webgl-canvas');
@@ -1545,41 +1551,30 @@
     }
 
     async function saveStudioConfig() {
+      if (!canSaveStudio) {
+        showToast('Không thể lưu trên bản tĩnh. Hãy dùng “Tải File .JSON”.');
+        return;
+      }
+
+      const buildingType = currentBuildingType;
       const data = getStudioSaveData();
       // Luôn dọn sạch localStorage để 100% nạp từ file JSON trên ổ cứng
-      try { localStorage.removeItem('anphim_studio_config_' + currentBuildingType); } catch (_) {}
-
-      // Cập nhật cấu hình in-memory
-      staticBuildingConfigs[currentBuildingType] = data;
+      try { localStorage.removeItem('anphim_studio_config_' + buildingType); } catch (_) {}
 
       // Gửi API lưu thẳng vào file riêng biệt buildings_config/{type}.json trên ổ cứng
       try {
         const res = await fetch('/api/save-building-config', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            buildingType: currentBuildingType,
-            data: data
-          })
+          body: JSON.stringify({ buildingType, data })
         });
-        const viewMap = {
-          bank: 'finance',
-          vault: 'finance',
-          hermes: 'it',
-          oracle: 'oracle',
-          database: 'it',
-          telegram: 'cluster',
-          hq: 'hero'
-        };
-        const targetView = viewMap[currentBuildingType] || 'overview';
-        if (res.ok) {
-          showToast(`💾 ĐÃ LƯU <b>${currentBuildingType}.json</b>! <a href="./index.html?view=${targetView}&t=${Date.now()}" style="color:#38bdf8;margin-left:8px;text-decoration:underline;font-weight:bold;">👉 Xem Cận Cảnh Trên Campus</a>`);
-          return;
-        }
+        if (res.status !== 204) throw new Error(`HTTP ${res.status}`);
+        staticBuildingConfigs[buildingType] = data;
+        showToast(`💾 Đã lưu ${buildingType}.json!`);
       } catch (e) {
         console.warn('API save offline:', e);
+        showToast('Không thể lưu cấu hình. Hãy dùng “Tải File .JSON”.');
       }
-      showToast(`💾 ĐÃ LƯU THÀNH CÔNG (File riêng: ${currentBuildingType}.json)!`);
     }
 
     function preloadSavedState() {
@@ -1690,7 +1685,12 @@
       showToast(`📥 Đã tải file riêng: ${currentBuildingType}.json`);
     }
 
-    document.getElementById('btn-save-studio').onclick = saveStudioConfig;
+    if (canSaveStudio) {
+      const saveButton = document.getElementById('btn-save-studio');
+      saveButton.disabled = false;
+      document.getElementById('save-studio-label').textContent = 'LƯU CẤU HÌNH [Ctrl + S]';
+      saveButton.onclick = saveStudioConfig;
+    }
     document.getElementById('btn-export-json').onclick = downloadJSONConfig;
     document.getElementById('btn-import-json-btn').onclick = () => {
       document.getElementById('file-import-json').click();
@@ -1703,8 +1703,9 @@
         try {
           const data = JSON.parse(evt.target.result);
           applyStudioSaveData(data);
-          saveStudioConfig();
+          staticBuildingConfigs[currentBuildingType] = getStudioSaveData();
           showToast('📂 Đã nạp thành công cấu hình từ file JSON!');
+          if (canSaveStudio) saveStudioConfig();
         } catch (err) {
           alert('File JSON không hợp lệ!');
         }
@@ -1762,7 +1763,6 @@
           deletedPartIds: [],
           deletedParts: []
         };
-        saveStudioConfig();
         state.towerScale = 1.0;
         state.podiumScale = 1.0;
         state.toggles = { ...defaultToggles };
@@ -1777,6 +1777,7 @@
 
         updateSceneBuilding();
         showToast('🔄 Đã khôi phục toàn bộ tòa nhà về nguyên bản gốc');
+        if (canSaveStudio) saveStudioConfig();
       }
     };
 
