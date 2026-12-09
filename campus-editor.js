@@ -3741,7 +3741,7 @@ export async function createCampusEditor({
     return null;
   }
 
-  function clearAllCustomAssets(matches = null, undoable = false) {
+  function clearAllCustomAssets(matches = null, undoable = false, matchesUnavailable = () => !matches) {
     const syncAssets = () => {
       deselect();
       updateHierarchyUI();
@@ -3749,7 +3749,10 @@ export async function createCampusEditor({
       updateFoliageListUI();
       saveStudioState();
     };
-    const removeAssets = filter => {
+    const removeAssets = (filter, filterUnavailable) => {
+      for (let i = unavailableCatalogAssets.length - 1; i >= 0; i--) {
+        if (filterUnavailable(unavailableCatalogAssets[i])) unavailableCatalogAssets.splice(i, 1);
+      }
       for (let i = customPlacedObjects.length - 1; i >= 0; i--) {
         const obj = customPlacedObjects[i];
         if (!filter(obj)) continue;
@@ -3764,9 +3767,13 @@ export async function createCampusEditor({
       const removed = customPlacedObjects
         .map((obj, index) => ({ obj, index, wasClickable: clickable.includes(obj) }))
         .filter(({ obj }) => matches(obj));
-      if (removed.length === 0) return;
+      const removedUnavailable = unavailableCatalogAssets
+        .map((asset, index) => ({ asset, index }))
+        .filter(({ asset }) => matchesUnavailable(asset));
+      if (removed.length === 0 && removedUnavailable.length === 0) return;
       const removedObjects = new Set(removed.map(({ obj }) => obj));
-      const redo = () => removeAssets(obj => removedObjects.has(obj));
+      const removedRecords = new Set(removedUnavailable.map(({ asset }) => asset));
+      const redo = () => removeAssets(obj => removedObjects.has(obj), asset => removedRecords.has(asset));
       redo();
       pushUndo({
         type: 'clear_foliage',
@@ -3776,15 +3783,26 @@ export async function createCampusEditor({
             customPlacedObjects.splice(index, 0, obj);
             if (wasClickable) clickable.push(obj);
           }
+          for (const { asset, index } of removedUnavailable) unavailableCatalogAssets.splice(index, 0, asset);
           syncAssets();
         },
         redo
       });
     } else {
-      if (!matches) unavailableCatalogAssets.length = 0;
-      removeAssets(matches || (() => true));
+      removeAssets(matches || (() => true), matchesUnavailable);
     }
     showToast('Đã dọn dẹp tất cả cảnh quan tự đặt', '#64748b');
+  }
+
+  async function clearPlantedFoliage() {
+    const isPlanted = (id, type) => id?.startsWith(`asset_${type}_`);
+    const landscapeTypes = new Set(unavailableCatalogAssets.length ? (await loadStudioCatalog())
+      .filter(item => item.catKey === 'landscape').map(item => item.id) : []);
+    clearAllCustomAssets(
+      obj => obj.userData?.isFoliage && isPlanted(obj.name, obj.userData.assetType),
+      true,
+      asset => landscapeTypes.has(asset.type) && isPlanted(asset.id, asset.type)
+    );
   }
 
   // =========================================================================
@@ -8196,7 +8214,7 @@ export async function createCampusEditor({
   });
   document.querySelector('#btn-foliage-clear')?.addEventListener('click', () => {
     if (confirm('Dọn dẹp toàn bộ cây cối mới trồng?')) {
-      clearAllCustomAssets(obj => obj.userData?.isFoliage && obj.name.startsWith(`asset_${obj.userData.assetType}_`), true);
+      clearPlantedFoliage();
     }
   });
   document.querySelectorAll('input[name="foliage-place-mode"]').forEach(rad => {

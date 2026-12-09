@@ -16,7 +16,7 @@ const hq = 'bld:facility:hq';
 const ids = [...relocated, hq];
 
 // Execute the editor's persistence routines without initializing its DOM or WebGL UI.
-function fixture({getStudioModelById, storedState = null, landKept = () => true, height = () => 1} = {}) {
+function fixture({getStudioModelById, loadStudioCatalog, storedState = null, landKept = () => true, height = () => 1} = {}) {
   const scene = new T.Scene();
   const footprints = new T.Group();
   scene.add(footprints);
@@ -47,7 +47,7 @@ function fixture({getStudioModelById, storedState = null, landKept = () => true,
       customRoadsList: [], gridRoadsMap: new Map(), customPlacedObjects: [], unavailableCatalogAssets: [], demolishedNativeItems: [],
       initialNativeCourts: [], initialNativeWalks: [], terrain: null, roads: null,
       undoStack: [], redoStack: [],
-      migrateHQForecourt, clearCustomRoads: noop, clearAllCustomAssets: noop,
+      migrateHQForecourt, clearCustomRoads: noop, loadStudioCatalog,
       T,
       nativeWalkwaysGroup: {}, nativeCourtsSmoothGroup: {}, roadsGroup: {}, setTimeout: noop,
       renderRoadsDynamicList: noop, window: {}, syncRoadMarkings: noop, updateHierarchyUI: noop, showToast: noop,
@@ -63,10 +63,10 @@ function fixture({getStudioModelById, storedState = null, landKept = () => true,
   };
   if (getStudioModelById) context.terrain = {height};
   const catalogFunctions = ['restoreStudioState', 'isCatalogAsset', 'loadCatalogAsset', 'showCatalogLoadError',
-    'spawnAsset', 'placeSingleAsset', 'doActualSave'];
-  const {serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, placeSingleAsset, doActualSave} = runInNewContext(
+    'spawnAsset', 'placeSingleAsset', 'doActualSave', 'clearAllCustomAssets', 'clearPlantedFoliage'];
+  const {serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, placeSingleAsset, doActualSave, clearPlantedFoliage} = runInNewContext(
     [...functions, ...catalogFunctions.map(functionSource)].join('\n') +
-    '\n({serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, placeSingleAsset, doActualSave})', context
+    '\n({serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, placeSingleAsset, doActualSave, clearPlantedFoliage})', context
   );
   return {
     scene,
@@ -74,6 +74,7 @@ function fixture({getStudioModelById, storedState = null, landKept = () => true,
     load: loadStudioState,
     placeCatalog: () => placeSingleAsset('#030', 2, 3, 0.5, noop),
     restoreCached: () => restoreStudioState(JSON.parse(cached)),
+    clearPlantedFoliage,
     persist: () => doActualSave(),
     catalogStatus: () => ({
       alert, undo: action, selected: context.selectedObject,
@@ -371,6 +372,25 @@ test('arrival cleanup preserves a restored catalog model outside the editor corr
   assert.equal(scenery.visible, false);
   assert.equal(restoredMesh.visible, true);
   assert.deepEqual(editor.save().assetsData, [asset]);
+});
+
+test('clear planted foliage removes only planted landscape records when their pack is unavailable', async t => {
+  const planted = {id: 'asset_#030_planted', type: '#030', position: [4, 1, 5], rotationY: 0, scale: 1};
+  const named = {...planted, id: 'named-tree'};
+  const prop = {...planted, id: 'asset_#031_bench', type: '#031'};
+  const assetsData = [named, planted, prop];
+  const loader = await catalogLoader(t, 'clear-unavailable', new Response(null, {status: 404}));
+  const editor = fixture({...loader, storedState: {layoutRevision, assetsData}});
+  assert.equal((await editor.restoreCached()).ok, true);
+  assert.deepEqual(editor.catalogStatus().sceneAssets, []);
+  assert.deepEqual(editor.save().assetsData, assetsData);
+
+  await editor.clearPlantedFoliage();
+  assert.deepEqual(editor.catalogStatus().stored.assetsData, [named, prop]);
+  editor.undo();
+  assert.deepEqual(editor.catalogStatus().stored.assetsData, assetsData);
+  editor.redo();
+  assert.deepEqual(editor.catalogStatus().stored.assetsData, [named, prop]);
 });
 
 test('a catalog brush saves a successful drag sample after the initial sample finds no room', async () => {
