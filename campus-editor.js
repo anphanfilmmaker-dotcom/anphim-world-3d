@@ -33,7 +33,7 @@ try {
  * 3. epun/ghost-panel: Two-way property binding + Scene Hierarchy & Material Inspector.
  * 4. gkjohnson/three-mesh-bvh: Tăng tốc tính toán va chạm raycasting O(log N).
  */
-export function createCampusEditor({
+export async function createCampusEditor({
   scene,
   camera,
   renderer,
@@ -4492,7 +4492,7 @@ export function createCampusEditor({
   try {
     const cached = localStorage.getItem(STORAGE_KEY);
     if (cached) {
-      restoreStudioState(JSON.parse(cached)).catch(e => console.warn('[Editor] Auto-restore warning:', e));
+      await restoreStudioState(JSON.parse(cached));
     }
   } catch (e) {
     console.warn('[Editor] Auto-restore warning:', e);

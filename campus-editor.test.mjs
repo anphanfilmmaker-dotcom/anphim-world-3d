@@ -305,3 +305,29 @@ test('an unavailable saved model stays out of the scene but survives saves and c
   assert.deepEqual(recovered.catalogStatus().sceneAssets, ['bench', unavailable.id]);
   assert.deepEqual(recovered.save().assetsData.find(asset => asset.id === unavailable.id), unavailable);
 });
+
+test('startup waits for saved catalog models before continuing editor setup', async () => {
+  const startup = source.slice(
+    source.indexOf('  // Auto-restore on startup'),
+    source.indexOf('  // Safety Auto-Heal')
+  );
+  const saved = {assetsData: [{type: '#030'}]};
+  const {promise, resolve} = Promise.withResolvers();
+  let restored = false;
+  let ready = false;
+  const setup = runInNewContext(`(async () => { ${startup}\n enableEditor(); })()`, {
+    localStorage: {getItem: () => JSON.stringify(saved)},
+    STORAGE_KEY: 'test-campus-state',
+    restoreStudioState: async state => {
+      assert.equal(state.assetsData[0].type, '#030');
+      await promise;
+      restored = true;
+    },
+    enableEditor: () => { ready = true; }
+  });
+  assert.equal(ready, false);
+  resolve();
+  await setup;
+  assert.equal(restored, true);
+  assert.equal(ready, true);
+});
