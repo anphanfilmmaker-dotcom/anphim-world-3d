@@ -11,7 +11,7 @@ register('data:text/javascript,' + encodeURIComponent(`export function resolve(s
 const { createArchitecture } = await import('./architecture.js');
 const { OrbitControls } = await import('./vendor/OrbitControls.js');
 
-test('Front preset fits the whole HQ between the Studio overlays and releases its framing for other presets', () => {
+test('Front, Back, and Side presets fit the whole HQ and release their framing for other presets', () => {
   const palette = JSON.parse(readFileSync(new URL('./campus-palette.json', import.meta.url), 'utf8'));
   const currentBuildingGroup = createArchitecture(palette).HQ();
   const bounds = new THREE.Box3().setFromObject(currentBuildingGroup);
@@ -22,7 +22,7 @@ test('Front preset fits the whole HQ between the Studio overlays and releases it
   controls.enableDamping = true;
   controls.minDistance = 6;
   controls.maxPolarAngle = Math.PI * 0.48;
-  const buttons = ['front', 'iso'].map(cam => ({
+  const buttons = ['front', 'back', 'side', 'iso', 'top'].map(cam => ({
     dataset: { cam },
     classList: { add() {}, remove() {} }
   }));
@@ -38,32 +38,42 @@ test('Front preset fits the whole HQ between the Studio overlays and releases it
   const cameraViews = source.split('    // Camera Views\n')[1].split('    // Bottom Tools')[0];
   runInNewContext(cameraViews, { THREE, currentBuildingGroup, window, camera, controls, document, studioMaxCameraDistance: 140 });
 
-  for (const width of [1366, 710]) {
-    window.innerWidth = width;
-    rects['sidebar-panel'].left = width - 370;
-    buttons[0].onclick();
-    camera.updateMatrixWorld();
-    assert.ok(camera.position.z > controls.target.z);
-    assert.equal(camera.position.x, controls.target.x);
-    for (const x of [bounds.min.x, bounds.max.x]) {
-      for (const y of [bounds.min.y, bounds.max.y]) {
-        for (const z of [bounds.min.z, bounds.max.z]) {
-          const corner = new THREE.Vector3(x, y, z).project(camera);
-          const screenX = (corner.x + 1) * width / 2;
-          const screenY = (1 - corner.y) * window.innerHeight / 2;
-          assert.ok(screenX > 0 && screenX < rects['sidebar-panel'].left, `horizontal fit at ${width}px: ${screenX}`);
-          assert.ok(screenY > rects['top-bar'].bottom && screenY < rects['cam-toolbar'].top, `vertical fit at ${width}px: ${screenY}`);
-          assert.ok(Math.abs(corner.z) < 1, `depth fit at ${width}px: ${corner.z}`);
+  const directions = { front: new THREE.Vector3(0, 0, 1), back: new THREE.Vector3(0, 0, -1), side: new THREE.Vector3(-1, 0, 0) };
+  for (const [mode, direction] of Object.entries(directions)) {
+    for (const width of [1366, 710]) {
+      window.innerWidth = width;
+      rects['sidebar-panel'].left = width - 370;
+      buttons.find(btn => btn.dataset.cam === mode).onclick();
+      camera.updateMatrixWorld();
+      const heading = camera.position.clone().sub(controls.target).setY(0).normalize();
+      assert.ok(heading.distanceTo(direction) < 1e-8, mode);
+      for (const x of [bounds.min.x, bounds.max.x]) {
+        for (const y of [bounds.min.y, bounds.max.y]) {
+          for (const z of [bounds.min.z, bounds.max.z]) {
+            const corner = new THREE.Vector3(x, y, z).project(camera);
+            const screenX = (corner.x + 1) * width / 2;
+            const screenY = (1 - corner.y) * window.innerHeight / 2;
+            assert.ok(screenX > 0 && screenX < rects['sidebar-panel'].left, `${mode} horizontal fit at ${width}px: ${screenX}`);
+            assert.ok(screenY > rects['top-bar'].bottom && screenY < rects['cam-toolbar'].top, `${mode} vertical fit at ${width}px: ${screenY}`);
+            assert.ok(Math.abs(corner.z) < 1, `${mode} depth fit at ${width}px: ${corner.z}`);
+          }
         }
       }
     }
   }
 
-  buttons[1].onclick();
+  buttons.find(btn => btn.dataset.cam === 'iso').onclick();
   assert.equal(camera.view.enabled, false);
   assert.equal(controls.maxDistance, 140);
   assert.deepEqual(controls.target.toArray(), [0, 9, 0]);
   assert.ok(camera.position.distanceTo(new THREE.Vector3(45, 30, 55)) < 1e-8);
+
+  buttons.find(btn => btn.dataset.cam === 'back').onclick();
+  buttons.find(btn => btn.dataset.cam === 'top').onclick();
+  assert.equal(camera.view.enabled, false);
+  assert.equal(controls.maxDistance, 140);
+  assert.deepEqual(controls.target.toArray(), [0, 0, 0]);
+  assert.ok(camera.position.distanceTo(new THREE.Vector3(0, 68, 0.1)) < 1e-8);
 });
 
 test('HQ Studio toggles hide only their own meshes and restore them when turned back on', () => {

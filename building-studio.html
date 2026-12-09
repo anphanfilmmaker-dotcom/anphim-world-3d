@@ -1454,7 +1454,10 @@
     });
 
     // Camera Views
-    function frameFrontView() {
+    const elevationAzimuths = { front: 0, back: Math.PI, side: -Math.PI / 2 };
+    let activeElevationAzimuth;
+
+    function frameElevation(azimuth) {
       if (!currentBuildingGroup) return;
       const bounds = new THREE.Box3().setFromObject(currentBuildingGroup);
       if (bounds.isEmpty()) return;
@@ -1471,9 +1474,9 @@
       }
 
       const target = bounds.getCenter(new THREE.Vector3());
-      const angle = controls.maxPolarAngle;
-      const back = new THREE.Vector3(0, Math.cos(angle), Math.sin(angle));
-      const up = new THREE.Vector3(0, back.z, -back.y);
+      const back = new THREE.Vector3().setFromSphericalCoords(1, controls.maxPolarAngle, azimuth);
+      const cameraRight = new THREE.Vector3().crossVectors(camera.up, back).normalize();
+      const up = new THREE.Vector3().crossVectors(back, cameraRight);
       const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2);
       const tanX = tanHalfFov * right / height * 0.9;
       const tanY = tanHalfFov * (bottom - top) / height * 0.9;
@@ -1484,7 +1487,7 @@
           for (const z of [bounds.min.z, bounds.max.z]) {
             corner.set(x, y, z).sub(target);
             distance = Math.max(distance, corner.dot(back) +
-              Math.max(Math.abs(corner.x) / tanX, Math.abs(corner.dot(up)) / tanY, camera.near));
+              Math.max(Math.abs(corner.dot(cameraRight)) / tanX, Math.abs(corner.dot(up)) / tanY, camera.near));
           }
         }
       }
@@ -1507,8 +1510,9 @@
         btn.classList.add('active');
         const mode = btn.dataset.cam;
 
-        if (mode === 'front') {
-          frameFrontView();
+        activeElevationAzimuth = elevationAzimuths[mode];
+        if (activeElevationAzimuth !== undefined) {
+          frameElevation(activeElevationAzimuth);
           return;
         }
         camera.clearViewOffset();
@@ -1516,12 +1520,6 @@
 
         if (mode === 'iso') {
           camera.position.set(45, 30, 55);
-          controls.target.set(0, 9, 0);
-        } else if (mode === 'back') {
-          camera.position.set(0, 12, -58);
-          controls.target.set(0, 9, 0);
-        } else if (mode === 'side') {
-          camera.position.set(-58, 12, 0);
           controls.target.set(0, 9, 0);
         } else if (mode === 'top') {
           camera.position.set(0, 68, 0.1);
@@ -2308,7 +2306,7 @@
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
-      if (camera.view?.enabled) frameFrontView();
+      if (activeElevationAzimuth !== undefined) frameElevation(activeElevationAzimuth);
     });
 
     // ĐỌC URL QUERY PARAMS (ví dụ: ?type=oracle hoặc ?bld=bank)
