@@ -7913,6 +7913,11 @@ export async function createCampusEditor({
 
   document.querySelector('#btn-reset-native-surfaces')?.addEventListener('click', () => {
     if (!confirm('Khôi phục toàn bộ Hộp màu cam & Đường màu vàng về trạng thái mặc định ban đầu?')) return;
+    for (const stack of [undoStack, redoStack]) {
+      for (let i = stack.length - 1; i >= 0; i--) {
+        if (stack[i].type === 'add_native_walk') stack.splice(i, 1);
+      }
+    }
     if (terrain && terrain.courts) {
       terrain.courts.length = 0;
       for (const ic of initialNativeCourts) terrain.courts.push({ ...ic });
