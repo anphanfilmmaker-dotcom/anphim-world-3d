@@ -185,6 +185,12 @@ test('concurrent client creations with the same normalized name keep both distri
     assert.deepEqual(records.get(id), {id, name, notes: `[campus:${JSON.stringify({slotId, landscape})}]`});
     assert.deepEqual(tabs[i].getClient(id), {id, name, aliases: [], kind: 'client', slotId, landscape});
   }
+
+  const reloaded = new DataConnector();
+  reloaded._store({...snapshot, clients: [...snapshot.clients, first, second]}, 'api');
+  assert.deepEqual(reloaded.getClient('Élan Media'), first);
+  assert.deepEqual(reloaded.getClient(' Elan Media '), second);
+  assert.deepEqual(reloaded.getProjectClient({client: 'Elan Media'}), second);
 });
 
 test('concurrent project creations from the same snapshot insert distinct projects', {timeout: 3000}, async t => {

@@ -264,9 +264,13 @@ export class DataConnector {
 
   /** A client by id, name or alias ("Winterland87" finds K87K). */
   getClient(key) {
-    const k = plain(key);
-    if (!k) return null;
-    return this.getClients().find(c => [c.id, c.name, ...c.aliases].some(n => plain(n) === k)) || null;
+    const raw = String(key || '').trim();
+    if (!raw) return null;
+    const clients = this.getClients();
+    const exact = clients.find(c => c.id === raw || c.name === raw);
+    if (exact) return exact;
+    const k = plain(raw);
+    return (k && clients.find(c => [c.id, c.name, ...c.aliases].some(n => plain(n) === k))) || null;
   }
 
   getProjectClient(project) {
