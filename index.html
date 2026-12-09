@@ -26,6 +26,16 @@ summary{cursor:pointer}
 label{display:block;margin:5px 0}
 input{accent-color:#254d3a}
 nav{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:45;padding:6px 14px;display:flex;gap:6px;max-width:97vw;overflow:auto;white-space:nowrap;background:rgba(249, 244, 233, 0.94);border:1px solid #254d3a25;border-radius:30px;box-shadow:0 4px 20px rgba(0,0,0,0.12);backdrop-filter:blur(10px)}
+#camera-tools-toggle{flex:none;display:flex;align-items:center;gap:5px;white-space:nowrap;color:#1e756f;background:#e8f6f5;border:1px solid #2ba8a2;border-radius:999px;padding:4px 10px;font-weight:800}
+#camera-tools-toggle:hover,#camera-tools-toggle:focus-visible{color:white;background:#1e756f}
+#camera-tools{position:fixed;inset:var(--cf-dock-top,56px) 14px auto auto;margin:0;width:min(390px,calc(100vw - 28px));max-height:calc(100dvh - var(--cf-dock-top,56px) - 14px);overflow:auto;padding:14px;color:#0f172a;background:rgba(255,255,255,.96);border-color:#2ba8a24d;box-shadow:0 10px 30px #0f172a33}
+#camera-tools h2{margin:0 0 8px;font-size:14px;font-weight:800}
+#camera-tools .modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0}
+#camera-presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+#camera-tools button{min-height:32px;padding:5px 8px;text-align:left;background:#e8f6f5}
+#camera-tools button:hover{color:#0f172a;background:#d2eeeb}
+#camera-tools #mode-status{margin:6px 0 14px}
+#camera-tools button[aria-pressed=true]{background:#1e756f;color:white}
 #selection{display:none !important}
 #selected-copy{white-space:pre-line;font-size:11px}
 #close{float:right}
@@ -122,6 +132,7 @@ a{color:inherit}
 <!-- FLOATING TOP BAR: TỐI GIẢN, TRONG SUỐT, SANG TRỌNG CHUẨN APPLE / STRATEGY HUD -->
 <!-- FLOATING TOP BAR: FLIP7 RETRO-PLAYFUL TACTILE DESIGN SYSTEM -->
 <nav id="clean-top-nav" style="position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:90;display:flex;align-items:center;gap:8px;background:rgba(255, 255, 255, 0.94);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1.5px solid rgba(43, 168, 162, 0.3);border-radius:999px;padding:6px 14px;box-shadow:0 10px 30px rgba(43, 168, 162, 0.16), 0 2px 8px rgba(0,0,0,0.06);color:#0f172a;font-size:11px;user-select:none;">
+  <button id="camera-tools-toggle" type="button" popovertarget="camera-tools" aria-label="Góc máy và chế độ xem" title="Góc máy và chế độ xem"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.5"/></svg> Góc máy</button>
   <!-- Nút Mở Xưởng Tòa Nhà 3D (Building Studio) -->
   <a href="./building-studio.html" title="Mở Xưởng Tinh Chỉnh Kiến Trúc Tòa Nhà (Building Studio & Tuner)" style="background:linear-gradient(135deg, #f97316 0%, #ea580c 100%);color:#ffffff;border:1px solid #fb923c;border-radius:999px;padding:5px 13px;font-size:11px;font-weight:800;cursor:pointer;display:flex;align-items:center;gap:5px;text-decoration:none;box-shadow:0 4px 12px rgba(249, 115, 22, 0.35);">
     <span>🏛️</span> <span>Xưởng Tòa Nhà 3D</span>
@@ -158,17 +169,23 @@ a{color:inherit}
   </button>
 </nav>
 
+<section id="camera-tools" class="panel" popover role="dialog" aria-label="Góc máy và chế độ xem">
+  <h2 id="campus-view-modes-title">Chế độ xem</h2>
+  <div class="modes" role="group" aria-labelledby="campus-view-modes-title">
+    <button type="button" data-mode="world" aria-pressed="true">Campus</button>
+    <button type="button" data-mode="operations" aria-pressed="false">Vận hành</button>
+    <button type="button" data-mode="system" aria-pressed="false">Hệ thống</button>
+  </div>
+  <p id="mode-status" role="status">Campus vật lý · không overlay</p>
+  <h2 id="camera-presets-title">Góc máy</h2>
+  <div id="camera-presets" role="group" aria-labelledby="camera-presets-title"></div>
+</section>
+
 <header class="panel" style="display:none !important;">
   <small>AN PHIM · ART REVIEW D · HQ LANDSCAPE REVIEW</small>
   <h1>Connected Campus</h1>
   <p id="status" role="status">Đang dựng hệ sinh thái…</p>
   <span class="badge">Visual proof · chưa Art Approved</span>
-  <div class="modes">
-    <button data-mode="world" aria-pressed="true">World</button>
-    <button data-mode="operations">Operations</button>
-    <button data-mode="system">System</button>
-  </div>
-  <p id="mode-status">Campus vật lý · không overlay</p>
 </header>
 
 <aside class="panel" id="main-aside-panel" style="display:none !important;">
@@ -269,17 +286,6 @@ a{color:inherit}
 </aside>
 
 <nav class="panel" aria-label="Camera" style="display:none !important;">
-  <button data-view="overview">Overview</button>
-  <button data-view="top">Topview</button>
-  <button data-view="arrival">HQ Arrival</button>
-  <button data-view="commons">Central Commons</button>
-  <button data-view="admin">Admin Court</button>
-  <button data-view="finance">Finance Court</button>
-  <button data-view="it">IT Court</button>
-  <button data-view="internal">Internal Terraces</button>
-  <button data-view="oracle">Oracle Cloud</button>
-  <button data-view="hero">HQ Hero</button>
-  <span style="border-left:2px solid #94a3b8;margin:0 4px;height:16px;display:inline-block;vertical-align:middle;"></span>
   <button class="mode-nav-btn" data-mode="mode3" style="background:#0284c7;color:#fff;font-weight:bold;padding:5px 10px;border-radius:6px;cursor:pointer;outline:2px solid #38bdf8;">⭐ Cách 3: Lego (Chốt)</button>
   <button class="mode-nav-btn" data-mode="mode1" style="background:#1e293b;color:#94a3b8;font-weight:bold;padding:5px 10px;border-radius:6px;cursor:pointer;">📦 Cách 1: Low-Poly</button>
   <button class="mode-nav-btn" data-mode="mode2" style="background:#1e293b;color:#94a3b8;font-weight:bold;padding:5px 10px;border-radius:6px;cursor:pointer;">🖼️ Cách 2: 2.5D Card</button>

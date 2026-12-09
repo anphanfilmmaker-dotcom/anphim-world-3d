@@ -37,6 +37,15 @@ test('production build emits each tool page linked from the campus', async t => 
   assert.doesNotMatch(await readPage(script), /\/api\/save-building-config/);
 });
 
+test('Campus toolbar opens the camera presets and real view modes', async () => {
+  const campus = await readFile(new URL('./index.html', import.meta.url), 'utf8');
+  const toolbar = campus.match(/<nav id="clean-top-nav"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? '';
+  assert.match(toolbar, /<button[^>]+popovertarget="camera-tools"/);
+  const controls = campus.match(/<section id="camera-tools"[^>]*\bpopover\b[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? '';
+  assert.match(controls, /id="camera-presets"/);
+  assert.deepEqual([...controls.matchAll(/data-mode="([^"]+)"/g)].map(match => match[1]), ['world', 'operations', 'system']);
+});
+
 test('Vite dev saves Building Studio configs to their building JSON files', async t => {
   const root = await mkdtemp(join(tmpdir(), 'anphim-studio-'));
   await mkdir(join(root, 'buildings_config'));
