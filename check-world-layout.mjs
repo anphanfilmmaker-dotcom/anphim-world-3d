@@ -1047,6 +1047,41 @@ try {
   delete globalThis.document;
 }
 {
+  const slot = plan.slots.find(s => s.id === 'district:E3');
+  const frame = slotFrame(slot, tpl), district = districtScene.getObjectByName(slot.id);
+  const access = districtScene.getObjectByName('client-district-access');
+  const approaches = [];
+  access.traverse(o => { if (o.name === 'district-approach-surface') approaches.push(o); });
+  districtScene.updateMatrixWorld(true);
+  const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+  const hitsAt = (s, o, meshes, isPaving = () => true) => {
+    const [x, z] = frame.toWorld(...frame.road.map(s, o));
+    ray.ray.origin.set(x, 30, z);
+    return ray.intersectObjects(meshes, false).filter(isPaving);
+  };
+  const paving = district.children.filter(o => [0x99745c, 0xc8916a, 0xb9bec4].includes(o.material?.color?.getHex()));
+  const approachAt = (s, o) => hitsAt(s, o, approaches, hit => hit.face.materialIndex < 3);
+  const streetAt = (s, o) => hitsAt(s, o, paving);
+  const half = tpl.roadWidth / 2, edge = half + tpl.sidewalkWidth;
+  for (const [o, part, color] of [[0, 0, 0x99745c], ...[-1, 1].flatMap(side => [
+    [side * (half - 0.02), 0, 0x99745c],
+    [side * (half + 0.09), 1, 0xb9bec4],
+    [side * (edge - 0.02), 2, 0xc8916a]
+  ])]) {
+    const a = approachAt(-0.005, o)[0], b = streetAt(0.005, o)[0];
+    check(a?.face.materialIndex === part && b?.object.material.color.getHex() === color && Math.abs(a.point.y - b.point.y) < 0.003,
+      `F35Story entrance: paving must line up in plan and height at offset ${o}`);
+    check(!approachAt(0.005, o).length && !streetAt(-0.005, o).length,
+      `F35Story entrance: paving must not overlap at offset ${o}`);
+  }
+  for (const side of [-1, 1]) {
+    const o = side * (edge + 0.02);
+    check(!approachAt(-0.005, o).length && !streetAt(0.005, o).length,
+      'F35Story entrance: outside edges must match the district sidewalk width');
+  }
+  notes.push('F35Story entrance: flush asphalt, curbs and sidewalks without overlapping the gate');
+}
+{
   const slot = plan.slots.find(s => s.id === 'district:W3');
   const frame = slotFrame(slot, tpl), district = districtScene.getObjectByName(slot.id);
   districtScene.updateMatrixWorld(true);

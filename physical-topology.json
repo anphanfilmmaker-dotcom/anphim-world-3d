@@ -574,6 +574,7 @@
           "lots": 14,
           "landscape": "red-canyon",
           "clientId": "f35story",
+          "flushAccessRoad": "road:district-branch-northeast",
           "road": {"points": [[0,0], [8,0], [18,0], [39,-4], [64,-8], [91,-8], [111,-8]], "rowGaps": [12,10,17,10,13,10]},
           "landmarks": [{"kind": "rock-arch", "at": [200, -104], "turn": 0}]},
         {
