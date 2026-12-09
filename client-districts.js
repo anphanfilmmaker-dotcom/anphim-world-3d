@@ -801,6 +801,19 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
     const park = road.joins ? landmarks.park(road, b, flatB, {accent, rand, path, disk, free, defer, entry: parkAccess == null ? null : road.map(parkAccess, -rw)}) : null;
     const built = {group, open, roadEnd, marks: null, newPlotHits, streetSpine};
+    if (slot.flushAccessRoad) built.buildGateApron = () => {
+      const apron = new T.Group(), paving = along(road);
+      apron.name = 'district-gate-apron';
+      apron.position.copy(group.position);
+      apron.rotation.copy(group.rotation);
+      paving.strip(surface, -1.5, 0, 0, tpl.roadWidth, 0, STREET_TOP);
+      for (const side of [-1, 1]) {
+        paving.strip(walk, -1.5, 0, side * (rw + sw / 2), sw, 0, STREET_WALK_TOP);
+        paving.strip(M.curb, -1.5, 0, side * (rw + DISTRICT_CURB_WIDTH / 2), DISTRICT_CURB_WIDTH, 0, STREET_CURB_TOP);
+      }
+      paving.build(apron);
+      return apron;
+    };
     defer(() => {
 
       // Street lamps along the road.
@@ -1748,15 +1761,16 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const len = curve.getLength();
       const reach = road.width / 2 + tpl.sidewalkWidth;
       const [endX, endZ] = road.points.at(-1);
-      const dock = [...districts.values()].find(({slot, client}) => client && slot.flushAccessRoad === road.id
-        && slot.gateXZ[0] === endX && slot.gateXZ[1] === endZ);
+      const gate = [...districts.values()].find(({slot, buildGateApron}) => buildGateApron && slot.flushAccessRoad === road.id);
       let join;
-      if (dock) {
-        const frame = slotFrame(dock.slot, tpl);
+      if (gate && gate.slot.gateXZ[0] === endX && gate.slot.gateXZ[1] === endZ) {
+        const frame = slotFrame(gate.slot, tpl);
         const [, , tu, tv] = frame.road.at(0);
         const [x, z] = frame.toWorld(tu, tv);
         join = {direction: new T.Vector3(x - endX, 0, z - endZ).normalize(), width: tpl.roadWidth,
           height: frame.y, asphalt: STREET_TOP, walk: STREET_WALK_TOP, curb: STREET_CURB_TOP};
+      } else if (gate) {
+        branchDress.add(gate.buildGateApron());
       }
       const mesh = approach(curve, road.width,
         (d, s, at) => free(at(d, s * (reach - tpl.sidewalkWidth / 2)), tpl.sidewalkWidth / 2 + 0.2) && (!myCul || d < len - myCul.radius + 0.7),

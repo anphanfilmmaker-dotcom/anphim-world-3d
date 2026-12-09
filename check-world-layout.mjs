@@ -1079,6 +1079,17 @@ try {
     check(!approachAt(-0.005, o).length && !streetAt(0.005, o).length,
       'F35Story entrance: outside edges must match the district sidewalk width');
   }
+  const branch = clientDistricts.getAccessRoads().find(r => r.id === 'road:district-branch-northeast');
+  const end = branch.points.at(-1);
+  branch.points[branch.points.length - 1] = [end[0] - 1, end[1], end[2]];
+  clientDistricts.rebuildAccessRoads();
+  districtScene.updateMatrixWorld(true);
+  const apron = access.getObjectByName('district-gate-apron');
+  check([0, -half - 0.9, half + 0.9].every(o => hitsAt(-0.3, o, apron?.children || []).length),
+    'F35Story entrance: a Studio endpoint moved one metre back must retain gate paving');
+  branch.points[branch.points.length - 1] = end;
+  clientDistricts.rebuildAccessRoads();
+  check(!access.getObjectByName('district-gate-apron'), 'F35Story entrance: do not overlap paving once the endpoint returns to the gate');
   notes.push('F35Story entrance: flush asphalt, curbs and sidewalks without overlapping the gate');
 }
 {
