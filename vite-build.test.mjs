@@ -30,6 +30,14 @@ test('production build emits each tool page linked from the campus', async t => 
   }
 
   const studio = await readPage('building-studio.html');
+  for (const [name, html] of [['Campus', campus], ['Building Studio', studio]]) {
+    const icon = html.match(/<link rel="icon" type="image\/svg\+xml" href="([^"]+)"/)?.[1];
+    assert.ok(icon, `${name} declares an SVG favicon`);
+    const svg = icon.startsWith('data:image/svg+xml,')
+      ? decodeURIComponent(icon.slice('data:image/svg+xml,'.length))
+      : await readPage(icon);
+    assert.match(svg, /^<svg\b/);
+  }
   assert.match(studio, /id="btn-save-studio" disabled/);
   assert.match(studio, /KHÔNG THỂ LƯU TRÊN BẢN TĨNH/);
   const script = studio.match(/<script type="module"[^>]*src="([^"]+)"/)?.[1];
