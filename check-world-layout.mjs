@@ -1088,6 +1088,21 @@ notes.push('hillside neighborhoods: six rising levels, continuous road grades, f
   };
   for (const [x, z] of [[-46.06, -104.80], [-45.90, -104.63], [-45.80, -104.44]])
     check(sidewalkAt(x, z), `Film Studio fork: opaque sidewalk must cover the tip at (${x}, ${z})`);
+  const filmWalks = [];
+  districtScene.getObjectByName('district:N1').traverse(mesh => {
+    if (mesh.isMesh && mesh.material.color?.getHex() === 0xbeb6a8) filmWalks.push(mesh);
+  });
+  let minWalkClearance = Infinity;
+  for (const station of [22.8, 23, 23.2, 23.4, 23.6, 23.8]) for (const inset of [0.15, 0.45, 0.75, 1.05, 1.35, 1.65]) {
+    const [x, z] = f.frame.toWorld(...f.frame.road.map(station, -tpl.roadWidth / 2 - tpl.sidewalkWidth + inset));
+    const ray = new T.Raycaster(new T.Vector3(x, 50, z), new T.Vector3(0, -1, 0));
+    const [walk] = ray.intersectObjects(filmWalks, false), land = [];
+    T.Mesh.prototype.raycast.call(coast, ray, land);
+    minWalkClearance = Math.min(minWalkClearance,
+      walk && land.length ? walk.point.y - Math.max(...land.map(hit => hit.point.y)) : -Infinity);
+  }
+  check(minWalkClearance > 0.05, `Film Studio uphill sidewalk must clear rendered grass (minimum clearance ${minWalkClearance.toFixed(2)} m)`);
+  if (minWalkClearance > 0.05) notes.push(`Film Studio hillside: paved sidewalk clears rendered terrain by at least ${minWalkClearance.toFixed(2)} m across the lamp-post bend`);
   const [x,z]=f.frame.toWorld(-3,0),[tx,tz]=f.frame.toWorld(7,0);
   const direction=new T.Vector3(tx-x,0,tz-z).normalize();
   const atHeight=y=>new T.Raycaster(new T.Vector3(x,f.frame.y+y,z),direction,0,10).intersectObject(districtScene.getObjectByName('district:N1'),true);

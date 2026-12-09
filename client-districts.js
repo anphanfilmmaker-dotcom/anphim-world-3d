@@ -140,10 +140,10 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   // ---- geometry helpers: collect by material, merge once per district ----
   function batch(grade=null) {
     const byMat = new Map();
-    const add = (material, geo, pane) => {
-      if(grade) {
+    const add = (material, geo, pane, surfaceGrade = grade) => {
+      if(surfaceGrade) {
         const p=geo.attributes.position;
-        for(let i=0;i<p.count;i++)p.setY(i,p.getY(i)+grade(p.getX(i),p.getZ(i)));
+        for(let i=0;i<p.count;i++)p.setY(i,p.getY(i)+surfaceGrade(p.getX(i),p.getZ(i)));
         geo.computeVertexNormals();
       }
       if (!byMat.has(material)) byMat.set(material, {geos: [], panes: [], count: 0});
@@ -153,7 +153,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       bucket.geos.push(geometry);
       bucket.count += count;
     };
-    const box = (material, w, h, d, x, y, z, ry = 0) => {
+    const box = (material, w, h, d, x, y, z, ry = 0, surfaceGrade) => {
       const g = new T.BoxGeometry(w, h, d);
       if (ry) g.rotateY(ry);
       g.translate(x, y + h / 2, z);
@@ -162,7 +162,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         axis: alongX ? [Math.cos(ry), 0, -Math.sin(ry)] : [Math.sin(ry), 0, Math.cos(ry)],
         rows: 1, cols: Math.max(1, Math.round(Math.max(w, d) / 0.9))
       } : undefined;
-      add(material, g, pane);
+      add(material, g, pane, surfaceGrade);
     };
     const flat = (material, shape, y) => {
       const g = new T.ShapeGeometry(shape, 10);
@@ -215,9 +215,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       raw.solid(material, g, u, y, v);
     };
     const disc = (material, r, s, y, o, seg) => { const [u, v] = road.map(s, o); raw.disc(material, r, u, y, v, seg); };
-    const strip = (material, s0, s1, o, width, y, h) => {
+    const strip = (material, s0, s1, o, width, y, h, surfaceGrade) => {
       if (s1 <= s0) return;
-      if (!road.curved) return raw.box(material, s1 - s0, h, width, (s0 + s1) / 2, y, o);
+      if (!road.curved) return raw.box(material, s1 - s0, h, width, (s0 + s1) / 2, y, o, 0, surfaceGrade);
       const n = Math.ceil(s1 - s0), pos = [], nor = [], top = y + h;
       const tri = (a, b, c) => {
         const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
@@ -243,7 +243,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
       g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
       g.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
-      raw.add(material, g);
+      raw.add(material, g, undefined, surfaceGrade);
     };
     return {raw, box, solid, disc, strip, flat: raw.flat, build: raw.build};
   }
@@ -688,7 +688,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
     if (parkAccess != null) spokes.push(parkAccess);
 
-    b.strip(surface, -1.5, roadEnd, 0, tpl.roadWidth, 0, 0.12);
+    b.strip(surface, -1.5, roadEnd, 0, tpl.roadWidth, 0, 0.12, road.streetGrade);
     const streetSpine = {id: `road:${slot.id}:spine`, points: strip(-1.5, roadEnd, 0, tpl.roadWidth), halfW: rw};
     if (!road.joins) {
       if (form?.end === 'court' && !slot.road?.tierRise) {
@@ -709,11 +709,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const cut = side < 0 && backlot ? [service - 2.2, service + 2.2] : !outside && parkAccess != null ? [parkAccess - 1.2, parkAccess + 1.2] : null;
       const bands = start => cut ? [[start, cut[0]], [cut[1], end]] : [[start, end]];
       if (outside) for (const [from, to] of bands(-1.5)) {
-        b.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, 0.2);
+        b.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, 0.2, road.streetGrade);
         strip(from, to, side * (rw + width / 2), width);
       }
       const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : -1.5;
-      for (const [from, to] of bands(curbStart)) b.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, 0.22);
+      for (const [from, to] of bands(curbStart)) b.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, 0.22, road.streetGrade);
     }
     for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) flatB.box(M.line, 2.2, 0.012, 0.55, u, 0.125, i * 1.1);
 
