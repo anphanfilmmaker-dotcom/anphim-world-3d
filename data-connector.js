@@ -1086,41 +1086,33 @@ export class DataConnector {
 
   async _persistClientToSupabase(client) {
     if (!supabase || (typeof location !== 'undefined' && new URLSearchParams(location.search).get('test') === '1')) return;
-    try {
-      const {error} = await supabase.from('clients').upsert({
-        id: client.id,
-        name: client.name,
-        notes: this._encodeCampusMeta({slotId: client.slotId, landscape: client.landscape})
-      }, {onConflict: 'id'});
-      if (error) console.error('[DataConnector] Lưu khách hàng lên Supabase thất bại:', error.message);
-    } catch (err) {
-      console.error('[DataConnector] Lỗi mạng khi lưu khách hàng lên Supabase:', err);
-    }
+    const {error} = await supabase.from('clients').upsert({
+      id: client.id,
+      name: client.name,
+      notes: this._encodeCampusMeta({slotId: client.slotId, landscape: client.landscape})
+    }, {onConflict: 'id'});
+    if (error) throw new Error(error.message);
   }
 
   async _persistProjectToSupabase(project) {
     if (!supabase || (typeof location !== 'undefined' && new URLSearchParams(location.search).get('test') === '1')) return;
-    try {
-      const {error} = await supabase.from('projects').upsert({
-        id: project.id,
-        name: project.name,
-        client: project.client,
-        status: project.status,
-        budget: project.budget,
-        received: project.received,
-        paymentd1: project.paymentd1,
-        paymentd2: project.paymentd2,
-        paymentd3: project.paymentd3,
-        duedate: project.duedate,
-        nextaction: project.nextaction,
-        projecttype: project.type,
-        milestones: project.milestones,
-        notes: this._encodeCampusMeta({lot: project.lot})
-      }, {onConflict: 'id'});
-      if (error) console.error('[DataConnector] Lưu dự án lên Supabase thất bại:', error.message);
-    } catch (err) {
-      console.error('[DataConnector] Lỗi mạng khi lưu dự án lên Supabase:', err);
-    }
+    const {error} = await supabase.from('projects').upsert({
+      id: project.id,
+      name: project.name,
+      client: project.client,
+      status: project.status,
+      budget: project.budget,
+      received: project.received,
+      paymentd1: project.paymentd1,
+      paymentd2: project.paymentd2,
+      paymentd3: project.paymentd3,
+      duedate: project.duedate,
+      nextaction: project.nextaction,
+      projecttype: project.type,
+      milestones: project.milestones,
+      notes: this._encodeCampusMeta({lot: project.lot})
+    }, {onConflict: 'id'});
+    if (error) throw new Error(error.message);
   }
 
   _loadCustomClients() {
@@ -1173,16 +1165,15 @@ export class DataConnector {
   }
 
   /** Creates a new client right on a clicked reserve slot and updates the 3D scene live. */
-  addClient({name, slotId, landscape = 'grassland'}) {
+  async addClient({name, slotId, landscape = 'grassland'}) {
     const cleanName = String(name || '').trim();
     if (!cleanName) return null;
     const slug = plain(cleanName).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || ('client-' + Date.now());
     const existing = this.getClients();
     const id = existing.some(c => c.id === slug) ? `${slug}-${existing.length + 1}` : slug;
     const client = {id, name: cleanName, aliases: [], kind: 'client', slotId: slotId || null, landscape};
-    const custom = [...this._loadCustomClients(), client];
-    if (!supabase) this._saveCustomClients(custom);
-    this._persistClientToSupabase(client);
+    if (supabase) await this._persistClientToSupabase(client);
+    else this._saveCustomClients([...this._loadCustomClients(), client]);
     const base = this.cache || this._getDefaults();
     const nextClients = [...(base.clients || []).filter(c => c.id !== id), client];
     this.cache = this.source === 'api'
@@ -1193,7 +1184,7 @@ export class DataConnector {
   }
 
   /** Creates a new project right on an empty NEW lot in a client district and updates the 3D scene live. */
-  addProject({name, clientName, lot, type = 'AI Film', status = 'Đang làm', budget = 100000000}) {
+  async addProject({name, clientName, lot, type = 'AI Film', status = 'Đang làm', budget = 100000000}) {
     const cleanName = String(name || '').trim();
     if (!cleanName) return null;
     const all = this.getProjects();
@@ -1230,9 +1221,8 @@ export class DataConnector {
       documents: [],
       paperwork: {quote: true, contract: false, vat1: false, vat2: false, vat3: false, handover: false}
     };
-    const custom = [...this._loadCustomProjects(), project];
-    if (!supabase) this._saveCustomProjects(custom);
-    this._persistProjectToSupabase(project);
+    if (supabase) await this._persistProjectToSupabase(project);
+    else this._saveCustomProjects([...this._loadCustomProjects(), project]);
     const base = this.cache || this._getDefaults();
     const nextProjects = [...(base.projects || []).filter(p => p.id !== id), project];
     const activeCount = nextProjects.filter(p => p.status !== 'Hoàn thành').length;

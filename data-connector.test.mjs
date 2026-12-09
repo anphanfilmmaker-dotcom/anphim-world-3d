@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {DataConnector} from './data-connector.js';
+import {DataConnector, supabase} from './data-connector.js';
 
 const snapshot = JSON.parse(readFileSync(new URL('./live_campus_data.json', import.meta.url), 'utf8'));
 const topology = JSON.parse(readFileSync(new URL('./physical-topology.json', import.meta.url), 'utf8'));
@@ -104,3 +104,46 @@ test('failed refresh retains real campus projects and dashboard links when a sna
     assertDisconnected(data);
   }
 });
+
+for (const [table, add, get, info] of [
+  ['clients', 'addClient', 'getClient', {name: 'New customer', slotId: 'reserve-1'}],
+  ['projects', 'addProject', 'getProject', {name: 'New project', clientName: 'AN PHIM', lot: 1}]
+]) {
+  test(`new ${table} are published only after Supabase confirms the save`, async t => {
+    const data = new DataConnector();
+    data._store(snapshot, 'api');
+    let notifications = 0;
+    data.subscribe(() => notifications++);
+    let row;
+    let upsert;
+    t.mock.method(supabase, 'from', requestedTable => {
+      assert.equal(requestedTable, table);
+      return {upsert: record => {
+        row = record;
+        return upsert();
+      }};
+    });
+
+    upsert = async () => ({error: {message: 'Write denied'}});
+    await assert.rejects(data[add](info), /Write denied/);
+    assert.equal(data[get](row.id), null);
+    assert.equal(data.cache, snapshot);
+    assert.equal(notifications, 0);
+
+    upsert = async () => { throw new TypeError('Network unavailable'); };
+    await assert.rejects(data[add](info), /Network unavailable/);
+    assert.equal(data[get](row.id), null);
+    assert.equal(data.cache, snapshot);
+    assert.equal(notifications, 0);
+
+    let confirmSave;
+    upsert = () => new Promise(resolve => { confirmSave = resolve; });
+    const saving = data[add](info);
+    assert.equal(data[get](row.id), null);
+    assert.equal(notifications, 0);
+    confirmSave({error: null});
+    const saved = await saving;
+    assert.deepEqual(data[get](row.id), saved);
+    assert.equal(notifications, 1);
+  });
+}
