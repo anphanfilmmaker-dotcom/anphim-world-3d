@@ -210,14 +210,14 @@ export function createTerrain(scene,P,L){
  const stairs=[],surfaceHeight=(x,z)=>{for(const s of stairs){const along=s.axis==='x'?x:z,across=s.axis==='x'?z:x;if(Math.abs(across-s.cross)<=s.width/2&&along>=s.start-1.2&&along<=s.end+1.2){const t=T.MathUtils.clamp((along-s.start)/(s.end-s.start),0,1);return s.high-Math.min(s.count,Math.floor(t*s.count))*s.rise;}}return height(x,z);};
  const courts=[],surfaces=[],bins=new Map(),midpointList=[],heightSyncListeners=[];let pathList=[];
  const key=(x,z)=>Math.floor(x/5)+','+Math.floor(z/5);
- function syncLiveBuffers(updatePos=true,updateCol=true){
+ function syncLiveBuffers(updatePos=true,updateCol=true,brush){
   const pAttr=geo.attributes.position,cAttr=geo.attributes.color;
   if(updatePos&&pAttr){
    for(let i=0;i<baseCount;i++)pAttr.setY(i,basePosArray[i*3+1]);
    for(let m=0;m<midpointList.length;m++){const [n,a,b]=midpointList[m];pAttr.setY(n,(pAttr.getY(a)+pAttr.getY(b))*.5);}
    pAttr.needsUpdate=true;
    shade();
-   for(const listener of heightSyncListeners)listener();
+   for(const listener of heightSyncListeners)listener(brush);
   }
   if(updateCol&&cAttr){
    for(let i=0;i<baseCount;i++)cAttr.setXYZ(i,baseColorArray[i*3],baseColorArray[i*3+1],baseColorArray[i*3+2]);

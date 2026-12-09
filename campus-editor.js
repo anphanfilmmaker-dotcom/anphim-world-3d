@@ -1043,7 +1043,7 @@ export function createCampusEditor({
     }
 
     if (modifiedCount > 0) {
-      if (terrain.syncLiveBuffers) terrain.syncLiveBuffers(true, false);
+      if (terrain.syncLiveBuffers) terrain.syncLiveBuffers(true, false, {x: xc, z: zc, radius});
       snapSceneObjectsToNewTerrain(xc, zc, radius);
       if (selectedObject) onTransformChange();
     }
