@@ -14,6 +14,9 @@
       width: 100vw;
       height: 100vh;
       user-select: none;
+      position: relative;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
     }
 
     #canvas-container {
@@ -24,19 +27,23 @@
 
     /* TOP HEADER BAR */
     #top-bar {
-      position: absolute;
-      top: 14px; left: 50%;
-      transform: translateX(-50%);
+      position: relative;
+      grid-row: 1;
+      justify-self: center;
+      margin-top: 14px;
       z-index: 25;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 12px;
+      justify-content: center;
+      gap: 4px 12px;
       background: rgba(255, 255, 255, 0.88);
       backdrop-filter: blur(20px);
       border: 1px solid rgba(255, 255, 255, 0.6);
       border-radius: 40px;
       padding: 6px 16px;
       box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
+      width: max-content;
       max-width: 96vw;
     }
     .brand {
@@ -97,7 +104,9 @@
     /* CATEGORY TABS */
     #cat-tabs {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
+      justify-content: center;
       gap: 5px;
       overflow: visible;
     }
@@ -321,7 +330,9 @@
     /* VIEW SWITCHER & ACTIONS */
     .top-actions {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
+      justify-content: center;
       gap: 6px;
       padding-left: 8px;
       border-left: 1px solid rgba(15, 23, 42, 0.12);
@@ -399,7 +410,8 @@
     /* FLOATING SPEC SHEET (RIGHT PANEL) */
     #spec-panel {
       position: absolute;
-      top: 76px; right: 24px; bottom: 125px;
+      grid-row: 2 / 3;
+      top: 20px; right: 24px; bottom: 125px;
       width: 350px;
       z-index: 20;
       background: rgba(255, 255, 255, 0.96);
@@ -919,7 +931,8 @@
     /* STAGE OVERLAY HUD */
     #stage-hud {
       position: absolute;
-      top: 80px; left: 24px;
+      grid-row: 2 / 3;
+      top: 24px; left: 24px;
       z-index: 10;
       display: flex;
       flex-direction: column;
