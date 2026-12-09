@@ -1,0 +1,603 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {register} from 'node:module';
+import test from 'node:test';
+import {runInNewContext} from 'node:vm';
+import {migrateHQForecourt} from './hq-forecourt-state.js';
+import * as T from './vendor/three.module.js';
+
+const source = readFileSync(new URL('./campus-editor.js', import.meta.url), 'utf8');
+const functionSource = name =>
+  source.match(new RegExp(`^  (?:async )?function ${name}\\([^\\n]*\\n[\\s\\S]*?^  }`, 'm'))[0];
+const functions = ['serializeStudioState', 'loadStudioState', 'setBuildingDeleted', 'deleteSelectedAsset',
+  'duplicateSelected'].map(functionSource);
+const duplicateButton = source.match(/^  document\.querySelector\('#btn-foliage-duplicate'\)[\s\S]*?^  }\);/m)[0];
+const {layoutRevision} = JSON.parse(readFileSync(new URL('./physical-topology.json', import.meta.url), 'utf8'));
+const relocated = ['google', 'schedule', 'reserve'].map(name => 'bld:facility:' + name);
+const hq = 'bld:facility:hq';
+const ids = [...relocated, hq];
+
+// Execute the editor's persistence routines without initializing its DOM or WebGL UI.
+function fixture({getStudioModelById, loadStudioCatalog, storedState = null, landKept = () => true, height = () => 1} = {}) {
+  const scene = new T.Scene();
+  const footprints = new T.Group();
+  scene.add(footprints);
+  const buildingFootprints = new Map(ids.map(id => [id, {id, group: new T.Group()}]));
+  const groups = new Map();
+  const clickable = [];
+  for (const [id, {group}] of buildingFootprints) {
+    group.position.set(1, 2, 3);
+    group.userData.buildingId = id;
+    group.userData.footprint = new T.Object3D();
+    footprints.add(group.userData.footprint);
+    scene.add(group);
+    clickable.push(group);
+    groups.set(id, group);
+  }
+  const noop = () => {};
+  let action;
+  let clickDuplicate;
+  let cached = storedState && JSON.stringify(storedState);
+  const alert = {hidden: true};
+  const duplicate = {addEventListener: (event, handler) => { if (event === 'click') clickDuplicate = handler; }};
+  const localStorage = {
+    getItem: () => cached,
+    setItem: (_key, value) => { cached = value; }
+  };
+  const context = {
+      buildingFootprints, deletedBuildings: new Map(), scene, clickable, tMesh: null, layers: null,
+      LAYOUT_REVISION: layoutRevision, GRID: {land: 12, stepX: 1, stepZ: 1}, nx: 1, nz: 1,
+      modifiedHeightIndices: [], modifiedColorIndices: [], baseColorArray: null,
+      customRoadsList: [], gridRoadsMap: new Map(), customPlacedObjects: [], unavailableCatalogAssets: [], demolishedNativeItems: [],
+      initialNativeCourts: [], initialNativeWalks: [], terrain: {height}, roads: null,
+      undoStack: [], redoStack: [],
+      migrateHQForecourt, clearCustomRoads: noop, loadStudioCatalog,
+      T,
+      nativeWalkwaysGroup: {}, nativeCourtsSmoothGroup: {}, roadsGroup: {}, setTimeout: noop,
+      renderRoadsDynamicList: noop, window: {}, syncRoadMarkings: noop, updateHierarchyUI: noop, showToast: noop,
+      updateBuildingsQuickList: noop, selectedObject: null,
+      deselect: () => { context.selectedObject = null; },
+      pushUndo: next => { action = next; },
+      getStudioModelById, localStorage, STORAGE_KEY: 'test-campus-state', clearTimeout: noop,
+      document: {
+        querySelector: selector => ({
+          '#catalog-load-error': alert,
+          '#btn-foliage-duplicate': duplicate
+        })[selector] ?? null
+      },
+      console, landKept, landOf: state => state.land, assetMaterials: {},
+      selectCustomObject: obj => { context.selectedObject = obj; },
+      updatePropsListUI: noop, updateFoliageListUI: noop, syncMasterPlanToDisk: noop,
+      saveStudioState: () => doActualSave()
+  };
+  const catalogFunctions = ['restoreStudioState', 'isCatalogAsset', 'loadCatalogAsset', 'showCatalogLoadError',
+    'spawnAsset', 'placeSingleAsset', 'doActualSave', 'clearAllCustomAssets', 'clearPlantedFoliage'];
+  const {serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, spawnAsset, placeSingleAsset, doActualSave, clearPlantedFoliage} = runInNewContext(
+    [...functions, ...catalogFunctions.map(functionSource), duplicateButton].join('\n') +
+    '\n({serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, spawnAsset, placeSingleAsset, doActualSave, clearPlantedFoliage})', context
+  );
+  return {
+    scene,
+    save: () => JSON.parse(JSON.stringify(serializeStudioState())),
+    load: loadStudioState,
+    assets: context.customPlacedObjects,
+    placeTree: () => spawnAsset('tree_round', 40, 50),
+    duplicateTree(obj) {
+      context.selectCustomObject(obj);
+      clickDuplicate();
+    },
+    placeCatalog: () => placeSingleAsset('#030', 2, 3, 0.5, noop),
+    restoreCached: () => restoreStudioState(JSON.parse(cached)),
+    clearPlantedFoliage,
+    persist: () => doActualSave(),
+    catalogStatus: () => ({
+      alert, undo: action, selected: context.selectedObject,
+      sceneAssets: scene.children.filter(obj => obj.userData.isCustomAsset).map(obj => obj.name),
+      clickableAssets: clickable.filter(obj => obj.userData.isCustomAsset).map(obj => obj.name),
+      stored: cached && JSON.parse(cached)
+    }),
+    remove(id) {
+      context.selectedObject = buildingFootprints.get(id);
+      assert.equal(deleteSelectedAsset(), true);
+    },
+    undo: () => action.undo(),
+    redo: () => action.redo(),
+    assertPresent(id, present) {
+      const group = groups.get(id);
+      assert.equal(group.parent, present ? scene : null);
+      assert.equal(group.userData.footprint.parent, present ? footprints : null);
+      assert.equal(group.visible, present);
+      assert.equal(clickable.includes(group), present);
+      assert.equal(buildingFootprints.has(id), present);
+    },
+    edit(id) {
+      const {group} = buildingFootprints.get(id);
+      group.position.set(4, 5, 6);
+      group.rotation.y = Math.PI / 2;
+    }
+  };
+}
+
+test('Studio saves and reloads each scale axis of a placed model', () => {
+  const editor = fixture();
+  editor.placeTree().scale.set(2, 3, 4);
+  const saved = editor.save();
+  assert.deepEqual(saved.assetsData[0].scale, [2, 3, 4]);
+
+  const reloaded = fixture();
+  assert.equal(reloaded.load(saved).ok, true);
+  assert.deepEqual(reloaded.assets[0].scale.toArray(), [2, 3, 4]);
+});
+
+test('Studio restores legacy scalar asset scale uniformly', () => {
+  const editor = fixture();
+  assert.equal(editor.load({
+    layoutRevision,
+    assetsData: [{id: 'legacy-tree', type: 'tree_round', position: [40, 0, 50], rotationY: 0, scale: 2}]
+  }).ok, true);
+  assert.deepEqual(editor.assets[0].scale.toArray(), [2, 2, 2]);
+});
+
+test('Studio retains the default scale for legacy scalar zero', () => {
+  const editor = fixture();
+  assert.equal(editor.load({
+    layoutRevision,
+    assetsData: [{id: 'legacy-tree', type: 'tree_round', position: [40, 0, 50], rotationY: 0, scale: 0}]
+  }).ok, true);
+  assert.deepEqual(editor.assets[0].scale.toArray(), [1, 1, 1]);
+});
+
+test('the foliage Duplicate button copies every scale axis', () => {
+  const editor = fixture();
+  const original = editor.placeTree();
+  original.scale.set(2, 3, 4);
+  editor.duplicateTree(original);
+  assert.equal(editor.assets.length, 2);
+  assert.deepEqual(editor.assets[1].scale.toArray(), [2, 3, 4]);
+});
+
+test('new Studio saves restore all relocated building transforms', () => {
+  const editor = fixture();
+  ids.forEach(id => editor.edit(id));
+  const saved = editor.save();
+  assert.equal(saved.buildingTransforms[relocated[1]].rotationY, 1.571);
+  const reloaded = fixture();
+  assert.equal(reloaded.load(saved).ok, true);
+  assert.deepEqual(reloaded.save().buildingTransforms, saved.buildingTransforms);
+});
+
+test('edit-mode dock clicks display only the selected tool panel', () => {
+  const switchTab = source.match(/^  function switchTab\([^\n]*\n[\s\S]*?^  }/m)[0];
+  const tabNames = source.match(/^  const tabs = \[.*\];$/m)[0];
+  const dockBindings = source.match(/^  \/\/ SimCity Dock & New Tools Bindings\n([\s\S]*?^  }\);)/m)[1];
+  const toolTabs = ['buildings', 'props', 'foliage', 'bulldoze'];
+  const panels = new Map(toolTabs.map(tab => ['tab-content-' + tab, {hidden: true}]));
+  const drawer = {hidden: true, style: {display: 'none'}};
+  const buttons = toolTabs.map(tab => ({
+    style: {},
+    getAttribute: name => name === 'data-dock-tab' ? tab : null,
+    addEventListener(type, listener) {
+      assert.equal(type, 'click');
+      this.click = listener;
+    }
+  }));
+  const noop = () => {};
+  runInNewContext([tabNames, switchTab, dockBindings].join('\n'), {
+    activeTab: 'select', editModeActive: true, bottomDrawer: drawer, window: {innerHeight: 900},
+    document: {
+      getElementById: id => panels.get(id),
+      querySelectorAll: selector => selector === '.sim-dock-btn' ? buttons : [],
+      querySelector: selector => selector === '#simcity-dock' ? {getBoundingClientRect: () => ({top: 840})} : null
+    },
+    nativeHandlesGroup: {}, selectedNativeCourt: null, selectedNativeWalk: null, selectedObject: null,
+    controls: {mouseButtons: {}}, T, brushMarker: {},
+    updateBuildingsQuickList: noop, updatePropsListUI: noop, updateFoliageListUI: noop
+  });
+
+  const visiblePanels = buttons.map(button => {
+    button.click();
+    return [...panels].filter(([, panel]) => !panel.hidden && !drawer.hidden && drawer.style.display !== 'none')
+      .map(([id]) => id);
+  });
+  assert.deepEqual(visiblePanels, toolTabs.map(tab => ['tab-content-' + tab]));
+});
+
+test('Studio still skips stale relocated transforms and rejects transforms from an older layout', () => {
+  const original = fixture().save().buildingTransforms;
+  const edited = fixture();
+  ids.forEach(id => edited.edit(id));
+  const {buildingTransforms} = edited.save();
+  const legacy = fixture();
+  legacy.load({layoutRevision, campusRev2: true, buildingTransforms});
+  assert.deepEqual(legacy.save().buildingTransforms, {...original, [hq]: buildingTransforms[hq]});
+
+  const olderLayout = fixture();
+  olderLayout.load({...edited.save(), layoutRevision: 'older-layout'});
+  assert.deepEqual(olderLayout.save().buildingTransforms, original);
+});
+
+test('the road list keeps the grid count when a custom road is added', () => {
+  const renderSource = source.match(/^  function renderRoadsDynamicList\([^\n]*\n[\s\S]*?^  }/m)[0];
+  const list = { innerHTML: '', querySelectorAll: () => [] };
+  const customRoadsList = [];
+  const renderRoadsDynamicList = runInNewContext(renderSource + '\nrenderRoadsDynamicList', {
+    document: {
+      querySelector: selector => selector === '#roads-dynamic-list' ? list : { value: 'grid' }
+    },
+    gridRoadsMap: new Map([['0,0', {}], ['1,0', {}]]),
+    customRoadsList,
+    selectedRoad: null
+  });
+
+  renderRoadsDynamicList();
+  assert.match(list.innerHTML, /Đã lát: 2 ô đường SimCity/);
+
+  customRoadsList.push({ id: 'spline-1', name: 'Campus Loop', width: 6 });
+  renderRoadsDynamicList();
+  assert.match(list.innerHTML, /Campus Loop \(6m\)/);
+  assert.match(list.innerHTML, /Đã lát: 2 ô đường SimCity/);
+});
+
+test('Studio saves building deletions by ID and restores their transforms with undo and redo', () => {
+  const editor = fixture();
+  const reserve = relocated[2];
+  const schedule = relocated[1];
+  editor.edit(reserve);
+  editor.remove(reserve);
+  editor.assertPresent(reserve, false);
+  editor.undo();
+  editor.assertPresent(reserve, true);
+  assert.deepEqual(editor.save().deletedBuildingIds, []);
+  editor.redo();
+  editor.assertPresent(reserve, false);
+  editor.remove(schedule);
+  const saved = editor.save();
+  assert.deepEqual(saved.deletedBuildingIds, [reserve, schedule]);
+  assert.deepEqual(saved.demolishedNativeItems, []);
+
+  const reloaded = fixture();
+  assert.equal(reloaded.load({...saved, deletedBuildingIds: [...saved.deletedBuildingIds, 'unknown']}).ok, true);
+  reloaded.assertPresent(reserve, false);
+  reloaded.assertPresent(schedule, false);
+  reloaded.assertPresent(hq, true);
+  assert.deepEqual(reloaded.save().deletedBuildingIds, saved.deletedBuildingIds);
+  assert.deepEqual(reloaded.save().buildingTransforms, saved.buildingTransforms);
+
+  const {deletedBuildingIds, ...legacy} = saved;
+  reloaded.load(legacy);
+  reloaded.assertPresent(reserve, true);
+  reloaded.assertPresent(schedule, true);
+  assert.deepEqual(reloaded.save().buildingTransforms, saved.buildingTransforms);
+
+  const olderLayout = fixture();
+  olderLayout.load({...saved, layoutRevision: 'older-layout'});
+  olderLayout.assertPresent(reserve, true);
+  olderLayout.assertPresent(schedule, true);
+});
+
+test('typing a rotation angle records an Undo step that restores the previous angle', () => {
+  const extract = name => source.match(new RegExp(`^  function ${name}\\([^\\n]*\\n[\\s\\S]*?^  }`, 'm'))[0];
+  const onChange = source.match(/querySelector\('#inp-rotate-y'\)\?\.addEventListener\('change', (.+)\);$/m)[1];
+  const group = new T.Group();
+  group.rotation.y = Math.PI / 2;
+  const noop = () => {};
+  const context = {
+    selectedObject: {id: hq, group}, nativeProxyObj: null, selectedNativeCourt: null, undoStack: [], redoStack: [],
+    showToast: noop, syncNativeProxyToTarget: noop, syncRoadMarkings: noop, syncUI: noop,
+    onTransformChange: noop, saveStudioState: noop
+  };
+  const {handler, executeUndo, executeRedo} = runInNewContext(
+    ['pushUndo', 'executeUndo', 'executeRedo', 'setRotationSelectedObject'].map(extract).join('\n') +
+      `\n({handler: ${onChange}, executeUndo, executeRedo})`,
+    context
+  );
+
+  handler({target: {value: '135'}});
+  assert.equal(group.rotation.y, (135 * Math.PI) / 180);
+  assert.equal(context.undoStack.length, 1);
+
+  assert.equal(executeUndo().ok, true);
+  assert.equal(group.rotation.y, Math.PI / 2);
+  assert.equal(executeRedo().ok, true);
+  assert.equal(group.rotation.y, (135 * Math.PI) / 180);
+
+  handler({target: {value: '135'}});
+  assert.equal(context.undoStack.length, 1);
+});
+
+test('typing an orange court angle undoes that court even after another court is selected', () => {
+  const extract = name => source.match(new RegExp(`^  function ${name}\\([^\\n]*\\n[\\s\\S]*?^  }`, 'm'))[0];
+  const onChange = source.match(/querySelector\('#inp-rotate-y'\)\?\.addEventListener\('change', (.+)\);$/m)[1];
+  const nativeProxyObj = new T.Object3D();
+  const first = {x: 0, z: 0, rotY: 0};
+  const second = {x: 5, z: 5, rotY: Math.PI / 4};
+  const noop = () => {};
+  const context = {
+    nativeProxyObj, selectedObject: nativeProxyObj, selectedNativeCourt: first, selectedNativeWalk: null,
+    undoStack: [], redoStack: [], Math,
+    showToast: noop, syncRoadMarkings: noop, syncUI: noop, onTransformChange: noop, saveStudioState: noop,
+    rebuildTerrainSurfaces: noop, syncNativeSurfaceUI: noop
+  };
+  const {handler, executeUndo, executeRedo} = runInNewContext(
+    ['pushUndo', 'syncNativeProxyToTarget', 'executeUndo', 'executeRedo', 'rotateSelectedObject', 'setRotationSelectedObject']
+      .map(extract).join('\n') + `\n({handler: ${onChange}, executeUndo, executeRedo})`,
+    context
+  );
+
+  handler({target: {value: '90'}});
+  assert.ok(Math.abs(first.rotY - Math.PI / 2) < 1e-9);
+  assert.equal(context.undoStack.length, 1);
+
+  context.selectedNativeCourt = second;
+  nativeProxyObj.rotation.y = second.rotY;
+  assert.equal(executeUndo().ok, true);
+  assert.equal(first.rotY, 0);
+  assert.equal(second.rotY, Math.PI / 4);
+  assert.equal(executeRedo().ok, true);
+  assert.ok(Math.abs(first.rotY - Math.PI / 2) < 1e-9);
+  assert.equal(second.rotY, Math.PI / 4);
+});
+
+const three = new URL('./vendor/three.module.js', import.meta.url).href;
+register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
+const {createUrbanPlanningEngine} = await import('./urban-planning-engine.js');
+const catalog = readFileSync(new URL('./catalog-146.json', import.meta.url), 'utf8');
+const model = JSON.parse(catalog).find(item => item.id === '#030');
+
+function catalogGlb(withMesh) {
+  const data = {
+    asset: {version: '2.0'},
+    scene: 0,
+    scenes: [{nodes: [0]}],
+    nodes: [{name: model.meshName}]
+  };
+  const bin = Buffer.alloc(withMesh ? 44 : 0);
+  if (withMesh) {
+    data.nodes[0].mesh = 0;
+    data.meshes = [{primitives: [{attributes: {POSITION: 0}}]}];
+    data.accessors = [{bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0]}];
+    data.bufferViews = [{buffer: 0, byteLength: 36}];
+    data.buffers = [{byteLength: 36}];
+    bin.writeUInt32LE(36);
+    bin.write('BIN\0', 4);
+    bin.writeFloatLE(1, 20);
+    bin.writeFloatLE(1, 36);
+  }
+  const json = JSON.stringify(data);
+  const padded = json.padEnd(Math.ceil(json.length / 4) * 4);
+  const header = Buffer.alloc(20);
+  header.write('glTF');
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(header.length + padded.length + bin.length, 8);
+  header.writeUInt32LE(padded.length, 12);
+  header.write('JSON', 16);
+  return Buffer.concat([header, Buffer.from(padded), bin]);
+}
+
+async function catalogLoader(t, scenario, packResponse) {
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url === './catalog-146.json') return new Response(catalog);
+    if (url === './catalog-extra.json') return new Response(null, {status: 404});
+    assert.equal(url, './models/packs/lowpoly_city_street_pack_buildings_stylized.glb');
+    return packResponse;
+  });
+  globalThis.window = {};
+  t.after(() => { delete globalThis.window; });
+  return import(`./asset-pack-extractor.js?test=${scenario}`);
+}
+
+test('failed #030 placement does not attach, select, record undo or save an invisible group', async t => {
+  const scenarios = [
+    ['404', new Response(null, {status: 404})],
+    ['HTML fallback', new Response('<!doctype html><html>Not a model</html>', {headers: {'Content-Type': 'text/html'}})],
+    ['parse error', new Response('glTF-invalid')],
+    ['zero meshes', new Response(catalogGlb(false))]
+  ];
+  for (const [scenario, response] of scenarios) {
+    await t.test(scenario, async t => {
+      const editor = fixture(await catalogLoader(t, scenario, response));
+      const placement = editor.placeCatalog();
+      assert.deepEqual(editor.catalogStatus().sceneAssets, []);
+      await placement;
+      const {sceneAssets, clickableAssets, stored, undo, selected, alert} = editor.catalogStatus();
+      assert.deepEqual(sceneAssets, []);
+      assert.deepEqual(clickableAssets, []);
+      assert.deepEqual(editor.save().assetsData, []);
+      assert.equal(stored, null);
+      assert.equal(undo, undefined);
+      assert.equal(selected, null);
+      assert.equal(alert.hidden, false);
+      assert.match(alert.textContent, /Không thể tải mô hình #030.*GLB.*Không đặt mô hình/);
+    });
+  }
+});
+
+test('a valid #030 is saved and can be restored with its mesh and transform', async t => {
+  const loader = await catalogLoader(t, 'valid', new Response(catalogGlb(true)));
+  const editor = fixture(loader);
+  const placement = editor.placeCatalog();
+  assert.deepEqual(editor.catalogStatus().sceneAssets, []);
+  await placement;
+  const {sceneAssets, clickableAssets, stored, undo, selected, alert} = editor.catalogStatus();
+  assert.deepEqual(sceneAssets, [selected.name]);
+  assert.deepEqual(clickableAssets, sceneAssets);
+  assert.ok(selected.getObjectByProperty('isMesh', true));
+  assert.equal(selected.userData.isFoliage, true);
+  assert.equal(undo.type, 'spawn_asset');
+  assert.equal(alert.hidden, true);
+  assert.deepEqual(stored.assetsData, editor.save().assetsData);
+  assert.deepEqual(stored.assetsData, [
+    {id: selected.name, type: '#030', position: [2, 1, 3], rotationY: 0.5, scale: [1, 1, 1]}
+  ]);
+  const reloaded = fixture({...loader, storedState: stored});
+  assert.equal((await reloaded.restoreCached()).ok, true);
+  assert.deepEqual(reloaded.catalogStatus().sceneAssets, sceneAssets);
+  assert.deepEqual(reloaded.save().assetsData, stored.assetsData);
+});
+
+test('an unavailable saved model stays out of the scene but survives saves and can be restored later', async t => {
+  const loader = await catalogLoader(t, 'legacy', new Response('<!doctype html>'));
+  const healthy = {id: 'bench', type: 'bench', position: [4, 2, 5], rotationY: 0, scale: 1};
+  const unavailable = {...healthy, id: 'saved-model', type: '#030'};
+  const storedState = {layoutRevision, timestamp: 123, assetsData: [unavailable, healthy]};
+  const editor = fixture({...loader, storedState});
+
+  assert.equal((await editor.restoreCached()).ok, true);
+  const {sceneAssets, clickableAssets, alert} = editor.catalogStatus();
+  assert.deepEqual(sceneAssets, ['bench']);
+  assert.deepEqual(clickableAssets, ['bench']);
+  assert.equal(editor.persist().ok, true);
+  const {stored} = editor.catalogStatus();
+  assert.equal(stored.assetsData.length, 2);
+  assert.deepEqual(stored.assetsData.find(asset => asset.id === unavailable.id), unavailable);
+  assert.equal(alert.hidden, false);
+  assert.match(alert.textContent, /Không thể tải mô hình #030.*vị trí đã lưu vẫn được giữ lại/);
+
+  const recoveredLoader = await catalogLoader(t, 'legacy-recovered', new Response(catalogGlb(true)));
+  const recovered = fixture({...recoveredLoader, storedState: stored});
+  assert.equal((await recovered.restoreCached()).ok, true);
+  assert.deepEqual(recovered.catalogStatus().sceneAssets, ['bench', unavailable.id]);
+  assert.deepEqual(recovered.save().assetsData.find(asset => asset.id === unavailable.id), {...unavailable, scale: [1, 1, 1]});
+});
+
+test('startup waits for saved catalog models before continuing editor setup', async () => {
+  const startup = source.slice(
+    source.indexOf('  // Auto-restore on startup'),
+    source.indexOf('  // Safety Auto-Heal')
+  );
+  const saved = {assetsData: [{type: '#030'}]};
+  const {promise, resolve} = Promise.withResolvers();
+  let restored = false;
+  let ready = false;
+  const setup = runInNewContext(`(async () => { ${startup}\n enableEditor(); })()`, {
+    localStorage: {getItem: () => JSON.stringify(saved)},
+    STORAGE_KEY: 'test-campus-state',
+    restoreStudioState: async state => {
+      assert.equal(state.assetsData[0].type, '#030');
+      await promise;
+      restored = true;
+    },
+    enableEditor: () => { ready = true; }
+  });
+  assert.equal(ready, false);
+  resolve();
+  await setup;
+  assert.equal(restored, true);
+  assert.equal(ready, true);
+});
+
+test('a missing model is saved at the new ground height before the land revision is advanced', async t => {
+  const asset = {id: 'saved-model', type: '#030', position: [4, -8, 5], rotationY: 0.5, scale: 1};
+  const storedState = {layoutRevision, land: 11, assetsData: [asset]};
+  const landKept = (_x, _z, savedLand) => savedLand === 12;
+  const height = () => 3.125;
+  const missing = await catalogLoader(t, 'regraded-missing', new Response(null, {status: 404}));
+  const editor = fixture({...missing, storedState, landKept, height});
+  assert.equal((await editor.restoreCached()).ok, true);
+  assert.deepEqual(editor.catalogStatus().sceneAssets, []);
+  editor.persist();
+  const {stored} = editor.catalogStatus();
+  assert.equal(stored.land, 12);
+  assert.deepEqual(stored.assetsData, [{...asset, position: [4, 3.13, 5]}]);
+
+  const available = await catalogLoader(t, 'regraded-recovered', new Response(catalogGlb(true)));
+  const recovered = fixture({...available, storedState: stored, landKept, height});
+  assert.equal((await recovered.restoreCached()).ok, true);
+  assert.deepEqual(recovered.catalogStatus().sceneAssets, [asset.id]);
+  assert.deepEqual(recovered.save().assetsData, [{...stored.assetsData[0], scale: [1, 1, 1]}]);
+});
+
+test('arrival cleanup preserves a restored catalog model outside the editor corridor', async t => {
+  const asset = {id: 'saved-model', type: '#030', position: [11.5, 1, 24], rotationY: 0, scale: 1};
+  const loader = await catalogLoader(t, 'arrival-edge', new Response(catalogGlb(true)));
+  const editor = fixture({...loader, storedState: {layoutRevision, assetsData: [asset]}});
+  assert.equal((await editor.restoreCached()).ok, true);
+  const restoredMesh = editor.scene.getObjectByName(asset.id).getObjectByProperty('isMesh', true);
+  const scenery = new T.Mesh(new T.BoxGeometry());
+  scenery.position.set(...asset.position);
+  editor.scene.add(scenery);
+
+  const engine = createUrbanPlanningEngine({}, {});
+  const purged = engine.enforceUrbanSpatialClearance(editor.scene);
+  assert.equal(purged, 1);
+  assert.equal(scenery.visible, false);
+  assert.equal(restoredMesh.visible, true);
+  assert.deepEqual(editor.save().assetsData, [{...asset, scale: [1, 1, 1]}]);
+});
+
+test('clear planted foliage removes only planted landscape records when their pack is unavailable', async t => {
+  const planted = {id: 'asset_#030_planted', type: '#030', position: [4, 1, 5], rotationY: 0, scale: 1};
+  const named = {...planted, id: 'named-tree'};
+  const prop = {...planted, id: 'asset_#031_bench', type: '#031'};
+  const assetsData = [named, planted, prop];
+  const loader = await catalogLoader(t, 'clear-unavailable', new Response(null, {status: 404}));
+  const editor = fixture({...loader, storedState: {layoutRevision, assetsData}});
+  assert.equal((await editor.restoreCached()).ok, true);
+  assert.deepEqual(editor.catalogStatus().sceneAssets, []);
+  assert.deepEqual(editor.save().assetsData, assetsData);
+
+  await editor.clearPlantedFoliage();
+  assert.deepEqual(editor.catalogStatus().stored.assetsData, [named, prop]);
+  editor.undo();
+  assert.deepEqual(editor.catalogStatus().stored.assetsData, assetsData);
+  editor.redo();
+  assert.deepEqual(editor.catalogStatus().stored.assetsData, [named, prop]);
+});
+
+test('a catalog brush saves a successful drag sample after the initial sample finds no room', async () => {
+  const {promise, resolve} = Promise.withResolvers();
+  let saves = 0;
+  const paintVegetation = runInNewContext(
+    [functionSource('isCatalogAsset'), functionSource('paintVegetation'), 'paintVegetation'].join('\n'),
+    {
+      scatterVegetation: ({center}) => center[0] === 0 ? [] : promise,
+      updateFoliageListUI: () => {},
+      saveStudioState: () => { saves++; }
+    }
+  );
+  await paintVegetation('#030', 0, 0);
+  assert.equal(saves, 0);
+  const drag = paintVegetation('#030', 8, 0, true);
+  assert.equal(saves, 0);
+  resolve([{}]);
+  await drag;
+  assert.equal(saves, 1);
+});
+
+function keydownFixture(activeElement) {
+  const deleted = [];
+  const context = {
+    document: {activeElement}, editModeActive: true, activeTab: 'props', currentRoadPoints: [],
+    selectedRoad: null, selectedObject: {name: 'model'},
+    deleteSelectedAsset: () => deleted.push(context.selectedObject)
+  };
+  const handler = runInNewContext(
+    ['isEditableElement', 'handleEditorKeydown'].map(name =>
+      source.match(new RegExp(`^  function ${name}\\([^\\n]*\\n[\\s\\S]*?^  }`, 'm'))[0]).join('\n') +
+      '\nhandleEditorKeydown', context);
+  const press = key => handler({key, code: key, target: activeElement, preventDefault() {}});
+  return {press, deleted};
+}
+
+for (const [label, el] of [
+  ['a select', {tagName: 'SELECT', id: 'sel-foliage-type'}],
+  ['an input', {tagName: 'INPUT'}],
+  ['a textarea', {tagName: 'TEXTAREA'}],
+  ['a contentEditable element', {tagName: 'DIV', isContentEditable: true}]
+]) {
+  test(`Backspace and Delete keep the selected model while ${label} has focus`, () => {
+    const {press, deleted} = keydownFixture(el);
+    press('Backspace');
+    press('Delete');
+    assert.equal(deleted.length, 0);
+  });
+}
+
+for (const [label, el] of [['body', {tagName: 'BODY'}], ['canvas', {tagName: 'CANVAS'}]]) {
+  test(`Backspace and Delete delete the selected model when the ${label} has focus`, () => {
+    const {press, deleted} = keydownFixture(el);
+    press('Backspace');
+    press('Delete');
+    assert.equal(deleted.length, 2);
+  });
+}

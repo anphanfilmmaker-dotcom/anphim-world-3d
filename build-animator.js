@@ -8,7 +8,6 @@
  */
 import * as T from 'three';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
-import {getStudioModelById} from './asset-pack-extractor.js?rev=146';
 
 // Preloaded & normalized real GLB construction site assets (cached once for 60fps realtime playback)
 const _glbLoader = new GLTFLoader();
@@ -79,23 +78,6 @@ const easeOutBack = t => {
   const c1 = 1.45, c3 = c1 + 1;
   return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
 };
-/** Volume-preserving Squash & Stretch pop for planted trees, lamps, and signboards. */
-function squashStretch(t) {
-  const k = clamp01(t);
-  if (k <= 0) return [0.001, 0.001];
-  if (k >= 1) return [1, 1];
-  if (k < 0.45) {
-    const u = k / 0.45;
-    return [0.001 + u * 0.88, 0.001 + u * 1.22];
-  }
-  if (k < 0.75) {
-    const u = (k - 0.45) / 0.30;
-    return [0.88 + u * 0.28, 1.22 - u * 0.38];
-  }
-  const u = easeOutCubic((k - 0.75) / 0.25);
-  return [1.16 - u * 0.16, 0.84 + u * 0.16];
-}
-
 /** Smooth organic timelapse rise (no cartoonish bounce) for district trees, lamps, and landmarks. */
 function timelapseGrow(t) {
   const k = clamp01(t);

@@ -59,9 +59,6 @@ export const FLOOR_PLANS = {
  * an approved level the measurement merged into another storey (Database) is added. section.approved[i] is then
  * the approved plan of section.floors[i]. Buildings without an approved plan are left as measured.
  */
-/** Floor left open over a double-height room below, as [x0, x1, z0, z1]. */
-export const VOIDS = {};
-
 export function approveSection(section, id) {
   const plans = FLOOR_PLANS[id];
   if (!plans || section.approved) return section;
@@ -80,7 +77,7 @@ export function approveSection(section, id) {
     planOf(section, i);
     section.floors[i].y = saved;
   });
-  section.approved = plans.map((p, i) => ({...p, void: VOIDS[id]?.[i] || []}));
+  section.approved = plans.map(p => ({...p, void: []}));
   return section;
 }
 

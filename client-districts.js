@@ -17,6 +17,7 @@ import {accessRoadAlignment} from './access-roads.js';
 import {APPROACH_LIFT, approachGeometry} from './district-approach.js';
 import {createCampusCirculation, sampleCirculationCurve} from './circulation.js';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
+import {MeshBVH} from './vendor/three-mesh-bvh.module.js';
 import {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} from './district-layout.js';
 import {createLandmarks, landmarkClearings} from './district-landmarks.js';
 import {buildDistrictJunctionsSDF} from './walkway-graph.js?rev=8';
@@ -62,35 +63,71 @@ const projectNumber = id => {
   return m ? parseInt(m[1], 10) : null;
 };
 
-export function createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, circulation = createCampusCirculation({paths: []}, L)}) {
-  const plan = districtPlan(L);
-  // Snapshot baseline access road nodes & restore any user node edits from localStorage
-  const ACCESS_ROAD_STORE_KEY = 'anphim_access_road_nodes_v1';
-  const initialAccessRoads = (plan?.accessRoads || []).map(r => ({
-    id: r.id,
-    points: (r.points || []).map(p => [...p]),
-  }));
+const ACCESS_ROAD_STORE_KEY = 'anphim_access_road_nodes_v1';
+
+export function restoreAccessRoadNodes(L, storage) {
+  const roads = districtPlan(L)?.accessRoads || [];
+  const baseline = new Map(roads.map(r => [r.id, {
+    points: r.points.map(p => [...p]),
+    bridges: r.bridges?.map(span => [...span])
+  }]));
   try {
-    const savedRaw = localStorage.getItem(ACCESS_ROAD_STORE_KEY);
-    if (savedRaw && plan?.accessRoads) {
+    const savedRaw = (storage ?? globalThis.localStorage)?.getItem(ACCESS_ROAD_STORE_KEY);
+    if (savedRaw) {
       const savedMap = JSON.parse(savedRaw);
-      for (const r of plan.accessRoads) {
-        const pts = savedMap?.[r.id];
-        if (Array.isArray(pts) && pts.length >= 2) {
-          r.points = pts.map(p => p.length >= 3 ? [Number(p[0]), Number(p[1]), Number(p[2])] : [Number(p[0]), Number(p[1])]);
+      for (const r of roads) {
+        const saved = savedMap?.[r.id];
+        const legacy = Array.isArray(saved);
+        const pts = legacy ? saved : saved?.points;
+        if (!Array.isArray(pts) || pts.length < 2 || !pts.every(p => Array.isArray(p) && p.length >= 2)) continue;
+        const points = pts.map(p => p.slice(0, 3).map(Number));
+        if (!points.every(p => p.every(Number.isFinite))) continue;
+        if (r.bridges) {
+          const spans = !legacy ? saved.bridges : points.length === r.points.length ? r.bridges
+            : r.bridges.map(span => span.map(index => {
+              const anchor = r.points[index];
+              return points.findIndex(p => anchor.every((v, axis) => p[axis] === v));
+            }));
+          if (!Array.isArray(spans) || spans.length !== r.bridges.length || !spans.every(span =>
+            Array.isArray(span) && span.length === 2 && span[0] < span[1] &&
+            span.every(index => Number.isInteger(index) && points[index]?.length === 3)
+          )) continue;
+          r.bridges = spans;
         }
+        r.points = points;
       }
     }
   } catch (e) {
     console.warn('[client-districts] Could not restore saved access road nodes:', e);
   }
+  return baseline;
+}
+
+export function createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, initialAccessRoads = restoreAccessRoadNodes(L), circulation = createCampusCirculation({paths: []}, L)}) {
+  const plan = districtPlan(L);
   const root = new T.Group();
   root.name = 'client-districts';
   scene.add(root);
-  // onChange is called after project buildings were added or removed.
-  const api = {root, districts: [], buildings: [], onChange: null, refresh: () => {}, clearLand: () => {}, dispose: () => scene.remove(root)};
+  // onChange is called after districts or project buildings change.
+  const api = {root, districts: [], buildings: [], streetSpines: [], onChange: null, refresh: () => {}, clearLand: () => {}, dispose: () => scene.remove(root)};
   if (!plan) return api;
   const tpl = plan.template;
+  let backdropGeometry, backdropTree;
+  const down = new T.Ray(new T.Vector3(), new T.Vector3(0, -1, 0));
+  const prepareStreetGround = (geometry = scene.getObjectByName('world-land')?.geometry) => {
+    if (geometry !== backdropGeometry) {
+      backdropGeometry = geometry;
+      backdropTree = geometry ? new MeshBVH(geometry, {indirect: true}) : null;
+    }
+  };
+  const streetGround = (x, z) => {
+    if (backdropTree && (x < fine.min.x || z < fine.min.z || x > fine.max.x || z > fine.max.z)) {
+      down.origin.set(x, 1000, z);
+      const hit = backdropTree.raycastFirst(down);
+      if (hit) return hit.point.y;
+    }
+    return terrain.height(x, z);
+  };
 
   const mats = new Map();
   const mat = (color, opts = {}) => {
@@ -120,20 +157,22 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   // ---- geometry helpers: collect by material, merge once per district ----
   function batch(grade=null) {
     const byMat = new Map();
-    const add = (material, geo, pane) => {
-      if(grade) {
+    const add = (material, geo, pane, streetGrade, walkable = !!streetGrade) => {
+      const surfaceGrade = streetGrade ?? grade;
+      if(surfaceGrade) {
         const p=geo.attributes.position;
-        for(let i=0;i<p.count;i++)p.setY(i,p.getY(i)+grade(p.getX(i),p.getZ(i)));
+        for(let i=0;i<p.count;i++)p.setY(i,p.getY(i)+surfaceGrade(p.getX(i),p.getZ(i)));
         geo.computeVertexNormals();
       }
-      if (!byMat.has(material)) byMat.set(material, {geos: [], panes: [], count: 0});
+      if (!byMat.has(material)) byMat.set(material, {geos: [], panes: [], streetRanges: [], count: 0});
       const bucket = byMat.get(material), geometry = geo.index ? geo.toNonIndexed() : geo;
       const count = geometry.attributes.position.count;
       if (pane) bucket.panes.push({...pane, start: bucket.count, count});
+      if (walkable) bucket.streetRanges.push([bucket.count / 3, (bucket.count + count) / 3]);
       bucket.geos.push(geometry);
       bucket.count += count;
     };
-    const box = (material, w, h, d, x, y, z, ry = 0) => {
+    const box = (material, w, h, d, x, y, z, ry = 0, surfaceGrade) => {
       const g = new T.BoxGeometry(w, h, d);
       if (ry) g.rotateY(ry);
       g.translate(x, y + h / 2, z);
@@ -142,7 +181,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         axis: alongX ? [Math.cos(ry), 0, -Math.sin(ry)] : [Math.sin(ry), 0, Math.cos(ry)],
         rows: 1, cols: Math.max(1, Math.round(Math.max(w, d) / 0.9))
       } : undefined;
-      add(material, g, pane);
+      add(material, g, pane, surfaceGrade);
     };
     const flat = (material, shape, y) => {
       const g = new T.ShapeGeometry(shape, 10);
@@ -161,12 +200,18 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       add(material, g);
     };
     const build = (parent, {shadow = true, studioPassThrough = false} = {}) => {
-      for (const [material, {geos, panes}] of byMat) {
+      for (const [material, {geos, panes, streetRanges}] of byMat) {
         for (const g of geos) for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
         const mesh = new T.Mesh(mergeGeometries(geos, false), material);
         mesh.castShadow = shadow;
         mesh.receiveShadow = true;
         if (panes.length) mesh.userData.windowPanes = panes;
+        if (streetRanges.length) {
+          const street = new Uint8Array(mesh.geometry.attributes.position.count);
+          for (const [a, b] of streetRanges) street.fill(1, a * 3, b * 3);
+          mesh.geometry.setAttribute('walkableStreet', new T.BufferAttribute(street, 1));
+          mesh.geometry.computeBoundingBox();
+        }
         if (studioPassThrough) mesh.userData.studioPassThrough = true;
         parent.add(mesh);
         geos.forEach(g => g.dispose());
@@ -181,8 +226,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
    * the offset to its side, so a piece keeps its place and turns with the road on a bend. `strip` lays a band along
    * the road from s0 to s1; `raw` is the same batch in the district's plain (u, v).
    */
-  function along(road) {
-    const raw = batch(road.grade);
+  function along(road, streetHeight) {
+    const raw = batch(streetHeight ? null : road.grade);
     const box = (material, w, h, d, s, y, o, ry = 0) => {
       if (!road.clear(s, o)) return;
       const [u, v] = road.map(s, o);
@@ -195,10 +240,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       raw.solid(material, g, u, y, v);
     };
     const disc = (material, r, s, y, o, seg) => { const [u, v] = road.map(s, o); raw.disc(material, r, u, y, v, seg); };
-    const strip = (material, s0, s1, o, width, y, h) => {
+    const strip = (material, s0, s1, o, width, y, h, surfaceGrade) => {
       if (s1 <= s0) return;
-      if (!road.curved) return raw.box(material, s1 - s0, h, width, (s0 + s1) / 2, y, o);
-      const n = Math.ceil(s1 - s0), pos = [], nor = [], top = y + h;
+      if (!road.curved) return raw.box(material, s1 - s0, h, width, (s0 + s1) / 2, y, o, 0, surfaceGrade);
+      const step = streetHeight ? 0.25 : 1;
+      const n = Math.ceil((s1 - s0) / step), across = streetHeight ? Math.ceil(width / step) : 1;
+      const pos = [], nor = [], top = y + h;
       const tri = (a, b, c) => {
         const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
         const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1;
@@ -206,26 +253,64 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         for (let i = 0; i < 3; i++) nor.push(nx / l, ny / l, nz / l);
       };
       const cut = i => {
-        const at = s0 + (s1 - s0) * i / n, [lu, lv] = road.map(at, o - width / 2), [ru, rv] = road.map(at, o + width / 2);
-        return {lb: [lu, y, lv], lt: [lu, top, lv], rb: [ru, y, rv], rt: [ru, top, rv]};
+        const at = s0 + (s1 - s0) * i / n;
+        return Array.from({length: across + 1}, (_, j) => {
+          const [u, v] = road.map(at, o + width * (j / across - 0.5));
+          return {base: [u, y, v], top: [u, top, v]};
+        });
+      };
+      const cap = (a, flip) => {
+        for (let j = 0; j < across; j++) {
+          const l = a[j], r = a[j + 1];
+          if (flip) { tri(l.base, l.top, r.base); tri(r.base, l.top, r.top); }
+          else { tri(l.base, r.base, l.top); tri(r.base, r.top, l.top); }
+        }
       };
       let a = cut(0);
-      tri(a.lb, a.rb, a.lt); tri(a.rb, a.rt, a.lt);
+      cap(a, false);
       for (let i = 1; i <= n; i++) {
         const b = cut(i);
-        tri(a.lt, a.rt, b.lt); tri(a.rt, b.rt, b.lt);
-        tri(a.lb, a.lt, b.lb); tri(a.lt, b.lt, b.lb);
-        tri(a.rb, b.rb, a.rt); tri(a.rt, b.rb, b.rt);
+        for (let j = 0; j < across; j++) {
+          tri(a[j].top, a[j + 1].top, b[j].top);
+          tri(a[j + 1].top, b[j + 1].top, b[j].top);
+        }
+        const l = a[0], nextL = b[0], r = a[across], nextR = b[across];
+        tri(l.base, l.top, nextL.base); tri(l.top, nextL.top, nextL.base);
+        tri(r.base, nextR.base, r.top); tri(r.top, nextR.base, nextR.top);
         a = b;
       }
-      tri(a.lb, a.lt, a.rb); tri(a.rb, a.lt, a.rt);
+      cap(a, true);
       const g = new T.BufferGeometry();
       g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
       g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
       g.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
-      raw.add(material, g);
+      raw.add(material, g, undefined, streetHeight ? null : surfaceGrade, !!surfaceGrade);
     };
-    return {raw, box, solid, disc, strip, flat: raw.flat, build: raw.build};
+    const build = (parent, options) => {
+      if (!streetHeight) return raw.build(parent, options);
+      const first = parent.children.length;
+      raw.build(parent, options);
+      for (const mesh of parent.children.slice(first)) {
+        const pos = mesh.geometry.attributes.position;
+        const offsets = Array.from({length: pos.count}, (_, i) => pos.getY(i));
+        const sync = () => {
+          const heights = new Map();
+          for (let i = 0; i < pos.count; i++) {
+            const u = pos.getX(i), v = pos.getZ(i), key = u + ',' + v;
+            let grade = heights.get(key);
+            if (grade === undefined) heights.set(key, grade = streetHeight(u, v));
+            pos.setY(i, offsets[i] + grade);
+          }
+          pos.needsUpdate = true;
+          mesh.geometry.computeVertexNormals();
+          mesh.geometry.computeBoundingBox();
+          mesh.geometry.computeBoundingSphere();
+        };
+        mesh.userData.syncRoadHeight = sync;
+        sync();
+      }
+    };
+    return {raw, box, solid, disc, strip, flat: raw.flat, build};
   }
 
   const roundedRect = (u0, v0, u1, v1, r) => {
@@ -580,6 +665,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     group.rotation.y = frame.rotY;
     group.userData.groundLift=frame.localHeight;
     const {depth, road} = frame, b = along(road), flatB = along(road);
+    const street = road.curved && road.grade ? along(road, (u, v) => streetGround(...frame.toWorld(u, v)) - frame.y) : b;
+    const roadPaint = street === b ? flatB : street;
     const open = openLotCount(slot, tpl, used), roadEnd = spineEnd(slot, tpl, slot.road?.tierRise?slot.lots:open);
     const rw = tpl.roadWidth / 2, sw = tpl.sidewalkWidth, loop = tpl.walkLoopOffset, lots = slotLots(slot, tpl);
     const form = DISTRICT_FORM[slot.landscape], surface = form?.surface ? mat(form.surface) : M.asphalt;
@@ -595,7 +682,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const strip = (from, to, o, width) => {
       if (to <= from) return;
       const n = Math.ceil(to - from);
-      path(Array.from({length: n + 1}, (_, i) => road.map(from + (to - from) * i / n, o)), width);
+      const points = Array.from({length: n + 1}, (_, i) => frame.toWorld(...road.map(from + (to - from) * i / n, o)));
+      zone.path(points, width);
+      return points;
     };
     const footprint = (s, o, r) => road.clear(s, o) && free(...road.map(s, o), r);
     for (const mark of slot.landmarks || []) if (mark.path?.length > 1 && mark.kind !== 'hill-sign') zone.path(mark.path, 2.3);
@@ -666,12 +755,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
     if (parkAccess != null) spokes.push(parkAccess);
 
-    // Seamless open entry for ALL client districts (no entrance gate arches, pillars, or boxy gate plazas).
-    const openEntry = true;
-    if (!openEntry) flatB.flat(M.plaza, roundedRect(tpl.gatePlaza[0], -12, tpl.gatePlaza[1], 12, 1.2), 0.09);
-    b.strip(surface, -1.5, roadEnd, 0, tpl.roadWidth, 0, 0.12);
-    strip(-1.5, roadEnd, 0, tpl.roadWidth);
-    if (!openEntry) for (const side of [-1, 1]) strip(tpl.gatePlaza[0], tpl.gatePlaza[1], side * (rw + sw / 2), sw);
+    street.strip(surface, -1.5, roadEnd, 0, tpl.roadWidth, 0, 0.12, road.streetGrade);
+    const streetSpine = {id: `road:${slot.id}:spine`, points: strip(-1.5, roadEnd, 0, tpl.roadWidth), halfW: rw};
     if (!road.joins) {
       if (form?.end === 'court' && !slot.road?.tierRise) {
         flatB.box(surface, 4, 0.025, 10.4, roadEnd, 0.103, 0);
@@ -682,23 +767,22 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         b.solid(mat(land.verge), new T.CylinderGeometry(1.8, 1.8, 0.3, 18), roadEnd, 0.2, 0);
       }
     }
-    if (!form?.unmarked) for (let u = openEntry ? 0.2 : 1.5; u < roadEnd - tpl.turnaroundRadius - 1; u += 3.2) {
-      if (!spokes.some(c => Math.abs(u + 0.8 - c) < 2.2)) flatB.box(M.line, 1.6, 0.01, 0.16, u + 0.8, 0.125, 0);
+    if (!form?.unmarked) for (let u = 0.2; u < roadEnd - tpl.turnaroundRadius - 1; u += 3.2) {
+      if (!spokes.some(c => Math.abs(u + 0.8 - c) < 2.2)) roadPaint.box(M.line, 1.6, 0.01, 0.16, u + 0.8, 0.125, 0);
     }
     for (const side of [-1, 1]) {
       const outside = sides.includes(side), width = walkWidth(side);
       const end = roadEnd - (road.joins && !outside ? tpl.roadWidth : 3);
       const cut = side < 0 && backlot ? [service - 2.2, service + 2.2] : !outside && parkAccess != null ? [parkAccess - 1.2, parkAccess + 1.2] : null;
       const bands = start => cut ? [[start, cut[0]], [cut[1], end]] : [[start, end]];
-      if (outside) for (const [from, to] of bands(openEntry ? -1.5 : tpl.gatePlaza[1])) {
-        b.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, 0.2);
+      if (outside) for (const [from, to] of bands(-1.5)) {
+        street.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, 0.2, road.streetGrade);
         strip(from, to, side * (rw + width / 2), width);
       }
-      const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : openEntry ? -1.5 : 0;
-      for (const [from, to] of bands(curbStart)) b.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, 0.22);
+      const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : -1.5;
+      for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, 0.22, road.streetGrade);
     }
-    for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) flatB.box(M.line, 2.2, 0.012, 0.55, u, 0.125, i * 1.1);
-    if (!openEntry) for (let i = -2; i <= 2; i++) flatB.box(M.line, 2.2, 0.012, 0.55, -1.6, 0.125, i * 1.1);
+    for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) roadPaint.box(M.line, 2.2, 0.012, 0.55, u, 0.125, i * 1.1);
 
     for (const lot of lots.slice(0, open)) {
       if (!isPaved(lot)) continue;
@@ -706,7 +790,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       link(walk, lot.s, lot.side * curb, lot.side * (lot.setback + 0.1), 1.4, 0.12);
     }
     const park = road.joins ? landmarks.park(road, b, flatB, {accent, rand, path, disk, free, defer, entry: parkAccess == null ? null : road.map(parkAccess, -rw)}) : null;
-    const built = {group, open, roadEnd, marks: null, newPlotHits};
+    const built = {group, open, roadEnd, marks: null, newPlotHits, streetSpine};
     defer(() => {
 
       // Street lamps along the road.
@@ -717,33 +801,6 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         b.box(M.pole, 0.14, 4.2, 0.14, u, 0.2, v);
         b.box(M.pole, 0.1, 0.1, 1.1, u, 4.3, v - s * 0.5);
         lampHeads.push([...road.map(u, v - s * 0.85), road.heading(u)]);
-      }
-
-      if (!openEntry) {
-      // Other districts retain their own light gate architecture.
-      const pillar = [6, 6.8, 7.6].find(v => [-1, 1].every(s => footprint(0.4, s * v, 0.92)));
-      if (pillar != null) for (const s of [-1, 1]) {
-        b.box(accent, 1.0, 5.6, 1.0, 0.4, 0, s * pillar);
-        b.box(M.curb, 1.3, 0.5, 1.3, 0.4, 0, s * pillar);
-      }
-      if (pillar != null) b.box(mat(0x2a3038), 0.7, 1.7, 2 * pillar + 1, 0.4, 5.1, 0);
-      const title = client ? 'QUẬN ' + client.name.toUpperCase() : 'ĐẤT DỰ TRỮ';
-      if (pillar != null) for (const s of [-1, 1]) {
-        const sign = board('gate:' + title + '|' + land.label, 10.6, 1.4, 64, (ctx, w, h) => {
-          ctx.fillStyle = '#1d2228';
-          ctx.fillRect(0, 0, w, h);
-          ctx.fillStyle = HEX(land.accent);
-          ctx.fillRect(0, h - 8, w, 8);
-          ctx.fillStyle = '#ffffff';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          fitText(ctx, title, w - 60, 54);
-          ctx.fillText(title, w / 2, h / 2 - 4);
-        });
-        sign.position.set(0.4 + s * 0.36, 5.95, 0);
-        sign.rotation.y = s * Math.PI / 2;
-        group.add(sign);
-      }
       }
 
       // Lots: max 4 paved ready pads per district (+ any additional occupied projects);
@@ -944,6 +1001,10 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
 
       flatB.build(group, {shadow: false});
       b.build(group);
+      if (street !== b) {
+        prepareStreetGround();
+        street.build(group);
+      }
       if (lampHeads.length) {
         const heads = new T.InstancedMesh(LAMP_HEAD, M.lampHead, lampHeads.length), m = new T.Matrix4();
         lampHeads.forEach(([u, v, turn], i) => heads.setMatrixAt(i, m.makeRotationY(turn).setPosition(u, 4.26+frame.localHeight(u,v), v)));
@@ -1280,6 +1341,15 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
 
   const byProject = new Map();   // project number -> {group, binding, lot, slotId}
   const districts = new Map();   // slot id -> {slot, client, group, open, key}
+  let walkableStreets = [];
+  const footRay = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+  api.streetSurfaceHeight = (x, z) => {
+    if (!root.parent) return undefined;
+    footRay.ray.origin.set(x, 1000, z);
+    const hits = footRay.intersectObjects(walkableStreets.filter(mesh => mesh.visible && mesh.parent.visible), false);
+    const hit = hits.find(({object, face}) => object.geometry.getAttribute('walkableStreet').getX(face.a) === 1);
+    return hit?.point.y;
+  };
   const signs = new T.Group();
   signs.name = 'client-district-signs';
   root.add(signs);
@@ -1406,6 +1476,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         const built = client ? buildDistrict(slot, client, used, defer, occupiedLots) : buildReserve(slot);
         d = {slot, client, key, road: client ? gateRoad(slot) : null, ...built};
         districts.set(slot.id, d);
+        changed = true;
         root.add(d.group);
         if (d.road) access.add(d.road);
         defer(() => {
@@ -1466,6 +1537,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       }
     }
     for (const dress of dressing) dress();
+    walkableStreets = [...districts.values()].flatMap(d => d.group.children.filter(mesh => mesh.geometry?.hasAttribute('walkableStreet')));
+    root.updateMatrixWorld(true);
+    api.streetSpines = [...districts.values()].flatMap(d => d.streetSpine ? [d.streetSpine] : []);
     api.districts = [...districts.values()].map(d => {
       const f = slotFrame(d.slot, tpl);
       return {id: d.slot.id, label: d.slot.label, client: d.client, landscape: d.client ? (LANDSCAPES[d.slot.landscape] || LANDSCAPES.meadow).label : null, lots: d.slot.lots, depth: d.slot.depth, open: d.open, projects: d.projects, center: [f.center[0], f.y, f.center[1]], gate: [d.slot.gateXZ[0], f.y, d.slot.gateXZ[1]]};
@@ -1630,7 +1704,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     branchDress.clear();
     const posts = batch(), heads = [];
     const gates = [...districts.values()].filter(d => d.road).map(d => [d.slot.ringXZ || d.slot.roadJoinXZ, d.slot.gateXZ]);
-    const clearOf = (other, x, z, r) => accessRoadAlignment(other).segments.every(({a,b}) => segGap(x, z, a, b) >= other.width / 2 + r);
+    const alignments = new Map((plan.accessRoads || []).map(road => [road, accessRoadAlignment(road)]));
+    const clearOf = (other, x, z, r) => alignments.get(other).segments.every(({a,b}) => segGap(x, z, a, b) >= other.width / 2 + r);
     const base = ([x, z], r) => ringGap(x, z) >= ringHalf + r && gates.every(([a, b]) => segGap(x, z, a, b) >= tpl.roadWidth / 2 + r)
       && (plan.roundabouts || []).every(c => Math.hypot(x - c.center[0], z - c.center[1]) >= c.radius + r);
     // Identify finished cul-de-sac turnarounds: explicit road turnarounds + unopened reserves where an access road terminates.
@@ -1639,7 +1714,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const end = road.points[road.points.length - 1];
       const reserveEnd = [...districts.values()].some(d => !d.client && d.slot.gateXZ[0] === end[0] && d.slot.gateXZ[1] === end[1]);
       if (road.turnaround || reserveEnd) {
-        const {curve} = accessRoadAlignment(road);
+        const {curve} = alignments.get(road);
         const len = curve.getLength();
         const tEnd = curve.getTangentAt(1);
         const radius = 5.4;
@@ -1654,7 +1729,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const others = (plan.accessRoads || []).filter(o => o !== road);
       const clearCul = (p, pad = 0) => culDeSacs.every(c => Math.hypot(p[0] - c.cx, p[1] - c.cz) >= c.radius + pad);
       const free = (p, r) => base(p, r) && others.every(o => clearOf(o, p[0], p[1], r));
-      const {curve} = accessRoadAlignment(road);
+      const {curve} = alignments.get(road);
       const len = curve.getLength();
       const reach = road.width / 2 + tpl.sidewalkWidth;
       const mesh = approach(curve, road.width,
@@ -1684,9 +1759,10 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const juncRoadDefs = [
       ...(plan.accessRoads || []).map(r => ({
         id: r.id,
-        curve: accessRoadAlignment(r).curve,
+        curve: alignments.get(r).curve,
         width: r.width,
-        sidewalk: tpl.sidewalkWidth
+        sidewalk: tpl.sidewalkWidth,
+        junctionPatchHalf: r.id === 'road:district-branch-northwest' ? 12.5 : undefined
       })),
       ...gates.map(([a, b], idx) => ({
         id: `gate_${idx}`,
@@ -1744,6 +1820,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
    * is in use, on its backdrop or on an access road is taken away; empty slots keep their trees.
    */
   function clearLand() {
+    const geometry = scene.getObjectByName('world-land')?.geometry;
+    if (geometry !== backdropGeometry) {
+      prepareStreetGround(geometry);
+      syncDistrictStreetHeights();
+    }
     const zones = [...districts.values()].filter(d => d.client).map(d => {
       // The district's land, and the ground past the far end of its road, which is its backdrop.
       const f = slotFrame(d.slot, tpl), [eu, ev, tu, tv] = f.road.at(f.depth);
@@ -1913,9 +1994,10 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   api.getAccessRoads = () => plan.accessRoads || [];
   api.saveAccessRoads = () => {
     try {
+      if (typeof localStorage === 'undefined') return;
       const payload = {};
       for (const r of plan.accessRoads || []) {
-        payload[r.id] = (r.points || []).map(p => p.length >= 3 ? [Number(p[0].toFixed(2)), Number(p[1].toFixed(2)), Number(p[2].toFixed(2))] : [Number(p[0].toFixed(2)), Number(p[1].toFixed(2))]);
+        payload[r.id] = r.bridges ? {points: r.points, bridges: r.bridges} : r.points;
       }
       localStorage.setItem(ACCESS_ROAD_STORE_KEY, JSON.stringify(payload));
     } catch (e) {
@@ -1924,25 +2006,46 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   };
   api.rebuildAccessRoads = () => {
     dressBranches();
+    api.onAccessRoadsRebuilt?.();
   };
   api.resetAccessRoads = (roadId = null) => {
     for (const r of plan.accessRoads || []) {
       if (roadId && r.id !== roadId) continue;
-      const orig = initialAccessRoads.find(x => x.id === r.id);
-      if (orig) r.points = orig.points.map(p => [...p]);
+      const orig = initialAccessRoads.get(r.id);
+      if (!orig) continue;
+      r.points = orig.points.map(p => [...p]);
+      if (orig.bridges) r.bridges = orig.bridges.map(span => [...span]);
     }
     if (!roadId) {
-      try { localStorage.removeItem(ACCESS_ROAD_STORE_KEY); } catch {}
+      try { if (typeof localStorage !== 'undefined') localStorage.removeItem(ACCESS_ROAD_STORE_KEY); } catch {}
     } else {
       api.saveAccessRoads();
     }
-    dressBranches();
+    api.rebuildAccessRoads();
   };
-  window.__ANPHIM_DISTRICTS__ = api;
+  if (typeof window !== 'undefined') window.__ANPHIM_DISTRICTS__ = api;
   refresh();
   dressBranches();
-  terrain.onHeightSync?.(() => {
-    if (root.parent) access.traverse(o => o.userData.syncRoadHeight?.());
+  function syncDistrictStreetHeights(brush) {
+    const radius = brush && brush.radius + Math.hypot(terrain.grid.stepX, terrain.grid.stepZ);
+    for (const {group, slot} of districts.values()) {
+      const [u, v] = brush ? slotFrame(slot, tpl).toLocal(brush.x, brush.z) : [];
+      for (const mesh of group.children) {
+        const sync = mesh.userData.syncRoadHeight;
+        if (!sync) continue;
+        if (brush) {
+          const {min, max} = mesh.geometry.boundingBox;
+          if (u + radius < min.x || u - radius > max.x || v + radius < min.z || v - radius > max.z) continue;
+        }
+        sync();
+      }
+    }
+  }
+  terrain.onHeightSync?.(brush => {
+    if (!root.parent) return;
+    access.traverse(o => o.userData.syncRoadHeight?.());
+    prepareStreetGround();
+    syncDistrictStreetHeights(brush);
   });
   dataConnector.subscribe?.(api.refresh);
   return api;

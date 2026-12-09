@@ -190,9 +190,10 @@ export function slotFrame(slot, template) {
     return homes;
   };
   const roadKeep=template.roadWidth/2+template.sidewalkWidth+.35;
+  const streetGrade=(u,v)=>road.elevation(station(u,v));
   frame.localHeight=(u,v)=>{
     if(!lift&&!profile)return 0;
-    const h=road.elevation(station(u,v));
+    const h=streetGrade(u,v);
     lots ||= slotLots(slot,template);
     let padY=0,padW=0,maxW=0;
     for(const l of lots) {
@@ -222,6 +223,7 @@ export function slotFrame(slot, template) {
     return h+(padY/padW-h)*blend;
   };
   road.grade=lift||profile?frame.localHeight:null;
+  road.streetGrade=road.grade?(u,v)=>Math.max(streetGrade(u,v),frame.localHeight(u,v)):null;
   frame.height=(x,z)=>frame.y+frame.localHeight(...toLocal(x,z));
   return frame;
 }

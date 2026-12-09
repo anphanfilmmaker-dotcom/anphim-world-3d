@@ -9,7 +9,6 @@ import {createCampusAudio} from './campus-audio.js?rev=1';
 import {createGroundDebug} from './ground-debug.js?rev=20';
 import {createPedestrianRouter} from './pedestrian-router.js?rev=20';
 import {runSpatialLint} from './spatial-lint.js?rev=1';
-import {getStudioModelById} from './asset-pack-extractor.js?rev=147';
 import * as T from 'three';
 import {composeCapture} from './capture.js?rev=hq9';
 import {createEcosystemDesign} from './ecosystem-design.js?rev=sep_master_plan_v10';
@@ -32,7 +31,7 @@ import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
 import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
-import {createClientDistricts} from './client-districts.js?rev=12';
+import {createClientDistricts, restoreAccessRoadNodes} from './client-districts.js?rev=12';
 import {createBuildAnimator} from './build-animator.js?rev=10';
 import {createOverlookExplorer} from './overlook-explorer.js?rev=29';
 import {createPlayerController} from './player-controller.js?rev=7';
@@ -369,6 +368,7 @@ async function main() {
 
   const V23 = await fetchJSON('./assets-manifest.json?rev=local-v23');
   const A = createArchitecture(P), adapter = createAdapter(P), registry = createAssetRegistry(adapter, report);
+  const initialAccessRoads = restoreAccessRoadNodes(L);
   const terrain = createTerrain(scene, P, L), roads = await createRoads(scene, P, L, terrain, adapter, report);
   const circulation = createCampusCirculation(roads, L);
   console.log('[STEP 3] roads created');
@@ -512,7 +512,7 @@ async function main() {
     return group;
   }
 
-  function label(text, x, y, z, width = 10, height = 1.8, parent = layers.labels, flat = false) {
+  function label(text, x, y, z, width = 10, height = 1.8, parent = layers.labels) {
     const c = document.createElement('canvas');
     c.width = 1024; c.height = 192;
     const ctx = c.getContext('2d');
@@ -525,7 +525,6 @@ async function main() {
     tx.colorSpace = T.SRGBColorSpace;
     const m = new T.Mesh(new T.PlaneGeometry(width, height), new T.MeshBasicMaterial({map: tx, transparent: true, depthWrite: false, side: T.DoubleSide}));
     m.position.set(x, y, z);
-    if (flat) m.rotation.x = -Math.PI / 2;
     parent.add(m);
     return m;
   }
@@ -563,22 +562,6 @@ async function main() {
   }
   document.querySelector('#close').onclick = () => document.querySelector('#selection').hidden = true;
 
-  const STYLIZED_BUILDING_MAP = {
-    'telegram': { id: '#023', rotY: Math.PI, maxHeight: 18 },  // Tháp Phát Sóng & Quan Sát Đỏ
-    'bank':     { id: '#016', rotY: 0, maxHeight: 16 },        // Tháp Văn Phòng Kính Xanh Mái Xéo
-    'documents':{ id: '#004', rotY: Math.PI, maxHeight: 8 },   // Tòa Nhà Phố Shophouse Cam 3 Tầng
-    'reserve':  { id: '#019', rotY: Math.PI, maxHeight: 7.5 }, // Khối Đế Thương Mại Kính Hoa Văn
-    'drive':    { id: '#007', rotY: 0, maxHeight: 5.5 },       // Cửa Hàng Showroom 1 Tầng Vách Kính
-    'ai':       { id: '#020', rotY: 0, maxHeight: 11 },        // Tháp Cao Ốc Neon Tím Xanh
-    'hermes':   { id: '#010', rotY: 0, maxHeight: 9.5 },       // Tòa Nhà Văn Phòng Kính Tím Hiện Đại
-    'supabase': { id: '#018', rotY: 0, maxHeight: 8.5 },       // Tòa Văn Phòng Kính Xanh 3 Tầng
-    'oracle':   { id: '#012', rotY: 0, maxHeight: 15 },        // Tháp Cao Ốc Trắng Giật Cấp
-    'google':   { id: '#009', rotY: Math.PI, maxHeight: 7 },   // Tòa Nhà Văn Phòng Kính Ngang 4 Tầng
-    'proj_24':  { id: '#002', rotY: Math.PI, maxHeight: 7.5 }, // Cửa Hàng Thời Trang Clothes 2 Tầng
-    'proj_25':  { id: '#003', rotY: Math.PI, maxHeight: 6.5 }, // Tòa Nhà Thương Mại 3 Tầng Biển Cam
-    'proj_05':  { id: '#005', rotY: 0, maxHeight: 7 }          // Tòa Chung Cư Vàng 5 Tầng Có Ban Công
-  };
-
   // --- ĐỒNG BỘ CẤU HÌNH TỪ BUILDING STUDIO SANG CAMPUS (VERSION 2 - PART_ID CỐ ĐỊNH) ---
   function getStudioConfig(type) {
     // 100% NGUỒN CHUẨN TỪ FILE JSON RIÊNG BIỆT TRONG THƯ MỤC buildings_config/
@@ -597,9 +580,7 @@ async function main() {
     });
   }
 
-  function applyStudioConfigToBuilding(group, type, config) {
-    if (!config) return group;
-
+  function applyStudioConfigToBuilding(group, config) {
     // 1. Phân loại và lọc toggles (Hỗ trợ tất cả các tòa nhà theo dynamic toggleKey)
     if (config.toggles) {
       const toRemove = [];
@@ -675,7 +656,7 @@ async function main() {
       let rawBuilding = hqA.HQ();
       tagBuildingPartsForCampus(rawBuilding, 'hq');
       if (studioCfg) {
-        rawBuilding = applyStudioConfigToBuilding(rawBuilding, 'hq', studioCfg);
+        rawBuilding = applyStudioConfigToBuilding(rawBuilding, studioCfg);
       }
 
       const src = mergeBuilding(rawBuilding);
@@ -720,12 +701,12 @@ async function main() {
       else if (b.legacyId === 'ai' || b.style === 'office') rawBuilding = currentA.officeBuilding();
       // Các tòa nhỏ (tài liệu, drive, google, tòa dự án) dựng bằng code theo ảnh tham chiếu thay cho model GLB mặt phẳng
       else if (isSmallBuilding) rawBuilding = currentA.smallCampusBuilding(b.legacyId);
-      else rawBuilding = await registry.building(V23.bindings[b.legacyId], currentA, b.legacyId);
+      else rawBuilding = await registry.building(V23.bindings[b.legacyId], currentA);
 
       if (bldType) {
         tagBuildingPartsForCampus(rawBuilding, bldType);
         if (studioCfg) {
-          rawBuilding = applyStudioConfigToBuilding(rawBuilding, bldType, studioCfg);
+          rawBuilding = applyStudioConfigToBuilding(rawBuilding, studioCfg);
         }
       }
 
@@ -829,7 +810,7 @@ async function main() {
     roads.walk('door:' + b.id, doorPoints);
 
     if (b.legacyId !== 'hq') {
-      const lbl = label(b.name, door.x, b.position[1] + 1.2, door.z + 0.10, Math.min(6, b.name.length * 0.27), 0.55, layers.labels, false);
+      const lbl = label(b.name, door.x, b.position[1] + 1.2, door.z + 0.10, Math.min(6, b.name.length * 0.27), 0.55, layers.labels);
       if (rotY !== undefined) lbl.rotation.y = rotY;
     }
     const btn = document.createElement('button');
@@ -1183,7 +1164,7 @@ async function main() {
   report.pedestrianRoutes = [...opGraph.edges, ...sysGraph.edges].map(e => ({...router.route(e.source, e.target), relationId: e.id, type: e.type}));
   network = createNetwork(scene, P, L, buildingObjects, opGraph, sysGraph, report, sync, router);
   console.log('[STEP 8] network created');
-  const editor = createCampusEditor({ scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks });
+  const editor = await createCampusEditor({ scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks });
   window.__campusEditor = editor;
   console.log('[STEP 9] campus editor created');
 
@@ -1197,7 +1178,7 @@ async function main() {
   window.__urbanEngine = urbanEngine;
 
   // Client districts around the ring road: land from the topology, clients and projects from the data (đã nạp song song).
-  const clientDistricts = createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, circulation});
+  const clientDistricts = createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, initialAccessRoads, circulation});
   const worldBackdrop = createWorldBackdrop({scene, terrain, camera, controls, circulation});
   clientDistricts.clearLand();
   urbanEngine.enforceUrbanSpatialClearance(scene);
@@ -1230,6 +1211,7 @@ async function main() {
   const syncDistrictRoads = () => {
     const plan = districtPlan(L);
     if (!plan) return;
+    roads.districtStreetSpines = clientDistricts.streetSpines;
     const inUse = new Set(clientDistricts.districts.filter(d => d.client).map(d => d.id));
     const gates = plan.slots.filter(s => s.ringXZ && inUse.has(s.id)), half = plan.template.roadWidth / 2;
     roads.crossingRoads = [
@@ -1245,6 +1227,10 @@ async function main() {
       (plan.accessRoads || []).map(r => ({...districtDef(r.id, r.points, r.width / 2), curve: accessRoadAlignment(r).curve}))
     );
     roads.syncRoadNetwork?.();
+  };
+  clientDistricts.onAccessRoadsRebuilt = () => {
+    syncDistrictRoads();
+    markShadowsDirty();
   };
   syncDistrictRoads();
   cutawayAnimator = new CutawayAnimator(scene, camera, controls, buildingObjects, setSpan, () => span, director);
@@ -1351,8 +1337,8 @@ async function main() {
     dayNight,
     audio: campusAudio,
     projectAnchor: projectBuildingAnchor,
-    onCreateProject: info => {
-      const created = dataConnector.addProject(info);
+    onCreateProject: async info => {
+      const created = await dataConnector.addProject(info);
       if (created) {
         const target = clientDistricts.getProjectBuildTarget?.(created.id);
         if (target?.group) {
@@ -1375,8 +1361,8 @@ async function main() {
         window.requestRender?.();
       }
     },
-    onCreateClient: info => {
-      const created = dataConnector.addClient(info);
+    onCreateClient: async info => {
+      const created = await dataConnector.addClient(info);
       if (created) {
         const target = clientDistricts.getDistrictBuildTarget?.(created.slotId || info.slotId || created.id);
         if (target?.group) {
@@ -1469,6 +1455,7 @@ async function main() {
   playerController = createPlayerController({
     scene,
     terrain,
+    backdropLand: worldBackdrop.getObjectByName('world-land'),
     camera,
     controls,
     director,

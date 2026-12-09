@@ -4,12 +4,16 @@ import { applyCampusPaving, applyWalkwayRibbonPaving, applyWalkwaySDFMaterial, a
 import { buildWalkwaySDFNetwork, buildCarRoadSDFNetwork } from './walkway-graph.js?rev=7';
 import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-3';
 import { migrateHQForecourt } from './hq-forecourt-state.js';
+import { isAccessRoadBridgeNode, isAccessRoadBridgeSegment, shiftAccessRoadBridgeIndices, straightenRoadApproaches } from './access-roads.js';
+import { roadCorridor, placementRectangle } from './building-road-placement.js';
+import { sampleCirculationCurve } from './circulation.js';
+import { RING_SURFACE_HALF_WIDTH } from './road-surfaces.js?rev=1';
+import { districtPlan } from './district-layout.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { getStudioModelById, loadStudioCatalog } from './asset-pack-extractor.js?rev=146';
 import {
   computeBoundsTree,
-  disposeBoundsTree,
-  acceleratedRaycast
+  disposeBoundsTree
 } from './vendor/three-mesh-bvh.module.js';
 
 // Note: Keep native T.Mesh.prototype.raycast intact because terrain mesh uses multi-material groups
@@ -29,7 +33,7 @@ try {
  * 3. epun/ghost-panel: Two-way property binding + Scene Hierarchy & Material Inspector.
  * 4. gkjohnson/three-mesh-bvh: Tăng tốc tính toán va chạm raycasting O(log N).
  */
-export function createCampusEditor({
+export async function createCampusEditor({
   scene,
   camera,
   renderer,
@@ -56,7 +60,9 @@ export function createCampusEditor({
   let groundSnapEnabled = true;
 
   const buildingFootprints = new Map();
+  const deletedBuildings = new Map();
   const customPlacedObjects = [];
+  const unavailableCatalogAssets = [];
   const customRoadsList = [];
   const demolishedNativeItems = []; // Persists bulldozed native Campus trees/bushes across reloads
   const modifiedHeightIndices = new Set();
@@ -167,7 +173,7 @@ export function createCampusEditor({
       nativeProxyObj.rotation.y = selectedNativeCourt.rotY || 0;
     } else if (selectedNativeWalk) {
       const pt = selectedNativeWalk.path.points[selectedNativeWalk.pointIndex];
-      if (pt) { nativeProxyObj.position.x = pt[0]; nativeProxyObj.position.z = pt[1]; }
+      if (pt) nativeProxyObj.position.set(pt[0], nativeWalkProxyHeight(selectedNativeWalk.path, pt), pt[1]);
     }
   }
 
@@ -234,10 +240,21 @@ export function createCampusEditor({
   scene.add(helper);
 
   let objectDragStartSnapshot = null;
+  let placementStatusTimer;
+  const placementStatus = document.querySelector('#building-placement-status');
+
+  function showPlacementStatus(message, clearAfter = 0) {
+    if (!placementStatus) return;
+    clearTimeout(placementStatusTimer);
+    placementStatus.textContent = message;
+    placementStatus.hidden = !message;
+    if (clearAfter) placementStatusTimer = setTimeout(() => showPlacementStatus(''), clearAfter);
+  }
 
   transformControls.addEventListener('dragging-changed', event => {
     controls.enabled = !event.value;
     if (event.value) {
+      showPlacementStatus('');
       // Drag started: snapshot if editing native court or walk, OR building/prop/foliage
       if (selectedObject === nativeProxyObj) {
         if (selectedNativeCourt) {
@@ -257,7 +274,7 @@ export function createCampusEditor({
               p.points.forEach((pcoord, idx) => {
                 if (p === selectedNativeWalk.path && idx === selectedNativeWalk.pointIndex) return;
                 if (Math.hypot(pcoord[0] - pt[0], pcoord[1] - pt[1]) < 0.25) {
-                  connectedNodes.push({ path: p, pointIndex: idx, origPt: [pcoord[0], pcoord[1]] });
+                  connectedNodes.push({ path: p, pointIndex: idx, origPt: [...pcoord] });
                 }
               });
             }
@@ -266,7 +283,7 @@ export function createCampusEditor({
             kind: 'walk',
             path: selectedNativeWalk.path,
             pointIndex: selectedNativeWalk.pointIndex,
-            pt: [pt[0], pt[1]],
+            origPt: [...pt],
             connectedNodes
           };
         }
@@ -277,7 +294,9 @@ export function createCampusEditor({
             grp,
             pos: grp.position.clone(),
             rotY: grp.rotation.y,
-            scale: grp.scale.clone()
+            scale: grp.scale.clone(),
+            building: transformControls.mode === 'translate' && buildingFootprints.get(selectedObject.id) === selectedObject
+              ? selectedObject : null
           };
         }
       }
@@ -306,52 +325,22 @@ export function createCampusEditor({
             }
           });
         } else if (snap.kind === 'walk') {
-          const curPt = snap.path.points[snap.pointIndex];
-          const newPt = curPt.length >= 3 ? [curPt[0], curPt[1], curPt[2]] : [curPt[0], curPt[1]];
-          const origPt = snap.pt.length >= 3 ? [snap.pt[0], snap.pt[1], snap.pt[2]] : [snap.pt[0], snap.pt[1]];
-          pushUndo({
-            type: 'move_native_walk_pt',
-            undo: () => {
-              snap.path.points[snap.pointIndex] = [...origPt];
-              if (snap.connectedNodes) {
-                for (const node of snap.connectedNodes) {
-                  if (node.path.points && node.path.points[node.pointIndex]) {
-                    node.path.points[node.pointIndex] = [node.origPt[0], node.origPt[1]];
-                  }
-                }
-              }
-              if (snap.path.__isAccessRoad) {
-                window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
-                window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
-              } else {
-                rebuildTerrainSurfaces();
-              }
-              rebuildNativeSurfaceHandles();
-              saveStudioState();
-            },
-            redo: () => {
-              snap.path.points[snap.pointIndex] = [...newPt];
-              if (snap.connectedNodes) {
-                for (const node of snap.connectedNodes) {
-                  if (node.path.points && node.path.points[node.pointIndex]) {
-                    node.path.points[node.pointIndex] = [newPt[0], newPt[1]];
-                  }
-                }
-              }
-              if (snap.path.__isAccessRoad) {
-                window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
-                window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
-              } else {
-                rebuildTerrainSurfaces();
-              }
-              rebuildNativeSurfaceHandles();
-              saveStudioState();
-            }
-          });
-          if (snap.path.__isAccessRoad) {
-            window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
-            window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
+          const nodes = [snap, ...snap.connectedNodes].filter(node => node.path.points[node.pointIndex]).map(node => ({
+            ...node, newPt: [...node.path.points[node.pointIndex]]
+          }));
+          if (nodes.some(({origPt, newPt}) => origPt[0] !== newPt[0] || origPt[1] !== newPt[1])) {
+            const restoreMove = key => {
+              for (const node of nodes) node.path.points[node.pointIndex] = [...node[key]];
+              finishNativeWalkEdit(snap.path, snap.connectedNodes.length > 0);
+            };
+            pushUndo({
+              type: 'move_native_walk_pt',
+              undo: () => restoreMove('origPt'),
+              redo: () => restoreMove('newPt')
+            });
+            finishNativeWalkEdit(snap.path, snap.connectedNodes.length > 0);
           }
+          return;
         }
         rebuildTerrainSurfaces();
         syncNativeSurfaceUI();
@@ -359,6 +348,16 @@ export function createCampusEditor({
       } else if (objectDragStartSnapshot) {
         const snap = objectDragStartSnapshot;
         objectDragStartSnapshot = null;
+        showPlacementStatus('');
+        if (snap.building && (snap.grp.position.x !== snap.pos.x || snap.grp.position.z !== snap.pos.z)) {
+          const collision = evaluateCollision(snap.building);
+          if (collision.state === 'ROAD_COLLISION') {
+            snap.grp.position.copy(snap.pos);
+            onTransformChange({preserveHeight: true});
+            showPlacementStatus(`${collision.msg} Đã hủy di chuyển.`, 2500);
+            return;
+          }
+        }
         const newPos = snap.grp.position.clone();
         const newRot = snap.grp.rotation.y;
         const newScale = snap.grp.scale.clone();
@@ -430,6 +429,9 @@ export function createCampusEditor({
     const group = buildingObjects.get(b.id);
     if (!group) continue;
     const gradeDims = L.grades[b.grade] || [10, 8, 10];
+    const geo = group.userData.footprint?.geometry;
+    geo?.computeBoundingBox();
+    const bounds = geo?.boundingBox;
     buildingFootprints.set(b.id, {
       id: b.id,
       name: b.name,
@@ -438,7 +440,12 @@ export function createCampusEditor({
       d: gradeDims[2],
       grade: b.grade,
       binding: b,
-      lot: group.userData.lot || null
+      lot: group.userData.lot || null,
+      roadFootprint: group.userData.lot || {
+        x: 0, z: 0, w: bounds ? bounds.max.x - bounds.min.x : gradeDims[0],
+        d: bounds ? bounds.max.y - bounds.min.y : gradeDims[2]
+      },
+      footprintScale: group.scale.clone()
     });
   }
 
@@ -452,8 +459,71 @@ export function createCampusEditor({
         w: 4.4,
         d: 1.5,
         grade: 'kiosk',
-        binding: L.schedule
+        binding: L.schedule,
+        footprintScale: sg.scale.clone()
       });
+    }
+  }
+
+  const curveRoadCorridors = new WeakMap();
+  const districtStreetCorridors = new WeakMap();
+  const customRoadCorridors = new WeakMap();
+  const districtRoadPlan = districtPlan(L);
+
+  function corridorForCurve(curve, halfWidth) {
+    let cached = curveRoadCorridors.get(curve);
+    if (!cached || cached.halfWidth !== halfWidth) {
+      cached = {halfWidth, feature: roadCorridor(turf, sampleCirculationCurve(curve), halfWidth)};
+      curveRoadCorridors.set(curve, cached);
+    }
+    return cached.feature;
+  }
+
+  function* buildingRoadCorridors() {
+    for (const p of roads?.paths || []) {
+      if (p.hidden || p.isCustomRoad || p.class < 2 || !p.curve) continue;
+      const halfWidth = p.id === 'road:campus-ring' ? RING_SURFACE_HALF_WIDTH : p.width / 2;
+      yield {name: p.id, feature: corridorForCurve(p.curve, halfWidth + 1.5)};
+    }
+    for (const p of roads?.extraRoadDefs || []) {
+      if (p.hidden || !p.curve) continue;
+      yield {name: p.id, feature: corridorForCurve(p.curve, p.halfW)};
+    }
+    for (const spine of roads?.districtStreetSpines || []) {
+      if (!districtStreetCorridors.has(spine)) {
+        districtStreetCorridors.set(spine, roadCorridor(turf, spine.points, spine.halfW));
+      }
+      yield {name: spine.id, feature: districtStreetCorridors.get(spine)};
+    }
+    for (const r of districtRoadPlan?.roundabouts || []) {
+      yield {name: r.id, feature: roadCorridor(turf, [r.center], r.radius)};
+    }
+    for (const r of customRoadsList) {
+      if ((r.type !== 'road_asphalt' && r.type !== 'road_car') || !r.mesh?.parent || r.mesh.visible === false) continue;
+      const signature = JSON.stringify([r.width, r.points]);
+      let cached = customRoadCorridors.get(r);
+      if (!cached || cached.signature !== signature) {
+        // Match the centerline used by the Studio asphalt surface.
+        const points = [];
+        for (const [x, z] of r.points || []) {
+          const prev = points.at(-1);
+          if (!prev || Math.hypot(x - prev.x, z - prev.z) >= 0.25) points.push(new T.Vector3(x, 0, z));
+        }
+        const feature = points.length >= 2 ? corridorForCurve(
+          new T.CatmullRomCurve3(points, false, 'centripetal'), Math.max(2, (r.width || 6) / 2) + 0.95
+        ) : null;
+        cached = {signature, feature};
+        customRoadCorridors.set(r, cached);
+      }
+      yield {name: r.name, feature: cached.feature};
+    }
+    for (const tile of gridRoadsMap.values()) {
+      if (tile.type !== 'road_asphalt' && tile.type !== 'road_car') continue;
+      const size = tile.step + 0.03;
+      yield {
+        name: 'Đường nhựa',
+        feature: placementRectangle(turf, tile.gx * tile.step, tile.gz * tile.step, size, size)
+      };
     }
   }
 
@@ -490,11 +560,25 @@ export function createCampusEditor({
     const rotY = grp.rotation.y;
     const w = bldOrTarget.w || 2.0;
     const d = bldOrTarget.d || 2.0;
-    const currentPolys = [calcFootprintPolygon(x, z, w, d, rotY), lotPolygon(bldOrTarget)].filter(Boolean);
+    const lot = lotPolygon(bldOrTarget);
+    const currentPolys = [calcFootprintPolygon(x, z, w, d, rotY), lot].filter(Boolean);
+    const isBuilding = buildingFootprints.get(bldOrTarget.id) === bldOrTarget;
+    let roadPolys = currentPolys;
+    if (isBuilding) {
+      const fp = bldOrTarget.roadFootprint || {x: 0, z: 0, w, d};
+      const sx = grp.scale.x / bldOrTarget.footprintScale.x;
+      const sz = grp.scale.z / bldOrTarget.footprintScale.z;
+      const c = Math.cos(rotY), s = Math.sin(rotY);
+      roadPolys = [placementRectangle(turf,
+        x + fp.x * sx * c + fp.z * sz * s,
+        z - fp.x * sx * s + fp.z * sz * c,
+        fp.w * Math.abs(sx), fp.d * Math.abs(sz), rotY
+      )];
+    }
 
-    for (const rBuf of roadBuffers) {
+    for (const rBuf of isBuilding ? buildingRoadCorridors() : roadBuffers) {
       try {
-        if (currentPolys.some(poly => turf.booleanIntersects(poly, rBuf.feature))) {
+        if (rBuf.feature && roadPolys.some(poly => turf.booleanIntersects(poly, rBuf.feature))) {
           return {
             state: 'ROAD_COLLISION',
             safe: false,
@@ -579,7 +663,25 @@ export function createCampusEditor({
     }, 90);
   }
 
-  function onTransformChange() {
+  function finishNativeWalkEdit(path, rebuildWalks = false) {
+    if (path.__isAccessRoad) {
+      clearTimeout(_accessRoadRebuildTimer);
+      _accessRoadRebuildTimer = null;
+      window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
+      window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
+    }
+    if (!path.__isAccessRoad || rebuildWalks) rebuildTerrainSurfaces();
+    else rebuildNativeSurfaceHandles();
+    syncNativeSurfaceUI();
+    saveStudioState();
+  }
+
+  function nativeWalkProxyHeight(path, pt) {
+    const baseY = path.__isAccessRoad ? pt[2] : null;
+    return (baseY ?? terrain.height(pt[0], pt[1])) + (path.__isAccessRoad ? 0.65 : 0.25);
+  }
+
+  function onTransformChange({preserveHeight = false} = {}) {
     if (!selectedObject) return;
     if (selectedObject === nativeProxyObj) {
       const nx = Number(nativeProxyObj.position.x.toFixed(2));
@@ -590,19 +692,25 @@ export function createCampusEditor({
         selectedNativeCourt.z = nz;
         selectedNativeCourt.rotY = Number(nativeProxyObj.rotation.y.toFixed(3));
       } else if (selectedNativeWalk) {
-        const prevPt = selectedNativeWalk.path.points[selectedNativeWalk.pointIndex];
-        selectedNativeWalk.path.points[selectedNativeWalk.pointIndex] =
-          (prevPt && prevPt.length >= 3) ? [nx, nz, prevPt[2]] : [nx, nz];
-        if (nativeDragStartSnapshot && nativeDragStartSnapshot.connectedNodes) {
-          for (const node of nativeDragStartSnapshot.connectedNodes) {
-            if (node.path.points && node.path.points[node.pointIndex]) {
-              node.path.points[node.pointIndex] = [nx, nz];
+        const {path, pointIndex} = selectedNativeWalk;
+        if (isAccessRoadBridgeNode(path, pointIndex)) {
+          syncNativeProxyToTarget();
+          return;
+        }
+        const prevPt = path.points[pointIndex];
+        if (prevPt &&
+            (nativeProxyObj.position.x !== prevPt[0] || nativeProxyObj.position.z !== prevPt[1]) &&
+            (nx !== prevPt[0] || nz !== prevPt[1])) {
+          path.points[pointIndex] = [nx, nz, ...prevPt.slice(2)];
+          for (const node of nativeDragStartSnapshot?.connectedNodes || []) {
+            const pt = node.path.points[node.pointIndex];
+            if (pt) {
+              node.path.points[node.pointIndex] = [nx, nz, ...pt.slice(2)];
             }
           }
+          if (path.__isAccessRoad) scheduleAccessRoadRebuild();
         }
-        if (selectedNativeWalk.path.__isAccessRoad) {
-          scheduleAccessRoadRebuild();
-        }
+        if (prevPt) nativeProxyObj.position.y = nativeWalkProxyHeight(path, path.points[pointIndex]);
       }
       rebuildNativeSurfaceHandles();
       syncNativeSurfaceUI();
@@ -612,7 +720,7 @@ export function createCampusEditor({
 
     const x = grp.position.x;
     const z = grp.position.z;
-    if (groundSnapEnabled && !transformControls.showY) {
+    if (!preserveHeight && groundSnapEnabled && !transformControls.showY) {
       grp.position.y = terrain.height(x, z);
     }
     const y = grp.position.y;
@@ -645,6 +753,9 @@ export function createCampusEditor({
     }
 
     const res = evaluateCollision(selectedObject);
+    if (objectDragStartSnapshot?.building === selectedObject) {
+      showPlacementStatus(res.state === 'ROAD_COLLISION' ? res.msg : '');
+    }
     const hud = document.querySelector('#collision-hud');
     if (hud) {
       if (res.safe) {
@@ -754,13 +865,28 @@ export function createCampusEditor({
     showToast(`🔄 Đã xoay ${deltaDeg > 0 ? '+' : ''}${deltaDeg}° (Góc hiện tại: ${deg}°)`, '#059669');
   }
 
-  function setRotationSelectedObject(targetDeg) {
+  function setRotationSelectedObject(targetDeg, { recordUndo = false } = {}) {
     if (!selectedObject) return;
     const grp = selectedObject.group || selectedObject;
+    const oldRot = grp.rotation.y;
     let deg = parseFloat(targetDeg) % 360;
     if (isNaN(deg)) deg = 0;
     if (deg < 0) deg += 360;
-    grp.rotation.y = (deg * Math.PI) / 180;
+    if (recordUndo && selectedObject === nativeProxyObj && selectedNativeCourt) {
+      const currentDeg = ((selectedNativeCourt.rotY || 0) * 180) / Math.PI;
+      const deltaDeg = ((((deg - currentDeg) % 360) + 540) % 360) - 180;
+      if (Math.abs(deltaDeg) > 1e-6) rotateSelectedObject(deltaDeg);
+      return;
+    }
+    const newRot = (deg * Math.PI) / 180;
+    grp.rotation.y = newRot;
+    if (recordUndo && newRot !== oldRot) {
+      pushUndo({
+        type: 'rotate_object',
+        undo: () => { grp.rotation.y = oldRot; onTransformChange(); saveStudioState(); },
+        redo: () => { grp.rotation.y = newRot; onTransformChange(); saveStudioState(); }
+      });
+    }
     onTransformChange();
     saveStudioState();
   }
@@ -933,7 +1059,7 @@ export function createCampusEditor({
     }
 
     if (modifiedCount > 0) {
-      if (terrain.syncLiveBuffers) terrain.syncLiveBuffers(true, false);
+      if (terrain.syncLiveBuffers) terrain.syncLiveBuffers(true, false, {x: xc, z: zc, radius});
       snapSceneObjectsToNewTerrain(xc, zc, radius);
       if (selectedObject) onTransformChange();
     }
@@ -1140,63 +1266,6 @@ export function createCampusEditor({
       vertexColors: true,
       transparent: true,
       opacity: 0.28,
-      depthWrite: false
-    });
-    const lines = new T.LineSegments(geo, mat);
-    lines.name = 'grid-helper';
-    lines.renderOrder = 2;
-    return lines;
-  }
-  function legacyBuildTerrainGridObjectDummy() {
-    const positions = [];
-    const colors = [];
-    const minX = -86, maxX = 86;
-    const minZ = -62, maxZ = 54;
-    const subStep = 1.0;
-
-    const colMajor = new T.Color(0x047857); // Deep emerald every 5 tiles
-    const colMinor = new T.Color(0x10b981); // Crisp bright green tile lines
-
-    const minIx = Math.floor(minX / stepSize);
-    const maxIx = Math.ceil(maxX / stepSize);
-    const minIz = Math.floor(minZ / stepSize);
-    const maxIz = Math.ceil(maxZ / stepSize);
-
-    // Lines parallel to Z (constant X = (ix + 0.5) * stepSize)
-    for (let ix = minIx; ix <= maxIx; ix++) {
-      const x = (ix + 0.5) * stepSize;
-      const isMajor = (ix % 5 === 0);
-      const c = isMajor ? colMajor : colMinor;
-      for (let z = minZ; z < maxZ; z += subStep) {
-        const zNext = Math.min(maxZ, z + subStep);
-        const y1 = terrain.height(x, z) + 0.09;
-        const y2 = terrain.height(x, zNext) + 0.09;
-        positions.push(x, y1, z, x, y2, zNext);
-        colors.push(c.r, c.g, c.b, c.r, c.g, c.b);
-      }
-    }
-
-    // Lines parallel to X (constant Z = (iz + 0.5) * stepSize)
-    for (let iz = minIz; iz <= maxIz; iz++) {
-      const z = (iz + 0.5) * stepSize;
-      const isMajor = (iz % 5 === 0);
-      const c = isMajor ? colMajor : colMinor;
-      for (let x = minX; x < maxX; x += subStep) {
-        const xNext = Math.min(maxX, x + subStep);
-        const y1 = terrain.height(x, z) + 0.09;
-        const y2 = terrain.height(xNext, z) + 0.09;
-        positions.push(x, y1, z, xNext, y2, z);
-        colors.push(c.r, c.g, c.b, c.r, c.g, c.b);
-      }
-    }
-
-    const geo = new T.BufferGeometry();
-    geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
-    geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
-    const mat = new T.LineBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.68,
       depthWrite: false
     });
     const lines = new T.LineSegments(geo, mat);
@@ -2340,7 +2409,7 @@ export function createCampusEditor({
     selectedNativeCourt = null;
 
     const pt = walkPath.points[pointIndex];
-    nativeProxyObj.position.set(pt[0], terrain.height(pt[0], pt[1]) + 0.25, pt[1]);
+    nativeProxyObj.position.set(pt[0], nativeWalkProxyHeight(walkPath, pt), pt[1]);
     nativeProxyObj.rotation.set(0, 0, 0);
     nativeProxyObj.userData.isNativeCourtProxy = false;
     nativeProxyObj.userData.isNativeWalkPointProxy = true;
@@ -2348,15 +2417,17 @@ export function createCampusEditor({
     selectedObject = nativeProxyObj;
     transformControls.attach(nativeProxyObj);
     transformControls.setMode('translate');
-    transformControls.showX = true;
-    transformControls.showZ = true;
+    const isBridgeNode = isAccessRoadBridgeNode(walkPath, pointIndex);
+    transformControls.showX = !isBridgeNode;
+    transformControls.showZ = !isBridgeNode;
     transformControls.showY = false;
     helper.visible = true;
 
     nativeHandlesGroup.visible = true;
     rebuildNativeSurfaceHandles();
     syncNativeSurfaceUI();
-    showToast(`🟡 Đã chọn Mốc #${pointIndex + 1} của Đường vàng (${walkPath.id}) — Kéo mũi tên để uốn đường!`, '#ca8a04');
+    if (isBridgeNode) showToast('🛣️ Không thể di chuyển mốc trên mặt cầu!', '#d97706');
+    else showToast(`🟡 Đã chọn Mốc #${pointIndex + 1} của Đường vàng (${walkPath.id}) — Kéo mũi tên để uốn đường!`, '#ca8a04');
     return selectedNativeWalk;
   }
 
@@ -2424,26 +2495,6 @@ export function createCampusEditor({
     }
     showToast('↩️ Đã lùi 1 điểm vẽ đường cong', '#0284c7');
     return true;
-  }
-
-  function shouldClipNativeWalkwayQuad(x, z) {
-    // 1. Do not draw yellow walkway over the 3D grey HQ Arrival Stair steps (width=5.0 => x in [-2.48, 2.48], z in [10.02, 14.98])
-    if (Math.abs(x) <= 2.48 && z >= 10.02 && z <= 14.98) return true;
-    // 2. Do not draw yellow walkway inside the U-turn asphalt road (tucks cleanly under outer cream sidewalk at r=2.95m)
-    if (z >= 15.45 && z <= 31.85 && Math.abs(x) <= 11.5) {
-      const uRoad = roads && roads.paths ? roads.paths.find(p => p.id === 'road:HQ-arrival' || p.class === 2) : null;
-      if (uRoad && uRoad.curve) {
-        let minDist = Infinity;
-        const steps = 48;
-        for (let i = 0; i <= steps; i++) {
-          const q = uRoad.curve.getPointAt(i / steps);
-          const d = Math.hypot(q.x - x, q.z - z);
-          if (d < minDist) minDist = d;
-        }
-        if (minDist <= 2.85) return true;
-      }
-    }
-    return false;
   }
 
   // Lọc điểm trùng và tách polyline tại các khúc quay đầu gấp: dùng chung cho mesh mặt đường và vạch kẻ đường
@@ -3086,7 +3137,7 @@ export function createCampusEditor({
         <button class="btn-del-single-road" data-road-id="${r.id}" style="background:#ef4444;color:#fff;border:none;border-radius:3px;font-size:8px;padding:2px 5px;cursor:pointer;">🗑️ Xóa</button>
       </div>`;
     });
-    listEl.innerHTML = html;
+    listEl.innerHTML = summaryHtml + html;
 
     listEl.querySelectorAll('.road-list-row').forEach(row => {
       row.addEventListener('click', e => {
@@ -3150,7 +3201,33 @@ export function createCampusEditor({
     lampGlow: new T.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfff7ed, emissiveIntensity: 0.8, roughness: 0.3 })
   };
 
-  function spawnAsset(type, x, z, scaleMultiplier = 1.0, rotationY = null, customId = null) {
+  function isCatalogAsset(type) {
+    return String(type).startsWith('#');
+  }
+
+  function showCatalogLoadError(types, restoring = false) {
+    const alert = document.querySelector('#catalog-load-error');
+    if (!alert) return;
+    alert.hidden = false;
+    alert.textContent = `Không thể tải mô hình ${types.join(', ')}: tệp GLB bị thiếu, lỗi hoặc không có lưới 3D. ${restoring ? 'Mô hình không hiển thị, nhưng vị trí đã lưu vẫn được giữ lại.' : 'Không đặt mô hình.'}`;
+    clearTimeout(alert._timer);
+    alert._timer = setTimeout(() => { alert.hidden = true; }, 7000);
+  }
+
+  async function loadCatalogAsset(type, reportError = true) {
+    try {
+      const root = await getStudioModelById(type, { scale: 1.0, addEntrySocket: false });
+      if (root) return root;
+    } catch (err) {
+      console.warn(`[Editor] Failed to load catalog model ${type}:`, err);
+    }
+    if (reportError) showCatalogLoadError([type]);
+    return null;
+  }
+
+  function spawnAsset(type, x, z, scale = 1.0, rotationY = null, customId = null, studioRoot = null) {
+    const isStudioItem = isCatalogAsset(type);
+    if (isStudioItem && !studioRoot) return null;
     const y = terrain.height(x, z);
     const group = new T.Group();
     group.name = customId || `asset_${type}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
@@ -3375,30 +3452,23 @@ export function createCampusEditor({
       const cap = new T.Mesh(new T.ConeGeometry(0.2, 0.12, 8), assetMaterials.lampPost);
       cap.position.y = 1.72;
       group.add(cap);
-    } else if (String(type).startsWith('#')) {
-      getStudioModelById(type, { scale: 1.0, addEntrySocket: false })
-        .then(studioRoot => {
-          if (!studioRoot) return;
-          group.add(studioRoot);
-          if (studioRoot.userData.studioCat === 'landscape') {
-            group.userData.isFoliage = true;
-            group.userData.isProp = false;
-          } else {
-            group.userData.isProp = true;
-            group.userData.isFoliage = false;
-          }
-          updatePropsListUI();
-          updateFoliageListUI();
-        })
-        .catch(() => {});
+    } else if (isStudioItem) {
+      const model = studioRoot.clone(true);
+      model.traverse(node => {
+        if (node.isMesh) node.userData.keepInArrivalZone = true;
+      });
+      group.add(model);
     }
 
-    const isStudioItem = String(type).startsWith('#');
     group.rotation.y = rotationY !== null ? rotationY : (isStudioItem ? 0 : Math.random() * Math.PI * 2);
-    const finalScale = isStudioItem ? scaleMultiplier : ((0.85 + Math.random() * 0.3) * scaleMultiplier);
-    group.scale.set(finalScale, finalScale, finalScale);
+    if (Array.isArray(scale)) {
+      group.scale.fromArray(scale);
+    } else {
+      group.scale.setScalar(isStudioItem ? scale : (0.85 + Math.random() * 0.3) * scale);
+    }
 
-    const isProp = ['bench', 'lamp', 'rock', 'trash_can', 'signpost'].includes(type) || isStudioItem;
+    const isProp = isStudioItem ? studioRoot.userData.studioCat !== 'landscape'
+      : ['bench', 'lamp', 'rock', 'trash_can', 'signpost'].includes(type);
     group.userData.isCustomAsset = true;
     group.userData.isProp = isProp;
     group.userData.isFoliage = !isProp;
@@ -3413,7 +3483,30 @@ export function createCampusEditor({
     return group;
   }
 
-  function scatterVegetation({
+  async function placeSingleAsset(type, x, z, rotationY, refreshList) {
+    const root = isCatalogAsset(type) ? await loadCatalogAsset(type) : null;
+    const obj = spawnAsset(type, x, z, 1.0, rotationY, null, root);
+    if (!obj) return;
+    pushUndo({
+      type: 'spawn_asset',
+      undo: () => {
+        scene.remove(obj);
+        const idx = customPlacedObjects.indexOf(obj);
+        if (idx > -1) customPlacedObjects.splice(idx, 1);
+        refreshList();
+      },
+      redo: () => {
+        scene.add(obj);
+        customPlacedObjects.push(obj);
+        refreshList();
+      }
+    });
+    selectCustomObject(obj);
+    refreshList();
+    saveStudioState();
+  }
+
+  async function scatterVegetation({
     type = 'tree_round',
     center = [0, 0],
     radius = 8.0,
@@ -3421,6 +3514,8 @@ export function createCampusEditor({
     minDistance = 2.0,
     autoAvoidRoads = true
   }) {
+    const root = isCatalogAsset(type) ? await loadCatalogAsset(type) : null;
+    if (isCatalogAsset(type) && !root) return [];
     const placed = [];
     const xc = center[0], zc = center[1];
 
@@ -3453,7 +3548,7 @@ export function createCampusEditor({
         if (hitRoad) continue;
       }
 
-      const obj = spawnAsset(type, px, pz);
+      const obj = spawnAsset(type, px, pz, 1.0, null, null, root);
       if (obj) placed.push(obj);
     }
 
@@ -3484,6 +3579,42 @@ export function createCampusEditor({
     return placed;
   }
 
+  async function paintVegetation(type, x, z, dragging = false) {
+    const placed = await scatterVegetation({ type, center: [x, z], radius: 6.0, count: 2 });
+    if (isCatalogAsset(type) ? !placed.length : dragging) return;
+    if (!dragging) updateFoliageListUI();
+    saveStudioState();
+  }
+
+  function setBuildingDeleted(id, deleted) {
+    if (deleted) {
+      const fp = buildingFootprints.get(id);
+      if (!fp) return;
+      const {group} = fp;
+      const footprint = group.userData.footprint;
+      const clickIndex = clickable.indexOf(group);
+      deletedBuildings.set(id, {fp, parent: group.parent, footprintParent: footprint?.parent, visible: group.visible, clickIndex});
+      buildingFootprints.delete(id);
+      group.removeFromParent();
+      footprint?.removeFromParent();
+      group.visible = false;
+      if (clickIndex !== -1) clickable.splice(clickIndex, 1);
+      if (selectedObject === fp || selectedObject === group) deselect();
+    } else {
+      const record = deletedBuildings.get(id);
+      if (!record) return;
+      const {fp, parent, footprintParent, visible, clickIndex} = record;
+      const {group} = fp;
+      parent?.add(group);
+      footprintParent?.add(group.userData.footprint);
+      group.visible = visible;
+      if (clickIndex !== -1) clickable.splice(clickIndex, 0, group);
+      buildingFootprints.set(id, fp);
+      deletedBuildings.delete(id);
+    }
+    window.markShadowsDirty?.();
+  }
+
   function deleteSelectedAsset() {
     if (!selectedObject) return false;
     const target = selectedObject.group || selectedObject;
@@ -3494,6 +3625,29 @@ export function createCampusEditor({
         (layers && Object.values(layers).includes(target))) {
       showToast('Không thể xóa hệ thống nền / đường chính!', '#dc2626');
       return false;
+    }
+
+    const buildingId = target.userData?.buildingId;
+    if (buildingFootprints.get(buildingId)?.group === target) {
+      setBuildingDeleted(buildingId, true);
+      pushUndo({
+        type: 'delete_building',
+        undo: () => {
+          setBuildingDeleted(buildingId, false);
+          updateBuildingsQuickList();
+          saveStudioState();
+        },
+        redo: () => {
+          setBuildingDeleted(buildingId, true);
+          updateBuildingsQuickList();
+          saveStudioState();
+        }
+      });
+      updateBuildingsQuickList();
+      updateHierarchyUI();
+      saveStudioState();
+      showToast('🗑️ Đã xóa đối tượng!', '#ef4444');
+      return true;
     }
 
     const parent = target.parent || scene;
@@ -3554,17 +3708,19 @@ export function createCampusEditor({
     return true;
   }
 
-  function duplicateSelected(offset = [1.5, 0, 1.5]) {
+  async function duplicateSelected(offset = [1.5, 0, 1.5]) {
     if (!selectedObject) return null;
     const target = selectedObject.group || selectedObject;
     if (target.userData && (target.userData.isCustomAsset || target.userData.isNativeProp)) {
       const type = target.userData.assetType || 'bench';
       const nx = target.position.x + offset[0];
       const nz = target.position.z + offset[2];
-      const scale = target.scale.x;
+      const scale = target.scale.toArray();
       const rotY = target.rotation.y;
 
-      const clone = spawnAsset(type, nx, nz, scale, rotY);
+      const root = isCatalogAsset(type) ? await loadCatalogAsset(type) : null;
+      const clone = spawnAsset(type, nx, nz, scale, rotY, null, root);
+      if (!clone) return null;
       selectCustomObject(clone);
 
       pushUndo({
@@ -3603,19 +3759,68 @@ export function createCampusEditor({
     return null;
   }
 
-  function clearAllCustomAssets() {
-    for (const obj of customPlacedObjects) {
-      scene.remove(obj);
-      const cIdx = clickable.indexOf(obj);
-      if (cIdx > -1) clickable.splice(cIdx, 1);
+  function clearAllCustomAssets(matches = null, undoable = false, matchesUnavailable = () => !matches) {
+    const syncAssets = () => {
+      deselect();
+      updateHierarchyUI();
+      updatePropsListUI();
+      updateFoliageListUI();
+      saveStudioState();
+    };
+    const removeAssets = (filter, filterUnavailable) => {
+      for (let i = unavailableCatalogAssets.length - 1; i >= 0; i--) {
+        if (filterUnavailable(unavailableCatalogAssets[i])) unavailableCatalogAssets.splice(i, 1);
+      }
+      for (let i = customPlacedObjects.length - 1; i >= 0; i--) {
+        const obj = customPlacedObjects[i];
+        if (!filter(obj)) continue;
+        scene.remove(obj);
+        customPlacedObjects.splice(i, 1);
+        const cIdx = clickable.indexOf(obj);
+        if (cIdx > -1) clickable.splice(cIdx, 1);
+      }
+      syncAssets();
+    };
+    if (undoable) {
+      const removed = customPlacedObjects
+        .map((obj, index) => ({ obj, index, wasClickable: clickable.includes(obj) }))
+        .filter(({ obj }) => matches(obj));
+      const removedUnavailable = unavailableCatalogAssets
+        .map((asset, index) => ({ asset, index }))
+        .filter(({ asset }) => matchesUnavailable(asset));
+      if (removed.length === 0 && removedUnavailable.length === 0) return;
+      const removedObjects = new Set(removed.map(({ obj }) => obj));
+      const removedRecords = new Set(removedUnavailable.map(({ asset }) => asset));
+      const redo = () => removeAssets(obj => removedObjects.has(obj), asset => removedRecords.has(asset));
+      redo();
+      pushUndo({
+        type: 'clear_foliage',
+        undo: () => {
+          for (const { obj, index, wasClickable } of removed) {
+            scene.add(obj);
+            customPlacedObjects.splice(index, 0, obj);
+            if (wasClickable) clickable.push(obj);
+          }
+          for (const { asset, index } of removedUnavailable) unavailableCatalogAssets.splice(index, 0, asset);
+          syncAssets();
+        },
+        redo
+      });
+    } else {
+      removeAssets(matches || (() => true), matchesUnavailable);
     }
-    customPlacedObjects.length = 0;
-    deselect();
-    updateHierarchyUI();
-    updatePropsListUI();
-    updateFoliageListUI();
-    saveStudioState();
     showToast('Đã dọn dẹp tất cả cảnh quan tự đặt', '#64748b');
+  }
+
+  async function clearPlantedFoliage() {
+    const isPlanted = (id, type) => id?.startsWith(`asset_${type}_`);
+    const landscapeTypes = new Set(unavailableCatalogAssets.length ? (await loadStudioCatalog())
+      .filter(item => item.catKey === 'landscape').map(item => item.id) : []);
+    clearAllCustomAssets(
+      obj => obj.userData?.isFoliage && isPlanted(obj.name, obj.userData.assetType),
+      true,
+      asset => landscapeTypes.has(asset.type) && isPlanted(asset.id, asset.type)
+    );
   }
 
   // =========================================================================
@@ -3888,11 +4093,11 @@ export function createCampusEditor({
       type: obj.userData?.assetType,
       position: [Number(obj.position.x.toFixed(2)), Number(obj.position.y.toFixed(2)), Number(obj.position.z.toFixed(2))],
       rotationY: Number(obj.rotation.y.toFixed(3)),
-      scale: Number(obj.scale.x.toFixed(2))
+      scale: obj.scale.toArray()
     }));
 
     const buildingTransforms = {};
-    for (const [id, fp] of buildingFootprints) {
+    for (const [id, fp] of [...buildingFootprints, ...Array.from(deletedBuildings, ([id, {fp}]) => [id, fp])]) {
       const p = fp.group.position;
       const r = fp.group.rotation.y;
       buildingTransforms[id] = {
@@ -3922,7 +4127,7 @@ export function createCampusEditor({
     return {
       version: '2.6',
       layoutRevision: LAYOUT_REVISION,
-      campusRev2: true,
+      campusRev3: true,
       timestamp: Date.now(),
       grid: [nx, nz],
       land: GRID.land,
@@ -3933,14 +4138,13 @@ export function createCampusEditor({
       nativeCourtsState,
       nativeWalksState,
       demolishedNativeItems,
-      assetsData,
+      assetsData: assetsData.concat(unavailableCatalogAssets),
+      deletedBuildingIds: [...deletedBuildings.keys()],
       buildingTransforms
     };
   }
 
-  let isStudioDirty = false;
   function markStudioDirty() {
-    isStudioDirty = true;
     const toast = document.querySelector('#save-status-toast');
     if (toast) {
       toast.innerHTML = '<span style="color:#f59e0b;font-weight:bold;">● Unsaved changes (Press Ctrl+S or click Save)</span>';
@@ -4008,7 +4212,6 @@ export function createCampusEditor({
     try {
       const state = serializeStudioState();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      isStudioDirty = false;
       const toast = document.querySelector('#save-status-toast');
       if (toast) {
         toast.innerHTML = '<span style="color:#10b981;font-weight:bold;">✔ Đã tự động lưu Campus</span>';
@@ -4025,7 +4228,20 @@ export function createCampusEditor({
     }
   }
 
-  function loadStudioState(savedState) {
+  async function restoreStudioState(savedState) {
+    const types = new Set(savedState?.assetsData?.map(a => a.type).filter(isCatalogAsset));
+    const catalogRoots = new Map(types.size ? await Promise.all(
+      [...types].map(async type => [type, await loadCatalogAsset(type, false)])
+    ) : []);
+    const failedTypes = [...types].filter(type => !catalogRoots.get(type));
+    const result = loadStudioState(savedState, catalogRoots);
+    if (result.ok && failedTypes.length) {
+      showCatalogLoadError(failedTypes, true);
+    }
+    return result;
+  }
+
+  function loadStudioState(savedState, catalogRoots = new Map()) {
     if (!savedState) return { ok: false };
 
     savedState = migrateHQForecourt(savedState, initialNativeWalks, initialNativeCourts);
@@ -4034,7 +4250,7 @@ export function createCampusEditor({
     // nếu không tòa mới sẽ bị kéo về chỗ cũ. Sân / lối đi người dùng tự thêm (id không thuộc bố cục gốc), đường, địa hình và vật thể vẫn giữ.
     if ((savedState.layoutRevision || null) !== LAYOUT_REVISION) {
       const courtIds = new Set(initialNativeCourts.map(c => c.id)), walkIds = new Set(initialNativeWalks.map(w => w.id));
-      savedState = {...savedState, buildingTransforms: null};
+      savedState = {...savedState, buildingTransforms: null, deletedBuildingIds: []};
       if (Array.isArray(savedState.nativeCourtsState)) {
         savedState.nativeCourtsState = [...initialNativeCourts.map(c => ({...c})), ...savedState.nativeCourtsState.filter(c => c && !courtIds.has(c.id))];
       }
@@ -4045,6 +4261,9 @@ export function createCampusEditor({
         ];
       }
     }
+
+    undoStack.length = 0;
+    redoStack.length = 0;
 
     // 1. Restore heights
     let needPosSync = false;
@@ -4125,10 +4344,17 @@ export function createCampusEditor({
           console.warn('[Urban Planning] Pruned legacy asset violating arrival corridor:', a);
           continue;
         }
-        const obj = spawnAsset(a.type, a.position[0], a.position[2], a.scale || 1.0, a.rotationY, a.id);
+        const [x, y, z] = a.position;
         // On land re-laid since the state was saved the saved height is the old ground's: the prop stays on the new ground.
-        if (obj && [-0.5, 0.5].every(i => [-0.5, 0.5].every(j => landKept(a.position[0] + i * GRID.stepX, a.position[2] + j * GRID.stepZ, landOf(savedState), 'height')))) {
-          obj.position.y = a.position[1];
+        const keepHeight = [-0.5, 0.5].every(i => [-0.5, 0.5].every(j =>
+          landKept(x + i * GRID.stepX, z + j * GRID.stepZ, landOf(savedState), 'height')));
+        const scale = a.scale || 1.0;
+        const axes = Array.isArray(scale) ? scale : [scale, scale, scale];
+        const obj = spawnAsset(a.type, x, z, axes, a.rotationY, a.id, catalogRoots.get(a.type));
+        if (obj) {
+          if (keepHeight) obj.position.y = y;
+        } else {
+          unavailableCatalogAssets.push(keepHeight ? a : {...a, position: [x, Number(terrain.height(x, z).toFixed(2)), z]});
         }
       }
     }
@@ -4138,13 +4364,18 @@ export function createCampusEditor({
     if (savedState.buildingTransforms) {
       for (const [id, t] of Object.entries(savedState.buildingTransforms)) {
         if (!savedState.campusRev3 && relocatedRev2.has(id)) continue;
-        const fp = buildingFootprints.get(id);
+        const fp = buildingFootprints.get(id) || deletedBuildings.get(id)?.fp;
         if (fp) {
           fp.group.position.set(t.position[0], t.position[1], t.position[2]);
           fp.group.rotation.y = t.rotationY;
         }
       }
     }
+    const savedDeletedBuildings = new Set(Array.isArray(savedState.deletedBuildingIds) ? savedState.deletedBuildingIds : []);
+    for (const id of deletedBuildings.keys()) {
+      if (!savedDeletedBuildings.has(id)) setBuildingDeleted(id, false);
+    }
+    for (const id of savedDeletedBuildings) setBuildingDeleted(id, true);
 
     // 6. Restore demolished native Campus trees/bushes/objects
     if (savedState.demolishedNativeItems && Array.isArray(savedState.demolishedNativeItems)) {
@@ -4301,6 +4532,7 @@ export function createCampusEditor({
     }
 
     syncRoadMarkings();
+    updateBuildingsQuickList();
     updateHierarchyUI();
     showToast('✅ Đã phục hồi dữ liệu Campus!', '#0284c7');
     return { ok: true };
@@ -4310,7 +4542,7 @@ export function createCampusEditor({
   try {
     const cached = localStorage.getItem(STORAGE_KEY);
     if (cached) {
-      loadStudioState(JSON.parse(cached));
+      await restoreStudioState(JSON.parse(cached));
     }
   } catch (e) {
     console.warn('[Editor] Auto-restore warning:', e);
@@ -4587,7 +4819,7 @@ export function createCampusEditor({
       minDistance = 2.0,
       autoAvoidRoads = true
     }) => {
-      const placed = scatterVegetation({ type, center, radius, count, minDistance, autoAvoidRoads });
+      const placed = await scatterVegetation({ type, center, radius, count, minDistance, autoAvoidRoads });
       return {
         ok: true,
         placedCount: placed.length,
@@ -4600,7 +4832,9 @@ export function createCampusEditor({
     },
 
     placeObject: async ({ type = 'tree_round', position = [0, 0, 0], rotationY = 0, scale = 1.0, name = null }) => {
-      const obj = spawnAsset(type, position[0], position[2], scale, rotationY, name);
+      const root = isCatalogAsset(type) ? await loadCatalogAsset(type) : null;
+      const obj = spawnAsset(type, position[0], position[2], scale, rotationY, name, root);
+      if (!obj) return { ok: false, error: `Could not load catalog model ${type}` };
       if (position[1] !== 0) obj.position.y = position[1];
 
       pushUndo({
@@ -4650,7 +4884,7 @@ export function createCampusEditor({
       if (!target) return { ok: false, error: 'Object not found' };
 
       selectCustomObject(target);
-      const clone = duplicateSelected(offset);
+      const clone = await duplicateSelected(offset);
       return {
         ok: !!clone,
         originalId: target.name,
@@ -4870,7 +5104,7 @@ export function createCampusEditor({
     undo: () => executeUndo(),
     redo: () => executeRedo(),
     saveScene: () => saveStudioState(),
-    loadScene: (state) => { const r = loadStudioState(state); return { ok: r.ok }; },
+    loadScene: restoreStudioState,
     getSceneState: () => ({ ok: true, state: serializeStudioState() }),
     resetScene: () => {
       resetTerrainHeights();
@@ -5068,7 +5302,7 @@ export function createCampusEditor({
   window.CampusEditor = {
     api: agentAPI,
     save: saveStudioState,
-    load: loadStudioState,
+    load: restoreStudioState,
     undo: executeUndo,
     redo: executeRedo
   };
@@ -5115,6 +5349,10 @@ export function createCampusEditor({
     if (selectedObject === nativeProxyObj) {
       if (selectedNativeWalk) {
         const { path, pointIndex } = selectedNativeWalk;
+        if (isAccessRoadBridgeNode(path, pointIndex)) {
+          showToast('🛣️ Không thể di chuyển mốc trên mặt cầu!', '#d97706');
+          return false;
+        }
         const curPt = path.points[pointIndex];
         const oldX = curPt[0], oldZ = curPt[1];
         const newX = Math.round((oldX + dx) * 10) / 10;
@@ -5256,10 +5494,13 @@ export function createCampusEditor({
   }
 
 
-  window.addEventListener('keydown', e => {
+  function isEditableElement(el) {
+    return !!el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable === true);
+  }
+
+  function handleEditorKeydown(e) {
     // 1. ARROW KEYS: Camera navigation controls
-    const activeEl = document.activeElement;
-    const isTyping = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT');
+    const isTyping = isEditableElement(e.target) || isEditableElement(document.activeElement);
     if (!isTyping && (e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
       // camera-director.js moves the camera for arrow keys, once per frame
       e.preventDefault();
@@ -5301,7 +5542,7 @@ export function createCampusEditor({
         document.body.style.cursor = 'crosshair';
       }
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
-      if (editModeActive) {
+      if (editModeActive && !isTyping) {
         if (selectedRoad) {
           deleteCustomRoad(selectedRoad.id);
           deselectRoad();
@@ -5341,7 +5582,9 @@ export function createCampusEditor({
         document.querySelector('#btn-mode-rotate')?.click();
       }
     }
-  });
+  }
+
+  window.addEventListener('keydown', handleEditorKeydown);
 
   window.addEventListener('keyup', e => {
     if (e.key === 'Shift') {
@@ -5392,7 +5635,9 @@ export function createCampusEditor({
   linePreviewMesh.visible = false;
   scene.add(linePreviewMesh);
 
-  function placeAssetLine(type, p0, p1, spacing = 4.0) {
+  async function placeAssetLine(type, p0, p1, spacing = 4.0) {
+    const root = isCatalogAsset(type) ? await loadCatalogAsset(type) : null;
+    if (isCatalogAsset(type) && !root) return [];
     const dx = p1.x - p0.x;
     const dz = p1.z - p0.z;
     const dist = Math.hypot(dx, dz);
@@ -5403,7 +5648,7 @@ export function createCampusEditor({
       const t = steps === 0 ? 0 : i / steps;
       const x = Number((p0.x + dx * t).toFixed(2));
       const z = Number((p0.z + dz * t).toFixed(2));
-      const obj = spawnAsset(type, x, z, 1.0, rotY);
+      const obj = spawnAsset(type, x, z, 1.0, rotY, null, root);
       if (obj) placed.push(obj);
     }
     if (placed.length > 0) {
@@ -5445,6 +5690,8 @@ export function createCampusEditor({
   }
 
   function restoreAllDemolishedNativeItems() {
+    for (const id of deletedBuildings.keys()) setBuildingDeleted(id, false);
+    updateBuildingsQuickList();
     for (const snap of _demolishedRuntimeSnapshots) {
       if (snap.kind === 'instanced' && snap.mesh) {
         snap.mesh.setMatrixAt(snap.instanceId, snap.origMatrix);
@@ -5672,12 +5919,6 @@ export function createCampusEditor({
       cur = cur.parent;
     }
     return false;
-  }
-
-  function countMeshesInObject(obj) {
-    let count = 0;
-    obj.traverse(c => { if (c.isMesh) count++; });
-    return count;
   }
 
   
@@ -6660,7 +6901,7 @@ export function createCampusEditor({
           brushMarker.visible = true;
           if (isPointerDown && Date.now() - lastSprayTime > 180) {
             const selType = document.querySelector('#sel-foliage-type')?.value || 'tree_round';
-            scatterVegetation({ type: selType, center: [hp.x, hp.z], radius: 6.0, count: 2 });
+            paintVegetation(selType, hp.x, hp.z, true);
             lastSprayTime = Date.now();
           }
         } else {
@@ -6930,23 +7171,7 @@ export function createCampusEditor({
         }
         const sx = snapCoord(hp.x), sz = snapCoord(hp.z);
         const selType = document.querySelector('#sel-prop-type')?.value || 'bench';
-        const newObj = spawnAsset(selType, sx, sz, 1.0, ghostRotationY);
-        pushUndo({
-          type: 'spawn_asset',
-          undo: () => {
-            scene.remove(newObj);
-            const idx = customPlacedObjects.indexOf(newObj);
-            if (idx > -1) customPlacedObjects.splice(idx, 1);
-            updatePropsListUI();
-          },
-          redo: () => {
-            scene.add(newObj);
-            customPlacedObjects.push(newObj);
-            updatePropsListUI();
-          }
-        });
-        selectCustomObject(newObj);
-        saveStudioState();
+        placeSingleAsset(selType, sx, sz, ghostRotationY, updatePropsListUI);
       }
       return;
     }
@@ -6989,28 +7214,9 @@ export function createCampusEditor({
         }
         if (placeMode === 'single') {
           const sx = snapCoord(hp.x), sz = snapCoord(hp.z);
-          const newObj = spawnAsset(selType, sx, sz, 1.0, ghostRotationY);
-          pushUndo({
-            type: 'spawn_asset',
-            undo: () => {
-              scene.remove(newObj);
-              const idx = customPlacedObjects.indexOf(newObj);
-              if (idx > -1) customPlacedObjects.splice(idx, 1);
-              updateFoliageListUI();
-            },
-            redo: () => {
-              scene.add(newObj);
-              customPlacedObjects.push(newObj);
-              updateFoliageListUI();
-            }
-          });
-          selectCustomObject(newObj);
-          updateFoliageListUI();
-          saveStudioState();
+          placeSingleAsset(selType, sx, sz, ghostRotationY, updateFoliageListUI);
         } else {
-          scatterVegetation({ type: selType, center: [hp.x, hp.z], radius: 6.0, count: 2 });
-          updateFoliageListUI();
-          saveStudioState();
+          paintVegetation(selType, hp.x, hp.z);
         }
       }
       return;
@@ -7205,9 +7411,8 @@ export function createCampusEditor({
       }
     });
 
-    // The options drawer stays hidden for every tool except Roads, where it holds the road type and the drawing mode
     if (bottomDrawer) {
-      const showDrawer = editModeActive && targetTab === 'roads';
+      const showDrawer = editModeActive && ['buildings', 'props', 'foliage', 'roads', 'terrain', 'bulldoze'].includes(targetTab);
       bottomDrawer.hidden = !showDrawer;
       bottomDrawer.style.display = showDrawer ? 'block' : 'none';
       // Sit just above the dock, whatever height the dock has at this window size
@@ -7304,6 +7509,7 @@ export function createCampusEditor({
     }
 
     if (!active) {
+      showPlacementStatus('');
       deselect();
       setEyedropperMode(false);
       brushMarker.visible = false;
@@ -7504,38 +7710,59 @@ export function createCampusEditor({
   document.querySelector('#btn-walk-add-pt')?.addEventListener('click', () => {
     if (!selectedNativeWalk) return;
     const { path, pointIndex } = selectedNativeWalk;
+    if (isAccessRoadBridgeSegment(path, pointIndex)) {
+      showToast('⚠️ Không thể thêm mốc trên mặt cầu!', '#d97706');
+      return;
+    }
     const cur = path.points[pointIndex];
     const newPt = [Number((cur[0] + 3).toFixed(1)), Number((cur[1] + 2).toFixed(1))];
     const insertIdx = pointIndex + 1;
-    path.points.splice(insertIdx, 0, newPt);
-    if (path.__isAccessRoad) {
-      window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
-      window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
-    } else {
-      rebuildTerrainSurfaces();
-    }
-    selectNativeWalkPoint(path, insertIdx);
-    saveStudioState();
+    editNativeWalkNode({path, index: insertIdx, point: newPt, insert: true, selectionBefore: pointIndex, selectionAfter: insertIdx, type: 'extend_native_walk_pt'});
     showToast(path.__isAccessRoad ? '➕ Đã thêm mốc mới vào Đường Nhựa!' : '➕ Đã thêm mốc mới vào Đường vàng — Kéo mũi tên để dẫn tới vị trí mới!', '#0284c7');
   });
+
+  function finishNativeWalkNodeEdit(path, pointIndex) {
+    if (!selectedObject || selectedNativeWalk?.path === path) {
+      if (path.hidden) {
+        selectedNativeWalk = null;
+        deselect();
+      } else {
+        selectNativeWalkPoint(path, pointIndex);
+      }
+    }
+    finishNativeWalkEdit(path);
+  }
+
+  function editNativeWalkNode({path, index, point, insert, selectionBefore, selectionAfter, type = insert ? 'insert_native_walk_pt' : 'delete_native_walk_pt'}) {
+    const apply = (add, selectionIndex) => {
+      if (add) path.points.splice(index, 0, [...point]);
+      else path.points.splice(index, 1);
+      if (path.bridges) path.bridges = shiftAccessRoadBridgeIndices(path.bridges, index, add);
+      finishNativeWalkNodeEdit(path, selectionIndex);
+    };
+    apply(insert, selectionAfter);
+    pushUndo({
+      type,
+      undo: () => apply(!insert, selectionBefore),
+      redo: () => apply(insert, selectionAfter)
+    });
+  }
 
   document.querySelector('#btn-walk-split-seg')?.addEventListener('click', () => {
     if (!selectedNativeWalk) return;
     const { path, pointIndex } = selectedNativeWalk;
     const nextIdx = pointIndex < path.points.length - 1 ? pointIndex + 1 : Math.max(0, pointIndex - 1);
+    const insertAfter = Math.min(pointIndex, nextIdx);
+    if (isAccessRoadBridgeSegment(path, insertAfter)) {
+      showToast('⚠️ Không thể chèn mốc trên mặt cầu!', '#d97706');
+      return;
+    }
     const pA = path.points[Math.min(pointIndex, nextIdx)];
     const pB = path.points[Math.max(pointIndex, nextIdx)];
     const midPt = [Number(((pA[0] + pB[0]) / 2).toFixed(2)), Number(((pA[1] + pB[1]) / 2).toFixed(2))];
-    const insertAt = Math.min(pointIndex, nextIdx) + 1;
-    path.points.splice(insertAt, 0, midPt);
-    if (path.__isAccessRoad) {
-      window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
-      window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
-    } else {
-      rebuildTerrainSurfaces();
-    }
-    selectNativeWalkPoint(path, insertAt);
-    saveStudioState();
+    if (path.__isAccessRoad && pA[2] != null && pB[2] != null) midPt.push((pA[2] + pB[2]) / 2);
+    const insertAt = insertAfter + 1;
+    editNativeWalkNode({path, index: insertAt, point: midPt, insert: true, selectionBefore: pointIndex, selectionAfter: insertAt});
     showToast(path.__isAccessRoad ? '🔹 Đã chèn mốc giữa đoạn Đường Nhựa để uốn mượt!' : '🔹 Đã chèn điểm giữa đoạn Đường vàng để uốn cong!', '#0284c7');
   });
 
@@ -7546,14 +7773,7 @@ export function createCampusEditor({
       showToast('📏 Nhánh đường này đã là đường thẳng 2 đầu!', '#0d9488');
       return;
     }
-    const first = path.points[0];
-    const last = path.points[path.points.length - 1];
-    const n = path.points.length;
-    for (let i = 1; i < n - 1; i++) {
-      const t = i / (n - 1);
-      path.points[i][0] = Number((first[0] + (last[0] - first[0]) * t).toFixed(2));
-      path.points[i][1] = Number((first[1] + (last[1] - first[1]) * t).toFixed(2));
-    }
+    straightenRoadApproaches(path);
     if (path.__isAccessRoad) {
       window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
       window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
@@ -7562,36 +7782,37 @@ export function createCampusEditor({
     }
     selectNativeWalkPoint(path, selectedNativeWalk.pointIndex);
     saveStudioState();
-    showToast('📏 Đã căn thẳng tắp toàn bộ các mốc của tuyến đường!', '#0d9488');
+    showToast(path.bridges?.length ? '📏 Đã căn thẳng các mốc ngoài mặt cầu!' : '📏 Đã căn thẳng tắp toàn bộ các mốc của tuyến đường!', '#0d9488');
   });
 
   document.querySelector('#btn-walk-del-pt')?.addEventListener('click', () => {
     if (!selectedNativeWalk) return;
     const { path, pointIndex } = selectedNativeWalk;
+    if (path.bridges?.some(span => span.includes(pointIndex))) {
+      showToast('⚠️ Không thể xóa mốc đầu cầu!', '#d97706');
+      return;
+    }
     if (path.points.length <= 2) {
       if (path.__isAccessRoad) {
         showToast('⚠️ Tuyến Đường Nhựa cần ít nhất 2 mốc!', '#d97706');
         return;
       }
-      path.hidden = true;
-      selectedNativeWalk = null;
-      deselect();
-      rebuildTerrainSurfaces();
-      syncNativeSurfaceUI();
-      saveStudioState();
+      const setHidden = hidden => {
+        path.hidden = hidden;
+        finishNativeWalkNodeEdit(path, pointIndex);
+      };
+      setHidden(true);
+      pushUndo({
+        type: 'delete_native_walk_pt',
+        undo: () => setHidden(false),
+        redo: () => setHidden(true)
+      });
       showToast('🗑️ Đã xóa tuyến Đường vàng (do chỉ còn < 2 điểm)!', '#dc2626');
       return;
     }
-    path.points.splice(pointIndex, 1);
     const nextIdx = Math.max(0, pointIndex - 1);
-    if (path.__isAccessRoad) {
-      window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
-      window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
-    } else {
-      rebuildTerrainSurfaces();
-    }
-    selectNativeWalkPoint(path, nextIdx);
-    saveStudioState();
+    const point = [...path.points[pointIndex]];
+    editNativeWalkNode({path, index: pointIndex, point, insert: false, selectionBefore: pointIndex, selectionAfter: nextIdx});
     showToast(path.__isAccessRoad ? '✂️ Đã xóa 1 mốc của Đường Nhựa!' : '✂️ Đã xóa 1 mốc của Đường vàng!', '#ea580c');
   });
 
@@ -7907,7 +8128,7 @@ export function createCampusEditor({
   document.querySelector('#btn-rotate-45')?.addEventListener('click', () => rotateSelectedObject(45));
   document.querySelector('#btn-rotate-180')?.addEventListener('click', () => rotateSelectedObject(180));
   document.querySelector('#slider-rotate-y')?.addEventListener('input', e => setRotationSelectedObject(e.target.value));
-  document.querySelector('#inp-rotate-y')?.addEventListener('change', e => setRotationSelectedObject(e.target.value));
+  document.querySelector('#inp-rotate-y')?.addEventListener('change', e => setRotationSelectedObject(e.target.value, { recordUndo: true }));
 
   // Rotate Quick Buttons for Props
   document.querySelector('#btn-prop-rot-ccw')?.addEventListener('click', () => rotateSelectedObject(-90));
@@ -8012,11 +8233,14 @@ export function createCampusEditor({
     updateFoliageListUI();
   });
   document.querySelector('#btn-foliage-delete')?.addEventListener('click', () => {
+    if (!selectedObject?.userData?.isFoliage) return;
     deleteSelectedAsset();
     updateFoliageListUI();
   });
   document.querySelector('#btn-foliage-clear')?.addEventListener('click', () => {
-    if (confirm('Dọn dẹp toàn bộ cây cối mới trồng?')) clearAllCustomAssets();
+    if (confirm('Dọn dẹp toàn bộ cây cối mới trồng?')) {
+      clearPlantedFoliage();
+    }
   });
   document.querySelectorAll('input[name="foliage-place-mode"]').forEach(rad => {
     rad.addEventListener('change', e => {
@@ -8068,7 +8292,7 @@ export function createCampusEditor({
   });
 
   document.querySelector('#btn-select-tool-del')?.addEventListener('click', () => {
-    if (selectedObject && selectedObject.userData?.isCustomAsset) {
+    if (selectedObject && (selectedObject.userData?.isCustomAsset || buildingFootprints.get(selectedObject.id) === selectedObject)) {
       deleteSelectedAsset();
       updateSelectTargetInfoUI();
     } else if (selectedNativeCourt) {
@@ -8158,10 +8382,10 @@ export function createCampusEditor({
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = ev => {
+    reader.onload = async ev => {
       try {
         const parsed = JSON.parse(ev.target.result);
-        loadStudioState(parsed);
+        await restoreStudioState(parsed);
         saveStudioState();
       } catch (err) {
         alert('File JSON không hợp lệ!');
@@ -8225,7 +8449,7 @@ agentAPI.placeGridRoadTile = (gx, gz, type, stepSize) => placeGridRoadTile(gx, g
     evaluateAllCollisions,
     transformControls,
     saveStudioState,
-    loadStudioState,
+    loadStudioState: restoreStudioState,
     placeGridRoadTile,
     removeGridRoadTile,
     placeAssetLine,

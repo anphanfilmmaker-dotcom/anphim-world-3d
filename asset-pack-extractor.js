@@ -96,7 +96,13 @@ function isGlb(data) {
   return data.byteLength >= 4 && new DataView(data).getUint32(0, true) === 0x46546c67; // 'glTF'
 }
 
-export async function loadPackByKey(packKey) {
+function hasMesh(root) {
+  let found = false;
+  root.traverse(node => { if (node.isMesh) found = true; });
+  return found;
+}
+
+async function loadPackByKey(packKey) {
   const url = PACK_URLS[packKey];
   if (!url) return null;
   if (packCache.has(packKey)) return packCache.get(packKey);
@@ -214,7 +220,7 @@ export async function getStudioModelById(modelId, options = {}) {
         const data = res.ok ? await res.arrayBuffer() : null;
         if (data && isGlb(data)) {
           const gltf = await loader.parseAsync(data, item.url.slice(0, item.url.lastIndexOf('/') + 1));
-          if (gltf && gltf.scene) {
+          if (gltf?.scene && hasMesh(gltf.scene)) {
             gltf.scene.updateMatrixWorld(true);
             const cloned = gltf.scene.clone(true);
             const innerGroup = new T.Group();
@@ -239,7 +245,7 @@ export async function getStudioModelById(modelId, options = {}) {
       }
     } else if (item.type === 'whole') {
       const gltf = await loadPackByKey('bakery');
-      if (gltf && gltf.scene) {
+      if (gltf?.scene && hasMesh(gltf.scene)) {
         gltf.scene.updateMatrixWorld(true);
         const cloned = gltf.scene.clone(true);
         const innerGroup = new T.Group();
@@ -275,7 +281,7 @@ export async function getStudioModelById(modelId, options = {}) {
           if (n) sourceNodes.push(n);
         }
 
-        if (sourceNodes.length > 0) {
+        if (sourceNodes.some(hasMesh)) {
           const innerGroup = new T.Group();
           for (const sourceNode of sourceNodes) {
             const worldPos = new T.Vector3();

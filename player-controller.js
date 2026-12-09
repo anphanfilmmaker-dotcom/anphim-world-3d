@@ -8,12 +8,35 @@
  */
 import * as T from 'three';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
+import {MeshBVH, acceleratedRaycast} from './vendor/three-mesh-bvh.module.js';
 
 const PALETTE = [0xc93b34, 0x10b981, 0xf59e0b, 0x8b5cf6, 0x06b6d4, 0xec4899];
+
+export function createPlayerGroundHeight({terrain, clientDistricts, backdropLand}) {
+  const {x0, z0, nx, nz, stepX, stepZ} = terrain.grid;
+  const x1 = x0 + nx * stepX, z1 = z0 + nz * stepZ;
+  const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+  ray.firstHitOnly = true;
+  const hits = [];
+  return (x, z) => {
+    let landY;
+    if (backdropLand && (x < x0 || x > x1 || z < z0 || z > z1)) {
+      backdropLand.geometry.boundsTree ??= new MeshBVH(backdropLand.geometry, {indirect: true});
+      ray.ray.origin.set(x, 1000, z);
+      hits.length = 0;
+      acceleratedRaycast.call(backdropLand, ray, hits);
+      landY = hits[0]?.point.y;
+    }
+    landY ??= (terrain.surfaceHeight || terrain.height)(x, z);
+    const streetY = clientDistricts?.streetSurfaceHeight?.(x, z);
+    return streetY == null ? landY : Math.max(streetY, landY ?? -Infinity);
+  };
+}
 
 export function createPlayerController({
   scene,
   terrain,
+  backdropLand,
   camera,
   controls,
   director,
@@ -218,9 +241,7 @@ export function createPlayerController({
   }
 
   // ---- 3rd-Person Play Mode ----
-  function groundY(x, z) {
-    return terrain.surfaceHeight ? terrain.surfaceHeight(x, z) : terrain.height(x, z);
-  }
+  const groundY = createPlayerGroundHeight({terrain, clientDistricts, backdropLand});
 
   function setPlayerLayer(layer) {
     if (!playerRoot) return;

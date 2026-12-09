@@ -38,6 +38,8 @@ nav{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:45;paddi
 #network-legend{font-size:11px;background:#ed803812;padding:8px;border-radius:7px}
 .footer{position:fixed;bottom:2px;left:18px;font-size:9px}
 #proof-report{display:none}
+#tab-content-buildings,#tab-content-props,#tab-content-foliage,#tab-content-terrain,#tab-content-bulldoze{background:#f8fafc;color:#334155;border-radius:8px;padding:8px 12px}
+#terrain-brush-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:8px 14px}
 a{color:inherit}
 @media(max-width:800px){
   header{width:240px;font-size:11px;padding:12px}
@@ -113,7 +115,7 @@ a{color:inherit}
 
 </style>
 <script src="./vendor/turf.min.js"></script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","@supabase/supabase-js":"./vendor/supabase-js.module.js"}}</script>
 
 <main id="scene" aria-label="Connected Campus 3D"></main>
 
@@ -356,6 +358,7 @@ a{color:inherit}
 
 
 <!-- BOTTOM TOOLBAR DRAWER (Hiển thị chi tiết công cụ Editor ở phía dưới) -->
+<div id="catalog-load-error" role="alert" hidden style="position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:100;max-width:90vw;padding:10px 16px;border-radius:8px;background:#991b1b;color:#fff;font-size:14px;font-weight:bold;"></div>
 <div id="bottom-editor-drawer" hidden style="position:fixed;bottom:74px;left:50%;transform:translateX(-50%);z-index:48;width:min(1120px, 96vw);max-height:250px;overflow-y:auto;background:rgba(15, 23, 42, 0.94);backdrop-filter:blur(16px);border:2px solid #10b981;border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,0.5);padding:10px 16px;color:#f8fafc;">
   <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;border-bottom:1px solid #e2e8f0;padding-bottom:6px;">
     <div style="display:flex;align-items:center;gap:6px;">
@@ -488,8 +491,8 @@ a{color:inherit}
       <!-- Tab 3: Cây cối & Thảm thực vật (Foliage & Nature) -->
       <div id="tab-content-foliage" hidden>
         <div id="foliage-target-name" style="font-weight:bold;color:#065f46;font-size:11px;margin-bottom:4px;">Đang chọn: (Click vào cây)</div>
-        <div style="font-weight:bold;color:#475569;font-size:9px;margin-bottom:2px;">Chọn loại cây:</div>
-        <select id="sel-foliage-type" style="width:100%;font-size:10px;padding:5px;border-radius:4px;border:1px solid #cbd5e1;margin-bottom:6px;background:#fff;">
+        <label for="sel-foliage-type" style="font-weight:bold;color:#475569;font-size:11px;margin:0 0 2px;">Chọn loại cây:</label>
+        <select id="sel-foliage-type" style="width:100%;font-size:11px;padding:5px;border-radius:4px;border:1px solid #cbd5e1;margin-bottom:6px;background:#fff;">
           <optgroup label="🌿 Cụm cây & Bụi nhỏ tự nhiên (Không đế cỏ)">
             <option value="garden1">🌿 Cụm bụi cây City Pack (garden1)</option>
             <option value="plant_bushSmall">🌾 Bụi cây nhỏ tự nhiên (bushSmall)</option>
@@ -675,36 +678,42 @@ a{color:inherit}
         <div id="terrain-active-badge" style="background:#ecfdf5;border:1px solid #10b981;border-radius:5px;padding:4px 6px;font-size:9.5px;font-weight:bold;color:#065f46;margin-bottom:6px;text-align:center;">
           🎯 Đang chọn cọ: <b>🟢 Đắp cao địa hình</b> (Kéo chuột trái trên mặt đất)
         </div>
-        <div style="font-weight:bold;color:#065f46;font-size:10.5px;margin-bottom:4px;">⛰️ 1. Nắn địa hình (Bấm chọn & Kéo chuột trái):</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:3px;margin-bottom:6px;">
-          <button id="btn-sculpt-raise" style="background:#047857;color:#fff;font-size:9px;font-weight:bold;padding:5px 4px;border:none;border-radius:4px;cursor:pointer;">🟢 Đắp cao</button>
-          <button id="btn-sculpt-lower" style="background:#e2e8f0;color:#334155;font-size:9px;font-weight:bold;padding:5px 4px;border:none;border-radius:4px;cursor:pointer;">🔴 Hạ thấp</button>
-          <button id="btn-sculpt-flatten" style="background:#e2e8f0;color:#334155;font-size:9px;font-weight:bold;padding:5px 4px;border:none;border-radius:4px;cursor:pointer;">🟡 San phẳng nền</button>
-          <button id="btn-sculpt-smooth" style="background:#e2e8f0;color:#334155;font-size:9px;font-weight:bold;padding:5px 4px;border:none;border-radius:4px;cursor:pointer;">🔵 Làm mịn dốc</button>
-        </div>
-        <div style="font-size:9px;color:#374151;margin-bottom:3px;">
-          Bán kính cọ nắn: <span id="lbl-brush-size" style="font-weight:bold;">6.0m</span>
-          <input id="rng-brush-size" type="range" min="1.5" max="22" step="0.5" value="6.0" style="width:100%;margin:1px 0 3px 0;">
-        </div>
-        <div style="font-size:9px;color:#374151;margin-bottom:4px;">
-          Độ mạnh cọ nắn: <span id="lbl-brush-strength" style="font-weight:bold;">0.40</span>
-          <input id="rng-brush-strength" type="range" min="0.05" max="1.5" step="0.05" value="0.4" style="width:100%;margin:1px 0 3px 0;">
-        </div>
+        <div id="terrain-brush-controls">
+          <div>
+            <div style="font-weight:bold;color:#065f46;font-size:10.5px;margin-bottom:4px;">⛰️ 1. Nắn địa hình (Bấm chọn & Kéo chuột trái):</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:3px;margin-bottom:6px;">
+              <button id="btn-sculpt-raise" style="background:#047857;color:#fff;font-size:9px;font-weight:bold;padding:5px 4px;border:none;border-radius:4px;cursor:pointer;">🟢 Đắp cao</button>
+              <button id="btn-sculpt-lower" style="background:#e2e8f0;color:#334155;font-size:9px;font-weight:bold;padding:5px 4px;border:none;border-radius:4px;cursor:pointer;">🔴 Hạ thấp</button>
+              <button id="btn-sculpt-flatten" style="background:#e2e8f0;color:#334155;font-size:9px;font-weight:bold;padding:5px 4px;border:none;border-radius:4px;cursor:pointer;">🟡 San phẳng nền</button>
+              <button id="btn-sculpt-smooth" style="background:#e2e8f0;color:#334155;font-size:9px;font-weight:bold;padding:5px 4px;border:none;border-radius:4px;cursor:pointer;">🔵 Làm mịn dốc</button>
+            </div>
+            <label style="font-size:9px;color:#374151;margin-bottom:3px;">
+              Bán kính cọ nắn: <span id="lbl-brush-size" style="font-weight:bold;">6.0m</span>
+              <input id="rng-brush-size" type="range" min="1.5" max="22" step="0.5" value="6.0" style="width:100%;margin:1px 0 3px 0;">
+            </label>
+            <label style="font-size:9px;color:#374151;margin-bottom:4px;">
+              Độ mạnh cọ nắn: <span id="lbl-brush-strength" style="font-weight:bold;">0.40</span>
+              <input id="rng-brush-strength" type="range" min="0.05" max="1.5" step="0.05" value="0.4" style="width:100%;margin:1px 0 3px 0;">
+            </label>
+          </div>
 
-        <div style="font-weight:bold;color:#065f46;font-size:10.5px;margin:8px 0 4px 0;border-top:1px solid #cbd5e1;padding-top:6px;">🎨 2. Sơn chất liệu mặt đất (Bấm chọn & Kéo chuột trái):</div>
-        <div style="display:grid;grid-template-columns:repeat(4, 1fr);gap:2px;margin-bottom:4px;">
-          <button id="btn-paint-grass" style="background:#e2e8f0;color:#334155;font-size:9px;font-weight:bold;padding:5px 1px;border:none;border-radius:4px;cursor:pointer;">🌾 Cỏ xanh</button>
-          <button id="btn-paint-dirt" style="background:#e2e8f0;color:#334155;font-size:9px;font-weight:bold;padding:5px 1px;border:none;border-radius:4px;cursor:pointer;">🟫 Đất cam</button>
-          <button id="btn-paint-gravel" style="background:#e2e8f0;color:#334155;font-size:9px;font-weight:bold;padding:5px 1px;border:none;border-radius:4px;cursor:pointer;">🟨 Cát vàng</button>
-          <button id="btn-paint-stone" style="background:#e2e8f0;color:#334155;font-size:9px;font-weight:bold;padding:5px 1px;border:none;border-radius:4px;cursor:pointer;">⬜ Đá sỏi</button>
-        </div>
-        <div style="font-size:9px;color:#374151;margin-bottom:3px;">
-          Bán kính cọ sơn: <span id="lbl-paint-size" style="font-weight:bold;">5.0m</span>
-          <input id="rng-paint-size" type="range" min="1" max="20" step="0.5" value="5" style="width:100%;margin:1px 0;">
-        </div>
-        <div style="font-size:9px;color:#374151;margin-bottom:6px;">
-          Độ đậm cọ sơn: <span id="lbl-paint-intensity" style="font-weight:bold;">0.35</span>
-          <input id="rng-paint-intensity" type="range" min="0.05" max="1.0" step="0.05" value="0.35" style="width:100%;margin:1px 0;">
+          <div>
+            <div style="font-weight:bold;color:#065f46;font-size:10.5px;margin-bottom:4px;">🎨 2. Sơn chất liệu mặt đất (Bấm chọn & Kéo chuột trái):</div>
+            <div style="display:grid;grid-template-columns:repeat(4, 1fr);gap:2px;margin-bottom:4px;">
+              <button id="btn-paint-grass" style="background:#e2e8f0;color:#334155;font-size:9px;font-weight:bold;padding:5px 1px;border:none;border-radius:4px;cursor:pointer;">🌾 Cỏ xanh</button>
+              <button id="btn-paint-dirt" style="background:#e2e8f0;color:#334155;font-size:9px;font-weight:bold;padding:5px 1px;border:none;border-radius:4px;cursor:pointer;">🟫 Đất cam</button>
+              <button id="btn-paint-gravel" style="background:#e2e8f0;color:#334155;font-size:9px;font-weight:bold;padding:5px 1px;border:none;border-radius:4px;cursor:pointer;">🟨 Cát vàng</button>
+              <button id="btn-paint-stone" style="background:#e2e8f0;color:#334155;font-size:9px;font-weight:bold;padding:5px 1px;border:none;border-radius:4px;cursor:pointer;">⬜ Đá sỏi</button>
+            </div>
+            <label style="font-size:9px;color:#374151;margin-bottom:3px;">
+              Bán kính cọ sơn: <span id="lbl-paint-size" style="font-weight:bold;">5.0m</span>
+              <input id="rng-paint-size" type="range" min="1" max="20" step="0.5" value="5" style="width:100%;margin:1px 0;">
+            </label>
+            <label style="font-size:9px;color:#374151;margin-bottom:6px;">
+              Độ đậm cọ sơn: <span id="lbl-paint-intensity" style="font-weight:bold;">0.35</span>
+              <input id="rng-paint-intensity" type="range" min="0.05" max="1.0" step="0.05" value="0.35" style="width:100%;margin:1px 0;">
+            </label>
+          </div>
         </div>
 
         <div style="display:flex;gap:4px;">
@@ -743,6 +752,7 @@ a{color:inherit}
 
 
 <div id="simcity-dock" hidden style="position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:50;background:rgba(15, 23, 42, 0.94);backdrop-filter:blur(14px);border:2px solid #10b981;border-radius:14px;padding:6px 14px;display:none;align-items:center;gap:6px;box-shadow:0 12px 36px rgba(0,0,0,0.45);color:#fff;">
+  <div id="building-placement-status" role="status" hidden style="position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;pointer-events:none;background:#fee2e2;border:1px solid #ef4444;border-radius:8px;padding:7px 12px;color:#991b1b;font-size:12px;font-weight:bold;text-align:center;"></div>
   <div style="font-size:10px;font-weight:bold;color:#34d399;padding-right:8px;border-right:1px solid #334155;line-height:1.2;">
     🎮 SIM STUDIO<br><span style="font-size:8px;color:#94a3b8;font-weight:normal;">Keys [V, 1-6]</span>
   </div>
