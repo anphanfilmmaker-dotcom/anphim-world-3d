@@ -4,7 +4,9 @@ import * as T from 'three';
 // junctions/gates and bridge anchors; round the bends BETWEEN those fixed points.
 const alignments = new WeakMap();
 export function accessRoadAlignment(road) {
-  if (alignments.has(road)) return alignments.get(road);
+  const signature = JSON.stringify([road.points, road.bridges]);
+  const cached = alignments.get(road);
+  if (cached?.signature === signature) return cached.alignment;
   const points = road.points.map(([x, z]) => new T.Vector3(x, 0, z));
   const lengths = points.slice(1).map((p, i) => p.distanceTo(points[i]));
   const bridge = i => (road.bridges || []).some(([a, b]) => i >= a && i < b);
@@ -21,7 +23,7 @@ export function accessRoadAlignment(road) {
   });
   // Monotone vertical tangents keep crests gentle without overshooting a gate
   // height or putting the road below its bridge deck at either abutment.
-  const slopes = lengths.map((d, i) => road.points[i][2] != null && road.points[i + 1][2] != null
+  const slopes = lengths.map((d, i) => d > 0 && road.points[i][2] != null && road.points[i + 1][2] != null
     ? (road.points[i + 1][2] - road.points[i][2]) / d : null);
   const grades = points.map((p, i) => {
     const a = slopes[i - 1], b = slopes[i];
@@ -60,8 +62,35 @@ export function accessRoadAlignment(road) {
     }
   }
   const alignment = {curve, segments, points: segments.map(s => s.a).concat([segments.at(-1).b])};
-  alignments.set(road, alignment);
+  alignments.set(road, {signature, alignment});
   return alignment;
+}
+
+export function shiftAccessRoadBridgeIndices(bridges, index, add) {
+  return bridges.map(span => span.map(anchor => anchor >= index ? anchor + (add ? 1 : -1) : anchor));
+}
+
+export function isAccessRoadBridgeNode(road, index) {
+  return road.bridges?.some(([from, to]) => index >= from && index <= to);
+}
+
+export function isAccessRoadBridgeSegment(road, index) {
+  return road.bridges?.some(([from, to]) => index >= from && index < to);
+}
+
+export function straightenRoadApproaches(road) {
+  const {points} = road;
+  let start = 0;
+  for (let end = 1; end < points.length; end++) {
+    if (end !== points.length - 1 && !isAccessRoadBridgeNode(road, end)) continue;
+    const first = points[start], last = points[end];
+    for (let i = start + 1; i < end; i++) {
+      const t = (i - start) / (end - start);
+      points[i][0] = Number((first[0] + (last[0] - first[0]) * t).toFixed(2));
+      points[i][1] = Number((first[1] + (last[1] - first[1]) * t).toFixed(2));
+    }
+    start = end;
+  }
 }
 
 // Terrain vertices only need nearby road segments, not every bend on the map.

@@ -17,7 +17,7 @@ const three = pathToFileURL('./vendor/three.module.js').href;
 register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
 const T = await import('three'), {createTerrain} = await import('./terrain.js');
 const {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} = await import('./district-layout.js');
-const {createWorldBackdrop, SEA_LEVEL} = await import('./world-landscape.js'), {DataConnector} = await import('./data-connector.js');
+const {createWorldBackdrop, createWorldLandform, SEA_LEVEL} = await import('./world-landscape.js'), {DataConnector} = await import('./data-connector.js');
 const {createRoads} = await import('./roads.js');
 const {createHQGardens} = await import('./hq-gardens.js');
 const {buildCourtFurniture} = await import('./court-furniture.js');
@@ -26,7 +26,7 @@ const {createPedestrianRouter} = await import('./pedestrian-router.js');
 const {analyseRoadNetwork} = await import('./road-markings.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 const {approachGeometry} = await import('./district-approach.js');
-const {accessRoadAlignment} = await import('./access-roads.js');
+const {accessRoadAlignment, isAccessRoadBridgeNode, isAccessRoadBridgeSegment, shiftAccessRoadBridgeIndices, straightenRoadApproaches} = await import('./access-roads.js');
 const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
 const {APPROVED_FLOORS, approvedFloorsFor} = await import('./approved-floor-plans.js');
 const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
@@ -35,7 +35,7 @@ const {buildInterior} = await import('./interior-builder.js');
 const {CutawayAnimator, cutawayFloorY} = await import('./cutaway-animator.js');
 const {addWindowDaylight, windowSpansAtFloor} = await import('./interior-lighting.js');
 const {createArchitecture} = await import('./architecture.js');
-const {createClientDistricts} = await import('./client-districts.js');
+const {createClientDistricts, restoreAccessRoadNodes} = await import('./client-districts.js');
 const {buildShell, sectionOf, planOf} = await import('./building-section.js');
 
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
@@ -201,6 +201,61 @@ for (const old of plan0.accessRoads || []) {
   const studio = roads.find(r => r.id === 'road:district-studio-ascent');
   check(k87k && studio && studio.points.some(q => q[0] === k87k.points[0][0] && q[1] === k87k.points[0][1] && q[2] === k87k.points[0][2]),
     'road:district-branch-northwest must branch from a shared junction on road:district-studio-ascent');
+}
+{
+  const road = structuredClone(roads.find(r => r.id === 'road:district-studio-ascent'));
+  const original = accessRoadAlignment(road);
+  check(accessRoadAlignment(road) === original, 'Access road: unchanged points should reuse the cached alignment');
+  road.points[4][0] += 6;
+  const moved = accessRoadAlignment(road);
+  const hasNode = (alignment, [x,z,y]) => alignment.points.some(p => p[0] === x && p[1] === z && p[2] === y);
+  check(moved !== original && hasNode(moved, road.points[4]), 'Access road: moving an authored node must rebuild the curve and grade');
+  road.points = road.points.map(p => [...p]);
+  road.points[4][2] += 1;
+  check(hasNode(accessRoadAlignment(road), road.points[4]), 'Access road: restored coordinates must replace the cached grade');
+}
+{
+  const edited = structuredClone(L);
+  const road = districtPlan(edited).accessRoads.find(r => r.id === 'road:district-studio-ascent');
+  const [x, z] = road.points[3];
+  road.points[4] = [x, z, road.points[4][2]];
+  check(accessRoadAlignment(road).points.every(p => Number.isFinite(p[2])) &&
+    Number.isFinite(createWorldLandform(edited).shape(x, z, 0)),
+    'Access road: overlapping elevated nodes must not poison the road grade or terrain heights');
+}
+{
+  const id = 'road:district-bridge-east';
+  const original = roads.find(r => r.id === id);
+  const points = structuredClone(original.points), index = 2;
+  points.splice(index, 0, [75, 15, 2.9]);
+  const bridges = shiftAccessRoadBridgeIndices(original.bridges, index, true);
+  check(bridges[0][0] === 4 && bridges[0][1] === 5 &&
+    JSON.stringify(shiftAccessRoadBridgeIndices(bridges, index, false)) === JSON.stringify(original.bridges),
+    'Access road: inserting before the east bridge must shift and undo must restore its abutment indices');
+  const shifted = {bridges};
+  check(!isAccessRoadBridgeNode(shifted, 3) && isAccessRoadBridgeNode(shifted, 4) && isAccessRoadBridgeNode(shifted, 5) &&
+    !isAccessRoadBridgeSegment(shifted, 3) && isAccessRoadBridgeSegment(shifted, 4) && !isAccessRoadBridgeSegment(shifted, 5),
+    'Access road: bridge edit locks must cover both abutments and the deck between them, but not the approach');
+  for (const saved of [{points, bridges}, points]) {
+    const edited = structuredClone(L);
+    const baseline = restoreAccessRoadNodes(edited, {getItem: () => JSON.stringify({[id]: saved})});
+    const restored = districtPlan(edited).accessRoads.find(r => r.id === id);
+    const land = createWorldLandform(edited);
+    check(restored.points.length === points.length && restored.bridges[0][0] === 4 &&
+      baseline.get(id).bridges[0][0] === 3 && land.deck(105, 15) === 3.8 && land.shape(105, 15, 0) < 0,
+      'Access road: reloading a node before the east bridge must retain the deck and leave the river bed below water');
+  }
+}
+{
+  const original = roads.find(r => r.id === 'road:district-river-south');
+  const road = structuredClone(original);
+  straightenRoadApproaches(road);
+  const riverSide = ([x, z]) => Math.sign(z - terrain.riverZ(x));
+  const crossings = accessRoadAlignment(road).segments.filter(({a, b}) => riverSide(a) !== riverSide(b));
+  check(crossings.length === 1 && crossings[0].bridge &&
+    original.bridges.flat().every(i => road.points[i].every((v, axis) => v === original.points[i][axis])) &&
+    road.points[8][0] !== original.points[8][0],
+    'Access road: straightening the South River approaches must leave the only crossing on the authored deck');
 }
 // S1 and Clevergroup form a 4-way crossroad on the southwest/south-bridge trunk at (-73, 78).
 {
