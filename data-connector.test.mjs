@@ -182,11 +182,47 @@ test('concurrent project creations from the same snapshot insert distinct projec
     assert.ok(Number.isSafeInteger(projectNumber));
     assert.equal(tab.getProject(String(projectNumber)), project);
     assert.equal(records.get(project.id)?.name, project.name);
-    assert.equal(records.get(project.id)?.notes, `[campus:{"lot":${project.lot}}]`);
+    assert.equal(records.get(project.id)?.notes, `[campus:${JSON.stringify({lot: project.lot, paperwork: project.paperwork})}]`);
   }
   assert.equal(records.size, 2);
   for (const {method, prefer} of writes) {
     assert.equal(method, 'POST');
     assert.doesNotMatch(prefer || '', /resolution=/);
   }
+});
+
+test('new project paperwork and the missing-project count survive a Supabase reload', async t => {
+  globalThis.window = {};
+  t.after(() => { delete globalThis.window; });
+  const channel = {on: () => channel, subscribe: () => channel};
+  t.mock.method(supabase, 'channel', () => channel);
+  const records = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === '/api/db') return new Response(null, {status: 404});
+    if (url.startsWith('./live_campus_data.json?')) return Response.json(snapshot);
+    const endpoint = new URL(url);
+    if (options.method === 'POST') {
+      assert.equal(endpoint.pathname, '/rest/v1/projects');
+      records.push(JSON.parse(options.body));
+      return new Response(null, {status: 201});
+    }
+    assert.equal(options.method, 'GET');
+    return Response.json(endpoint.pathname === '/rest/v1/projects' ? records : []);
+  });
+
+  const data = new DataConnector();
+  await data.load();
+  assert.equal(data.getDataStatus().source, 'api');
+  const before = data.getDocumentBoard().missingCount;
+  const project = await data.addProject({name: 'New project', clientName: 'VISTA X', lot: 11});
+  assert.equal(data.getDocumentBoard().missingCount, before + 1);
+
+  const reloaded = new DataConnector();
+  await reloaded.load();
+  assert.equal(reloaded.getDataStatus().source, 'api');
+  assert.equal(reloaded.getProject(project.id)?.lot, project.lot);
+  assert.deepEqual(reloaded.getProject(project.id)?.paperwork, project.paperwork);
+  const board = reloaded.getDocumentBoard();
+  assert.deepEqual(board.rows.find(row => row.project.id === project.id)?.slots, [true, false, false, false, false, false]);
+  assert.equal(board.missingCount, before + 1);
 });
