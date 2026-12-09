@@ -671,7 +671,9 @@ export function buildDistrictJunctionsSDF(roadDefs, options = {}) {
       if (l2 < 1e-4) continue;
       segs.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, dx, dz, l2 });
     }
-    if (segs.length) polys.push({ id: rd.id || `r_${rIdx}`, halfAsphalt, halfOuter, segs, junctionPatchHalf: rd.junctionPatchHalf ?? patchHalf });
+    if (segs.length) polys.push({ id: rd.id || `r_${rIdx}`, halfAsphalt, halfOuter, segs,
+      junctionPatchHalf: rd.junctionPatchHalf ?? patchHalf, startDistance: rd.startDistance,
+      junctionShoulderLift: rd.junctionShoulderLift ?? lift });
   }
 
   const ptSegDist = (px, pz, s) => {
@@ -681,17 +683,18 @@ export function buildDistrictJunctionsSDF(roadDefs, options = {}) {
 
   // 2. Auto-detect all junction centers where two different roads meet/cross
   const junctions = [];
-  const addJunction = (x, z, half) => {
+  const addJunction = (x, z, half, shoulderLift) => {
     for (const j of junctions) {
       if (Math.hypot(j.x - x, j.z - z) < 9.5) {
         j.x = (j.x * j.n + x) / (j.n + 1);
         j.z = (j.z * j.n + z) / (j.n + 1);
         j.half = Math.max(j.half, half);
+        j.shoulderLift = Math.max(j.shoulderLift, shoulderLift);
         j.n++;
         return;
       }
     }
-    junctions.push({ x, z, n: 1, half });
+    junctions.push({ x, z, n: 1, half, shoulderLift });
   };
 
   for (let i = 0; i < polys.length; i++) {
@@ -703,7 +706,8 @@ export function buildDistrictJunctionsSDF(roadDefs, options = {}) {
         const mx = (sA.ax + sA.bx) * 0.5, mz = (sA.az + sA.bz) * 0.5;
         for (const sB of pB.segs) {
           if (ptSegDist(mx, mz, sB) < thresh) {
-            addJunction(mx, mz, Math.max(pA.junctionPatchHalf, pB.junctionPatchHalf));
+            addJunction(mx, mz, Math.max(pA.junctionPatchHalf, pB.junctionPatchHalf),
+              Math.max(pA.junctionShoulderLift, pB.junctionShoulderLift));
             break;
           }
         }
@@ -758,8 +762,9 @@ export function buildDistrictJunctionsSDF(roadDefs, options = {}) {
             const d = ptSegDist(wx, wz, poly.segs[s]);
             if (d < minC) minC = d;
           }
-          dOuter = smin(dOuter, minC - poly.halfOuter, filletK);
-          dAsphalt = smin(dAsphalt, minC - poly.halfAsphalt, filletK);
+          const cap = poly.startDistance?.(wx, wz) ?? -Infinity;
+          dOuter = smin(dOuter, Math.max(minC - poly.halfOuter, cap), filletK);
+          dAsphalt = smin(dAsphalt, Math.max(minC - poly.halfAsphalt, cap), filletK);
         }
 
         const radial = Math.hypot(wx - junc.x, wz - junc.z);
@@ -793,7 +798,14 @@ export function buildDistrictJunctionsSDF(roadDefs, options = {}) {
       if (vertMap[key] !== -1) return vertMap[key];
       const wx = minX + ix * step;
       const wz = minZ + iz * step;
-      const wy = sampleY(wx, wz) + lift;
+      let surfaceLift = lift;
+      if (junc.shoulderLift > lift) {
+        const tx = Math.min(texSize - 1, Math.floor(ix * step * texSize / span));
+        const tz = Math.min(texSize - 1, Math.floor(iz * step * texSize / span));
+        const asphalt = (texData[4 * (tz * texSize + tx) + 1] / 255 * 2 - 1) * sdfRange;
+        surfaceLift = T.MathUtils.lerp(lift, junc.shoulderLift, T.MathUtils.smoothstep(asphalt, -1.25, -0.4));
+      }
+      const wy = sampleY(wx, wz) + surfaceLift;
       const idx = positions.length / 3;
       positions.push(wx, wy, wz);
       normals.push(0, 1, 0);

@@ -1714,7 +1714,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const posts = batch(), heads = [];
     const gates = [...districts.values()].filter(d => d.road).map(d => [d.slot.ringXZ || d.slot.roadJoinXZ, d.slot.gateXZ]);
     const alignments = new Map((plan.accessRoads || []).map(road => [road, accessRoadAlignment(road)]));
-    const clearOf = (other, x, z, r) => alignments.get(other).segments.every(({a,b}) => segGap(x, z, a, b) >= other.width / 2 + r);
+    const northwest = (plan.accessRoads || []).find(r => r.id === 'road:district-branch-northwest');
+    const northwestCurve = alignments.get(northwest)?.curve;
+    const start = northwestCurve?.getPointAt(0), tangent = northwestCurve?.getTangentAt(0);
+    const northwestStart = start && ((x, z) => (start.x - x) * tangent.x + (start.z - z) * tangent.z);
+    const clearOf = (other, x, z, r) => (other === northwest && northwestStart?.(x, z) >= r) ||
+      alignments.get(other).segments.every(({a,b}) => segGap(x, z, a, b) >= other.width / 2 + r);
     const base = ([x, z], r) => ringGap(x, z) >= ringHalf + r && gates.every(([a, b]) => segGap(x, z, a, b) >= tpl.roadWidth / 2 + r)
       && (plan.roundabouts || []).every(c => Math.hypot(x - c.center[0], z - c.center[1]) >= c.radius + r);
     // Identify finished cul-de-sac turnarounds: explicit road turnarounds + unopened reserves where an access road terminates.
@@ -1771,7 +1776,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         curve: alignments.get(r).curve,
         width: r.width,
         sidewalk: tpl.sidewalkWidth,
-        junctionPatchHalf: r.id === 'road:district-branch-northwest' ? 12.5 : undefined
+        junctionPatchHalf: r === northwest ? 12.5 : undefined,
+        startDistance: r === northwest ? northwestStart : undefined,
+        junctionShoulderLift: r === northwest ? 0.18 : undefined
       })),
       ...gates.map(([a, b], idx) => ({
         id: `gate_${idx}`,
