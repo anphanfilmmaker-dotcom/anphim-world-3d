@@ -422,24 +422,30 @@ test('adding an orange court is undone and redone by both Add Court buttons', ()
   }
 });
 
-function yellowWalkwayFixture() {
+function nativeSurfaceFixture() {
   const addBinding = source.match(/^  document\.querySelector\('#btn-add-new-walk'\)[\s\S]*?^  }\);/m)[0];
+  const addCourtBinding = source.match(/^  document\.querySelector\('#btn-add-new-court'\)[\s\S]*?^  }\);/m)[0];
+  const rotateBinding = source.match(/^  document\.querySelector\('#dock-btn-rotate'\)[\s\S]*?^  }\);/m)[0];
   const undoBinding = source.match(/^  document\.querySelector\('#dock-btn-undo'\).*$/m)[0];
   const resetBinding = source.match(/^  document\.querySelector\('#btn-reset-native-surfaces'\)[\s\S]*?^  }\);/m)[0];
+  const extendBinding = source.match(/^  document\.querySelector\('#btn-walk-add-pt'\)[\s\S]*?^  }\);/m)[0];
   const strokeBinding = source.match(/^  renderer\.domElement\.addEventListener\('pointerup', e => \{\n    isPointerDown = false;[\s\S]*?^  }\);/m)[0];
   const clicks = new Map();
   const existing = {id: 'existing', class: 1, points: [[0, 0], [1, 0]]};
   const paths = [existing];
+  const existingCourt = {id: 'existingCourt', x: 0, z: 0, w: 8, d: 6};
+  const courts = [existingCourt];
   const basePosArray = [0, 3, 0];
   const nativeProxyObj = new T.Object3D();
   const helper = {visible: false};
   const walkControls = {hidden: true};
   const roadsList = {
     querySelectorAll(selector) {
-      if (selector !== '.btn-del-native-walk') return [];
+      const isWalk = selector === '.btn-del-native-walk';
+      if (!isWalk && selector !== '.btn-del-native-court') return [];
       return [{
-        dataset: {walkIdx: '1'},
-        addEventListener: (_event, handler) => clicks.set('delete-walk-list-row', handler)
+        dataset: isWalk ? {walkIdx: '1'} : {courtIdx: '1'},
+        addEventListener: (_event, handler) => clicks.set(isWalk ? 'delete-walk-list-row' : 'delete-court-list-row', handler)
       }];
     }
   };
@@ -455,14 +461,16 @@ function yellowWalkwayFixture() {
   let saved;
   const context = {
     T, controls: {target: {x: 10, z: 20}}, roads: {paths},
-    terrain: {syncLiveBuffers: noop}, initialNativeWalks: [existing], confirm: () => true,
+    terrain: {courts, height: () => 0, syncLiveBuffers: noop}, initialNativeWalks: [existing],
+    initialNativeCourts: [existingCourt], confirm: () => true,
     basePosArray, activeSculptStroke: new Map([[0, 1]]),
     activeSculptSnaps: null, activePaintStroke: null, isDraggingAssetLine: false, isDraggingRoad: false,
     isPointerDown: true, flattenTargetY: null, rebuildTerrainGrid: noop, refreshAllRoadsOnTerrainChange: noop,
     setSnappedHeights: noop, undoStack: [], redoStack: [], editModeActive: true,
     selectedNativeCourt: null, selectedNativeWalk: null, selectedObject: null,
     nativeProxyObj, transformControls, helper, nativeHandlesGroup: {}, rebuildNativeSurfaceHandles: noop,
-    nativeWalkProxyHeight: () => 0, isAccessRoadBridgeNode: () => false, updateSelectTargetInfoUI: noop,
+    nativeWalkProxyHeight: () => 0, isAccessRoadBridgeNode: () => false, isAccessRoadBridgeSegment: () => false,
+    updateSelectTargetInfoUI: noop,
     setTimeout: noop, showToast: noop, syncRoadMarkings: noop, syncUI: noop,
     rebuildTerrainSurfaces: () => {
       rendered = [...paths];
@@ -475,7 +483,8 @@ function yellowWalkwayFixture() {
         if (selector === '#native-walk-controls') return walkControls;
         if (selector === '#roads-dynamic-list') return roadsList;
         if (selector === 'input[name="road-draw-mode"]:checked') return {value: 'native'};
-        if (['#btn-add-new-walk', '#dock-btn-undo', '#btn-reset-native-surfaces'].includes(selector)) {
+        if (['#btn-add-new-walk', '#btn-add-new-court', '#dock-btn-undo', '#dock-btn-rotate',
+          '#btn-reset-native-surfaces', '#btn-walk-add-pt'].includes(selector)) {
           return {addEventListener: (_event, handler) => clicks.set(selector, handler)};
         }
         return null;
@@ -484,18 +493,20 @@ function yellowWalkwayFixture() {
   };
   const {executeRedo, renderRoadsDynamicList} = runInNewContext(
     ['pushUndo', 'executeUndo', 'executeRedo', 'syncNativeProxyToTarget', 'deselect', 'selectNativeWalkPoint',
-      'syncNativeSurfaceUI', 'renderRoadsDynamicList'].map(functionSource).join('\n') +
-    `\n${addBinding}\n${undoBinding}\n${resetBinding}\n${strokeBinding}\n({executeRedo, renderRoadsDynamicList})`, context
+      'syncNativeSurfaceUI', 'renderRoadsDynamicList', 'editNativeWalkNode', 'finishNativeWalkNodeEdit',
+      'finishNativeWalkEdit', 'addNativeCourt', 'selectNativeCourt', 'rotateSelectedObject'].map(functionSource).join('\n') +
+    [addBinding, addCourtBinding, undoBinding, rotateBinding, resetBinding, extendBinding, strokeBinding,
+      '({executeRedo, renderRoadsDynamicList})'].join('\n') + '\n', context
   );
   const undo = clicks.get('#dock-btn-undo');
   return {
-    finishStroke, clicks, undo, executeRedo, paths, existing, basePosArray, context, walkControls,
+    finishStroke, clicks, undo, executeRedo, paths, courts, existing, basePosArray, context, walkControls,
     transformControls, helper, roadsList, get rendered() { return rendered; }, get saved() { return saved; }
   };
 }
 
 test('dock Undo removes the added yellow walkway before reverting a terrain stroke', () => {
-  const fixture = yellowWalkwayFixture();
+  const fixture = nativeSurfaceFixture();
   const {finishStroke, clicks, undo, executeRedo, paths, existing, basePosArray, context, walkControls,
     transformControls, helper} = fixture;
   finishStroke();
@@ -528,7 +539,7 @@ test('dock Undo removes the added yellow walkway before reverting a terrain stro
 
 test('reset discards yellow walkway adds from Undo and Redo without clearing terrain history', () => {
   for (const undoWalkBeforeReset of [false, true]) {
-    const {finishStroke, clicks, undo, executeRedo, paths, context} = yellowWalkwayFixture();
+    const {finishStroke, clicks, undo, executeRedo, paths, context} = nativeSurfaceFixture();
     finishStroke();
     clicks.get('#btn-add-new-walk')();
     if (undoWalkBeforeReset) assert.equal(undo().action, 'add_native_walk');
@@ -543,7 +554,7 @@ test('reset discards yellow walkway adds from Undo and Redo without clearing ter
 });
 
 test('redo restores a visible walkway after it was deleted from the list and its add was undone', () => {
-  const fixture = yellowWalkwayFixture();
+  const fixture = nativeSurfaceFixture();
   const {clicks, paths, roadsList, undo, executeRedo, context} = fixture;
   clicks.get('#btn-add-new-walk')();
   const added = paths[1];
@@ -559,6 +570,64 @@ test('redo restores a visible walkway after it was deleted from the list and its
   assert.ok(roadsList.innerHTML.includes(added.id));
   assert.equal(context.selectedNativeWalk.path, added);
   assert.equal(fixture.saved.paths[1].hidden, false);
+});
+
+test('reset discards edits to yellow walkways even after their creation was undone', () => {
+  for (const undoWalkBeforeReset of [false, true]) {
+    const {finishStroke, clicks, undo, executeRedo, paths, context} = nativeSurfaceFixture();
+    finishStroke();
+    clicks.get('#btn-add-new-walk')();
+    const added = paths[1];
+    clicks.get('#btn-walk-add-pt')();
+    assert.equal(added.points.length, 3);
+    if (undoWalkBeforeReset) {
+      assert.equal(undo().action, 'extend_native_walk_pt');
+      assert.equal(undo().action, 'add_native_walk');
+    }
+    clicks.get('#btn-reset-native-surfaces')();
+    assert.equal(undo().action, 'terrain_sculpt_stroke');
+    assert.equal(executeRedo().action, 'terrain_sculpt_stroke');
+    assert.equal(executeRedo().ok, false);
+    assert.deepEqual(paths.map(p => p.id), ['existing']);
+    assert.equal(context.selectedNativeWalk, null);
+  }
+});
+
+test('reset discards Orange Court adds and edits from Undo and Redo', () => {
+  for (const undoCourtBeforeReset of [false, true]) {
+    const {finishStroke, clicks, undo, executeRedo, courts, context} = nativeSurfaceFixture();
+    finishStroke();
+    clicks.get('#btn-add-new-court')();
+    const added = courts[1];
+    clicks.get('#dock-btn-rotate')();
+    assert.equal(added.rotY, Math.PI / 2);
+    if (undoCourtBeforeReset) {
+      assert.equal(undo().action, 'rotate_native_court');
+      assert.equal(undo().action, 'add_native_court');
+    }
+    clicks.get('#btn-reset-native-surfaces')();
+    assert.equal(undo().action, 'terrain_sculpt_stroke');
+    assert.equal(executeRedo().action, 'terrain_sculpt_stroke');
+    assert.equal(executeRedo().ok, false);
+    assert.deepEqual(courts.map(c => c.id), ['existingCourt']);
+    assert.equal(context.selectedNativeCourt, null);
+  }
+});
+
+test('redo restores a visible Orange Court after it was deleted from the list and its add was undone', () => {
+  const {clicks, courts, roadsList, undo, executeRedo, context} = nativeSurfaceFixture();
+  clicks.get('#btn-add-new-court')();
+  const added = courts[1];
+  assert.ok(roadsList.innerHTML.includes(added.id));
+  clicks.get('delete-court-list-row')({stopPropagation() {}});
+  assert.equal(added.hidden, true);
+  assert.ok(!roadsList.innerHTML.includes(added.id));
+  assert.equal(undo().action, 'add_native_court');
+  assert.equal(executeRedo().action, 'add_native_court');
+  assert.equal(courts[1], added);
+  assert.equal(added.hidden, false);
+  assert.ok(roadsList.innerHTML.includes(added.id));
+  assert.equal(context.selectedNativeCourt, added);
 });
 
 const three = new URL('./vendor/three.module.js', import.meta.url).href;
