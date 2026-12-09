@@ -9,6 +9,101 @@ const source = readFileSync(new URL('./building-studio.html', import.meta.url), 
 const three = new URL('./vendor/three.module.js', import.meta.url).href;
 register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
 const { createArchitecture } = await import('./architecture.js');
+const { OrbitControls } = await import('./vendor/OrbitControls.js');
+
+test('Front, Back, and Side presets fit the whole HQ and release their framing for other presets', () => {
+  const palette = JSON.parse(readFileSync(new URL('./campus-palette.json', import.meta.url), 'utf8'));
+  const currentBuildingGroup = createArchitecture(palette).HQ();
+  const bounds = new THREE.Box3().setFromObject(currentBuildingGroup);
+  const window = { innerWidth: 1366, innerHeight: 900 };
+  const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.5, 500);
+  camera.position.set(52, 36, 62);
+  const controls = new OrbitControls(camera);
+  controls.enableDamping = true;
+  controls.minDistance = 6;
+  controls.maxPolarAngle = Math.PI * 0.48;
+  const buttons = ['front', 'back', 'side', 'iso', 'top'].map(cam => ({
+    dataset: { cam },
+    classList: { add() {}, remove() {} }
+  }));
+  const tabs = ['hq', 'bank'].map(bld => ({
+    dataset: { bld },
+    classList: { add() {}, remove() {} }
+  }));
+  const bank = createArchitecture(palette).bankBuilding();
+  const bankCenter = new THREE.Box3().setFromObject(bank).getCenter(new THREE.Vector3());
+  const hqCenter = bounds.getCenter(new THREE.Vector3());
+  const rects = {
+    'sidebar-panel': { left: 996 },
+    'top-bar': { bottom: 65 },
+    'cam-toolbar': { top: 828 }
+  };
+  const document = {
+    querySelectorAll: selector => selector === '.bld-tab-btn' ? tabs : buttons,
+    getElementById: id => ({ getBoundingClientRect: () => rects[id] })
+  };
+  const buildingTabs = source.split('    // Building Tabs\n')[1].split('    // Sliders')[0];
+  const cameraViews = source.split('    // Camera Views\n')[1].split('    // Bottom Tools')[0];
+  const context = {
+    THREE, currentBuildingGroup, window, camera, controls, document, studioMaxCameraDistance: 140, studioCameraFar: 500,
+    currentBuildingType: 'hq', currentDeletedPartIds: new Set(), deletedHistory: [], buildingTitles: {},
+    updateReturnLinks() {},
+    updateSceneBuilding() {
+      context.currentBuildingGroup = context.currentBuildingType === 'bank' ? bank : currentBuildingGroup;
+    },
+  };
+  runInNewContext(buildingTabs + cameraViews, context);
+
+  const directions = { front: new THREE.Vector3(0, 0, 1), back: new THREE.Vector3(0, 0, -1), side: new THREE.Vector3(-1, 0, 0) };
+  for (const [mode, direction] of Object.entries(directions)) {
+    for (const width of [1366, 710, 425]) {
+      window.innerWidth = width;
+      rects['sidebar-panel'].left = width - 370;
+      buttons.find(btn => btn.dataset.cam === mode).onclick();
+      camera.updateMatrixWorld();
+      const heading = camera.position.clone().sub(controls.target).setY(0).normalize();
+      assert.ok(heading.distanceTo(direction) < 1e-8, mode);
+      for (const x of [bounds.min.x, bounds.max.x]) {
+        for (const y of [bounds.min.y, bounds.max.y]) {
+          for (const z of [bounds.min.z, bounds.max.z]) {
+            const corner = new THREE.Vector3(x, y, z).project(camera);
+            const screenX = (corner.x + 1) * width / 2;
+            const screenY = (1 - corner.y) * window.innerHeight / 2;
+            assert.ok(screenX > 0 && screenX < rects['sidebar-panel'].left, `${mode} horizontal fit at ${width}px: ${screenX}`);
+            assert.ok(screenY > rects['top-bar'].bottom && screenY < rects['cam-toolbar'].top, `${mode} vertical fit at ${width}px: ${screenY}`);
+            assert.ok(Math.abs(corner.z) < 1, `${mode} depth fit at ${width}px: ${corner.z}`);
+          }
+        }
+      }
+    }
+    const fitDistance = controls.getDistance();
+    assert.ok(fitDistance > 140, `${mode} narrow fit exceeds the default zoom limit`);
+    controls.dollyOut(0.95);
+    assert.ok(controls.getDistance() > fitDistance, `${mode} can zoom out after a narrow fit`);
+    tabs[1].onclick();
+    assert.ok(controls.target.distanceTo(bankCenter) < 1e-8, `${mode} Bank target`);
+    tabs[0].onclick();
+    assert.ok(controls.target.distanceTo(hqCenter) < 1e-8, `${mode} HQ target`);
+  }
+
+  buttons.find(btn => btn.dataset.cam === 'iso').onclick();
+  assert.equal(camera.view.enabled, false);
+  assert.equal(camera.far, 500);
+  assert.equal(controls.maxDistance, 140);
+  assert.deepEqual(controls.target.toArray(), [0, 9, 0]);
+  assert.ok(camera.position.distanceTo(new THREE.Vector3(45, 30, 55)) < 1e-8);
+  tabs[1].onclick();
+  assert.deepEqual(controls.target.toArray(), [0, 9, 0]);
+  tabs[0].onclick();
+
+  buttons.find(btn => btn.dataset.cam === 'back').onclick();
+  buttons.find(btn => btn.dataset.cam === 'top').onclick();
+  assert.equal(camera.view.enabled, false);
+  assert.equal(camera.far, 500);
+  assert.equal(controls.maxDistance, 140);
+  assert.deepEqual(controls.target.toArray(), [0, 0, 0]);
+  assert.ok(camera.position.distanceTo(new THREE.Vector3(0, 68, 0.1)) < 1e-8);
+});
 
 test('HQ Studio toggles hide only their own meshes and restore them when turned back on', () => {
   const palette = JSON.parse(readFileSync(new URL('./campus-palette.json', import.meta.url), 'utf8'));
