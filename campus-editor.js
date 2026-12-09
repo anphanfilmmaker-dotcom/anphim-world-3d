@@ -3557,6 +3557,13 @@ export async function createCampusEditor({
     return placed;
   }
 
+  async function paintVegetation(type, x, z, dragging = false) {
+    const placed = await scatterVegetation({ type, center: [x, z], radius: 6.0, count: 2 });
+    if (isCatalogAsset(type) ? !placed.length : dragging) return;
+    if (!dragging) updateFoliageListUI();
+    saveStudioState();
+  }
+
   function setBuildingDeleted(id, deleted) {
     if (deleted) {
       const fp = buildingFootprints.get(id);
@@ -6846,7 +6853,7 @@ export async function createCampusEditor({
           brushMarker.visible = true;
           if (isPointerDown && Date.now() - lastSprayTime > 180) {
             const selType = document.querySelector('#sel-foliage-type')?.value || 'tree_round';
-            scatterVegetation({ type: selType, center: [hp.x, hp.z], radius: 6.0, count: 2 });
+            paintVegetation(selType, hp.x, hp.z, true);
             lastSprayTime = Date.now();
           }
         } else {
@@ -6876,7 +6883,7 @@ export async function createCampusEditor({
     }
   });
 
-  renderer.domElement.addEventListener('pointerdown', async e => {
+  renderer.domElement.addEventListener('pointerdown', e => {
         if (!editModeActive) return;
     if (e.button !== 0) return; // Only left click triggers placement/action; right/middle click rotates/pans camera freely
     isPointerDown = true;
@@ -7161,10 +7168,7 @@ export async function createCampusEditor({
           const sx = snapCoord(hp.x), sz = snapCoord(hp.z);
           placeSingleAsset(selType, sx, sz, ghostRotationY, updateFoliageListUI);
         } else {
-          const placed = await scatterVegetation({ type: selType, center: [hp.x, hp.z], radius: 6.0, count: 2 });
-          if (!placed.length && isCatalogAsset(selType)) return;
-          updateFoliageListUI();
-          saveStudioState();
+          paintVegetation(selType, hp.x, hp.z);
         }
       }
       return;

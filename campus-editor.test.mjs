@@ -331,3 +331,23 @@ test('startup waits for saved catalog models before continuing editor setup', as
   assert.equal(restored, true);
   assert.equal(ready, true);
 });
+
+test('a catalog brush saves a successful drag sample after the initial sample finds no room', async () => {
+  const {promise, resolve} = Promise.withResolvers();
+  let saves = 0;
+  const paintVegetation = runInNewContext(
+    [functionSource('isCatalogAsset'), functionSource('paintVegetation'), 'paintVegetation'].join('\n'),
+    {
+      scatterVegetation: ({center}) => center[0] === 0 ? [] : promise,
+      updateFoliageListUI: () => {},
+      saveStudioState: () => { saves++; }
+    }
+  );
+  await paintVegetation('#030', 0, 0);
+  assert.equal(saves, 0);
+  const drag = paintVegetation('#030', 8, 0, true);
+  assert.equal(saves, 0);
+  resolve([{}]);
+  await drag;
+  assert.equal(saves, 1);
+});
