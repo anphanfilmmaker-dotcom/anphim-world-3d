@@ -434,6 +434,15 @@ function yellowWalkwayFixture() {
   const nativeProxyObj = new T.Object3D();
   const helper = {visible: false};
   const walkControls = {hidden: true};
+  const roadsList = {
+    querySelectorAll(selector) {
+      if (selector !== '.btn-del-native-walk') return [];
+      return [{
+        dataset: {walkIdx: '1'},
+        addEventListener: (_event, handler) => clicks.set('delete-walk-list-row', handler)
+      }];
+    }
+  };
   const transformControls = {
     object: null,
     setMode() {},
@@ -455,12 +464,17 @@ function yellowWalkwayFixture() {
     nativeProxyObj, transformControls, helper, nativeHandlesGroup: {}, rebuildNativeSurfaceHandles: noop,
     nativeWalkProxyHeight: () => 0, isAccessRoadBridgeNode: () => false, updateSelectTargetInfoUI: noop,
     setTimeout: noop, showToast: noop, syncRoadMarkings: noop, syncUI: noop,
-    rebuildTerrainSurfaces: () => { rendered = [...paths]; },
+    rebuildTerrainSurfaces: () => {
+      rendered = [...paths];
+      renderRoadsDynamicList();
+    },
     saveStudioState: () => { saved = {paths: [...paths], height: basePosArray[1]}; },
     renderer: {domElement: {addEventListener: (_event, handler) => { finishStroke = handler; }}},
     document: {
       querySelector(selector) {
         if (selector === '#native-walk-controls') return walkControls;
+        if (selector === '#roads-dynamic-list') return roadsList;
+        if (selector === 'input[name="road-draw-mode"]:checked') return {value: 'native'};
         if (['#btn-add-new-walk', '#dock-btn-undo', '#btn-reset-native-surfaces'].includes(selector)) {
           return {addEventListener: (_event, handler) => clicks.set(selector, handler)};
         }
@@ -468,15 +482,15 @@ function yellowWalkwayFixture() {
       }
     }
   };
-  const {executeRedo} = runInNewContext(
+  const {executeRedo, renderRoadsDynamicList} = runInNewContext(
     ['pushUndo', 'executeUndo', 'executeRedo', 'syncNativeProxyToTarget', 'deselect', 'selectNativeWalkPoint',
-      'syncNativeSurfaceUI'].map(functionSource).join('\n') +
-    `\n${addBinding}\n${undoBinding}\n${resetBinding}\n${strokeBinding}\n({executeRedo})`, context
+      'syncNativeSurfaceUI', 'renderRoadsDynamicList'].map(functionSource).join('\n') +
+    `\n${addBinding}\n${undoBinding}\n${resetBinding}\n${strokeBinding}\n({executeRedo, renderRoadsDynamicList})`, context
   );
   const undo = clicks.get('#dock-btn-undo');
   return {
     finishStroke, clicks, undo, executeRedo, paths, existing, basePosArray, context, walkControls,
-    transformControls, helper, get rendered() { return rendered; }, get saved() { return saved; }
+    transformControls, helper, roadsList, get rendered() { return rendered; }, get saved() { return saved; }
   };
 }
 
@@ -526,6 +540,25 @@ test('reset discards yellow walkway adds from Undo and Redo without clearing ter
     assert.deepEqual(paths.map(p => p.id), ['existing']);
     assert.equal(context.selectedNativeWalk, null);
   }
+});
+
+test('redo restores a visible walkway after it was deleted from the list and its add was undone', () => {
+  const fixture = yellowWalkwayFixture();
+  const {clicks, paths, roadsList, undo, executeRedo, context} = fixture;
+  clicks.get('#btn-add-new-walk')();
+  const added = paths[1];
+  assert.ok(roadsList.innerHTML.includes(added.id));
+  clicks.get('delete-walk-list-row')({stopPropagation() {}});
+  assert.equal(added.hidden, true);
+  assert.ok(!roadsList.innerHTML.includes(added.id));
+
+  assert.equal(undo().action, 'add_native_walk');
+  assert.equal(executeRedo().action, 'add_native_walk');
+  assert.equal(paths[1], added);
+  assert.equal(added.hidden, false);
+  assert.ok(roadsList.innerHTML.includes(added.id));
+  assert.equal(context.selectedNativeWalk.path, added);
+  assert.equal(fixture.saved.paths[1].hidden, false);
 });
 
 const three = new URL('./vendor/three.module.js', import.meta.url).href;

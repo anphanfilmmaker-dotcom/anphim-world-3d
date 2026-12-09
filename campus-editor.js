@@ -7890,6 +7890,7 @@ export async function createCampusEditor({
       curve
     };
     const add = () => {
+      newWalk.hidden = false;
       roads.paths.push(newWalk);
       rebuildTerrainSurfaces();
       if (editModeActive) selectNativeWalkPoint(newWalk, 1);
