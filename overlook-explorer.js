@@ -5,6 +5,7 @@
  * overlooking AN PHIM HQ, the campus bay, and the HOLLYWOOD ridge.
  */
 import * as T from 'three';
+import { batchStaticGroup } from './batch-static.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
 
 export function createOverlookExplorer({scene, terrain}) {
@@ -416,6 +417,7 @@ export function createOverlookExplorer({scene, terrain}) {
   ];
   for (const [bx, bz, br] of bushSpecs) addBush(bx, bz, br);
 
+  batchStaticGroup(envGroup);
   envGroup.visible = false;
   scene.add(envGroup);
 

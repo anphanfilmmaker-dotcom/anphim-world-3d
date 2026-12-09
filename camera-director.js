@@ -8,12 +8,12 @@
 
 import * as T from 'three';
 
-const DAMPING_AT_60HZ = 0.1;
+const DAMPING_AT_60HZ = 0.085;
 const SPAN_MIN = 6, SPAN_MAX = 460;
 // The inhabited Film Studio terraces now extend north of the editable grid,
 // to z ≈ -337. Presets and project cutaways must be able to target them too.
 const TARGET_MIN = new T.Vector3(-200, -30, -380), TARGET_MAX = new T.Vector3(295, 120, 720);
-const ZOOM_SMOOTH_S = 0.09, KEY_SMOOTH_S = 0.1;
+const ZOOM_SMOOTH_S = 0.11, KEY_SMOOTH_S = 0.1;
 const WHEEL_STEP = 0.95; // same step per notch as OrbitControls
 const NAV_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
@@ -28,10 +28,19 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export function createCameraDirector({
   camera, controls, domElement, getSpan, setSpan, minSpan = () => SPAN_MIN,
+  districtPads = [],
   keyboardEnabled = () => true,
   leftDragRotates = () => true,
   onUserMove = () => {}
 }) {
+  const targetMin = TARGET_MIN.clone(), targetMax = TARGET_MAX.clone();
+  for (const {x, z, hx, hz} of districtPads) {
+    targetMin.x = Math.min(targetMin.x, x - hx);
+    targetMin.z = Math.min(targetMin.z, z - hz);
+    targetMax.x = Math.max(targetMax.x, x + hx);
+    targetMax.z = Math.max(targetMax.z, z + hz);
+  }
+
   // Event handlers inside OrbitControls and other modules call controls.update().
   // Those calls only re-aim the camera at the target, so code that renders right
   // after moving it sees the right view; damping advances once per frame in update().
@@ -186,7 +195,7 @@ export function createCameraDirector({
 
     controls.dampingFactor = 1 - Math.pow(1 - DAMPING_AT_60HZ, dt * 60);
     applyControls();
-    _a.copy(controls.target).clamp(TARGET_MIN, TARGET_MAX);
+    _a.copy(controls.target).clamp(targetMin, targetMax);
     if (!_a.equals(controls.target)) {
       camera.position.add(_a).sub(controls.target);
       controls.target.copy(_a);

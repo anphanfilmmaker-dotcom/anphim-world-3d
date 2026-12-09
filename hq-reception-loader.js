@@ -104,6 +104,7 @@ export function mountReceptionCluster(parent, nodeNames, { w = 0, h = 0, d = 0, 
 
     inst.traverse(c => {
       c.userData.interior = true;
+      c.layers.mask = holder.layers.mask;
       if (recolor && c.isMesh && c.material) {
         const applyMat = (m) => {
           const hex = recolor[m.name] ?? recolor[norm(m.name)];
@@ -142,7 +143,7 @@ export function mountReceptionCluster(parent, nodeNames, { w = 0, h = 0, d = 0, 
 }
 
 // Preload lightweight reception + locker kit & meeting chair in background so first HQ entry renders immediately
-ensureLoaded();
+if (typeof window !== 'undefined') ensureLoaded();
 
 const CHAIR_URL = './models/kit/hq-meeting-chair.glb';
 let chairPromise = null;
@@ -215,7 +216,10 @@ export function mountMeetingChair(parent, { w = 0.56, h = 0.86, d = 0.56, x = 0,
     if (!proto) return;
     const inst = proto.clone(true);
     inst.rotation.y = rotY;
-    inst.traverse(c => { c.userData.interior = true; });
+    inst.traverse(c => {
+      c.userData.interior = true;
+      c.layers.mask = holder.layers.mask;
+    });
     inst.updateMatrixWorld(true);
     const b1 = new T.Box3().setFromObject(inst);
     const sz = b1.getSize(new T.Vector3());
@@ -240,4 +244,4 @@ export function mountMeetingChair(parent, { w = 0.56, h = 0.86, d = 0.56, x = 0,
   return holder;
 }
 
-ensureChairLoaded();
+if (typeof window !== 'undefined') ensureChairLoaded();

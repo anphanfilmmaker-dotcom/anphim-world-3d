@@ -75,12 +75,12 @@ export function fitRoom(rect, gate) {
 }
 
 /** The floor of a storey (geometry from building-section planOf), tiled in the colour of the building type. */
-export function buildFloor(geometry, type, authored = false) {
+export function buildFloor(geometry, type, {authored = false, wood = false} = {}) {
   const tile = document.createElement('canvas');
   tile.width = tile.height = 64;
   const tc = tile.getContext('2d');
   tc.fillStyle = '#fff'; tc.fillRect(0, 0, 64, 64);
-  const timber = WOOD.has(type) || (authored && type !== 'bank');
+  const timber = wood || WOOD.has(type) || (authored && type !== 'bank');
   if (!authored && !timber) {
     tc.strokeStyle = 'rgba(0,0,0,.13)'; tc.lineWidth = 2; tc.strokeRect(0, 0, 64, 64);
   } else if (timber) {
@@ -96,8 +96,8 @@ export function buildFloor(geometry, type, authored = false) {
   }
   const tiles = new T.CanvasTexture(tile);
   tiles.wrapS = tiles.wrapT = T.RepeatWrapping; tiles.colorSpace = T.SRGBColorSpace;
-  const color = authored || WOOD.has(type) ? (timber ? 0xd9b997 : 0xd7d4c9) : (STYLE[type] || [0, 0xd0cbc0])[1];
-  const floor = new T.Mesh(geometry, new T.MeshStandardMaterial({color, map:tiles, roughness:authored ? 0.83 : 0.65}));
+  const color = timber ? 0xd9b997 : authored ? 0xd7d4c9 : (STYLE[type] || [0, 0xd0cbc0])[1];
+  const floor = new T.Mesh(geometry, new T.MeshStandardMaterial({color, map:tiles, roughness:authored || wood ? 0.83 : 0.65}));
   floor.receiveShadow = true;
   floor.userData.interior = true;
   return floor;
@@ -343,7 +343,7 @@ export function buildInterior(view, plan = roomPlan()) {
     box(o, 0.1, 0.4, 0.1, M.dark, 0, 0.2, 0.95);
     for (let i = 0; i < load; i++) box(o, 0.2, 0.2, 0.2, M.led, 0.62, 0.9 + i * 0.21, -0.18);
     if (on) anim.push(t => { screen.material.emissiveIntensity = 0.95 + Math.sin(t * 5 + x + z) * 0.25; });
-    return {seat: local(o, 0, 0.95), look: local(o, 0, 0), out: local(o, 1.25, 1.0)};
+    return {seat: local(o, 0, 0.95), look: local(o, 0, 0), out: local(o, 1.25, 1.0), object: o};
   }
 
   /** One agent at a desk: active ones work and walk the given errand, the others sit in grey at a dark screen. */
@@ -369,6 +369,7 @@ export function buildInterior(view, plan = roomPlan()) {
     const top = new T.Mesh(new T.SphereGeometry(0.5, 10, 8), M.leaf);
     top.position.y = 0.9; top.scale.y = 1.3; top.castShadow = true;
     o.add(top);
+    return o;
   };
 
   /** Stand by the door: one glowing sheet per open mission waiting for An in this building. */
@@ -636,6 +637,41 @@ export function buildInterior(view, plan = roomPlan()) {
     }
   };
 
+  function generatedOffice() {
+    const sx = Math.min(1, hx / 2.8), sz = Math.min(1, hz / 2.55);
+    const sy = Math.min(1, (plan.clearance - 0.1) / 1.65);
+    for (const z of hz < 1.65 ? [-0.65] : [-1.42, 0.80]) {
+      const {object} = desk(-1.72 * sx, z * sz, Math.PI / 2);
+      object.name = 'project-desk';
+      object.scale.set(sz, sy, sx);
+    }
+
+    const meeting = group(1.38 * sx, -0.88 * sz);
+    meeting.name = 'project-meeting-room';
+    meeting.scale.set(sx, sy, sz);
+    const oak = mat(0xe1b88b), frame = mat(0xe4eee9), seat = mat(0x407875);
+    const glass = mat(0x89c6bc, {roughness: 0.22, transparent: true, opacity: 0.34, depthWrite: false});
+    box(meeting, 2.4, 0.025, 2.16, mat(0xb0c5bd), 0, 0.013, 0);
+    box(meeting, 1.06, 0.065, 0.87, oak, 0, 0.73, 0);
+    for (const x of [-0.4, 0.4]) for (const z of [-0.32, 0.32]) {
+      box(meeting, 0.065, 0.70, 0.065, frame, x, 0.35, z);
+    }
+    for (const x of [-0.78, 0.78]) {
+      box(meeting, 0.37, 0.39, 0.43, seat, x, 0.195, 0);
+      box(meeting, 0.06, 0.35, 0.43, seat, x * 1.2, 0.52, 0);
+    }
+    for (const [w, d, x, z] of [[2.4, 0.04, 0, -1.08], [0.04, 2.16, 1.2, 0]]) {
+      box(meeting, w, 1.48, d, glass, x, 0.79, z).castShadow = false;
+      for (const y of [0.044, 1.56]) box(meeting, w, 0.065, d, frame, x, y, z);
+    }
+    for (const [x, z] of [[-1.2, -1.08], [1.2, -1.08], [1.2, 1.08]]) {
+      box(meeting, 0.07, 1.60, 0.07, frame, x, 0.8, z);
+    }
+    const potted = plant(2.16 * sx, 1.74 * sz);
+    potted.name = 'project-plant';
+    potted.scale.set(sx, sy, sz);
+  }
+
   function compact() {
     if (!view.type) return;
     if ((plan.clearance ?? Infinity) >= 1.8 && hx >= 1.1 && hz >= 1.25 && view.type !== 'documents') {
@@ -648,7 +684,7 @@ export function buildInterior(view, plan = roomPlan()) {
   }
 
   // The seven facility buildings draw every storey themselves (facility-interiors.js)
-  const facility = !plan.calendar && !plan.layout && facilityRooms({T, view, plan, g, M, mat, glow, box, cyl, group, anim, desk, agentAt, sheet, plant, FLOOR_Y})[view.type];
+  const facility = !plan.calendar && !plan.layout && !plan.storey?.generated && facilityRooms({T, view, plan, g, M, mat, glow, box, cyl, group, anim, desk, agentAt, sheet, plant, FLOOR_Y})[view.type];
   if (plan.calendar) buildScheduleBoard(plan.calendar, plan.selected, {g, box, mat, M, person, anim});
   else if (plan.layout) {
     const structure = new T.Group();
@@ -657,6 +693,7 @@ export function buildInterior(view, plan = roomPlan()) {
     g.add(structure);
     buildAuthoredStorey(plan.layout, plan.nextLayout, view, {g:structure, mat, M, box, cyl, group, walker});
   }
+  else if (plan.storey?.generated) generatedOffice();
   else if (facility) facility();
   else if (plan.floor > 0 || hx < WORK_HX || hz < WORK_HZ || (plan.clearance ?? Infinity) < 2.6) compact();
   else if (rooms[view.type]) rooms[view.type]();

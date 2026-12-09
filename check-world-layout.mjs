@@ -16,7 +16,7 @@ import {pathToFileURL} from 'node:url';
 const three = pathToFileURL('./vendor/three.module.js').href;
 register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
 const T = await import('three'), {createTerrain} = await import('./terrain.js');
-const {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} = await import('./district-layout.js');
+const {districtPlan, slotFrame, slotLots, spineEnd} = await import('./district-layout.js');
 const {createWorldBackdrop, createWorldLandform, SEA_LEVEL} = await import('./world-landscape.js'), {DataConnector} = await import('./data-connector.js');
 const {createRoads} = await import('./roads.js');
 const {createHQGardens} = await import('./hq-gardens.js');
@@ -66,6 +66,19 @@ notes.push(`identity: ${(L.buildings || []).length} campus buildings (proj_25 & 
 const projectNumber = id => Number(String(id).match(/(\d+)\s*$/)?.[1]);
 const data = new DataConnector();
 data.cache = live;
+{
+  const hq = L.buildings.find(b => b.id === 'bld:facility:hq');
+  const overview = data.getBuildingView(hq);
+  const project = data.getProject('proj_14');
+  const focused = data.getBuildingView(hq, {focusedProjectId: project.id});
+  check(!overview.focusedProject && !overview.projects.some(p => p.id === project.id) &&
+    focused.focusedProject?.id === project.id && focused.focusedProject.progress === data.getProjectProgress(project),
+    'HQ project document: proj_14 must be available on focus without being listed by default');
+  check(JSON.stringify(focused.projects) === JSON.stringify(overview.projects) && focused.runningKpi === overview.runningKpi &&
+    !data.getBuildingView(hq, {focusedProjectId: overview.projects[0].id}).focusedProject &&
+    !data.getBuildingView(hq, {focusedProjectId: 'unknown'}).focusedProject,
+    'HQ project document: focus must preserve running statistics and never add duplicate or missing projects');
+}
 function allocate(p, topology) {
   const fixed = new Set((topology.buildings || []).filter(x => x.kind === 'project').map(x => projectNumber(x.projectId ?? x.id)));
   const out = {}, used = {}, clients = data.getClients();
@@ -93,6 +106,20 @@ notes.push(`projects: ${Object.keys(now.out).length} district projects (includin
 
 // ---- 3 + 4. land and roads, on the ground the app builds ----
 const terrain = createTerrain(new T.Scene(), json('./campus-palette.json'), L);
+// Sample the Canyon bank's paint independently of the slope and surf effects.
+{
+  const base = terrain.materials[0].color;
+  for (const x of [132, 140, 148]) {
+    let previous;
+    for (let i = 0; i <= 160; i++) {
+      const color = [1, 1, 1];
+      terrain.world.paint([x, 2.5, -104 + i / 10], color, [0, 1, 0], base);
+      if (previous) check(color.every((value, k) => Math.abs(value - previous[k]) < 0.25),
+        `F35Story bank paint jumps across the Canyon edge (x=${x}, sample ${i})`);
+      previous = color;
+    }
+  }
+}
 // Sub-grid transects through the three reported K87K hairpin bisectors:
 // nearest-chord grading formerly dropped up to 8.7 m within 25 cm here.
 for(const [a,b,z] of [[-180,-178,-99.875],[-142.5,-140.5,-161.93],[-107,-105,-110.219]]) {
@@ -103,7 +130,7 @@ for(const [a,b,z] of [[-180,-178,-99.875],[-142.5,-140.5,-161.93],[-107,-105,-11
     previous=h;
   }
 }
-check(terrain.grid.land === 12 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
+check(terrain.grid.land === 14 && terrain.grid.kept(5, 0, 0) && !terrain.grid.kept(5, 0, terrain.riverZ(0)), 'shoreline: retain inland Studio brushwork, replace the re-painted river bed');
 notes.push('shoreline: Studio land mask preserves inland edits and replaces the re-painted river bed');
 check(terrain.grid.kept(5, 0, terrain.riverZ(0), 'height'), 'shoreline: the revision-5 river sculpt must survive the colour-only revision');
 notes.push('shoreline: revision-5 river sculpt kept independently of paint');
@@ -1004,6 +1031,7 @@ if (pedestal && telegramUpper) {
 
 const projectHosts = new Map();
 const districtScene = new T.Scene();
+districtScene.add(coast);
 let addedDistrictClient;
 const districtData = Object.create(data);
 districtData.getClients = () => addedDistrictClient ? [...data.getClients(), addedDistrictClient] : data.getClients();
@@ -1019,29 +1047,91 @@ try {
   delete globalThis.document;
 }
 {
-  const {group, frame, slot} = clientDistricts.getDistrictBuildTarget('k87k');
-  const rows = [...new Set(slotLots(slot, tpl).map(lot => lot.s))];
-  const next = rows.findIndex((s, i) => i > 0 && s - rows[i - 1] >= 15);
-  const crossing = (rows[next - 1] + rows[next]) / 2;
-  const ray = new T.Raycaster(), down = new T.Vector3(0, -1, 0);
-  const street = group.children.filter(o => o.isMesh && o.material.color?.getHex() === terrain.materials[1].color.getHex());
-  const paint = group.children.filter(o => o.isMesh && o.material.color?.getHex() === 0xf8fafc);
-  group.updateMatrixWorld(true);
-  let clearance = Infinity;
-  let footingError = 0;
-  for (let i = -2; i <= 2; i++) for (const along of [-0.9, -0.45, 0, 0.45, 0.9]) for (const across of [-0.2, 0, 0.2]) {
-    const [x, z] = frame.toWorld(...frame.road.map(crossing + along, i * 1.1 + across));
-    ray.set(new T.Vector3(x, frame.y + 20, z), down);
-    const asphalt = ray.intersectObjects(street, false)[0];
-    const stripe = ray.intersectObjects(paint, false)[0];
-    clearance = Math.min(clearance, asphalt && stripe ? stripe.point.y - asphalt.point.y : -Infinity);
-    const footing = clientDistricts.streetSurfaceHeight(x, z);
-    footingError = Math.max(footingError, asphalt && footing != null ? Math.abs(footing - asphalt.point.y) : Infinity);
+  const slot = plan.slots.find(s => s.id === 'district:W3');
+  const frame = slotFrame(slot, tpl), district = districtScene.getObjectByName(slot.id);
+  districtScene.updateMatrixWorld(true);
+  const sidewalk = district.children.filter(o => o.material?.color?.getHex() === 0xb6c6cc);
+  const curb = district.children.filter(o => o.material?.color?.getHex() === 0xb9bec4);
+  const asphalt = district.children.filter(o => o.userData.syncRoadHeight && o.material.color.getHex() === 0x59646a);
+  const paint = district.children.filter(o => o.userData.syncRoadHeight && o.material.color.getHex() === 0xf8fafc);
+  const walkGeometry = sidewalk.find(o => o.userData.syncRoadHeight).geometry;
+  const {position: walkPos, normal: walkNormal} = walkGeometry.attributes, walkIndex = walkGeometry.index;
+  const topNormals = new Map();
+  let smoothTop = true;
+  for (let i = 0; i < (walkIndex?.count ?? walkPos.count); i += 3) {
+    const a = walkIndex?.getX(i) ?? i, b = walkIndex?.getX(i + 1) ?? i + 1, c = walkIndex?.getX(i + 2) ?? i + 2;
+    if ((walkPos.getZ(b) - walkPos.getZ(a)) * (walkPos.getX(c) - walkPos.getX(a)) <=
+        (walkPos.getX(b) - walkPos.getX(a)) * (walkPos.getZ(c) - walkPos.getZ(a))) continue;
+    for (const v of [a, b, c]) {
+      const key = `${walkPos.getX(v)},${walkPos.getY(v)},${walkPos.getZ(v)}`;
+      const normal = `${walkNormal.getX(v)},${walkNormal.getY(v)},${walkNormal.getZ(v)}`;
+      if (topNormals.has(key) && topNormals.get(key) !== normal) smoothTop = false;
+      topNormals.set(key, normal);
+    }
   }
-  check(clearance > 0.005, `K87K Alpine Lodge: crosswalk must clear the rendered asphalt along every stripe (minimum ${clearance.toFixed(3)} m)`);
-  if (clearance > 0.005) notes.push(`K87K Alpine Lodge: all five crosswalk stripes clear the asphalt (minimum ${clearance.toFixed(3)} m)`);
+  check(smoothTop && topNormals.size > 0, 'K87K sidewalk: adjacent top faces must shade continuously');
+  const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+  const heightsAt = (s, o, meshes) => {
+    const [x, z] = frame.toWorld(...frame.road.map(s, o));
+    ray.ray.origin.set(x, 100, z);
+    const visible = ray.intersectObjects(meshes, false)[0];
+    let land = terrain.height(x, z);
+    if (x < terrain.grid.x0 || z < terrain.grid.z0) {
+      const hits = [];
+      T.Mesh.prototype.raycast.call(coast, ray, hits);
+      land = hits[0]?.point.y;
+    }
+    return [visible?.point.y ?? -Infinity, land ?? Infinity];
+  };
+  const clearanceAt = (...args) => {
+    const [top, land] = heightsAt(...args);
+    return top - land;
+  };
+  const lots = slotLots(slot, tpl), crossing = (lots[0].s + lots[2].s) / 2;
+  let footingError = 0;
+  const checkPaint = (station, offset, halfLength, halfWidth, label, checkFooting = false) => {
+    let clearance = Infinity;
+    for (let i = -10; i <= 10; i++) for (let j = -2; j <= 2; j++) {
+      const s = station + i * halfLength / 10, o = offset + j * halfWidth / 2;
+      const [roadY, landY] = heightsAt(s, o, asphalt), [paintY] = heightsAt(s, o, paint);
+      clearance = Math.min(clearance, paintY - Math.max(roadY, landY));
+      if (checkFooting) {
+        const footing = clientDistricts.streetSurfaceHeight(...frame.toWorld(...frame.road.map(s, o)));
+        footingError = Math.max(footingError, Number.isFinite(roadY) && footing != null ? Math.abs(footing - roadY) : Infinity);
+      }
+    }
+    check(clearance > 0.005, `K87K entry ${label}: paint must stay above the asphalt and snow (${clearance.toFixed(3)} m)`);
+    return clearance;
+  };
+  let crossingClearance = Infinity;
+  for (let i = -2; i <= 2; i++) crossingClearance = Math.min(crossingClearance, checkPaint(crossing, i * 1.1, 1.02, 0.24, `zebra bar ${i + 3}`, true));
+  if (crossingClearance > 0.005) notes.push(`K87K Alpine Lodge: all five crosswalk stripes clear the asphalt and snow (minimum ${crossingClearance.toFixed(3)} m)`);
   check(footingError < 1e-5, 'K87K Alpine Lodge: player footing at the crosswalk must match the asphalt, not the paint');
   if (footingError < 1e-5) notes.push('K87K Alpine Lodge: player footing at the crosswalk matches the asphalt');
+  for (const s of [20.2, 23.4, 29.8, 36.2]) checkPaint(s, 0, 0.75, 0.07, `dash at station ${s}`);
+  for (const [side, from, to] of [[-1, 21, 24], [1, 41, 44], [1, 62, 65], [-1, 95, 100], [-1, 105, 109], [-1, 110, 112], [1, 105, 109], [1, 138, 141]]) {
+    const half = tpl.roadWidth / 2;
+    let walkClearance = Infinity, curbClearance = Infinity;
+    for (let s = from; s <= to; s += 0.125) {
+      for (const across of [0.25, 0.75, 1.25, 1.75, tpl.sidewalkWidth - 0.02])
+        walkClearance = Math.min(walkClearance, clearanceAt(s, side * (half + across), sidewalk));
+      curbClearance = Math.min(curbClearance, clearanceAt(s, side * (half + 0.09), curb));
+    }
+    check(walkClearance > 0.02 && curbClearance > 0.02,
+      `K87K: terrain cuts the sidewalk or curb between stations ${from} and ${to} (${walkClearance.toFixed(3)} m walk, ${curbClearance.toFixed(3)} m curb)`);
+  }
+  const streetMeshes = id => districtScene.getObjectByName(id).children.filter(o => o.userData.syncRoadHeight);
+  const versions = meshes => meshes.map(m => m.geometry.attributes.position.version);
+  const k87k = streetMeshes(slot.id), studio = streetMeshes('district:N1');
+  const beforeK87k = versions(k87k), beforeStudio = versions(studio);
+  terrain.syncLiveBuffers(true, false, {x: 0, z: 0, radius: 3});
+  check(k87k.length > 0 && studio.length > 0 && String(versions(k87k)) === String(beforeK87k) && String(versions(studio)) === String(beforeStudio),
+    'Studio brush: a campus sculpt must not resample distant hillside streets');
+  const [x, z] = frame.toWorld(...frame.road.map(42, tpl.roadWidth / 2 + 1));
+  terrain.syncLiveBuffers(true, false, {x, z, radius: 3});
+  check(versions(k87k).some((v, i) => v > beforeK87k[i]) && String(versions(studio)) === String(beforeStudio),
+    'Studio brush: a K87K sculpt must resample its street without resampling Film Studio');
+  notes.push('K87K curved sidewalks: continuous paving and curbs above terrain');
 }
 {
   const slot = plan.slots.find(s => s.id === 'district:E1');
@@ -1130,7 +1220,7 @@ notes.push('hillside neighborhoods: six rising levels, continuous road grades, f
 }
 
 const groundY = createPlayerGroundHeight({terrain, clientDistricts, backdropLand: coast});
-for (const {label, id, color, side, stations, insets, onStudioGrid, coveredEdge} of [
+for (const {label, id, color, side, stations, insets, onStudioGrid} of [
   {label: 'Film Studio lamp-post bend', id: 'district:N1', color: 0xbeb6a8, side: -1,
     stations: [22.8, 23, 23.2, 23.4, 23.6, 23.8], insets: [0.15, 0.45, 0.75, 1.05, 1.35, 1.65]},
   {label: 'K87K summit bend', id: 'district:W3', color: 0xb6c6cc, side: 1,
@@ -1138,9 +1228,9 @@ for (const {label, id, color, side, stations, insets, onStudioGrid, coveredEdge}
   {label: 'K87K lower sidewalk', id: 'district:W3', color: 0xb6c6cc, side: 1,
     stations: [63.5], insets: [0.4], onStudioGrid: true},
   {label: 'K87K lower outer edge', id: 'district:W3', color: 0xb6c6cc, side: 1,
-    stations: [31.9, 32, 32.1], insets: [0.1], onStudioGrid: true, coveredEdge: true},
+    stations: [31.9, 32, 32.1], insets: [0.1], onStudioGrid: true},
   {label: 'K87K summit outer edge', id: 'district:W3', color: 0xb6c6cc, side: 1,
-    stations: [140.5, 140.6, 140.7], insets: [0.1], coveredEdge: true}
+    stations: [140.5, 140.6, 140.7], insets: [0.1]}
 ]) {
   const {frame} = frames.find(f => f.slot.id === id), walks = [];
   districtScene.getObjectByName(id).traverse(mesh => {
@@ -1160,14 +1250,9 @@ for (const {label, id, color, side, stations, insets, onStudioGrid, coveredEdge}
     minClearance = Math.min(minClearance,
       walk && Number.isFinite(landY) ? walk.point.y - landY : -Infinity);
   }
-  if (coveredEdge) {
-    check(Number.isFinite(minClearance) && minClearance < -0.1,
-      `${label}: samples must include land visibly above the sidewalk`);
-  } else {
-    const result = `${label}: minimum rendered sidewalk clearance ${minClearance.toFixed(2)} m`;
-    check(minClearance > 0.05, result);
-    if (minClearance > 0.05) notes.push(result);
-  }
+  const result = `${label}: minimum rendered sidewalk clearance ${minClearance.toFixed(2)} m`;
+  check(minClearance > 0.05, result);
+  if (minClearance > 0.05) notes.push(result);
   check(maxFootingError < 1e-5, `${label}: player footing must match the topmost rendered surface`);
   if (maxFootingError < 1e-5) notes.push(`${label}: player footing matches the topmost rendered surface`);
 }

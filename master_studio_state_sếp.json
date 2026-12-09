@@ -481,11 +481,15 @@
       "width": 2,
       "points": [
         [
-          -25,
-          26.46
+          -20.6,
+          23.2
         ],
         [
-          -25,
+          -19.6,
+          23.2
+        ],
+        [
+          -19.6,
           16
         ]
       ],
@@ -714,11 +718,11 @@
     },
     "bld:facility:google": {
       "position": [
-        25,
-        3.8,
-        20
+        38.5,
+        4.0,
+        -14.8
       ],
-      "rotationY": 3.142
+      "rotationY": 0
     },
     "bld:facility:telegram": {
       "position": [
@@ -754,9 +758,9 @@
     },
     "bld:facility:schedule": {
       "position": [
-        17,
+        25,
         3.8,
-        31.5
+        20
       ],
       "rotationY": 0
     }

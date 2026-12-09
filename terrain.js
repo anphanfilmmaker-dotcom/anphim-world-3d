@@ -5,7 +5,7 @@ export function createTerrain(scene,P,L){
  // The river runs below the hill south of the campus: along the south-west reserve land, down a long bend, then east to the sea.
  const riverZ=x=>126+22*smooth((x+72)/52)+6*Math.sin(x*.041+.4)+2.6*Math.sin(x*.093+1.1)+1.1*Math.sin(x*.19),riverR=x=>3.2+.55*Math.sin(x*.035)+.35*Math.cos(x*.083);
  const pads=L.buildings.map(b=>({id:b.id,x:b.position[0],z:b.position[2],y:b.position[1],hx:L.grades[b.grade][0]/2+.4,hz:L.grades[b.grade][2]/2+.4}));
- if(L.schedule) pads.push({id:L.schedule.id,x:17,z:31.5,y:3.8,hx:2.2,hz:.8,feather:1.0});
+ if(L.schedule) pads.push({id:L.schedule.id,x:L.schedule.position[0],z:L.schedule.position[2],y:L.schedule.position[1],hx:4.6,hz:4.6,feather:1.6});
  const districtPads=districtGroundPads(L);
  const lodgeBenches=(L.expansion?.clientDistricts?.slots||[]).flatMap(s=>(s.landmarks||[]).filter(m=>m.kind==='alpine-lodge').map(m=>({x:m.at[0],z:m.at[1],y:m.benchY})));
  // The detailed ground keeps the lattice it always had (cells of 380/506 by 340/453 m from the north-west corner) and
@@ -19,12 +19,14 @@ export function createTerrain(scene,P,L){
  // 10 smooths competing hairpin grades and replaces obsolete coastal paint;
  // 11 moves Film Studio uphill and softens the reserve/bridge approach grades.
  // 12 grades the adjoining unopened reserve up to the studio's entrance shelf.
+ // 13 rounds the river mouth's south bank and feathers the coastal sand.
+ // 14 feathers the Canyon bank paint without changing the ground heights.
  // `grid.kept(r,x,z)` tells whether the ground at (x,z) is still as it was at
  // revision r (land-kept.js); the rest of the land is new since then.
  const CELL=[380/506,340/453],nx=632,nz=557,GROUND=[-190,-170,-190+nx*CELL[0],-170+nz*CELL[1]],[GX0,GZ0,GX1,GZ1]=GROUND,GW=GX1-GX0,GD=GZ1-GZ0,world=createWorldLandform(L,{riverZ,fine:GROUND});
- const stairDefs=[{id:'HQ arrival stair',axis:'z',cross:0,start:10,end:15,high:6.8,low:5.2,count:10,width:5.0},{id:'Internal 4 to 3',axis:'x',cross:-20,start:29.5,end:32,high:5.2,low:4.5,count:5,width:1.8},{id:'Internal 3 to 2',axis:'z',cross:36,start:-23,end:-20,high:4.5,low:3.8,count:5,width:1.8},{id:'Internal 2 to 1',axis:'x',cross:-18,start:42,end:45,high:3.8,low:3.1,count:5,width:1.8}];
+ const stairDefs=[{id:'HQ arrival stair',axis:'z',cross:0,start:10,end:15,high:6.8,low:5.2,count:10,width:5.0}];
  const zones=[{id:'forecourt',x:0,z:6,hx:10.5,hz:4,y:6.8},{id:'commons',x:0,z:-21,hx:10,hz:4,y:5.2},{id:'admin',x:-26,z:-21,hx:12.5,hz:11.5,y:4},{id:'finance',x:-28.5,z:14,hx:11.5,hz:13.5,y:4},{id:'it',x:33.5,z:11.5,hx:13.5,hz:11.5,y:3.8},...pads];
- function designHeight(x,z){let y=.5+5.5*Math.exp(-((x*x)/4225+(z*z)/3364))+.3*Math.sin(x*.05)*Math.cos(z*.04);y+=5*Math.exp(-((x+100)**2/2200+(z+85)**2/900))+7*Math.exp(-((x-112)**2/2300+(z+95)**2/1600));
+ function unroundedHeight(x,z){let y=.5+5.5*Math.exp(-((x*x)/4225+(z*z)/3364))+.3*Math.sin(x*.05)*Math.cos(z*.04);y+=5*Math.exp(-((x+100)**2/2200+(z+85)**2/900))+7*Math.exp(-((x-112)**2/2300+(z+95)**2/1600));
  for(const p of zones){const d=Math.hypot(Math.max(0,Math.abs(x-p.x)-p.hx),Math.max(0,Math.abs(z-p.z)-p.hz));y=T.MathUtils.lerp(y,p.y,1-smooth(d/9));}
  // District pads: the nearest one sets the level, so two pads close together do not pull each other's ground.
  {let m=0,lv=0,sh=0;for(const p of districtPads){const d=p.gap(x,z);if(d<10){const k=1-smooth(d/10),w=k/(d*d+1e-4);m=Math.max(m,k);lv+=w*p.height(x,z);sh+=w;}}if(sh)y=T.MathUtils.lerp(y,lv/sh,m);}
@@ -38,8 +40,18 @@ export function createTerrain(scene,P,L){
  if(z>32&&z<42&&Math.abs(x)<26){const w=(1-smooth((Math.abs(x)-12)/14))*(1-smooth((32-z)/3))*(1-smooth((z-39)/3));if(z>=36)y=T.MathUtils.lerp(y,4.2,w);}
  // Exact foundation contact wins at the building footprint, feathered outside.
  for(const p of pads){const d=Math.hypot(Math.max(0,Math.abs(x-p.x)-p.hx),Math.max(0,Math.abs(z-p.z)-p.hz));const maxD=p.feather||3;if(d<maxD)y=T.MathUtils.lerp(y,p.y,1-smooth(d/maxD));}
+ // Sunken stairwell trench for Kho Dự Trữ (bld:facility:reserve): drops cleanly deep below stairs/escalators (-2.75m) so zero terrain clips into steps, keeping forecourt flat (lz > 2.2)
+ {const res=L.buildings.find(b=>b.id==='bld:facility:reserve');if(res){const rx=res.position[0],rz=res.position[2],ry=res.position[1],rot=res.rotationY||0,c=Math.cos(rot),s=Math.sin(rot);const dxw=x-rx,dzw=z-rz,lx=Math.abs(dxw*c-dzw*s),lz=dxw*s+dzw*c;if(lx<3.45&&lz>-2.1&&lz<2.35){const tAlong=smooth((2.15-lz)/1.65);const wx=1-smooth((lx-2.75)/.65);const wz=smooth((lz+2.1)/.45)*(1-smooth((lz-2.05)/.3));y=T.MathUtils.lerp(y,ry-2.75*tAlong,wx*wz);}}}
  for(const s of stairDefs){const a=s.axis==='x'?x:z,c=s.axis==='x'?z:x;const dAcross=Math.abs(c-s.cross)-s.width/2,dAlong=Math.max(s.start-.5-a,a-s.end-.5),d=Math.max(dAcross,dAlong);if(d<1.5){const t=T.MathUtils.clamp((a-s.start)/(s.end-s.start),0,1);const stepIdx=Math.min(s.count-1,Math.floor(t*s.count));const treadTop=s.high-stepIdx*((s.high-s.low)/s.count);const target=Math.min(treadTop-.11,T.MathUtils.lerp(s.high,s.low,t)-.12);y=T.MathUtils.lerp(y,target,1-smooth(Math.max(0,d)/1.5));}}
  const dist=Math.abs(z-riverZ(x)),rr=riverR(x);if(dist<rr+5)y=Math.min(y,T.MathUtils.lerp(-.25,y,smooth((dist-rr)/5)));return y;}
+ function designHeight(x,z){
+  const y=unroundedHeight(x,z);
+  if(x<=49||x>=91||z<=145||z>=180)return y;
+  const shoulder=1-smooth(Math.hypot((x-70)/21,(z-162)/17));
+  if(!shoulder)return y;
+  const r=4,round=(unroundedHeight(x-r,z)+unroundedHeight(x+r,z)+unroundedHeight(x,z-r)+unroundedHeight(x,z+r))/4;
+  return T.MathUtils.lerp(y,round,shoulder);
+ }
  const stepX=CELL[0],stepZ=CELL[1],geo=new T.PlaneGeometry(GW,GD,nx,nz);geo.rotateX(-Math.PI/2);geo.translate((GX0+GX1)/2,0,(GZ0+GZ1)/2);const pos=geo.attributes.position;
  const baseCount=pos.count;
  const basePosArray=new Float32Array(baseCount*3);
@@ -47,7 +59,8 @@ export function createTerrain(scene,P,L){
  const baseColorArray=new Float32Array(baseCount*3);
  // Near its border the ground takes its height and shading from the lattice it shares with the far land.
  const seam=createSeam(designHeight,GROUND,14,(x,z)=>districtPads.some(p=>(p.id==='district:W3'||p.id==='district:N1')&&p.gap(x,z)<12)),shade=()=>{geo.computeVertexNormals();seam.shade(geo.attributes.position,geo.attributes.normal);};
- const AO_REACH=3.2,AO_STRENGTH=.5;
+ const AO_REACH=1.05,AO_STRENGTH=.16;
+ const _sunP=P?.lighting?.sunPosition||[-80,120,60],_sunH=Math.hypot(_sunP[0],_sunP[2])||1,_sunX=_sunP[0]/_sunH,_sunZ=_sunP[2]/_sunH;
  for(let i=0;i<baseCount;i++){
   const x=pos.getX(i),z=pos.getZ(i),y=seam.height(x,z);
   pos.setY(i,y);
@@ -62,14 +75,21 @@ export function createTerrain(scene,P,L){
   // Mảng loang lớn, mềm (cỏ trong ảnh tham chiếu có vệt sáng / tối như tô tay)
   const n3 = Math.sin(x * 0.047 + 1.3) * Math.sin(z * 0.053 - 0.7) + 0.6 * Math.sin((x + z) * 0.021 + 2.1);
   const variation = n1 * 0.04 + n2 * 0.035 + n3 * 0.045;
-  // Contact AO nướng vào vertex color: tối dần mềm quanh chân mỗi công trình (bóng tiếp địa, không tốn GPU).
+  // Contact AO đúng hướng nắng nướng vào vertex color: phía đón nắng (dot > 0) sáng sạch 100%, phía khuất nắng chỉ gài bóng tiếp địa rất mảnh (1.05m, 16%).
   let ao = 1;
   for (const p of pads) {
     if (p.feather) continue;
-    const d = Math.hypot(Math.max(0, Math.abs(x - p.x) - (p.hx - .4)), Math.max(0, Math.abs(z - p.z) - (p.hz - .4)));
-    if (d < AO_REACH) ao = Math.min(ao, 1 - AO_STRENGTH * (1 - smooth(d / AO_REACH)));
+    const ox = Math.max(0, Math.abs(x - p.x) - (p.hx - .25));
+    const oz = Math.max(0, Math.abs(z - p.z) - (p.hz - .25));
+    const d = Math.hypot(ox, oz);
+    if (d < AO_REACH) {
+      const vx = x - p.x, vz = z - p.z, vl = Math.hypot(vx, vz) || 1;
+      const sunDot = (vx * _sunX + vz * _sunZ) / vl; // > 0 = phía đón nắng, < 0 = phía khuất nắng
+      const shadowSide = 1 - smooth((sunDot + 0.15) / 0.55); // 0 ở mặt đón nắng, 1 ở mặt khuất nắng
+      ao = Math.min(ao, 1 - AO_STRENGTH * shadowSide * (1 - smooth(d / AO_REACH)));
+    }
   }
-  baseColorArray[i*3]   = T.MathUtils.clamp(1.0 + variation * 0.85, 0.86, 1.12) * ao * ao;
+  baseColorArray[i*3]   = T.MathUtils.clamp(1.0 + variation * 0.85, 0.86, 1.12) * ao;
   baseColorArray[i*3+1] = T.MathUtils.clamp(1.0 + variation * 1.05, 0.86, 1.12) * ao;
   baseColorArray[i*3+2] = T.MathUtils.clamp(1.0 + variation * 0.65, 0.86, 1.12) * ao;
  }
@@ -210,14 +230,14 @@ export function createTerrain(scene,P,L){
  const stairs=[],surfaceHeight=(x,z)=>{for(const s of stairs){const along=s.axis==='x'?x:z,across=s.axis==='x'?z:x;if(Math.abs(across-s.cross)<=s.width/2&&along>=s.start-1.2&&along<=s.end+1.2){const t=T.MathUtils.clamp((along-s.start)/(s.end-s.start),0,1);return s.high-Math.min(s.count,Math.floor(t*s.count))*s.rise;}}return height(x,z);};
  const courts=[],surfaces=[],bins=new Map(),midpointList=[],heightSyncListeners=[];let pathList=[];
  const key=(x,z)=>Math.floor(x/5)+','+Math.floor(z/5);
- function syncLiveBuffers(updatePos=true,updateCol=true){
+ function syncLiveBuffers(updatePos=true,updateCol=true,brush){
   const pAttr=geo.attributes.position,cAttr=geo.attributes.color;
   if(updatePos&&pAttr){
    for(let i=0;i<baseCount;i++)pAttr.setY(i,basePosArray[i*3+1]);
    for(let m=0;m<midpointList.length;m++){const [n,a,b]=midpointList[m];pAttr.setY(n,(pAttr.getY(a)+pAttr.getY(b))*.5);}
    pAttr.needsUpdate=true;
    shade();
-   for(const listener of heightSyncListeners)listener();
+   for(const listener of heightSyncListeners)listener(brush);
   }
   if(updateCol&&cAttr){
    for(let i=0;i<baseCount;i++)cAttr.setXYZ(i,baseColorArray[i*3],baseColorArray[i*3+1],baseColorArray[i*3+2]);
@@ -243,7 +263,7 @@ export function createTerrain(scene,P,L){
  geo.setAttribute("uv", new T.Float32BufferAttribute(uvs, 2));
  geo.clearGroups();let start=0;index.forEach((arr,i)=>{geo.addGroup(start,arr.length,i);start+=arr.length;});const data=new Uint32Array(start);let offset=0;for(const arr of index){data.set(arr,offset);offset+=arr.length;}geo.setIndex(new T.BufferAttribute(data,1));shade();surfaces.splice(0,surfaces.length,...index.map((a,i)=>({material:i,triangles:a.length/3})));}
  const wg=new T.PlaneGeometry(GW,1,320,1);wg.rotateX(-Math.PI/2);const wp=wg.attributes.position;for(let i=0;i<wp.count;i++){let x=wp.getX(i)+(GX0+GX1)/2,s=wp.getZ(i)>0?1:-1;wp.setXYZ(i,x,.18,riverZ(x)+s*riverR(x));}wg.computeVertexNormals();const water=new T.Mesh(wg,new T.MeshStandardMaterial({color:P.colors.water,roughness:0.04,metalness:0.25,transparent:true,opacity:0.90}));water.name='river-only';scene.add(water);
- return {world,seam,grid:{x0:GX0,z0:GZ0,nx,nz,stepX,stepZ,legacy:[506,453],land:12,kept:(rev,x,z,channel)=>landKept(rev,Math.round((x-GX0)/stepX),Math.round((z-GZ0)/stepZ),channel)},designColorArray,designHeight,height,surfaceHeight,stairs,stairDefs,pads,zones,terrain,courts,rebuild,surfaces,riverZ,riverR,waterNormalY:1,riverWidth:[4.6,8.2],materials,baseCount,basePosArray,origHeights,baseColorArray,syncLiveBuffers,tick(t){terrainShaderUniforms.uTime.value=t;},onHeightSync(listener){heightSyncListeners.push(listener);}};
+ return {world,seam,grid:{x0:GX0,z0:GZ0,nx,nz,stepX,stepZ,legacy:[506,453],land:14,kept:(rev,x,z,channel)=>landKept(rev,Math.round((x-GX0)/stepX),Math.round((z-GZ0)/stepZ),channel)},designColorArray,designHeight,height,surfaceHeight,stairs,stairDefs,pads,zones,terrain,courts,rebuild,surfaces,riverZ,riverR,waterNormalY:1,riverWidth:[4.6,8.2],materials,baseCount,basePosArray,origHeights,baseColorArray,syncLiveBuffers,tick(t){terrainShaderUniforms.uTime.value=t;},onHeightSync(listener){heightSyncListeners.push(listener);}};
 }
 export function ribbon(){throw Error('Art C surfaces must be part of continuous ground');}
 import {districtGroundPads} from './district-layout.js';

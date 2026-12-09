@@ -1,9 +1,9 @@
-import {createModularRoadSystem} from './modular-roads.js?rev=16';
+import {createModularRoadSystem} from './modular-roads.js?rev=18';
 import {createHQGardens} from './hq-gardens.js?rev=66';
 import {createGamePostProcessing} from './game-postprocessing.js?rev=2';
 import {createCampusEditor} from './campus-editor.js?rev=138';
 import {createLandscapePolish} from './landscape-polish.js?rev=121';
-import {createCampusGreenery} from './campus-greenery.js?rev=13';
+import {createCampusGreenery} from './campus-greenery.js?rev=15';
 import {createCozyNature} from './cozy-nature.js?rev=2';
 import {createCampusAudio} from './campus-audio.js?rev=1';
 import {createGroundDebug} from './ground-debug.js?rev=20';
@@ -14,18 +14,18 @@ import {composeCapture} from './capture.js?rev=hq9';
 import {createEcosystemDesign} from './ecosystem-design.js?rev=sep_master_plan_v10';
 import {createNetwork} from './network.js?rev=21';
 import {OrbitControls} from './vendor/OrbitControls.js';
-import {createCameraDirector} from './camera-director.js?rev=4';
+import {createCameraDirector} from './camera-director.js?rev=5';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
-import {createArchitecture} from './architecture.js?rev=v48';
+import {createArchitecture} from './architecture.js?rev=v57';
 import {createAdapter, nightWindowGlow} from './materials.js?rev=10';
 import {createAssetRegistry} from './asset-registry.js?rev=8';
-import {createTerrain} from './terrain.js?rev=hq30';
+import {createTerrain} from './terrain.js?rev=hq34';
 import {createRoads} from './roads.js?rev=9';
 import {districtRoadCurve} from './road-surfaces.js?rev=2';
 import {createLandscape} from './landscape.js?rev=up4';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js?rev=median3';
 import {dataConnector} from './data-connector.js';
-import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v26';
+import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v34';
 import {CockpitHUD} from './cockpit-hud.js';
 import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
@@ -276,8 +276,17 @@ async function main() {
 
   // Ngăn chặn context menu trình duyệt khi kéo chuột phải & autoscroll chuột giữa
   renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+  const cameraTools = document.querySelector('#camera-tools');
+  let pointerDown;
   renderer.domElement.addEventListener('pointerdown', e => {
     if (e.button === 1) e.preventDefault();
+    // OrbitControls already received this event; do not start a pick or editor gesture.
+    if (cameraTools.matches(':popover-open')) {
+      pointerDown = null;
+      e.stopImmediatePropagation();
+      return;
+    }
+    pointerDown = [e.clientX, e.clientY];
   });
 
   let postPipeline = null;
@@ -311,36 +320,37 @@ async function main() {
   }
 
   const views = {
-    junction: {pos:[0, 90, 20], target:[0, 4, 32], span: 26},
-    stairZoom: {pos:[0, 60, 0], target:[0, 6, 12], span: 20},
-    arrivalLow: {pos:[22,13,42],target:[0,5,17],span:32},
-    internalLow: {pos:[58,12,-8],target:[34,4,-23],span:35},
-    forecourt: {pos:[22,28,34],target:[0,6,7],span:28},
-    overview: {pos: [92, 121, 153], target: [8, 5, 0], span: 79},
-    top: {pos: [-10, 190, -6], target: [-10, 0, -7], span: 118},
-    arrival: {pos: [30, 42, 62], target: [0, 9, 12], span: 58},
-    vistax: {pos: [196, 38, 10], target: [168, 4, -13], span: 40},
-    uturn_top: {pos: [0, 52, 25.5], target: [0, 4.5, 25.0], span: 26},
-    hqref: {pos: [0, 80, 94], target: [0, 9, 9], span: 60},
-    commons: {pos: [25, 40, -55], target: [0, 5, -21], span: 36},
-    admin: {pos: [-55, 42, -5], target: [-24, 4, -19], span: 45},
-    finance: {pos: [-58, 42, 40], target: [-25, 4, 15], span: 45},
-    it: {pos: [62, 45, 40], target: [32.5, 4, 15], span: 48},
-    internal: {pos: [62, 48, -6], target: [33, 4, -20], span: 55},
-    oracle: {pos: [52, 28, 25], target: [38, 4, 10], span: 32},
-    cluster: {pos: [71, 65, 70], target: [31, 2, -6], span: 76},
-    hero: {pos: [31, 30, 48], target: [0, 12, -4], span: 31},
-    showcase: {pos: [136, 42, 52], target: [86, 6, 2], span: 54},
-    front: {pos: [0, 30, 75], target: [0, 13, -5], span: 23},
-    side: {pos: [-75, 30, -5], target: [0, 13, -5], span: 23},
-    back: {pos: [0, 18, -75], target: [0, 12, -5], span: 29},
-    hqRearAngle: {pos: [-25, 42, -35], target: [0, 10, -5], span: 28}
+    overview: {label: 'Tổng quan campus', pos: [92, 121, 153], target: [8, 5, 0], span: 79},
+    top: {label: 'Nhìn từ trên xuống', pos: [-10, 190, -6], target: [-10, 0, -7], span: 118},
+    arrival: {label: 'Lối vào HQ', pos: [30, 42, 62], target: [0, 9, 12], span: 58},
+    junction: {label: 'Nút giao trước HQ', pos:[0, 90, 20], target:[0, 4, 32], span: 26},
+    stairZoom: {label: 'Cận cảnh bậc thang HQ', pos:[0, 60, 0], target:[0, 6, 12], span: 20},
+    arrivalLow: {label: 'Lối vào HQ · góc thấp', pos:[22,13,42],target:[0,5,17],span:32},
+    internalLow: {label: 'Sân nội bộ · góc thấp', pos:[58,12,-8],target:[34,4,-23],span:35},
+    forecourt: {label: 'Quảng trường trước HQ', pos:[22,28,34],target:[0,6,7],span:28},
+    vistax: {label: 'Khu VistaX', pos: [196, 38, 10], target: [168, 4, -13], span: 40},
+    uturn_top: {label: 'Điểm quay đầu · từ trên', pos: [0, 52, 25.5], target: [0, 4.5, 25.0], span: 26},
+    hqref: {label: 'Góc tham chiếu HQ', pos: [0, 80, 94], target: [0, 9, 9], span: 60},
+    commons: {label: 'Không gian chung', pos: [25, 40, -55], target: [0, 5, -21], span: 36},
+    admin: {label: 'Sân hành chính', pos: [-55, 42, -5], target: [-24, 4, -19], span: 45},
+    finance: {label: 'Sân tài chính', pos: [-58, 42, 40], target: [-25, 4, 15], span: 45},
+    it: {label: 'Sân công nghệ', pos: [62, 45, 40], target: [32.5, 4, 15], span: 48},
+    internal: {label: 'Sân bậc nội bộ', pos: [62, 48, -6], target: [33, 4, -20], span: 55},
+    oracle: {label: 'Oracle Cloud', pos: [52, 28, 25], target: [38, 4, 10], span: 32},
+    cluster: {label: 'Cụm công trình', pos: [71, 65, 70], target: [31, 2, -6], span: 76},
+    hero: {label: 'Toàn cảnh HQ', pos: [31, 30, 48], target: [0, 12, -4], span: 31},
+    showcase: {label: 'Khu trưng bày', pos: [136, 42, 52], target: [86, 6, 2], span: 54},
+    front: {label: 'Mặt trước HQ', pos: [0, 30, 75], target: [0, 13, -5], span: 23},
+    side: {label: 'Mặt bên HQ', pos: [-75, 30, -5], target: [0, 13, -5], span: 23},
+    back: {label: 'Mặt sau HQ', pos: [0, 18, -75], target: [0, 12, -5], span: 29},
+    hqRearAngle: {label: 'Góc chéo sau HQ', pos: [-25, 42, -35], target: [0, 10, -5], span: 28}
   };
 
   let cutawayAnimator = null;
   const director = createCameraDirector({
     camera, controls, domElement: renderer.domElement,
     getSpan: () => span, setSpan,
+    districtPads: districtGroundPads(L),
     minSpan: () => cutawayAnimator?.isInspecting ? 3.6 : 6,
     keyboardEnabled: () => !(cutawayAnimator && cutawayAnimator.isInspecting),
     leftDragRotates: () => !editor.isEditMode() || !!(cutawayAnimator && cutawayAnimator.isInspecting),
@@ -362,7 +372,23 @@ async function main() {
   window.setCameraView = view;
   window.cameraDirector = director;
 
-  document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => view(b.dataset.view));
+  const cameraToggle = document.querySelector('#camera-tools-toggle');
+  document.addEventListener('keydown', e => {
+    if ((e.key === 'Escape' && cameraTools.matches(':popover-open')) ||
+        (e.key === 'Enter' && (e.target === cameraToggle || cameraTools.contains(e.target)))) {
+      e.stopPropagation();
+    }
+  });
+  const cameraPresets = cameraTools.querySelector('#camera-presets');
+  for (const [key, preset] of Object.entries(views)) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.view = key;
+    button.textContent = preset.label;
+    button.setAttribute('aria-pressed', 'false');
+    button.onclick = () => view(key);
+    cameraPresets.append(button);
+  }
   size();
   view(new URLSearchParams(location.search).get('view') || 'overview', {immediate: true});
 
@@ -377,6 +403,7 @@ async function main() {
   const layers = Object.fromEntries(['groundcover', 'shrubs', 'canopy', 'parcels', 'footprints', 'labels', 'biomes'].map(k => [k, new T.Group()]));
   for (const g of Object.values(layers)) scene.add(g);
   layers.parcels.visible = layers.footprints.visible = false;
+  layers.canopy.visible = layers.shrubs.visible = layers.groundcover.visible = layers.labels.visible = false;
   layers.biomes.visible = true;
   document.querySelectorAll('[data-layer]').forEach(el => {
     el.onchange = () => { if (layers[el.dataset.layer]) layers[el.dataset.layer].visible = el.checked; };
@@ -511,7 +538,7 @@ async function main() {
     return group;
   }
 
-  function label(text, x, y, z, width = 10, height = 1.8, parent = layers.labels, flat = false) {
+  function label(text, x, y, z, width = 10, height = 1.8, parent = layers.labels) {
     const c = document.createElement('canvas');
     c.width = 1024; c.height = 192;
     const ctx = c.getContext('2d');
@@ -524,7 +551,6 @@ async function main() {
     tx.colorSpace = T.SRGBColorSpace;
     const m = new T.Mesh(new T.PlaneGeometry(width, height), new T.MeshBasicMaterial({map: tx, transparent: true, depthWrite: false, side: T.DoubleSide}));
     m.position.set(x, y, z);
-    if (flat) m.rotation.x = -Math.PI / 2;
     parent.add(m);
     return m;
   }
@@ -562,22 +588,6 @@ async function main() {
   }
   document.querySelector('#close').onclick = () => document.querySelector('#selection').hidden = true;
 
-  const STYLIZED_BUILDING_MAP = {
-    'telegram': { id: '#023', rotY: Math.PI, maxHeight: 18 },  // Tháp Phát Sóng & Quan Sát Đỏ
-    'bank':     { id: '#016', rotY: 0, maxHeight: 16 },        // Tháp Văn Phòng Kính Xanh Mái Xéo
-    'documents':{ id: '#004', rotY: Math.PI, maxHeight: 8 },   // Tòa Nhà Phố Shophouse Cam 3 Tầng
-    'reserve':  { id: '#019', rotY: Math.PI, maxHeight: 7.5 }, // Khối Đế Thương Mại Kính Hoa Văn
-    'drive':    { id: '#007', rotY: 0, maxHeight: 5.5 },       // Cửa Hàng Showroom 1 Tầng Vách Kính
-    'ai':       { id: '#020', rotY: 0, maxHeight: 11 },        // Tháp Cao Ốc Neon Tím Xanh
-    'hermes':   { id: '#010', rotY: 0, maxHeight: 9.5 },       // Tòa Nhà Văn Phòng Kính Tím Hiện Đại
-    'supabase': { id: '#018', rotY: 0, maxHeight: 8.5 },       // Tòa Văn Phòng Kính Xanh 3 Tầng
-    'oracle':   { id: '#012', rotY: 0, maxHeight: 15 },        // Tháp Cao Ốc Trắng Giật Cấp
-    'google':   { id: '#009', rotY: Math.PI, maxHeight: 7 },   // Tòa Nhà Văn Phòng Kính Ngang 4 Tầng
-    'proj_24':  { id: '#002', rotY: Math.PI, maxHeight: 7.5 }, // Cửa Hàng Thời Trang Clothes 2 Tầng
-    'proj_25':  { id: '#003', rotY: Math.PI, maxHeight: 6.5 }, // Tòa Nhà Thương Mại 3 Tầng Biển Cam
-    'proj_05':  { id: '#005', rotY: 0, maxHeight: 7 }          // Tòa Chung Cư Vàng 5 Tầng Có Ban Công
-  };
-
   // --- ĐỒNG BỘ CẤU HÌNH TỪ BUILDING STUDIO SANG CAMPUS (VERSION 2 - PART_ID CỐ ĐỊNH) ---
   function getStudioConfig(type) {
     // 100% NGUỒN CHUẨN TỪ FILE JSON RIÊNG BIỆT TRONG THƯ MỤC buildings_config/
@@ -596,9 +606,7 @@ async function main() {
     });
   }
 
-  function applyStudioConfigToBuilding(group, type, config) {
-    if (!config) return group;
-
+  function applyStudioConfigToBuilding(group, config) {
     // 1. Phân loại và lọc toggles (Hỗ trợ tất cả các tòa nhà theo dynamic toggleKey)
     if (config.toggles) {
       const toRemove = [];
@@ -674,7 +682,7 @@ async function main() {
       let rawBuilding = hqA.HQ();
       tagBuildingPartsForCampus(rawBuilding, 'hq');
       if (studioCfg) {
-        rawBuilding = applyStudioConfigToBuilding(rawBuilding, 'hq', studioCfg);
+        rawBuilding = applyStudioConfigToBuilding(rawBuilding, studioCfg);
       }
 
       const src = mergeBuilding(rawBuilding);
@@ -719,37 +727,43 @@ async function main() {
       else if (b.legacyId === 'ai' || b.style === 'office') rawBuilding = currentA.officeBuilding();
       // Các tòa nhỏ (tài liệu, drive, google, tòa dự án) dựng bằng code theo ảnh tham chiếu thay cho model GLB mặt phẳng
       else if (isSmallBuilding) rawBuilding = currentA.smallCampusBuilding(b.legacyId);
-      else rawBuilding = await registry.building(V23.bindings[b.legacyId], currentA, b.legacyId);
+      else rawBuilding = await registry.building(V23.bindings[b.legacyId], currentA);
 
       if (bldType) {
         tagBuildingPartsForCampus(rawBuilding, bldType);
         if (studioCfg) {
-          rawBuilding = applyStudioConfigToBuilding(rawBuilding, bldType, studioCfg);
+          rawBuilding = applyStudioConfigToBuilding(rawBuilding, studioCfg);
         }
       }
 
       // Tòa nhỏ dựng bằng code nằm gọn trong mặt bằng của model cũ, nên khe hở và khoảng lùi giữa các tòa không đổi
       // Vài tòa có lô được nới rộng tại chỗ cho cánh nhà chữ L (plot.front != null): khối đế vẫn đứng đúng vị trí topology và mép trước
       // của lô ở chỗ cũ, nên lô chỉ nới về phía cánh và ra sau; vị trí và id trong topology giữ nguyên.
-      const plot = isSmallBuilding ? currentA.smallBuildingPlot(b.legacyId) : null;
-      const merged = mergeBuilding(rawBuilding);
-      const coreX = plot && plot.front !== null ? new T.Box3().setFromObject(merged).getCenter(new T.Vector3()).x : 0;
-      f = A.fit(merged, b.grade, plot ? {[b.grade]: [plot.size[0], plot.size[1] || L.grades[b.grade][1], plot.size[2]]} : L.grades);
-      if (plot && plot.front !== null) {
-        const dz = (plot.front - f.bbox[2] / 2) / f.scale;
-        for (const child of f.group.children) {
-          child.position.x += coreX;
-          child.position.z += dz;
+      if (b.legacyId === 'reserve' || b.style === 'vault') {
+        // Sunken underground stairwell entrance: preserve exact ground-level y=0 pivot (stairs descend to y=-2.0m below grass)
+        g = rawBuilding;
+        bbox = [4.2, 2.5, 6.8];
+      } else {
+        const plot = isSmallBuilding ? currentA.smallBuildingPlot(b.legacyId) : null;
+        const merged = mergeBuilding(rawBuilding);
+        const coreX = plot && plot.front !== null ? new T.Box3().setFromObject(merged).getCenter(new T.Vector3()).x : 0;
+        f = A.fit(merged, b.grade, plot ? {[b.grade]: [plot.size[0], plot.size[1] || L.grades[b.grade][1], plot.size[2]]} : L.grades);
+        if (plot && plot.front !== null) {
+          const dz = (plot.front - f.bbox[2] / 2) / f.scale;
+          for (const child of f.group.children) {
+            child.position.x += coreX;
+            child.position.z += dz;
+          }
+          offsetLot = true;
         }
-        offsetLot = true;
+        g = f.group;
+        bbox = f.bbox;
       }
-      g = f.group;
-      bbox = f.bbox;
     }
     // Snap Y theo cao độ thực tế của địa hình terrain (P5)
     const groundY = terrain.height(b.position[0], b.position[2]);
-    // Giữ nguyên thiết kế đặc biệt cho HQ trên bệ dốc cao (Y=6.8)
-    const finalY = (b.style === 'hq') ? b.position[1] : groundY;
+    // Giữ nguyên cao độ thiết kế cho HQ (Y=6.8) và lối xuống hầm Kho Dự Trữ (Y=4.0 ngang mặt cỏ phẳng xung quanh)
+    const finalY = (b.style === 'hq' || b.legacyId === 'reserve' || b.style === 'vault') ? b.position[1] : groundY;
     b.position[1] = finalY;
 
     g.position.set(b.position[0], finalY, b.position[2]);
@@ -822,7 +836,7 @@ async function main() {
     roads.walk('door:' + b.id, doorPoints);
 
     if (b.legacyId !== 'hq') {
-      const lbl = label(b.name, door.x, b.position[1] + 1.2, door.z + 0.10, Math.min(6, b.name.length * 0.27), 0.55, layers.labels, false);
+      const lbl = label(b.name, door.x, b.position[1] + 1.2, door.z + 0.10, Math.min(6, b.name.length * 0.27), 0.55, layers.labels);
       if (rotY !== undefined) lbl.rotation.y = rotY;
     }
     const btn = document.createElement('button');
@@ -1126,16 +1140,13 @@ async function main() {
     return animating;
   }
 
-  // Schedule kiosk - Restored to compact original kiosk at [17, 31.5]
-  const sx = 17, sz = 31.5, sy = terrain.height(sx, sz);
-  const sg = new T.Group();
+  // Calendar Glass Dome Pavilion (Lịch Làm Việc) — placed at Google Cloud's former slot [28, 3.8, 18.05]
+  const [sx, , sz] = L.schedule.position;
+  const sy = terrain.height(sx, sz);
+  const sg = A.scheduleKiosk();
   sg.name = 'schedule-kiosk';
-  A.box(sg, 4.1, 1.7, 0.3, 0, 0.6, 0, A.M.moss);
-  A.box(sg, 4.4, 0.15, 0.7, 0, 2.3, 0, A.M.orange);
-  A.sign(sg, 'LỊCH LÀM VIỆC', 3.8, 0.7, 0, 1.5, 0.18).userData.exteriorOnly = true;
-  for (const x of [-1.5, 1.5]) A.box(sg, 0.15, 0.7, 0.15, x, 0, 0, A.M.metal);
   sg.position.set(sx, sy, sz);
-  sg.userData.binding = {...L.schedule, department: 'campus'};
+  sg.userData.binding = {...L.schedule, department: 'it'};
   sg.userData.buildingId = L.schedule.id;
   sg.userData.isBuildingRoot = true;
   sg.traverse(c => {
@@ -1145,7 +1156,6 @@ async function main() {
   scene.add(sg);
   clickable.push(sg);
   buildingObjects.set(L.schedule.id, sg);
-  // Riêng Lịch làm việc không cần đường đi bộ tới theo yêu cầu của Sếp
   report.schedule = {...L.schedule, groundY: sy};
   const schedBtn = document.createElement('button');
   schedBtn.textContent = 'Lịch làm việc';
@@ -1180,7 +1190,7 @@ async function main() {
   report.pedestrianRoutes = [...opGraph.edges, ...sysGraph.edges].map(e => ({...router.route(e.source, e.target), relationId: e.id, type: e.type}));
   network = createNetwork(scene, P, L, buildingObjects, opGraph, sysGraph, report, sync, router);
   console.log('[STEP 8] network created');
-  const editor = createCampusEditor({ scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks });
+  const editor = await createCampusEditor({ scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks });
   window.__campusEditor = editor;
   console.log('[STEP 9] campus editor created');
 
@@ -1552,8 +1562,6 @@ async function main() {
 
   // Pointer picking
   const ray = new T.Raycaster(), mouse = new T.Vector2();
-  let pointerDown;
-  renderer.domElement.addEventListener('pointerdown', e => pointerDown = [e.clientX, e.clientY]);
   renderer.domElement.addEventListener('pointerup', e => {
     if (editor && editor.isEditMode()) return;
     if (!pointerDown || Math.hypot(e.clientX - pointerDown[0], e.clientY - pointerDown[1]) > 5) return;
@@ -1638,40 +1646,12 @@ async function main() {
   });
 
   // Massing Review toggle implementation
-  const massingToggle = document.querySelector('#massing-review');
-  let savedLayers = null;
-  function setMassingReview(active) {
-    report.massingReview = active;
-    if (active) {
-      savedLayers = {
-        canopy: layers.canopy.visible,
-        shrubs: layers.shrubs.visible,
-        groundcover: layers.groundcover.visible,
-        labels: layers.labels.visible
-      };
-      layers.canopy.visible = false;
-      layers.shrubs.visible = false;
-      layers.groundcover.visible = false;
-      layers.labels.visible = false;
-      if (network?.group) network.group.visible = false;
-      layers.footprints.visible = true;
-    } else {
-      if (savedLayers) {
-        layers.canopy.visible = savedLayers.canopy;
-        layers.shrubs.visible = savedLayers.shrubs;
-        layers.groundcover.visible = savedLayers.groundcover;
-        layers.labels.visible = savedLayers.labels;
-      }
-      if (network?.group && report.mode !== 'world') {
-        network.group.visible = true;
-      }
-      layers.footprints.visible = false;
-    }
-    sync();
-  }
-  if (massingToggle) {
-    massingToggle.onchange = e => setMassingReview(e.target.checked);
-  }
+  // Tắt mặc định toàn bộ canopy, shrubs, groundcover, labels và network theo yêu cầu của Sếp.
+  report.massingReview = false;
+  layers.footprints.visible = false;
+  layers.canopy.visible = layers.shrubs.visible = layers.groundcover.visible = layers.labels.visible = false;
+  if (network?.group) network.group.visible = false;
+  function setMassingReview() {}
 
   const names = {
     arrivalLow: 'AFTER_ARRIVAL_LOW', internalLow: 'AFTER_INTERNAL_LOW', forecourt: 'AFTER_HQ_FORECOURT',

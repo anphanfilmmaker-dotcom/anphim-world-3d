@@ -114,6 +114,8 @@ const PAPERS = [
   {key: 'handover', short: 'BBTL', label: 'BBTL'}
 ];
 
+const CAMPUS_META_TAG = /\[campus:(\{(?:[^{}]|\{[^{}]*\})*\})\]/;
+
 const midnight = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 /** "dd/mm/yyyy" -> local-midnight timestamp (NaN when unreadable). */
 const dateKey = text => {
@@ -125,6 +127,7 @@ export class DataConnector {
   constructor() {
     this.cache = null;
     this.lastFetched = null;
+    this._loadGeneration = 0;
     this.ttl = 30000; // 30s cache TTL
     this.source = 'offline'; // 'snapshot' | 'api' | 'offline'
     this.listeners = new Set();
@@ -137,37 +140,49 @@ export class DataConnector {
     if (!force && this.cache && !this.problem && (Date.now() - this.lastFetched < this.ttl)) {
       return this.cache;
     }
+    const generation = ++this._loadGeneration;
     const failures = [];
     const errors = [];
     const cachedLive = this.source === 'api' && this.cache && this.cache.sample !== true;
+    const canLoadFromSupabase = supabase && typeof window !== 'undefined';
     const sources = [['api', '/api/db', raw => this._transformRawDb(raw)]];
-    if (supabase && typeof window !== 'undefined') {
+    if (canLoadFromSupabase) {
       sources.push(['api', 'supabase', null]);
     }
     if (!cachedLive) sources.push(['snapshot', './live_campus_data.json?t=' + Date.now(), raw => raw]);
+    let apiSnapshot;
     for (const [source, url, shape] of sources) {
       let data;
+      let isDevSnapshot = false;
       try {
         if (url === 'supabase') {
           data = await this._loadFromSupabase();
           if (!data) { failures.push('supabase: không có dữ liệu'); continue; }
+        } else if (source === 'snapshot' && apiSnapshot) {
+          data = apiSnapshot;
         } else {
           const res = await fetch(url, {cache: 'no-store'});
           if (!res.ok) { failures.push(`${source}: HTTP ${res.status}`); continue; }
+          isDevSnapshot = url === '/api/db' && res.headers.get('X-Anphim-Dev-Snapshot') === '1';
           data = shape(await res.json());
         }
       } catch (err) {
         failures.push(`${source}: ${err?.name === 'SyntaxError' ? 'không phải JSON' : err?.message || err}`);
         continue;
       }
+      if (generation !== this._loadGeneration) return this.cache || this._getDefaults();
       const check = validateCampusData(data);
       if (!check.ok) {
         failures.push(`${source}: ${check.errors.length} lỗi cấu trúc`);
         errors.push(...check.errors);
         continue;
       }
-      if (cachedLive && data.sample === true) {
-        failures.push(`${source}: dữ liệu mẫu`);
+      if (cachedLive && (data.sample === true || isDevSnapshot)) {
+        failures.push(`${source}: ${isDevSnapshot ? 'bản chụp cục bộ' : 'dữ liệu mẫu'}`);
+        continue;
+      }
+      if (isDevSnapshot || (url === '/api/db' && data.sample === true && canLoadFromSupabase)) {
+        apiSnapshot = data;
         continue;
       }
       const note = check.warnings.join('\n');
@@ -176,7 +191,9 @@ export class DataConnector {
       if (url === 'supabase') this._ensureRealtime();
       return this._store(data, source);
     }
-    this._setProblem({state: errors.length ? 'invalid' : 'failed', detail: failures.join(' · '), errors});
+    if (generation === this._loadGeneration) {
+      this._setProblem({state: errors.length ? 'invalid' : 'failed', detail: failures.join(' · '), errors});
+    }
     return this.cache || this._getDefaults();
   }
 
@@ -264,13 +281,20 @@ export class DataConnector {
 
   /** A client by id, name or alias ("Winterland87" finds K87K). */
   getClient(key) {
-    const k = plain(key);
-    if (!k) return null;
-    return this.getClients().find(c => [c.id, c.name, ...c.aliases].some(n => plain(n) === k)) || null;
+    const raw = String(key || '').trim();
+    if (!raw) return null;
+    const clients = this.getClients();
+    const exact = clients.find(c => c.id === raw)
+      || clients.find(c => [c.name, ...c.aliases].includes(raw));
+    if (exact) return exact;
+    const k = plain(raw);
+    return (k && clients.find(c => [c.id, c.name, ...c.aliases].some(n => plain(n) === k))) || null;
   }
 
   getProjectClient(project) {
-    return this.getClient(project?.client);
+    const clientId = project?.clientId;
+    const client = clientId && this.getClients().find(c => c.id === clientId);
+    return client || this.getClient(project?.client);
   }
 
   /** A client's projects in data order, which is the order they take lots in the district. */
@@ -590,7 +614,7 @@ export class DataConnector {
    * two can never disagree. `building` is the topology entry. Returns null for a building with no
    * approved interior. Shape: {type, id, title, subtitle, page, connected, missions, agents, ...type data}.
    */
-  getBuildingView(building) {
+  getBuildingView(building, {focusedProjectId} = {}) {
     const type = this.getBuildingType(building);
     if (!type) return null;
     const missions = this.getMissions();
@@ -609,6 +633,10 @@ export class DataConnector {
       view.allMissions = missions;
       view.inputCount = missions.open.filter(m => m.tag === 'Cần Input').length;
       view.projects = this.getRunningProjects().map(p => ({...p, progress: this.getProjectProgress(p)}));
+      const focusedProject = this.getProject(focusedProjectId);
+      if (focusedProject && !view.projects.some(p => p.id === focusedProject.id)) {
+        view.focusedProject = {...focusedProject, progress: this.getProjectProgress(focusedProject)};
+      }
       // The top bar shows the dashboard's own "Dự án đang chạy" KPI; the list below is counted from the
       // project list. When the two disagree the room and the panel say so instead of showing two numbers.
       const kpiCount = Number(this.cache?.kpi?.activeProjectsCount);
@@ -891,13 +919,13 @@ export class DataConnector {
   }
 
   _parseCampusMeta(notes) {
-    const m = String(notes || '').match(/\[campus:(\{[^}]*\})\]/);
+    const m = String(notes || '').match(CAMPUS_META_TAG);
     if (!m) return null;
     try { return JSON.parse(m[1]); } catch { return null; }
   }
 
   _encodeCampusMeta(meta, baseNotes = '') {
-    const clean = String(baseNotes || '').replace(/\[campus:\{[^}]*\}\]/g, '').trim();
+    const clean = String(baseNotes || '').replaceAll(new RegExp(CAMPUS_META_TAG, 'g'), '').trim();
     const tag = `[campus:${JSON.stringify(meta)}]`;
     return clean ? `${clean} ${tag}` : tag;
   }
@@ -990,6 +1018,8 @@ export class DataConnector {
       if (!row.duedate || !/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(String(row.duedate).trim())) continue;
       const snapP = snapProjectsByNum.get(n);
       const meta = this._parseCampusMeta(row.notes);
+      const clientId = typeof meta?.clientId === 'string' ? meta.clientId : null;
+      const paperwork = meta?.paperwork ?? snapP?.paperwork;
       const budget = Number(row.budget) || 0;
       const received = Number(row.received) || 0;
       const rawStatus = String(row.status || 'Đang làm').trim();
@@ -1009,7 +1039,8 @@ export class DataConnector {
         id: snapP ? snapP.id : String(row.id),
         name: String(row.name || snapP?.name || row.id).trim(),
         // Preserve snapshot client assignment for existing projects (e.g. Film Studio N1) when not overridden by campus meta
-        client: meta?.lot ? String(row.client || '').trim() : (snapP?.client || String(row.client || 'Internal').trim()),
+        client: clientId || meta?.lot ? String(row.client || '').trim() : (snapP?.client || String(row.client || 'Internal').trim()),
+        ...(clientId ? {clientId} : {}),
         type: String(row.projecttype || snapP?.type || 'AI Film'),
         status,
         budget,
@@ -1025,7 +1056,7 @@ export class DataConnector {
         milestones,
         documents,
         ...(meta?.lot ? {lot: Number(meta.lot)} : snapP?.lot ? {lot: snapP.lot} : {}),
-        ...(snapP?.paperwork ? {paperwork: snapP.paperwork} : {})
+        ...(paperwork ? {paperwork} : {})
       });
     }
     // Keep any snapshot project missing from DB so topology lots stay stable
@@ -1089,14 +1120,13 @@ export class DataConnector {
     };
   }
 
-  async _persistClientToSupabase(client) {
-    if (!supabase || (typeof location !== 'undefined' && new URLSearchParams(location.search).get('test') === '1')) return;
-    const {error} = await supabase.from('clients').upsert({
+  async _insertClientToSupabase(client) {
+    const {error} = await supabase.from('clients').insert({
       id: client.id,
       name: client.name,
       notes: this._encodeCampusMeta({slotId: client.slotId, landscape: client.landscape})
-    }, {onConflict: 'id'});
-    if (error) throw new Error(error.message);
+    });
+    return error;
   }
 
   async _persistProjectToSupabase(project) {
@@ -1115,7 +1145,7 @@ export class DataConnector {
       nextaction: project.nextaction,
       projecttype: project.type,
       milestones: project.milestones,
-      notes: this._encodeCampusMeta({lot: project.lot})
+      notes: this._encodeCampusMeta({lot: project.lot, clientId: project.clientId, paperwork: project.paperwork})
     });
     if (error) throw new Error(error.message);
   }
@@ -1174,13 +1204,23 @@ export class DataConnector {
     const cleanName = String(name || '').trim();
     if (!cleanName) return null;
     const slug = plain(cleanName).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || ('client-' + Date.now());
-    const existing = this.getClients();
-    const id = existing.some(c => c.id === slug) ? `${slug}-${existing.length + 1}` : slug;
-    const client = {id, name: cleanName, aliases: [], kind: 'client', slotId: slotId || null, landscape};
-    if (supabase) await this._persistClientToSupabase(client);
-    else this._saveCustomClients([...this._loadCustomClients(), client]);
+    const existing = new Set(this.getClients().map(c => c.id));
+    const saveRemotely = supabase && !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('test') === '1');
+    const client = {id: slug, name: cleanName, aliases: [], kind: 'client', slotId: slotId || null, landscape};
+    for (let attempt = 1; ; attempt++) {
+      while (existing.has(client.id)) {
+        client.id = `${slug}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
+      }
+      if (!saveRemotely) break;
+      const error = await this._insertClientToSupabase(client);
+      if (!error) break;
+      if (error.code !== '23505' || attempt === 3) throw new Error(error.message);
+      existing.add(client.id);
+    }
+    if (!supabase) this._saveCustomClients([...this._loadCustomClients(), client]);
     const base = this.cache || this._getDefaults();
-    const nextClients = [...(base.clients || []).filter(c => c.id !== id), client];
+    const clients = base.clients || [];
+    const nextClients = clients.some(c => c.id === client.id) ? clients : [...clients, client];
     this.cache = this.source === 'api'
       ? {...base, clients: nextClients}
       : this._mergeCustomProjects({...base, clients: nextClients});
@@ -1189,7 +1229,7 @@ export class DataConnector {
   }
 
   /** Creates a new project right on an empty NEW lot in a client district and updates the 3D scene live. */
-  async addProject({name, clientName, lot, type = 'AI Film', status = 'Đang làm', budget = 100000000}) {
+  async addProject({name, clientId, clientName, lot, type = 'AI Film', status = 'Đang làm', budget = 100000000}) {
     const cleanName = String(name || '').trim();
     if (!cleanName) return null;
     const existing = new Set(this.getProjects().map(p => projectNumber(p.id)));
@@ -1208,6 +1248,7 @@ export class DataConnector {
       id,
       name: cleanName,
       client: clientName,
+      ...(clientId ? {clientId} : {}),
       lot: Number(lot),
       type: String(type || 'AI Film'),
       status: String(status || 'Đang làm'),

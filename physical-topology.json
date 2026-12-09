@@ -167,20 +167,20 @@
       "department": "finance",
       "grade": "B",
       "position": [
-        -19.6,
+        -26.4,
         4,
         23.2
       ],
       "style": "vault",
       "kind": "facility",
-      "front": "-Z",
-      "rotationY": 3.141592653589793,
+      "front": "+X",
+      "rotationY": 1.5707963,
       "sourceKeys": [
         "reserve"
       ],
       "doorXZ": [
-        -19.6,
-        18.7
+        -20.6,
+        23.2
       ],
       "doorTargetXZ": [
         -19.6,
@@ -302,12 +302,12 @@
       "legacyId": "google",
       "roomKey": "google",
       "name": "Google Cloud",
-      "department": "it",
+      "department": "internal",
       "grade": "A",
       "position": [
-        28,
-        3.8,
-        18.05
+        38.5,
+        4.0,
+        -14.8
       ],
       "style": "cloud",
       "kind": "facility",
@@ -316,12 +316,12 @@
         "google"
       ],
       "doorXZ": [
-        28,
-        14.9
+        38.5,
+        -11.6
       ],
       "doorTargetXZ": [
-        28,
-        12.1
+        38.5,
+        -9.2
       ]
     },
     {
@@ -385,15 +385,15 @@
     "roomKey": "schedule",
     "name": "Lịch Làm Việc",
     "positionXZ": [
-      17,
-      31.5
+      25,
+      20
     ],
     "roadClass": 3,
     "extraWalk": false,
     "position": [
-      17,
+      25,
       3.8,
-      31.5
+      20
     ],
     "grade": "A"
   },
@@ -1517,8 +1517,12 @@
       "id": "door:bld:facility:reserve",
       "points": [
         [
+          -21.1,
+          23.2
+        ],
+        [
           -19.6,
-          18.7
+          23.2
         ],
         [
           -19.6,

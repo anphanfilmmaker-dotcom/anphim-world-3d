@@ -33,7 +33,7 @@ try {
  * 3. epun/ghost-panel: Two-way property binding + Scene Hierarchy & Material Inspector.
  * 4. gkjohnson/three-mesh-bvh: Tăng tốc tính toán va chạm raycasting O(log N).
  */
-export function createCampusEditor({
+export async function createCampusEditor({
   scene,
   camera,
   renderer,
@@ -62,6 +62,7 @@ export function createCampusEditor({
   const buildingFootprints = new Map();
   const deletedBuildings = new Map();
   const customPlacedObjects = [];
+  const unavailableCatalogAssets = [];
   const customRoadsList = [];
   const demolishedNativeItems = []; // Persists bulldozed native Campus trees/bushes across reloads
   const modifiedHeightIndices = new Set();
@@ -864,13 +865,28 @@ export function createCampusEditor({
     showToast(`🔄 Đã xoay ${deltaDeg > 0 ? '+' : ''}${deltaDeg}° (Góc hiện tại: ${deg}°)`, '#059669');
   }
 
-  function setRotationSelectedObject(targetDeg) {
+  function setRotationSelectedObject(targetDeg, { recordUndo = false } = {}) {
     if (!selectedObject) return;
     const grp = selectedObject.group || selectedObject;
+    const oldRot = grp.rotation.y;
     let deg = parseFloat(targetDeg) % 360;
     if (isNaN(deg)) deg = 0;
     if (deg < 0) deg += 360;
-    grp.rotation.y = (deg * Math.PI) / 180;
+    if (recordUndo && selectedObject === nativeProxyObj && selectedNativeCourt) {
+      const currentDeg = ((selectedNativeCourt.rotY || 0) * 180) / Math.PI;
+      const deltaDeg = ((((deg - currentDeg) % 360) + 540) % 360) - 180;
+      if (Math.abs(deltaDeg) > 1e-6) rotateSelectedObject(deltaDeg);
+      return;
+    }
+    const newRot = (deg * Math.PI) / 180;
+    grp.rotation.y = newRot;
+    if (recordUndo && newRot !== oldRot) {
+      pushUndo({
+        type: 'rotate_object',
+        undo: () => { grp.rotation.y = oldRot; onTransformChange(); saveStudioState(); },
+        redo: () => { grp.rotation.y = newRot; onTransformChange(); saveStudioState(); }
+      });
+    }
     onTransformChange();
     saveStudioState();
   }
@@ -1043,7 +1059,7 @@ export function createCampusEditor({
     }
 
     if (modifiedCount > 0) {
-      if (terrain.syncLiveBuffers) terrain.syncLiveBuffers(true, false);
+      if (terrain.syncLiveBuffers) terrain.syncLiveBuffers(true, false, {x: xc, z: zc, radius});
       snapSceneObjectsToNewTerrain(xc, zc, radius);
       if (selectedObject) onTransformChange();
     }
@@ -1250,63 +1266,6 @@ export function createCampusEditor({
       vertexColors: true,
       transparent: true,
       opacity: 0.28,
-      depthWrite: false
-    });
-    const lines = new T.LineSegments(geo, mat);
-    lines.name = 'grid-helper';
-    lines.renderOrder = 2;
-    return lines;
-  }
-  function legacyBuildTerrainGridObjectDummy() {
-    const positions = [];
-    const colors = [];
-    const minX = -86, maxX = 86;
-    const minZ = -62, maxZ = 54;
-    const subStep = 1.0;
-
-    const colMajor = new T.Color(0x047857); // Deep emerald every 5 tiles
-    const colMinor = new T.Color(0x10b981); // Crisp bright green tile lines
-
-    const minIx = Math.floor(minX / stepSize);
-    const maxIx = Math.ceil(maxX / stepSize);
-    const minIz = Math.floor(minZ / stepSize);
-    const maxIz = Math.ceil(maxZ / stepSize);
-
-    // Lines parallel to Z (constant X = (ix + 0.5) * stepSize)
-    for (let ix = minIx; ix <= maxIx; ix++) {
-      const x = (ix + 0.5) * stepSize;
-      const isMajor = (ix % 5 === 0);
-      const c = isMajor ? colMajor : colMinor;
-      for (let z = minZ; z < maxZ; z += subStep) {
-        const zNext = Math.min(maxZ, z + subStep);
-        const y1 = terrain.height(x, z) + 0.09;
-        const y2 = terrain.height(x, zNext) + 0.09;
-        positions.push(x, y1, z, x, y2, zNext);
-        colors.push(c.r, c.g, c.b, c.r, c.g, c.b);
-      }
-    }
-
-    // Lines parallel to X (constant Z = (iz + 0.5) * stepSize)
-    for (let iz = minIz; iz <= maxIz; iz++) {
-      const z = (iz + 0.5) * stepSize;
-      const isMajor = (iz % 5 === 0);
-      const c = isMajor ? colMajor : colMinor;
-      for (let x = minX; x < maxX; x += subStep) {
-        const xNext = Math.min(maxX, x + subStep);
-        const y1 = terrain.height(x, z) + 0.09;
-        const y2 = terrain.height(xNext, z) + 0.09;
-        positions.push(x, y1, z, xNext, y2, z);
-        colors.push(c.r, c.g, c.b, c.r, c.g, c.b);
-      }
-    }
-
-    const geo = new T.BufferGeometry();
-    geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
-    geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
-    const mat = new T.LineBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.68,
       depthWrite: false
     });
     const lines = new T.LineSegments(geo, mat);
@@ -2538,26 +2497,6 @@ export function createCampusEditor({
     return true;
   }
 
-  function shouldClipNativeWalkwayQuad(x, z) {
-    // 1. Do not draw yellow walkway over the 3D grey HQ Arrival Stair steps (width=5.0 => x in [-2.48, 2.48], z in [10.02, 14.98])
-    if (Math.abs(x) <= 2.48 && z >= 10.02 && z <= 14.98) return true;
-    // 2. Do not draw yellow walkway inside the U-turn asphalt road (tucks cleanly under outer cream sidewalk at r=2.95m)
-    if (z >= 15.45 && z <= 31.85 && Math.abs(x) <= 11.5) {
-      const uRoad = roads && roads.paths ? roads.paths.find(p => p.id === 'road:HQ-arrival' || p.class === 2) : null;
-      if (uRoad && uRoad.curve) {
-        let minDist = Infinity;
-        const steps = 48;
-        for (let i = 0; i <= steps; i++) {
-          const q = uRoad.curve.getPointAt(i / steps);
-          const d = Math.hypot(q.x - x, q.z - z);
-          if (d < minDist) minDist = d;
-        }
-        if (minDist <= 2.85) return true;
-      }
-    }
-    return false;
-  }
-
   // Lọc điểm trùng và tách polyline tại các khúc quay đầu gấp: dùng chung cho mesh mặt đường và vạch kẻ đường
   function splitRoadChains(points) {
     if (!points || points.length < 2) return null;
@@ -3198,7 +3137,7 @@ export function createCampusEditor({
         <button class="btn-del-single-road" data-road-id="${r.id}" style="background:#ef4444;color:#fff;border:none;border-radius:3px;font-size:8px;padding:2px 5px;cursor:pointer;">🗑️ Xóa</button>
       </div>`;
     });
-    listEl.innerHTML = html;
+    listEl.innerHTML = summaryHtml + html;
 
     listEl.querySelectorAll('.road-list-row').forEach(row => {
       row.addEventListener('click', e => {
@@ -3262,7 +3201,33 @@ export function createCampusEditor({
     lampGlow: new T.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfff7ed, emissiveIntensity: 0.8, roughness: 0.3 })
   };
 
-  function spawnAsset(type, x, z, scaleMultiplier = 1.0, rotationY = null, customId = null) {
+  function isCatalogAsset(type) {
+    return String(type).startsWith('#');
+  }
+
+  function showCatalogLoadError(types, restoring = false) {
+    const alert = document.querySelector('#catalog-load-error');
+    if (!alert) return;
+    alert.hidden = false;
+    alert.textContent = `Không thể tải mô hình ${types.join(', ')}: tệp GLB bị thiếu, lỗi hoặc không có lưới 3D. ${restoring ? 'Mô hình không hiển thị, nhưng vị trí đã lưu vẫn được giữ lại.' : 'Không đặt mô hình.'}`;
+    clearTimeout(alert._timer);
+    alert._timer = setTimeout(() => { alert.hidden = true; }, 7000);
+  }
+
+  async function loadCatalogAsset(type, reportError = true) {
+    try {
+      const root = await getStudioModelById(type, { scale: 1.0, addEntrySocket: false });
+      if (root) return root;
+    } catch (err) {
+      console.warn(`[Editor] Failed to load catalog model ${type}:`, err);
+    }
+    if (reportError) showCatalogLoadError([type]);
+    return null;
+  }
+
+  function spawnAsset(type, x, z, scale = 1.0, rotationY = null, customId = null, studioRoot = null) {
+    const isStudioItem = isCatalogAsset(type);
+    if (isStudioItem && !studioRoot) return null;
     const y = terrain.height(x, z);
     const group = new T.Group();
     group.name = customId || `asset_${type}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
@@ -3487,30 +3452,23 @@ export function createCampusEditor({
       const cap = new T.Mesh(new T.ConeGeometry(0.2, 0.12, 8), assetMaterials.lampPost);
       cap.position.y = 1.72;
       group.add(cap);
-    } else if (String(type).startsWith('#')) {
-      getStudioModelById(type, { scale: 1.0, addEntrySocket: false })
-        .then(studioRoot => {
-          if (!studioRoot) return;
-          group.add(studioRoot);
-          if (studioRoot.userData.studioCat === 'landscape') {
-            group.userData.isFoliage = true;
-            group.userData.isProp = false;
-          } else {
-            group.userData.isProp = true;
-            group.userData.isFoliage = false;
-          }
-          updatePropsListUI();
-          updateFoliageListUI();
-        })
-        .catch(() => {});
+    } else if (isStudioItem) {
+      const model = studioRoot.clone(true);
+      model.traverse(node => {
+        if (node.isMesh) node.userData.keepInArrivalZone = true;
+      });
+      group.add(model);
     }
 
-    const isStudioItem = String(type).startsWith('#');
     group.rotation.y = rotationY !== null ? rotationY : (isStudioItem ? 0 : Math.random() * Math.PI * 2);
-    const finalScale = isStudioItem ? scaleMultiplier : ((0.85 + Math.random() * 0.3) * scaleMultiplier);
-    group.scale.set(finalScale, finalScale, finalScale);
+    if (Array.isArray(scale)) {
+      group.scale.fromArray(scale);
+    } else {
+      group.scale.setScalar(isStudioItem ? scale : (0.85 + Math.random() * 0.3) * scale);
+    }
 
-    const isProp = ['bench', 'lamp', 'rock', 'trash_can', 'signpost'].includes(type) || isStudioItem;
+    const isProp = isStudioItem ? studioRoot.userData.studioCat !== 'landscape'
+      : ['bench', 'lamp', 'rock', 'trash_can', 'signpost'].includes(type);
     group.userData.isCustomAsset = true;
     group.userData.isProp = isProp;
     group.userData.isFoliage = !isProp;
@@ -3525,7 +3483,30 @@ export function createCampusEditor({
     return group;
   }
 
-  function scatterVegetation({
+  async function placeSingleAsset(type, x, z, rotationY, refreshList) {
+    const root = isCatalogAsset(type) ? await loadCatalogAsset(type) : null;
+    const obj = spawnAsset(type, x, z, 1.0, rotationY, null, root);
+    if (!obj) return;
+    pushUndo({
+      type: 'spawn_asset',
+      undo: () => {
+        scene.remove(obj);
+        const idx = customPlacedObjects.indexOf(obj);
+        if (idx > -1) customPlacedObjects.splice(idx, 1);
+        refreshList();
+      },
+      redo: () => {
+        scene.add(obj);
+        customPlacedObjects.push(obj);
+        refreshList();
+      }
+    });
+    selectCustomObject(obj);
+    refreshList();
+    saveStudioState();
+  }
+
+  async function scatterVegetation({
     type = 'tree_round',
     center = [0, 0],
     radius = 8.0,
@@ -3533,6 +3514,8 @@ export function createCampusEditor({
     minDistance = 2.0,
     autoAvoidRoads = true
   }) {
+    const root = isCatalogAsset(type) ? await loadCatalogAsset(type) : null;
+    if (isCatalogAsset(type) && !root) return [];
     const placed = [];
     const xc = center[0], zc = center[1];
 
@@ -3565,7 +3548,7 @@ export function createCampusEditor({
         if (hitRoad) continue;
       }
 
-      const obj = spawnAsset(type, px, pz);
+      const obj = spawnAsset(type, px, pz, 1.0, null, null, root);
       if (obj) placed.push(obj);
     }
 
@@ -3594,6 +3577,13 @@ export function createCampusEditor({
     }
 
     return placed;
+  }
+
+  async function paintVegetation(type, x, z, dragging = false) {
+    const placed = await scatterVegetation({ type, center: [x, z], radius: 6.0, count: 2 });
+    if (isCatalogAsset(type) ? !placed.length : dragging) return;
+    if (!dragging) updateFoliageListUI();
+    saveStudioState();
   }
 
   function setBuildingDeleted(id, deleted) {
@@ -3718,17 +3708,19 @@ export function createCampusEditor({
     return true;
   }
 
-  function duplicateSelected(offset = [1.5, 0, 1.5]) {
+  async function duplicateSelected(offset = [1.5, 0, 1.5]) {
     if (!selectedObject) return null;
     const target = selectedObject.group || selectedObject;
     if (target.userData && (target.userData.isCustomAsset || target.userData.isNativeProp)) {
       const type = target.userData.assetType || 'bench';
       const nx = target.position.x + offset[0];
       const nz = target.position.z + offset[2];
-      const scale = target.scale.x;
+      const scale = target.scale.toArray();
       const rotY = target.rotation.y;
 
-      const clone = spawnAsset(type, nx, nz, scale, rotY);
+      const root = isCatalogAsset(type) ? await loadCatalogAsset(type) : null;
+      const clone = spawnAsset(type, nx, nz, scale, rotY, null, root);
+      if (!clone) return null;
       selectCustomObject(clone);
 
       pushUndo({
@@ -3767,7 +3759,7 @@ export function createCampusEditor({
     return null;
   }
 
-  function clearAllCustomAssets(matches = () => true, undoable = false) {
+  function clearAllCustomAssets(matches = null, undoable = false, matchesUnavailable = () => !matches) {
     const syncAssets = () => {
       deselect();
       updateHierarchyUI();
@@ -3775,7 +3767,10 @@ export function createCampusEditor({
       updateFoliageListUI();
       saveStudioState();
     };
-    const removeAssets = filter => {
+    const removeAssets = (filter, filterUnavailable) => {
+      for (let i = unavailableCatalogAssets.length - 1; i >= 0; i--) {
+        if (filterUnavailable(unavailableCatalogAssets[i])) unavailableCatalogAssets.splice(i, 1);
+      }
       for (let i = customPlacedObjects.length - 1; i >= 0; i--) {
         const obj = customPlacedObjects[i];
         if (!filter(obj)) continue;
@@ -3790,9 +3785,13 @@ export function createCampusEditor({
       const removed = customPlacedObjects
         .map((obj, index) => ({ obj, index, wasClickable: clickable.includes(obj) }))
         .filter(({ obj }) => matches(obj));
-      if (removed.length === 0) return;
+      const removedUnavailable = unavailableCatalogAssets
+        .map((asset, index) => ({ asset, index }))
+        .filter(({ asset }) => matchesUnavailable(asset));
+      if (removed.length === 0 && removedUnavailable.length === 0) return;
       const removedObjects = new Set(removed.map(({ obj }) => obj));
-      const redo = () => removeAssets(obj => removedObjects.has(obj));
+      const removedRecords = new Set(removedUnavailable.map(({ asset }) => asset));
+      const redo = () => removeAssets(obj => removedObjects.has(obj), asset => removedRecords.has(asset));
       redo();
       pushUndo({
         type: 'clear_foliage',
@@ -3802,14 +3801,26 @@ export function createCampusEditor({
             customPlacedObjects.splice(index, 0, obj);
             if (wasClickable) clickable.push(obj);
           }
+          for (const { asset, index } of removedUnavailable) unavailableCatalogAssets.splice(index, 0, asset);
           syncAssets();
         },
         redo
       });
     } else {
-      removeAssets(matches);
+      removeAssets(matches || (() => true), matchesUnavailable);
     }
     showToast('Đã dọn dẹp tất cả cảnh quan tự đặt', '#64748b');
+  }
+
+  async function clearPlantedFoliage() {
+    const isPlanted = (id, type) => id?.startsWith(`asset_${type}_`);
+    const landscapeTypes = new Set(unavailableCatalogAssets.length ? (await loadStudioCatalog())
+      .filter(item => item.catKey === 'landscape').map(item => item.id) : []);
+    clearAllCustomAssets(
+      obj => obj.userData?.isFoliage && isPlanted(obj.name, obj.userData.assetType),
+      true,
+      asset => landscapeTypes.has(asset.type) && isPlanted(asset.id, asset.type)
+    );
   }
 
   // =========================================================================
@@ -4082,7 +4093,7 @@ export function createCampusEditor({
       type: obj.userData?.assetType,
       position: [Number(obj.position.x.toFixed(2)), Number(obj.position.y.toFixed(2)), Number(obj.position.z.toFixed(2))],
       rotationY: Number(obj.rotation.y.toFixed(3)),
-      scale: Number(obj.scale.x.toFixed(2))
+      scale: obj.scale.toArray()
     }));
 
     const buildingTransforms = {};
@@ -4127,15 +4138,13 @@ export function createCampusEditor({
       nativeCourtsState,
       nativeWalksState,
       demolishedNativeItems,
-      assetsData,
+      assetsData: assetsData.concat(unavailableCatalogAssets),
       deletedBuildingIds: [...deletedBuildings.keys()],
       buildingTransforms
     };
   }
 
-  let isStudioDirty = false;
   function markStudioDirty() {
-    isStudioDirty = true;
     const toast = document.querySelector('#save-status-toast');
     if (toast) {
       toast.innerHTML = '<span style="color:#f59e0b;font-weight:bold;">● Unsaved changes (Press Ctrl+S or click Save)</span>';
@@ -4203,7 +4212,6 @@ export function createCampusEditor({
     try {
       const state = serializeStudioState();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      isStudioDirty = false;
       const toast = document.querySelector('#save-status-toast');
       if (toast) {
         toast.innerHTML = '<span style="color:#10b981;font-weight:bold;">✔ Đã tự động lưu Campus</span>';
@@ -4220,7 +4228,20 @@ export function createCampusEditor({
     }
   }
 
-  function loadStudioState(savedState) {
+  async function restoreStudioState(savedState) {
+    const types = new Set(savedState?.assetsData?.map(a => a.type).filter(isCatalogAsset));
+    const catalogRoots = new Map(types.size ? await Promise.all(
+      [...types].map(async type => [type, await loadCatalogAsset(type, false)])
+    ) : []);
+    const failedTypes = [...types].filter(type => !catalogRoots.get(type));
+    const result = loadStudioState(savedState, catalogRoots);
+    if (result.ok && failedTypes.length) {
+      showCatalogLoadError(failedTypes, true);
+    }
+    return result;
+  }
+
+  function loadStudioState(savedState, catalogRoots = new Map()) {
     if (!savedState) return { ok: false };
 
     savedState = migrateHQForecourt(savedState, initialNativeWalks, initialNativeCourts);
@@ -4323,10 +4344,17 @@ export function createCampusEditor({
           console.warn('[Urban Planning] Pruned legacy asset violating arrival corridor:', a);
           continue;
         }
-        const obj = spawnAsset(a.type, a.position[0], a.position[2], a.scale || 1.0, a.rotationY, a.id);
+        const [x, y, z] = a.position;
         // On land re-laid since the state was saved the saved height is the old ground's: the prop stays on the new ground.
-        if (obj && [-0.5, 0.5].every(i => [-0.5, 0.5].every(j => landKept(a.position[0] + i * GRID.stepX, a.position[2] + j * GRID.stepZ, landOf(savedState), 'height')))) {
-          obj.position.y = a.position[1];
+        const keepHeight = [-0.5, 0.5].every(i => [-0.5, 0.5].every(j =>
+          landKept(x + i * GRID.stepX, z + j * GRID.stepZ, landOf(savedState), 'height')));
+        const scale = a.scale || 1.0;
+        const axes = Array.isArray(scale) ? scale : [scale, scale, scale];
+        const obj = spawnAsset(a.type, x, z, axes, a.rotationY, a.id, catalogRoots.get(a.type));
+        if (obj) {
+          if (keepHeight) obj.position.y = y;
+        } else {
+          unavailableCatalogAssets.push(keepHeight ? a : {...a, position: [x, Number(terrain.height(x, z).toFixed(2)), z]});
         }
       }
     }
@@ -4514,7 +4542,7 @@ export function createCampusEditor({
   try {
     const cached = localStorage.getItem(STORAGE_KEY);
     if (cached) {
-      loadStudioState(JSON.parse(cached));
+      await restoreStudioState(JSON.parse(cached));
     }
   } catch (e) {
     console.warn('[Editor] Auto-restore warning:', e);
@@ -4791,7 +4819,7 @@ export function createCampusEditor({
       minDistance = 2.0,
       autoAvoidRoads = true
     }) => {
-      const placed = scatterVegetation({ type, center, radius, count, minDistance, autoAvoidRoads });
+      const placed = await scatterVegetation({ type, center, radius, count, minDistance, autoAvoidRoads });
       return {
         ok: true,
         placedCount: placed.length,
@@ -4804,7 +4832,9 @@ export function createCampusEditor({
     },
 
     placeObject: async ({ type = 'tree_round', position = [0, 0, 0], rotationY = 0, scale = 1.0, name = null }) => {
-      const obj = spawnAsset(type, position[0], position[2], scale, rotationY, name);
+      const root = isCatalogAsset(type) ? await loadCatalogAsset(type) : null;
+      const obj = spawnAsset(type, position[0], position[2], scale, rotationY, name, root);
+      if (!obj) return { ok: false, error: `Could not load catalog model ${type}` };
       if (position[1] !== 0) obj.position.y = position[1];
 
       pushUndo({
@@ -4854,7 +4884,7 @@ export function createCampusEditor({
       if (!target) return { ok: false, error: 'Object not found' };
 
       selectCustomObject(target);
-      const clone = duplicateSelected(offset);
+      const clone = await duplicateSelected(offset);
       return {
         ok: !!clone,
         originalId: target.name,
@@ -5074,7 +5104,7 @@ export function createCampusEditor({
     undo: () => executeUndo(),
     redo: () => executeRedo(),
     saveScene: () => saveStudioState(),
-    loadScene: (state) => { const r = loadStudioState(state); return { ok: r.ok }; },
+    loadScene: restoreStudioState,
     getSceneState: () => ({ ok: true, state: serializeStudioState() }),
     resetScene: () => {
       resetTerrainHeights();
@@ -5272,7 +5302,7 @@ export function createCampusEditor({
   window.CampusEditor = {
     api: agentAPI,
     save: saveStudioState,
-    load: loadStudioState,
+    load: restoreStudioState,
     undo: executeUndo,
     redo: executeRedo
   };
@@ -5464,10 +5494,13 @@ export function createCampusEditor({
   }
 
 
-  window.addEventListener('keydown', e => {
+  function isEditableElement(el) {
+    return !!el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable === true);
+  }
+
+  function handleEditorKeydown(e) {
     // 1. ARROW KEYS: Camera navigation controls
-    const activeEl = document.activeElement;
-    const isTyping = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT');
+    const isTyping = isEditableElement(e.target) || isEditableElement(document.activeElement);
     if (!isTyping && (e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
       // camera-director.js moves the camera for arrow keys, once per frame
       e.preventDefault();
@@ -5509,7 +5542,7 @@ export function createCampusEditor({
         document.body.style.cursor = 'crosshair';
       }
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
-      if (editModeActive) {
+      if (editModeActive && !isTyping) {
         if (selectedRoad) {
           deleteCustomRoad(selectedRoad.id);
           deselectRoad();
@@ -5549,7 +5582,9 @@ export function createCampusEditor({
         document.querySelector('#btn-mode-rotate')?.click();
       }
     }
-  });
+  }
+
+  window.addEventListener('keydown', handleEditorKeydown);
 
   window.addEventListener('keyup', e => {
     if (e.key === 'Shift') {
@@ -5600,7 +5635,9 @@ export function createCampusEditor({
   linePreviewMesh.visible = false;
   scene.add(linePreviewMesh);
 
-  function placeAssetLine(type, p0, p1, spacing = 4.0) {
+  async function placeAssetLine(type, p0, p1, spacing = 4.0) {
+    const root = isCatalogAsset(type) ? await loadCatalogAsset(type) : null;
+    if (isCatalogAsset(type) && !root) return [];
     const dx = p1.x - p0.x;
     const dz = p1.z - p0.z;
     const dist = Math.hypot(dx, dz);
@@ -5611,7 +5648,7 @@ export function createCampusEditor({
       const t = steps === 0 ? 0 : i / steps;
       const x = Number((p0.x + dx * t).toFixed(2));
       const z = Number((p0.z + dz * t).toFixed(2));
-      const obj = spawnAsset(type, x, z, 1.0, rotY);
+      const obj = spawnAsset(type, x, z, 1.0, rotY, null, root);
       if (obj) placed.push(obj);
     }
     if (placed.length > 0) {
@@ -5882,12 +5919,6 @@ export function createCampusEditor({
       cur = cur.parent;
     }
     return false;
-  }
-
-  function countMeshesInObject(obj) {
-    let count = 0;
-    obj.traverse(c => { if (c.isMesh) count++; });
-    return count;
   }
 
   
@@ -6870,7 +6901,7 @@ export function createCampusEditor({
           brushMarker.visible = true;
           if (isPointerDown && Date.now() - lastSprayTime > 180) {
             const selType = document.querySelector('#sel-foliage-type')?.value || 'tree_round';
-            scatterVegetation({ type: selType, center: [hp.x, hp.z], radius: 6.0, count: 2 });
+            paintVegetation(selType, hp.x, hp.z, true);
             lastSprayTime = Date.now();
           }
         } else {
@@ -7140,23 +7171,7 @@ export function createCampusEditor({
         }
         const sx = snapCoord(hp.x), sz = snapCoord(hp.z);
         const selType = document.querySelector('#sel-prop-type')?.value || 'bench';
-        const newObj = spawnAsset(selType, sx, sz, 1.0, ghostRotationY);
-        pushUndo({
-          type: 'spawn_asset',
-          undo: () => {
-            scene.remove(newObj);
-            const idx = customPlacedObjects.indexOf(newObj);
-            if (idx > -1) customPlacedObjects.splice(idx, 1);
-            updatePropsListUI();
-          },
-          redo: () => {
-            scene.add(newObj);
-            customPlacedObjects.push(newObj);
-            updatePropsListUI();
-          }
-        });
-        selectCustomObject(newObj);
-        saveStudioState();
+        placeSingleAsset(selType, sx, sz, ghostRotationY, updatePropsListUI);
       }
       return;
     }
@@ -7199,28 +7214,9 @@ export function createCampusEditor({
         }
         if (placeMode === 'single') {
           const sx = snapCoord(hp.x), sz = snapCoord(hp.z);
-          const newObj = spawnAsset(selType, sx, sz, 1.0, ghostRotationY);
-          pushUndo({
-            type: 'spawn_asset',
-            undo: () => {
-              scene.remove(newObj);
-              const idx = customPlacedObjects.indexOf(newObj);
-              if (idx > -1) customPlacedObjects.splice(idx, 1);
-              updateFoliageListUI();
-            },
-            redo: () => {
-              scene.add(newObj);
-              customPlacedObjects.push(newObj);
-              updateFoliageListUI();
-            }
-          });
-          selectCustomObject(newObj);
-          updateFoliageListUI();
-          saveStudioState();
+          placeSingleAsset(selType, sx, sz, ghostRotationY, updateFoliageListUI);
         } else {
-          scatterVegetation({ type: selType, center: [hp.x, hp.z], radius: 6.0, count: 2 });
-          updateFoliageListUI();
-          saveStudioState();
+          paintVegetation(selType, hp.x, hp.z);
         }
       }
       return;
@@ -7416,7 +7412,7 @@ export function createCampusEditor({
     });
 
     if (bottomDrawer) {
-      const showDrawer = editModeActive && ['roads', 'foliage', 'terrain'].includes(targetTab);
+      const showDrawer = editModeActive && ['buildings', 'props', 'foliage', 'roads', 'terrain', 'bulldoze'].includes(targetTab);
       bottomDrawer.hidden = !showDrawer;
       bottomDrawer.style.display = showDrawer ? 'block' : 'none';
       // Sit just above the dock, whatever height the dock has at this window size
@@ -7637,6 +7633,29 @@ export function createCampusEditor({
     syncNativeSurfaceUI();
     saveStudioState();
   });
+  function addNativeCourt(court) {
+    const add = () => {
+      terrain.courts.push(court);
+      rebuildTerrainSurfaces();
+      if (editModeActive) selectNativeCourt(court);
+      saveStudioState();
+    };
+    add();
+    pushUndo({
+      type: 'add_native_court',
+      undo: () => {
+        const index = terrain.courts.indexOf(court);
+        if (index !== -1) terrain.courts.splice(index, 1);
+        if (selectedNativeCourt === court) selectedNativeCourt = null;
+        if (selectedObject === nativeProxyObj && !selectedNativeCourt && !selectedNativeWalk) deselect();
+        rebuildTerrainSurfaces();
+        syncNativeSurfaceUI();
+        saveStudioState();
+      },
+      redo: add
+    });
+  }
+
   document.querySelector('#btn-court-add-new')?.addEventListener('click', () => {
     const camTarget = (controls && controls.target) ? controls.target : { x: 0, z: 0 };
     if (!terrain.courts) terrain.courts = [];
@@ -7650,10 +7669,7 @@ export function createCampusEditor({
       rotY: 0,
       hidden: false
     };
-    terrain.courts.push(newCourt);
-    rebuildTerrainSurfaces();
-    selectNativeCourt(newCourt);
-    saveStudioState();
+    addNativeCourt(newCourt);
     showToast(`🟧 Đã tạo Hộp Cam mới (${newCourt.id})! Kéo di chuyển hoặc chỉnh W/D bên dưới.`, '#ea580c');
   });
 
@@ -7857,10 +7873,7 @@ export function createCampusEditor({
       rotY: 0,
       hidden: false
     };
-    terrain.courts.push(newCourt);
-    rebuildTerrainSurfaces();
-    selectNativeCourt(newCourt);
-    saveStudioState();
+    addNativeCourt(newCourt);
   });
 
   document.querySelector('#btn-add-new-walk')?.addEventListener('click', () => {
@@ -8132,7 +8145,7 @@ export function createCampusEditor({
   document.querySelector('#btn-rotate-45')?.addEventListener('click', () => rotateSelectedObject(45));
   document.querySelector('#btn-rotate-180')?.addEventListener('click', () => rotateSelectedObject(180));
   document.querySelector('#slider-rotate-y')?.addEventListener('input', e => setRotationSelectedObject(e.target.value));
-  document.querySelector('#inp-rotate-y')?.addEventListener('change', e => setRotationSelectedObject(e.target.value));
+  document.querySelector('#inp-rotate-y')?.addEventListener('change', e => setRotationSelectedObject(e.target.value, { recordUndo: true }));
 
   // Rotate Quick Buttons for Props
   document.querySelector('#btn-prop-rot-ccw')?.addEventListener('click', () => rotateSelectedObject(-90));
@@ -8243,7 +8256,7 @@ export function createCampusEditor({
   });
   document.querySelector('#btn-foliage-clear')?.addEventListener('click', () => {
     if (confirm('Dọn dẹp toàn bộ cây cối mới trồng?')) {
-      clearAllCustomAssets(obj => obj.userData?.isFoliage && obj.name.startsWith(`asset_${obj.userData.assetType}_`), true);
+      clearPlantedFoliage();
     }
   });
   document.querySelectorAll('input[name="foliage-place-mode"]').forEach(rad => {
@@ -8386,10 +8399,10 @@ export function createCampusEditor({
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = ev => {
+    reader.onload = async ev => {
       try {
         const parsed = JSON.parse(ev.target.result);
-        loadStudioState(parsed);
+        await restoreStudioState(parsed);
         saveStudioState();
       } catch (err) {
         alert('File JSON không hợp lệ!');
@@ -8453,7 +8466,7 @@ agentAPI.placeGridRoadTile = (gx, gz, type, stepSize) => placeGridRoadTile(gx, g
     evaluateAllCollisions,
     transformControls,
     saveStudioState,
-    loadStudioState,
+    loadStudioState: restoreStudioState,
     placeGridRoadTile,
     removeGridRoadTile,
     placeAssetLine,
@@ -8541,12 +8554,7 @@ agentAPI.placeGridRoadTile = (gx, gz, type, stepSize) => placeGridRoadTile(gx, g
 
   // 5. Kết nối các nút Quick View góc camera
   document.querySelectorAll('[data-quick-view]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const v = btn.dataset.quickView;
-      const targetBtn = document.querySelector(`nav.panel button[data-view="${v}"]`);
-      if (targetBtn) targetBtn.click();
-      else if (viewFn) viewFn(v);
-    });
+    btn.addEventListener('click', () => viewFn?.(btn.dataset.quickView));
   });
 
   // 6. Tự động nạp toàn bộ 146 Models Chuẩn Hóa vào Dropdown Props & Foliage của SimCity Studio Editor

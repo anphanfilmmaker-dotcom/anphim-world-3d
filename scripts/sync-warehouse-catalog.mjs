@@ -39,7 +39,7 @@ const PACK_META = {
   'campus_kit':                     { name: 'An Phim Kit (Công trường & Props)',  icon: '🚧', color: '#dc2626', defaultCat: 'traffic_safety', frontRotY: 0 },
 };
 
-function inferCategory(packKey, fileName, relPath) {
+function inferCategory(packKey, fileName) {
   const fn = fileName.replace(/\.glb$/i, '').toLowerCase();
   const norm = fn.replace(/[-_]+/g, ' ');
 
@@ -160,7 +160,7 @@ for (const file of allPackGlbs) {
 
   const stem = file.name.replace(/\.glb$/i, '');
   const title = prettyName(stem);
-  const catKey = inferCategory(packKey, file.name, file.rel);
+  const catKey = inferCategory(packKey, file.name);
   const kb = file.size >= 1024 * 1024
     ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
     : `${Math.max(1, Math.round(file.size / 1024))} KB`;

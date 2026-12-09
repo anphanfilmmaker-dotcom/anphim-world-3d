@@ -20,10 +20,6 @@ export async function createLandscape(scene,P,L,terrain,paths,adapter,layers,rep
    // Quảng trường Finance (tây kho quỹ)
    if (Math.abs(x + 30.2) < 6.4 + margin && Math.abs(z - 20.9) < 4.2 + margin) return false;
 
-   // 3. Chặn tuyệt đối quanh sảnh HQ và đảo U-turn
-   if (urbanEngine.isInsideUTurnCorridor(x, z, margin)) return false;
-   if (urbanEngine.isInsideHQForecourt(x, z, margin)) return false;
-
    return true;
  }
 
@@ -80,41 +76,11 @@ export async function createLandscape(scene,P,L,terrain,paths,adapter,layers,rep
  }
  instance(rocks,new T.IcosahedronGeometry(1,0),new T.MeshStandardMaterial({color:P.colors.bankRock,roughness:1}),scene,p=>[p.s,p.h,p.s*.8], false);
 
- // Cây cối vành đai và công viên
+ // Cây cối khu Campus và vành đai đường vòng đã được quy hoạch đồng bộ 100% theo hàng lối đều bước trong campus-greenery.js.
  const trees=[];
- for(let i=0;i<330;i++){
-   const x=(rand()-.5)*180,z=-64-rand()*20+5*Math.sin(x*.045);
-   if(clear(x,z,2.8)&&rand()>.46) trees.push({x,z,h:4.5+rand()*3.2,yaw:rand()*6.28});
- }
- for(let i=0;i<24;i++){
-   const x=(i%2?1:-1)*(73+rand()*10),z=-30+rand()*75;
-   if(clear(x,z,3.5)) trees.push({x,z,h:3.8+rand()*2.7,yaw:rand()*6.28});
- }
 
- // Rừng thông nội khu: chỉ rải tại các vị trí an toàn tuyệt đối
- for(const [cx,cz] of L.landscapePlan.campusPineGroves){
-   for(let i=0;i<3;i++){
-     const x=cx+(rand()-.5)*4,z=cz+(rand()-.5)*4;
-     if(clear(x,z,3.0)) trees.push({x,z,h:3.3+rand()*1.8,yaw:rand()*6.28});
-   }
- }
-
+ // Nội khu Campus chỉ dùng đúng 2 loại cây tán tròn đồng nhất trong campus-greenery.js (không trồng thông đầu nhọn hay GLB lệch style trong Campus).
  const nature='./assets/v23/kenney_nature-kit/';
-
- // Các cụm cây tán rộng: Loại bỏ cụm [-9, 24] và [16, 25] đè đường U-turn, thay bằng tọa độ an toàn
- const safeBroadleafGroves = [
-   [-46,-9,4.3],[-23,-13,3.8],[-42,23,3.6],[32,-10,4.1],[48,3,3.4],
-   [-36,-12,4.8],[-28,-8,4.3],[32,-9,4.6],[40,-10,4.2],[-35,23,4],[38,28,3.6]
- ];
-
- for(const [cx,cz,h] of safeBroadleafGroves) {
-   for(let i=0;i<3;i++){
-     const x=cx+(rand()-.5)*6,z=cz+(rand()-.5)*5;
-     if(clear(x,z,3.6)&&Math.abs(z-terrain.riverZ(x))>terrain.riverR(x)+4) {
-       trees.push({x,z,h:h+rand()*.6,yaw:rand()*6.28,garden:true});
-     }
-   }
- }
 
  const familyPoints=[[],[],[],[]];
  for(let i=0;i<trees.length;i++){
@@ -130,14 +96,8 @@ export async function createLandscape(scene,P,L,terrain,paths,adapter,layers,rep
    registry.instance(model,familyPoints[i],layers.canopy,terrain);
  }
 
+ // Đã gỡ bỏ các bụi tròn extraBush trong Campus để lối đi bộ sạch thoáng.
  const extraBush=[];
- for(const [x,z,rx,rz] of gardens) {
-   for(let i=0;i<3;i++){
-     const xx=x+(rand()-.5)*rx,zz=z+(rand()-.5)*rz;
-     if(clear(xx,zz,1.2)) extraBush.push({x:xx,z:zz,h:.45+rand()*.4,yaw:rand()*6.28});
-   }
- }
- registry.instance(await registry.load(nature+'plant_bushDetailed.glb','tree'),extraBush,layers.shrubs,terrain);
 
  const riverRocks=rocks.filter(p=>Math.abs(p.z-terrain.riverZ(p.x))>terrain.riverR(p.x));
  registry.instance(await registry.load(nature+'rock_largeA.glb','rock'),riverRocks.map(p=>({...p,h:.35+p.h*.6,yaw:rand()*6.28})),layers.groundcover,terrain);

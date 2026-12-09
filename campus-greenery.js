@@ -274,6 +274,16 @@ export function createCampusGreenery(scene, L, terrain, roads, landscape, layers
     put('pine', x, ground(x, z), z, s * 1.15, s * 1.35, s * 1.15, rand() * 6.28, tint(.16));
     occupy(x, z, 1.25 * s);
   }
+  function sakuraTree(x, z, s) {
+    const r = (1.18 + rand() * .18) * s;
+    put('sakura', x, ground(x, z), z, r, r * (.96 + rand() * .10), r, rand() * 6.28, tint(.10));
+    occupy(x, z, 1.55 * s);
+  }
+  function autumnTree(x, z, s) {
+    const r = (1.18 + rand() * .20) * s;
+    put('autumn', x, ground(x, z), z, r, r * (.95 + rand() * .12), r, rand() * 6.28, tint(.14));
+    occupy(x, z, 1.55 * s);
+  }
   function rock(x, z, s) {
     put('rock', x, ground(x, z) - .08 * s, z, s * (.8 + rand() * .5), s * (.55 + rand() * .3), s * (.7 + rand() * .4), rand() * 6.28);
     occupy(x, z, .9 * s);
@@ -302,22 +312,17 @@ export function createCampusGreenery(scene, L, terrain, roads, landscape, layers
       put('gate', x, surface(x, z), z, GATE_SCALE, GATE_SCALE, GATE_SCALE, Math.atan2(tan.x, tan.z));
       gateCount++;
     }
-    // Bảng tên campus đặt trên bãi cỏ cạnh cổng, quay ra đường chính
-    const a = arrival.curve.getPointAt(0), b = arrival.curve.getPointAt(1), left = a.x < b.x ? a : b;
-    let spot = null;
-    for (let dz = 4; dz <= 12 && !spot; dz += .75) for (let dx = 8; dx <= 34 && !spot; dx += 1) {
-      const x = left.x - dx, z = left.z - dz;
-      let ok = true;
-      for (let i = -2; i <= 2 && ok; i++) if (!free(x + i * 1.5, z, .7, true) || !free(x + i * 1.5, z + 1, .5, true)) ok = false;
-      if (ok) spot = {x, z};
-    }
+    // Bảng tên AN PHIM WORLD đặt chính giữa khoảng cỏ trước/trong đường vòng vào campus (U-turn island), quay thẳng ra đường chính
+    const a = arrival.curve.getPointAt(0), b = arrival.curve.getPointAt(1);
+    const spot = { x: (a.x + b.x) * 0.5, z: Math.max(a.z, b.z) - 5.2 };
     if (spot) {
       clearSoft(spot.x, spot.z, 4.4, 2.2);
       const signGroup = new T.Group();
       signGroup.name = 'campus-entrance-sign';
-      const y = ground(spot.x, spot.z), std = hex => new T.MeshStandardMaterial({color: hex, roughness: .8});
-      const add = (geo, mat, px, py, pz) => { const m = new T.Mesh(geo, mat); m.position.set(px, py, pz); m.castShadow = m.receiveShadow = true; signGroup.add(m); return m; };
-      add(new T.BoxGeometry(6.4, .35, 1.3), std(STONE), 0, .175, 0);
+      signGroup.userData.keepInArrivalZone = true;
+      const y = surface(spot.x, spot.z) + 0.14, std = hex => new T.MeshStandardMaterial({color: hex, roughness: .8});
+      const add = (geo, mat, px, py, pz) => { const m = new T.Mesh(geo, mat); m.position.set(px, py, pz); m.castShadow = m.receiveShadow = true; m.userData.keepInArrivalZone = true; signGroup.add(m); return m; };
+      add(new T.BoxGeometry(6.4, .55, 1.3), std(STONE), 0, .075, 0);
       add(new T.BoxGeometry(5.6, 1.5, .34), std('#27323d'), 0, 1.15, 0);
       add(new T.BoxGeometry(5.9, .2, .6), std('#e8833a'), 0, 2, 0);
       const canvas = document.createElement('canvas');
@@ -332,156 +337,99 @@ export function createCampusGreenery(scene, L, terrain, roads, landscape, layers
       face.castShadow = false;
       signGroup.position.set(spot.x, y, spot.z);
       root.add(signGroup);
-      for (let i = -3; i <= 3; i++) { const bs = .5 + rand() * .15; put('bush', spot.x + i * .95, y + bs * .55, spot.z + .95, bs, bs * .8, bs, rand() * 6.28); }
+      for (let i = -3; i <= 3; i++) { const fs = .85 + rand() * .2; put('flower', spot.x + i * .95, y, spot.z + .95, fs, fs, fs, rand() * 6.28, null, false); }
       occupy(spot.x - 2, spot.z, 2.2); occupy(spot.x + 2, spot.z, 2.2);
     }
   }
 
-  // ---- 1. Vườn rào cây cắt tỉa + cây tán tròn nở hoa -------------------------------------------
+  // ---- 1. Đã gỡ toàn bộ hàng rào cây vuông (parterres/hedges) theo yêu cầu của Sếp ----------------
   const parterres = [];
-  const sizes = [[9, 6.4], [6.4, 8.4], [7.4, 5.6], [6.4, 4.8], [5.2, 5.2], [4.6, 4.6], [4.2, 3.8]];
-  const candidates = [];
-  for (let x = -58; x <= 62; x += 1.5) for (let z = -46; z <= 42; z += 1.5) {
-    if (!insideRing(x, z)) continue;
-    const d = walkDistance(x, z);
-    if (d < 14) candidates.push({x, z, d});
-  }
-  // Vườn rào định sẵn quanh HQ, quảng trường và đường vòng (landscapePlan.hedgedGardens trong physical-topology.json):
-  // mỗi ô được thử ở đúng kích thước, vướng thì thu nhỏ dần cho tới khi lọt vào khoảng trống.
-  function fits(x, z, w, d, r) {
-    let lo = Infinity, hi = -Infinity;
-    for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
-      const px = x + i * w / 8, pz = z + j * d / 8, h = ground(px, pz);
-      lo = Math.min(lo, h); hi = Math.max(hi, h);
-      if (!free(px, pz, r, true) || !insideRing(px, pz)) return false;
-    }
-    return hi - lo <= 3.2; // vườn định sẵn nằm trên mái dốc quanh nền HQ: hàng rào bám theo địa hình
-  }
-  const SHRINK = [1, .92, .84, .76, .68];
-  for (const [x, z, w, d] of L.landscapePlan?.hedgedGardens || []) {
-    let best = null;
-    for (const fw of SHRINK) for (const fd of SHRINK) {
-      if (best && fw * fd <= best.w * best.d / (w * d)) continue;
-      if (fits(x, z, w * fw, d * fd, .2)) best = {x, z, w: w * fw, d: d * fd, seeded: true};
-    }
-    if (best) parterres.push(best);
-  }
-  const seededCount = parterres.length;
-  candidates.sort((a, b) => a.d - b.d);
-  const open = candidates.filter(c => free(c.x, c.z, 1.6, true));
-  // Vườn lớn được xếp trước (ảnh tham chiếu dùng các ô vườn rào lớn), cỡ nhỏ lấp các khoảng còn lại
-  for (const [w, d] of sizes) {
-    const hw = w / 2, hd = d / 2;
-    for (const c of open) {
-      if (parterres.length >= seededCount + 13) break;
-      if (parterres.some(p => Math.abs(p.x - c.x) < (p.w + w) / 2 + 2 && Math.abs(p.z - c.z) < (p.d + d) / 2 + 2)) continue;
-      let ok = true, lo = Infinity, hi = -Infinity;
-      for (let i = -3; i <= 3 && ok; i++) for (let j = -3; j <= 3 && ok; j++) {
-        const px = c.x + i * hw / 3, pz = c.z + j * hd / 3, h = ground(px, pz);
-        lo = Math.min(lo, h); hi = Math.max(hi, h);
-        if (!free(px, pz, .45, true) || !insideRing(px, pz)) ok = false;
-      }
-      if (ok && hi - lo <= 1.1) parterres.push({x: c.x, z: c.z, w, d});
-    }
-  }
-  // Hàng rào ghép từ các đoạn ngắn bám theo cao độ địa hình (campus có dốc nhẹ).
-  function hedgeRun(x0, z0, x1, z1, th, hh) {
-    const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / 1.1)), alongX = Math.abs(x1 - x0) > Math.abs(z1 - z0);
-    for (let i = 0; i < n; i++) {
-      const t = (i + .5) / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t, seg = len / n + .04;
-      put('hedge', x, ground(x, z) - .12, z, alongX ? seg : th, hh + .12, alongX ? th : seg);
-    }
-  }
-  // Giữ chỗ toàn bộ các ô vườn trước khi trồng, để cây góc vườn này không mọc vào lòng vườn khác
-  for (const p of parterres) rects.push({x: p.x, z: p.z, hx: p.w / 2 + .35, hz: p.d / 2 + .35, cos: 1, sin: 0});
   let roundCount = 0, pineCount = 0, rockCount = 0;
-  for (const p of parterres) {
-    const hw = p.w / 2, hd = p.d / 2, th = .55, hh = .6, gap = 1.3, in_ = th / 2;
-    clearSoft(p.x, p.z, hw + .9, hd + .9);
-    hedgeRun(p.x - hw, p.z - hd + in_, p.x + hw, p.z - hd + in_, th, hh);
-    hedgeRun(p.x - hw + in_, p.z - hd + th, p.x - hw + in_, p.z + hd - th, th, hh);
-    hedgeRun(p.x + hw - in_, p.z - hd + th, p.x + hw - in_, p.z + hd - th, th, hh);
-    hedgeRun(p.x - hw, p.z + hd - in_, p.x - gap / 2, p.z + hd - in_, th, hh);
-    hedgeRun(p.x + gap / 2, p.z + hd - in_, p.x + hw, p.z + hd - in_, th, hh);
-    // Vườn dài trồng hai cây nở hoa dọc trục dài, vườn vuông một cây giữa
-    const longX = p.w >= p.d, span = Math.max(hw, hd), pair = span >= 3.4;
-    const r = Math.min(Math.min(hw, hd) * .52, 2.1, pair ? span * .5 : 9);
-    for (const o of pair ? [-span * .45, span * .45] : [0]) {
-      const tx = p.x + (longX ? o : 0), tz = p.z + (longX ? 0 : o), ts = r * (.92 + rand() * .16);
-      put('bloom', tx, ground(tx, tz), tz, ts, ts, ts, rand() * 6.28);
-    }
-    // Cây thông / cây tán nhỏ đứng ngoài góc vườn như ảnh tham chiếu
-    for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      if (rand() < .4) continue;
-      const cx = p.x + ox * (hw + 1.1), cz = p.z + oz * (hd + 1.1), cs = .7 + rand() * .25;
-      if (!free(cx, cz, 1.05)) continue;
-      if (rand() < .6) { pineTree(cx, cz, cs); pineCount++; } else { roundTree(cx, cz, cs * .9); roundCount++; }
-    }
-    for (const [ox, oz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
-      if (rand() < .35) continue;
-      const bx = p.x + ox * (hw - th - .55), bz = p.z + oz * (hd - th - .55), bs = .32 + rand() * .14;
-      put('bush', bx, ground(bx, bz) + bs * .6, bz, bs, bs * .8, bs, rand() * 6.28, null, false);
-    }
-    // Lòng vườn: cụm bụi thấp sát hàng rào và một tảng đá cảnh, như các ô vườn trong ảnh tham chiếu
-    for (let k = 0, n = 2 + Math.floor(rand() * 3); k < n; k++) {
-      const side = rand() < .5 ? -1 : 1, t = (rand() - .5) * 1.5, bs = .36 + rand() * .2;
-      const bx = p.x + (longX ? t * (hw - th - .6) : side * (hw - th - .6)), bz = p.z + (longX ? side * (hd - th - .6) : t * (hd - th - .6));
-      put('bush', bx, ground(bx, bz) + bs * .6, bz, bs, bs * .8, bs, rand() * 6.28, null, false);
-    }
-    if (rand() < .6) {
-      const rx = p.x + (longX ? 0 : (rand() - .5) * hw * .6), rz = p.z + (longX ? (rand() - .5) * hd * .6 : 0), rs = .3 + rand() * .2;
-      put('rock', rx, ground(rx, rz) - .08 * rs, rz, rs, rs * .7, rs * .9, rand() * 6.28);
-      rockCount++;
-    }
-  }
 
   for (const mesh of touched) { mesh.instanceMatrix.needsUpdate = true; mesh.computeBoundingSphere(); }
 
-  // ---- 2. Cây đa tầng: thông sẫm + cây tán đa diện sáng (trong campus và vành ngoài) ---------------
-  function scatter(count, tries, pick, accept) {
-    let placed = 0;
-    for (let i = 0; i < tries && placed < count; i++) {
-      const [x, z] = pick();
-      if (!accept(x, z)) continue;
-      const s = .95 + rand() * .5;
-      if (rand() < .42) { pineTree(x, z, s); pineCount++; } else { roundTree(x, z, s); roundCount++; }
-      placed++;
-      // Cụm 2-3 cây cạnh nhau cho cảm giác tự nhiên
-      for (let k = 0, n = rand() < .45 ? 1 + Math.floor(rand() * 2) : 0; k < n; k++) {
-        const a = rand() * 6.28, d = 2.3 + rand() * 1.2, cx = x + Math.cos(a) * d, cz = z + Math.sin(a) * d;
-        if (!accept(cx, cz)) continue;
-        const cs = .8 + rand() * .35;
-        if (rand() < .5) { pineTree(cx, cz, cs); pineCount++; } else { roundTree(cx, cz, cs); roundCount++; }
-        placed++;
-      }
+  // ---- 2. Quy hoạch cây xanh Campus theo KỶ LUẬT KIẾN TRÚC (0% random, đúng 2 loại tán tròn) ----
+  // Quy tắc:
+  //  A. Hàng cây đại lộ đều bước dọc mép trong đường vòng (spacing 12m), 4 góc bo tròn cắm mốc cây lá vàng (autumn).
+  //  B. Trục đối xứng 100% hai bên quảng trường & bậc thang AN PHIM HQ (mở thoáng hành lang nhìn chính diện).
+  //  C. Vòng cung cân xứng quanh hồ nước phía Bắc HQ.
+  //  D. Hàng cây vành ngoài đều bước song song đường vòng (chừa mặt thoáng phía E2 & các ngã tư).
+  let sakuraCount = 0, autumnCount = 0;
+  const hqSightline = (x, z) => Math.abs(x) < 12.5 && z > 2 && z < 36;
+
+  function plantOrdered(kind, x, z, s = 1.05, clearR = 2.0) {
+    if (hqSightline(x, z) || !free(x, z, clearR)) return false;
+    if (kind === 'autumn') { autumnTree(x, z, s); autumnCount++; }
+    else { roundTree(x, z, s); roundCount++; }
+    return true;
+  }
+
+  // A. Trục đối xứng AN PHIM HQ (Quảng trường trước & hai bên sườn tòa nhà)
+  const hqAxialPairs = [
+    ['autumn', 14.5,  9.5, 1.12],
+    ['round',  17.8, 22.5, 1.04],
+    ['round',  16.8, -6.5, 1.04]
+  ];
+  for (const [kind, ax, az, sc] of hqAxialPairs) {
+    plantOrdered(kind, -ax, az, sc, 1.35);
+    plantOrdered(kind,  ax, az, sc, 1.35);
+  }
+
+  // B. Công viên Hồ nước phía Bắc HQ (cân xứng tuyệt đối qua trục x = 0)
+  plantOrdered('autumn', -14.5, -26.5, 1.10, 1.35);
+  plantOrdered('autumn',  14.5, -26.5, 1.10, 1.35);
+  plantOrdered('round',  -10.0, -37.0, 1.04, 1.35);
+  plantOrdered('round',    0.0, -38.8, 1.06, 1.35);
+  plantOrdered('round',   10.0, -37.0, 1.04, 1.35);
+
+  // C. Hàng cây Đại lộ thẳng tắp, đều bước dọc mép TRONG đường vòng Campus (road:campus-ring)
+  const ringPath = roads.paths.find(p => p.id === 'road:campus-ring' && p.curve && !p.hidden);
+  if (ringPath) {
+    const curve = ringPath.curve;
+    const len = curve.getLength();
+    const ringHalfW = (ringPath.width || 7) / 2;
+    const innerStep = 10.5, innerCount = Math.floor(len / innerStep);
+    const innerOffset = ringHalfW + 5.2;
+    for (let i = 0; i < innerCount; i++) {
+      const t = (i + 0.5) / innerCount;
+      const q = curve.getPointAt(t), tan = curve.getTangentAt(t);
+      // Vector pháp tuyến hướng VÀO TRONG lòng Campus (kiểm tra bằng insideRing)
+      let nx = -tan.z, nz = tan.x;
+      const nl = Math.hypot(nx, nz) || 1;
+      nx /= nl; nz /= nl;
+      if (!insideRing(q.x + nx * 3, q.z + nz * 3)) { nx = -nx; nz = -nz; }
+      const px = q.x + nx * innerOffset, pz = q.z + nz * innerOffset;
+      if (!insideRing(px, pz)) continue;
+      // Giữ mặt tiền cổng chào phía Nam quang đãng rộng rãi
+      if (Math.abs(px) < 19 && pz > 20) continue;
+      // 4 góc bo của đường vòng trồng cây lá vàng (autumn) làm điểm nhấn định vị góc, 4 cạnh thẳng trồng tán tròn xanh (round)
+      const isCorner = Math.abs(px) > 34 && (pz < -22 || pz > 16);
+      plantOrdered(isCorner ? 'autumn' : 'round', px, pz, isCorner ? 1.12 : 1.02, 1.35);
+    }
+
+    // D. Hàng cây vành NGOÀI đều bước song song đường vòng (chừa rộng phía Bắc đối diện E2 & các giao lộ)
+    const outerStep = 14.0, outerCount = Math.floor(len / outerStep);
+    const outerOffset = ringHalfW + 6.8;
+    for (let i = 0; i < outerCount; i++) {
+      const t = (i + 0.5) / outerCount;
+      const q = curve.getPointAt(t), tan = curve.getTangentAt(t);
+      let nx = -tan.z, nz = tan.x;
+      const nl = Math.hypot(nx, nz) || 1;
+      nx /= nl; nz /= nl;
+      if (insideRing(q.x + nx * 3, q.z + nz * 3)) { nx = -nx; nz = -nz; }
+      const px = q.x + nx * outerOffset, pz = q.z + nz * outerOffset;
+      if (insideRing(px, pz)) continue;
+      // Mở thoáng toàn bộ mặt tiền phía Bắc nhìn sang khu dự trữ E2
+      if (px > -5 && px < 62 && pz < -42) continue;
+      const isCorner = Math.abs(px) > 46 && (pz < -34 || pz > 26);
+      plantOrdered(isCorner ? 'autumn' : 'round', px, pz, isCorner ? 1.12 : 1.02, 1.55);
     }
   }
-  scatter(95, 6000, () => [-60 + rand() * 124, -48 + rand() * 92], (x, z) => insideRing(x, z) && free(x, z, 1.7));
-  scatter(120, 8000, () => [-108 + rand() * 216, -62 + rand() * 118], (x, z) => !insideRing(x, z) && free(x, z, 2.6));
 
-  // ---- 3. Đá cảnh ---------------------------------------------------------------------------
-  for (let i = 0; i < 4000 && rockCount < 70; i++) {
-    const x = -70 + rand() * 144, z = -52 + rand() * 104;
-    if (!free(x, z, .9)) continue;
-    rock(x, z, .45 + rand() * .45);
-    rockCount++;
-    if (rand() < .4) { const a = rand() * 6.28; const rx = x + Math.cos(a) * .9, rz = z + Math.sin(a) * .9; if (free(rx, rz, .3)) { rock(rx, rz, .28 + rand() * .2); rockCount++; } }
-  }
+  // ---- 3. Bỏ rải đá cảnh ngẫu nhiên khắp bãi cỏ để giữ mặt cỏ Campus phẳng mịn, sạch sẽ ----------
 
-  // ---- 3b. Bụi thấp viền lối đi bộ (ảnh tham chiếu có cây bụi tròn dọc các lối đi) ---------------------
-  let shrubCount = 0;
-  for (let i = 0; i < 20000 && shrubCount < 90; i++) {
-    const x = -58 + rand() * 120, z = -46 + rand() * 88;
-    if (!insideRing(x, z)) continue;
-    const wd = walkDistance(x, z);
-    if (wd < 1.8 || wd > 5 || !free(x, z, .7)) continue;
-    const bs = .42 + rand() * .26;
-    put('bush', x, ground(x, z) + bs * .55, z, bs, bs * .8, bs, rand() * 6.28, null, false);
-    shrubCount++;
-    // Bụi con đi kèm được xét chỗ trống trước khi bụi chính giữ chỗ (nó nằm trong vùng giữ chỗ của bụi chính)
-    if (rand() < .5) { const a = rand() * 6.28, cx = x + Math.cos(a) * .85, cz = z + Math.sin(a) * .85, cs = bs * .7; if (free(cx, cz, .3) && walkDistance(cx, cz) > 1.7) { put('bush', cx, ground(cx, cz) + cs * .55, cz, cs, cs * .8, cs, rand() * 6.28, null, false); occupy(cx, cz, .45); shrubCount++; } }
-    occupy(x, z, .7);
-  }
+  // ---- 3b. Đã gỡ bỏ các cụm bụi tròn viền lối đi bộ để đường đi thông thoáng hoàn toàn ----------------
+  const shrubCount = 0;
 
   // ---- 4. Đèn lối đi dọc đường đi bộ ------------------------------------------------------------
   let lampCount = 0;
@@ -526,25 +474,16 @@ export function createCampusGreenery(scene, L, terrain, roads, landscape, layers
         if (!corner && pick < .18) continue;
         if (door && Math.hypot(x - door.x, z - door.z) < 2.4) continue;
         if (!free(x, z, .45, false, true)) continue;
-        if (corner) { const cs = .42 + rand() * .12; put('pine', x, ground(x, z), z, cs, cs * 1.25, cs, rand() * 6.28, tint(.14)); }
-        else if (pick > .82 && i > 1 && i < n - 1) put('planter', x, ground(x, z), z, 1, 1, 1, along);
-        else if (pick > .62) { const fs = .8 + rand() * .4; put('flower', x, ground(x, z), z, fs, fs, fs, rand() * 6.28, null, false); }
-        else { const bs = .36 + rand() * .2; put('bush', x, ground(x, z) + bs * .5, z, bs, bs * .8, bs, rand() * 6.28, null, false); }
+        if (corner) continue;
+        else if (pick > .78 && i > 1 && i < n - 1) put('planter', x, ground(x, z), z, 1, 1, 1, along);
+        else if (pick > .45) { const fs = .8 + rand() * .35; put('flower', x, ground(x, z), z, fs, fs, fs, rand() * 6.28, null, false); }
+        else continue;
         occupy(x, z, .5);
         footingCount++;
       }
     }
   }
-  // Thông nhỏ, đá và khóm hoa lấp các khoảng cỏ trống trong bán kính 14 m quanh mỗi tòa
-  for (let i = 0; i < 9000 && infillCount < 85; i++) {
-    const x = -52 + rand() * 108, z = -40 + rand() * 78, pick = rand();
-    if (!insideRing(x, z) || !near.some(q => Math.hypot(x - q.x, z - q.z) < 14)) continue;
-    if (walkDistance(x, z) < 1.9 || !free(x, z, 1.05)) continue;
-    if (pick < .45) { const ps = .55 + rand() * .3; put('pine', x, ground(x, z), z, ps, ps * 1.3, ps, rand() * 6.28, tint(.16)); occupy(x, z, 1.1); }
-    else if (pick < .7) rock(x, z, .3 + rand() * .3);
-    else { const fs = .9 + rand() * .5; put('flower', x, ground(x, z), z, fs, fs, fs, rand() * 6.28, null, false); occupy(x, z, .8); }
-    infillCount++;
-  }
+  // Bỏ rải khóm hoa/đá ngẫu nhiên giữa bãi cỏ để mặt cỏ Campus sạch sẽ, có kỷ luật kiến trúc.
 
   // ---- Dựng InstancedMesh ---------------------------------------------------------------------
   const o = new T.Object3D();
@@ -572,6 +511,6 @@ export function createCampusGreenery(scene, L, terrain, roads, landscape, layers
     windUniforms.uTime.value = t;
   }
 
-  if (report) report.greenery = {parterres: parterres.length, roundTrees: roundCount, pines: pineCount, rocks: rockCount, pathShrubs: shrubCount, pathLamps: lampCount, footingPlants: footingCount, infillProps: infillCount, gatePillars: gateCount, drawCalls: batches.size, placement: 'auto: free-space map of pads, courts, stairs, roads, walks, existing landscape; fixed seed'};
+  if (report) report.greenery = {parterres: parterres.length, roundTrees: roundCount, pines: pineCount, sakuras: sakuraCount, autumns: autumnCount, rocks: rockCount, pathShrubs: shrubCount, pathLamps: lampCount, footingPlants: footingCount, infillProps: infillCount, gatePillars: gateCount, drawCalls: batches.size, placement: 'masterplan: 5 curated campus zones + clear HQ sightline + sakura/autumn accents'};
   return {root, parterres, free, tick};
 }
