@@ -688,12 +688,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
     if (parkAccess != null) spokes.push(parkAccess);
 
-    // Seamless open entry for ALL client districts (no entrance gate arches, pillars, or boxy gate plazas).
-    const openEntry = true;
-    if (!openEntry) flatB.flat(M.plaza, roundedRect(tpl.gatePlaza[0], -12, tpl.gatePlaza[1], 12, 1.2), 0.09);
     b.strip(surface, -1.5, roadEnd, 0, tpl.roadWidth, 0, 0.12);
     const streetSpine = {id: `road:${slot.id}:spine`, points: strip(-1.5, roadEnd, 0, tpl.roadWidth), halfW: rw};
-    if (!openEntry) for (const side of [-1, 1]) strip(tpl.gatePlaza[0], tpl.gatePlaza[1], side * (rw + sw / 2), sw);
     if (!road.joins) {
       if (form?.end === 'court' && !slot.road?.tierRise) {
         flatB.box(surface, 4, 0.025, 10.4, roadEnd, 0.103, 0);
@@ -704,7 +700,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         b.solid(mat(land.verge), new T.CylinderGeometry(1.8, 1.8, 0.3, 18), roadEnd, 0.2, 0);
       }
     }
-    if (!form?.unmarked) for (let u = openEntry ? 0.2 : 1.5; u < roadEnd - tpl.turnaroundRadius - 1; u += 3.2) {
+    if (!form?.unmarked) for (let u = 0.2; u < roadEnd - tpl.turnaroundRadius - 1; u += 3.2) {
       if (!spokes.some(c => Math.abs(u + 0.8 - c) < 2.2)) flatB.box(M.line, 1.6, 0.01, 0.16, u + 0.8, 0.125, 0);
     }
     for (const side of [-1, 1]) {
@@ -712,15 +708,14 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const end = roadEnd - (road.joins && !outside ? tpl.roadWidth : 3);
       const cut = side < 0 && backlot ? [service - 2.2, service + 2.2] : !outside && parkAccess != null ? [parkAccess - 1.2, parkAccess + 1.2] : null;
       const bands = start => cut ? [[start, cut[0]], [cut[1], end]] : [[start, end]];
-      if (outside) for (const [from, to] of bands(openEntry ? -1.5 : tpl.gatePlaza[1])) {
+      if (outside) for (const [from, to] of bands(-1.5)) {
         b.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, 0.2);
         strip(from, to, side * (rw + width / 2), width);
       }
-      const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : openEntry ? -1.5 : 0;
+      const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : -1.5;
       for (const [from, to] of bands(curbStart)) b.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, 0.22);
     }
     for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) flatB.box(M.line, 2.2, 0.012, 0.55, u, 0.125, i * 1.1);
-    if (!openEntry) for (let i = -2; i <= 2; i++) flatB.box(M.line, 2.2, 0.012, 0.55, -1.6, 0.125, i * 1.1);
 
     for (const lot of lots.slice(0, open)) {
       if (!isPaved(lot)) continue;
@@ -739,33 +734,6 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         b.box(M.pole, 0.14, 4.2, 0.14, u, 0.2, v);
         b.box(M.pole, 0.1, 0.1, 1.1, u, 4.3, v - s * 0.5);
         lampHeads.push([...road.map(u, v - s * 0.85), road.heading(u)]);
-      }
-
-      if (!openEntry) {
-      // Other districts retain their own light gate architecture.
-      const pillar = [6, 6.8, 7.6].find(v => [-1, 1].every(s => footprint(0.4, s * v, 0.92)));
-      if (pillar != null) for (const s of [-1, 1]) {
-        b.box(accent, 1.0, 5.6, 1.0, 0.4, 0, s * pillar);
-        b.box(M.curb, 1.3, 0.5, 1.3, 0.4, 0, s * pillar);
-      }
-      if (pillar != null) b.box(mat(0x2a3038), 0.7, 1.7, 2 * pillar + 1, 0.4, 5.1, 0);
-      const title = client ? 'QUẬN ' + client.name.toUpperCase() : 'ĐẤT DỰ TRỮ';
-      if (pillar != null) for (const s of [-1, 1]) {
-        const sign = board('gate:' + title + '|' + land.label, 10.6, 1.4, 64, (ctx, w, h) => {
-          ctx.fillStyle = '#1d2228';
-          ctx.fillRect(0, 0, w, h);
-          ctx.fillStyle = HEX(land.accent);
-          ctx.fillRect(0, h - 8, w, 8);
-          ctx.fillStyle = '#ffffff';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          fitText(ctx, title, w - 60, 54);
-          ctx.fillText(title, w / 2, h / 2 - 4);
-        });
-        sign.position.set(0.4 + s * 0.36, 5.95, 0);
-        sign.rotation.y = s * Math.PI / 2;
-        group.add(sign);
-      }
       }
 
       // Lots: max 4 paved ready pads per district (+ any additional occupied projects);
