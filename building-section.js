@@ -92,10 +92,12 @@ export function sectionOf(host) {
   // the next one is at least a storey higher: 1.6 m, or over half the height of the ground storey.
   const peak = Math.max(0, ...flat.values());
   const wide = [...flat].map(([bin, area]) => [bin / 10, area]).sort((a, b) => a[0] - b[0]);
+  const minSurfaceArea = Math.max(3, peak * 0.12);
+  const surfaceHeights = wide.filter(([, area]) => area >= minSurfaceArea).map(([height]) => height);
   const base = pos.y >= box.y0 && pos.y <= box.y0 + 1 ? pos.y : box.y0;
   const levels = [];
   for (let i = 0, from = -Infinity; i < wide.length;) {
-    if (wide[i][0] < from || wide[i][1] < Math.max(3, peak * 0.12)) { i++; continue; }
+    if (wide[i][0] < from || wide[i][1] < minSurfaceArea) { i++; continue; }
     let j = i, most = 0, level = wide[i][0];
     while (j < wide.length && wide[j][0] <= wide[i][0] + 1.2) most = Math.max(most, wide[j++][1]);
     for (let k = i; k < j; k++) if (wide[k][1] >= most * 0.4) level = wide[k][0];
@@ -116,7 +118,7 @@ export function sectionOf(host) {
 
   host.userData.section?.plans.forEach(plan => plan?.geometry.dispose());
   const slabOutlines = rimPoints.map(points => rimOutline(points));
-  const section = {key, pos, rot, box, floors, gate, tris, plans: [], slabOutlines};
+  const section = {key, pos, rot, box, floors, gate, tris, plans: [], slabOutlines, surfaceHeights};
   host.userData.section = section;
   return section;
 }
@@ -243,6 +245,15 @@ export function planOf(section, floor) {
     const {geometry, outline} = layout ? {geometry: floorFromRings(layout.outline), outline: layout.outline} : blockFloor(blocks);
     return (section.plans[floor] = {...planFromGeometry(geometry), outline, layout});
   }
+  const withoutEnclosure = () => {
+    const approved = section.approved?.[floor];
+    if (!approved?.slabOutline) return (section.plans[floor] = null);
+    const areas = approved.rooms.flatMap(room => room.zones.map(([x0, x1, z0, z1]) => ({
+      cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, size: (x1 - x0) * (z1 - z0)
+    })));
+    return (section.plans[floor] = {...planFromGeometry(floorFromRings(slabOutline)), rect: areas[0],
+      rooms: approved.rooms.length, areas, outline: slabOutline});
+  };
   const y1 = y + 0.3, y2 = Math.min(y + 1.2, top - 0.15);
   const x0 = box.x0 - CELL * 2, z0 = box.z0 - CELL * 2;
   const W = Math.ceil((box.x1 - box.x0) / CELL) + 4, H = Math.ceil((box.z1 - box.z0) / CELL) + 4;
@@ -319,7 +330,7 @@ export function planOf(section, floor) {
     if (cells.length * CELL * CELL < 1.5) for (const c of cells) inside[c] = 0;
     else area += cells.length * CELL * CELL;
   }
-  if (area < 3) return (section.plans[floor] = null);
+  if (area < 3) return withoutEnclosure();
 
   // Largest free rectangle: long ones count only up to 2.2 times their short side,
   const heights = new Int32Array(W + 1);
@@ -345,7 +356,7 @@ export function planOf(section, floor) {
   const trim = (from, size, cap) => size > cap ? [from + (size - cap) / 2, cap] : [from, size];
   const [rx, rw] = trim(best.x, best.w, 2.2 * best.h), [rz, rh] = trim(best.z, best.h, 2.2 * best.w);
   const rect = {cx: x0 + (rx + rw / 2) * CELL, cz: z0 + (rz + rh / 2) * CELL, hx: rw * CELL / 2 - 0.3, hz: rh * CELL / 2 - 0.3};
-  if (rect.hx < 0.6 || rect.hz < 0.6) return (section.plans[floor] = null);
+  if (rect.hx < 0.6 || rect.hz < 0.6) return withoutEnclosure();
 
   // Every room of the storey with its own largest free rectangle, widest room first: a wing is furnished like the main block
   const areas = [];
