@@ -1410,6 +1410,7 @@
         try { window.history.replaceState(null, '', '?type=' + currentBuildingType); } catch (_) {}
         updateReturnLinks();
         updateSceneBuilding();
+        if (activeElevationAzimuth !== undefined) frameElevation(activeElevationAzimuth);
       };
     });
 

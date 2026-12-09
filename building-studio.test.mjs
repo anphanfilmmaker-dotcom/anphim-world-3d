@@ -26,17 +26,33 @@ test('Front, Back, and Side presets fit the whole HQ and release their framing f
     dataset: { cam },
     classList: { add() {}, remove() {} }
   }));
+  const tabs = ['hq', 'bank'].map(bld => ({
+    dataset: { bld },
+    classList: { add() {}, remove() {} }
+  }));
+  const bank = createArchitecture(palette).bankBuilding();
+  const bankCenter = new THREE.Box3().setFromObject(bank).getCenter(new THREE.Vector3());
+  const hqCenter = bounds.getCenter(new THREE.Vector3());
   const rects = {
     'sidebar-panel': { left: 996 },
     'top-bar': { bottom: 65 },
     'cam-toolbar': { top: 828 }
   };
   const document = {
-    querySelectorAll: () => buttons,
+    querySelectorAll: selector => selector === '.bld-tab-btn' ? tabs : buttons,
     getElementById: id => ({ getBoundingClientRect: () => rects[id] })
   };
+  const buildingTabs = source.split('    // Building Tabs\n')[1].split('    // Sliders')[0];
   const cameraViews = source.split('    // Camera Views\n')[1].split('    // Bottom Tools')[0];
-  runInNewContext(cameraViews, { THREE, currentBuildingGroup, window, camera, controls, document, studioMaxCameraDistance: 140 });
+  const context = {
+    THREE, currentBuildingGroup, window, camera, controls, document, studioMaxCameraDistance: 140,
+    currentBuildingType: 'hq', currentDeletedPartIds: new Set(), deletedHistory: [], buildingTitles: {},
+    updateReturnLinks() {},
+    updateSceneBuilding() {
+      context.currentBuildingGroup = context.currentBuildingType === 'bank' ? bank : currentBuildingGroup;
+    },
+  };
+  runInNewContext(buildingTabs + cameraViews, context);
 
   const directions = { front: new THREE.Vector3(0, 0, 1), back: new THREE.Vector3(0, 0, -1), side: new THREE.Vector3(-1, 0, 0) };
   for (const [mode, direction] of Object.entries(directions)) {
@@ -60,6 +76,10 @@ test('Front, Back, and Side presets fit the whole HQ and release their framing f
         }
       }
     }
+    tabs[1].onclick();
+    assert.ok(controls.target.distanceTo(bankCenter) < 1e-8, `${mode} Bank target`);
+    tabs[0].onclick();
+    assert.ok(controls.target.distanceTo(hqCenter) < 1e-8, `${mode} HQ target`);
   }
 
   buttons.find(btn => btn.dataset.cam === 'iso').onclick();
@@ -67,6 +87,9 @@ test('Front, Back, and Side presets fit the whole HQ and release their framing f
   assert.equal(controls.maxDistance, 140);
   assert.deepEqual(controls.target.toArray(), [0, 9, 0]);
   assert.ok(camera.position.distanceTo(new THREE.Vector3(45, 30, 55)) < 1e-8);
+  tabs[1].onclick();
+  assert.deepEqual(controls.target.toArray(), [0, 9, 0]);
+  tabs[0].onclick();
 
   buttons.find(btn => btn.dataset.cam === 'back').onclick();
   buttons.find(btn => btn.dataset.cam === 'top').onclick();
