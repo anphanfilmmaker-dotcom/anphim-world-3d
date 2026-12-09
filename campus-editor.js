@@ -4304,14 +4304,15 @@ export async function createCampusEditor({
           console.warn('[Urban Planning] Pruned legacy asset violating arrival corridor:', a);
           continue;
         }
-        const obj = spawnAsset(a.type, a.position[0], a.position[2], a.scale || 1.0, a.rotationY, a.id, catalogRoots.get(a.type));
-        if (!obj) {
-          unavailableCatalogAssets.push(a);
-          continue;
-        }
+        const [x, y, z] = a.position;
         // On land re-laid since the state was saved the saved height is the old ground's: the prop stays on the new ground.
-        if ([-0.5, 0.5].every(i => [-0.5, 0.5].every(j => landKept(a.position[0] + i * GRID.stepX, a.position[2] + j * GRID.stepZ, landOf(savedState), 'height')))) {
-          obj.position.y = a.position[1];
+        const keepHeight = [-0.5, 0.5].every(i => [-0.5, 0.5].every(j =>
+          landKept(x + i * GRID.stepX, z + j * GRID.stepZ, landOf(savedState), 'height')));
+        const obj = spawnAsset(a.type, x, z, a.scale || 1.0, a.rotationY, a.id, catalogRoots.get(a.type));
+        if (obj) {
+          if (keepHeight) obj.position.y = y;
+        } else {
+          unavailableCatalogAssets.push(keepHeight ? a : {...a, position: [x, Number(terrain.height(x, z).toFixed(2)), z]});
         }
       }
     }

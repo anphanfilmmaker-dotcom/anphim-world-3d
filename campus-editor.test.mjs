@@ -16,7 +16,7 @@ const hq = 'bld:facility:hq';
 const ids = [...relocated, hq];
 
 // Execute the editor's persistence routines without initializing its DOM or WebGL UI.
-function fixture({getStudioModelById, storedState = null} = {}) {
+function fixture({getStudioModelById, storedState = null, landKept = () => true, height = () => 1} = {}) {
   const scene = new T.Scene();
   const footprints = new T.Group();
   scene.add(footprints);
@@ -42,7 +42,7 @@ function fixture({getStudioModelById, storedState = null} = {}) {
   };
   const context = {
       buildingFootprints, deletedBuildings: new Map(), scene, clickable, tMesh: null, layers: null,
-      LAYOUT_REVISION: layoutRevision, GRID: {land: 12}, nx: 1, nz: 1,
+      LAYOUT_REVISION: layoutRevision, GRID: {land: 12, stepX: 1, stepZ: 1}, nx: 1, nz: 1,
       modifiedHeightIndices: [], modifiedColorIndices: [], baseColorArray: null,
       customRoadsList: [], gridRoadsMap: new Map(), customPlacedObjects: [], unavailableCatalogAssets: [], demolishedNativeItems: [],
       initialNativeCourts: [], initialNativeWalks: [], terrain: null, roads: null,
@@ -56,12 +56,12 @@ function fixture({getStudioModelById, storedState = null} = {}) {
       pushUndo: next => { action = next; },
       getStudioModelById, localStorage, STORAGE_KEY: 'test-campus-state', clearTimeout: noop,
       document: {querySelector: selector => selector === '#catalog-load-error' ? alert : null},
-      console, landKept: () => true, landOf: noop, assetMaterials: {},
+      console, landKept, landOf: state => state.land, assetMaterials: {},
       selectCustomObject: obj => { context.selectedObject = obj; },
       updatePropsListUI: noop, updateFoliageListUI: noop, syncMasterPlanToDisk: noop,
       saveStudioState: () => doActualSave()
   };
-  if (getStudioModelById) context.terrain = {height: () => 1};
+  if (getStudioModelById) context.terrain = {height};
   const catalogFunctions = ['restoreStudioState', 'isCatalogAsset', 'loadCatalogAsset', 'showCatalogLoadError',
     'spawnAsset', 'placeSingleAsset', 'doActualSave'];
   const {serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, placeSingleAsset, doActualSave} = runInNewContext(
@@ -330,6 +330,27 @@ test('startup waits for saved catalog models before continuing editor setup', as
   await setup;
   assert.equal(restored, true);
   assert.equal(ready, true);
+});
+
+test('a missing model is saved at the new ground height before the land revision is advanced', async t => {
+  const asset = {id: 'saved-model', type: '#030', position: [4, -8, 5], rotationY: 0.5, scale: 1};
+  const storedState = {layoutRevision, land: 11, assetsData: [asset]};
+  const landKept = (_x, _z, savedLand) => savedLand === 12;
+  const height = () => 3.125;
+  const missing = await catalogLoader(t, 'regraded-missing', new Response(null, {status: 404}));
+  const editor = fixture({...missing, storedState, landKept, height});
+  assert.equal((await editor.restoreCached()).ok, true);
+  assert.deepEqual(editor.catalogStatus().sceneAssets, []);
+  editor.persist();
+  const {stored} = editor.catalogStatus();
+  assert.equal(stored.land, 12);
+  assert.deepEqual(stored.assetsData, [{...asset, position: [4, 3.13, 5]}]);
+
+  const available = await catalogLoader(t, 'regraded-recovered', new Response(catalogGlb(true)));
+  const recovered = fixture({...available, storedState: stored, landKept, height});
+  assert.equal((await recovered.restoreCached()).ok, true);
+  assert.deepEqual(recovered.catalogStatus().sceneAssets, [asset.id]);
+  assert.deepEqual(recovered.save().assetsData, stored.assetsData);
 });
 
 test('a catalog brush saves a successful drag sample after the initial sample finds no room', async () => {
