@@ -15,8 +15,11 @@ const runtimeAssets = [
   'system-graph.json',
   'live_campus_data.json',
   'catalog-146.json',
+  'catalog-extra.json',
   'assets-manifest.json',
-  'masterplan.json'
+  'masterplan.json',
+  'TERRAIN_INTEGRATION.md',
+  'GROUND_PLANE_CHANGES.md'
 ];
 
 function copyRuntimeAssets() {
@@ -45,7 +48,16 @@ export default defineConfig({
   base: './',
   build: {
     target: 'es2022',
-    assetsDir: '_vite'
+    assetsDir: '_vite',
+    rollupOptions: {
+      input: [
+        'index.html',
+        'building-studio.html',
+        'model-gallery.html',
+        'animation-studio.html',
+        'review.html'
+      ].map(page => resolve(root, page))
+    }
   },
   resolve: {
     alias: {
