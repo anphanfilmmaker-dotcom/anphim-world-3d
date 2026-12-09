@@ -818,19 +818,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
     const park = road.joins ? landmarks.park(road, b, flatB, {accent, rand, path, disk, free, defer, entry: parkAccess == null ? null : road.map(parkAccess, -rw)}) : null;
     const built = {group, open, roadEnd, marks: null, newPlotHits, streetSpine};
-    if (slot.flushAccessRoad) Object.assign(built, {updateGateHeight, gateHeight: () => gateHeight, buildGateApron: () => {
-      const apron = new T.Group(), paving = along(road, gateGrade);
-      apron.name = 'district-gate-apron';
-      apron.position.copy(group.position);
-      apron.rotation.copy(group.rotation);
-      paving.strip(surface, -1.5, 0, 0, tpl.roadWidth, 0, STREET_TOP);
-      for (const side of [-1, 1]) {
-        paving.strip(walk, -1.5, 0, side * (rw + sw / 2), sw, 0, STREET_WALK_TOP);
-        paving.strip(M.curb, -1.5, 0, side * (rw + DISTRICT_CURB_WIDTH / 2), DISTRICT_CURB_WIDTH, 0, STREET_CURB_TOP);
-      }
-      paving.build(apron);
-      return apron;
-    }});
+    if (slot.flushAccessRoad) Object.assign(built, {updateGateHeight, gateHeight: () => gateHeight});
     defer(() => {
 
       // Street lamps along the road.
@@ -1775,11 +1763,19 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const others = (plan.accessRoads || []).filter(o => o !== road);
       const clearCul = (p, pad = 0) => culDeSacs.every(c => Math.hypot(p[0] - c.cx, p[1] - c.cz) >= c.radius + pad);
       const free = (p, r) => base(p, r) && others.every(o => clearOf(o, p[0], p[1], r));
-      const {curve} = alignments.get(road);
+      let {curve} = alignments.get(road);
+      let [endX, endZ] = road.points.at(-1);
+      const gate = [...districts.values()].find(d => d.client && d.slot.flushAccessRoad === road.id);
+      if (gate && (endX !== gate.slot.gateXZ[0] || endZ !== gate.slot.gateXZ[1])) {
+        const endpoint = new T.Vector3(endX, 0, endZ);
+        [endX, endZ] = gate.slot.gateXZ;
+        const docked = new T.CurvePath();
+        for (const part of curve.curves) docked.add(part);
+        docked.add(new T.LineCurve3(endpoint, new T.Vector3(endX, 0, endZ)));
+        curve = docked;
+      }
       const len = curve.getLength();
       const reach = road.width / 2 + tpl.sidewalkWidth;
-      const [endX, endZ] = road.points.at(-1);
-      const gate = [...districts.values()].find(({slot, buildGateApron}) => buildGateApron && slot.flushAccessRoad === road.id);
       const joined = !myCul && road.width === tpl.roadWidth && [...districts.values()].find(d =>
         d.client && (d === gate || d.slot.road?.joinAccessPaving) && d.slot.gateXZ[0] === endX && d.slot.gateXZ[1] === endZ);
       let endJoin;
@@ -1788,8 +1784,6 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         const [, , tu, tv] = f.road.at(0);
         const [x, z] = f.toWorld(tu, tv);
         endJoin = {height: joined.gateHeight ?? f.y, tangent: new T.Vector3(x - endX, 0, z - endZ).normalize()};
-      } else if (gate) {
-        branchDress.add(gate.buildGateApron());
       }
       const mesh = approach(curve, road.width,
         (d, s, at) => free(at(d, s * (reach - tpl.sidewalkWidth / 2)), tpl.sidewalkWidth / 2 + 0.2) && (!myCul || d < len - myCul.radius + 0.7),

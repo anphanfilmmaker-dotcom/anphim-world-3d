@@ -1118,12 +1118,20 @@ try {
   branch.points[branch.points.length - 1] = [end[0] - 1, end[1], end[2]];
   clientDistricts.rebuildAccessRoads();
   districtScene.updateMatrixWorld(true);
-  const apron = access.getObjectByName('district-gate-apron');
-  check([0, -half - 0.9, half + 0.9].every(o => hitsAt(-0.3, o, apron?.children || []).length),
-    'F35Story entrance: a Studio endpoint moved one metre back must retain gate paving');
+  const movedApproaches = access.getObjectsByProperty('name', 'district-approach-surface');
+  for (const [o, part] of [[0.05, 0], [-edge + 0.02, 2], [edge - 0.02, 2]]) {
+    for (const station of [-1.01, -0.99, -0.7, -0.3, -0.005]) {
+      const hits = hitsAt(station, o, movedApproaches, hit => hit.face.materialIndex < 3);
+      check(hits.length === 1 && hits[0].face.materialIndex === part,
+        `F35Story entrance: relocated paving needs exactly one matching surface at ${station}, ${o}`);
+    }
+    const a = hitsAt(-0.005, o, movedApproaches, hit => hit.face.materialIndex === part)[0];
+    const b = streetAt(0.005, o)[0];
+    check(a && b && Math.abs(a.point.y - b.point.y) < 0.003 && !hitsAt(0.005, o, movedApproaches, hit => hit.face.materialIndex < 3).length,
+      `F35Story entrance: moved endpoint must still meet the gate without a step or overlap at offset ${o}`);
+  }
   branch.points[branch.points.length - 1] = end;
   clientDistricts.rebuildAccessRoads();
-  check(!access.getObjectByName('district-gate-apron'), 'F35Story entrance: do not overlap paving once the endpoint returns to the gate');
   notes.push('F35Story entrance: flush asphalt, curbs and sidewalks without overlapping the gate');
 }
 {
