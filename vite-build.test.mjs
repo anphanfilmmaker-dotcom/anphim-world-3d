@@ -46,6 +46,11 @@ test('Campus toolbar opens the camera presets and real view modes', async () => 
   assert.deepEqual([...controls.matchAll(/data-mode="([^"]+)"/g)].map(match => match[1]), ['world', 'operations', 'system']);
 });
 
+test('Campus dock Save tooltip explains browser auto-save', async () => {
+  const campus = await readFile(new URL('./index.html', import.meta.url), 'utf8');
+  assert.match(campus, /<button\b[^>]*\bid="dock-btn-save"[^>]*\btitle="Save Studio now \[Ctrl\+S\] \(Auto-saves in this browser\)"/);
+});
+
 test('Vite dev saves Building Studio configs to their building JSON files', async t => {
   const root = await mkdtemp(join(tmpdir(), 'anphim-studio-'));
   await mkdir(join(root, 'buildings_config'));
