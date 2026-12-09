@@ -3185,7 +3185,7 @@ export function createCampusEditor({
     lampGlow: new T.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfff7ed, emissiveIntensity: 0.8, roughness: 0.3 })
   };
 
-  function spawnAsset(type, x, z, scaleMultiplier = 1.0, rotationY = null, customId = null) {
+  function spawnAsset(type, x, z, scale = 1.0, rotationY = null, customId = null) {
     const y = terrain.height(x, z);
     const group = new T.Group();
     group.name = customId || `asset_${type}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
@@ -3430,8 +3430,11 @@ export function createCampusEditor({
 
     const isStudioItem = String(type).startsWith('#');
     group.rotation.y = rotationY !== null ? rotationY : (isStudioItem ? 0 : Math.random() * Math.PI * 2);
-    const finalScale = isStudioItem ? scaleMultiplier : ((0.85 + Math.random() * 0.3) * scaleMultiplier);
-    group.scale.set(finalScale, finalScale, finalScale);
+    if (Array.isArray(scale)) {
+      group.scale.fromArray(scale);
+    } else {
+      group.scale.setScalar(isStudioItem ? scale : (0.85 + Math.random() * 0.3) * scale);
+    }
 
     const isProp = ['bench', 'lamp', 'rock', 'trash_can', 'signpost'].includes(type) || isStudioItem;
     group.userData.isCustomAsset = true;
@@ -3648,7 +3651,7 @@ export function createCampusEditor({
       const type = target.userData.assetType || 'bench';
       const nx = target.position.x + offset[0];
       const nz = target.position.z + offset[2];
-      const scale = target.scale.x;
+      const scale = target.scale.toArray();
       const rotY = target.rotation.y;
 
       const clone = spawnAsset(type, nx, nz, scale, rotY);
@@ -4005,7 +4008,7 @@ export function createCampusEditor({
       type: obj.userData?.assetType,
       position: [Number(obj.position.x.toFixed(2)), Number(obj.position.y.toFixed(2)), Number(obj.position.z.toFixed(2))],
       rotationY: Number(obj.rotation.y.toFixed(3)),
-      scale: Number(obj.scale.x.toFixed(2))
+      scale: obj.scale.toArray()
     }));
 
     const buildingTransforms = {};
@@ -4243,7 +4246,9 @@ export function createCampusEditor({
           console.warn('[Urban Planning] Pruned legacy asset violating arrival corridor:', a);
           continue;
         }
-        const obj = spawnAsset(a.type, a.position[0], a.position[2], a.scale || 1.0, a.rotationY, a.id);
+        const scale = a.scale ?? 1.0;
+        const axes = Array.isArray(scale) ? scale : [scale, scale, scale];
+        const obj = spawnAsset(a.type, a.position[0], a.position[2], axes, a.rotationY, a.id);
         // On land re-laid since the state was saved the saved height is the old ground's: the prop stays on the new ground.
         if (obj && [-0.5, 0.5].every(i => [-0.5, 0.5].every(j => landKept(a.position[0] + i * GRID.stepX, a.position[2] + j * GRID.stepZ, landOf(savedState), 'height')))) {
           obj.position.y = a.position[1];

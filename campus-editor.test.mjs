@@ -6,8 +6,10 @@ import {migrateHQForecourt} from './hq-forecourt-state.js';
 import * as T from './vendor/three.module.js';
 
 const source = readFileSync(new URL('./campus-editor.js', import.meta.url), 'utf8');
-const functions = ['serializeStudioState', 'loadStudioState', 'setBuildingDeleted', 'deleteSelectedAsset'].map(name =>
+const functions = ['serializeStudioState', 'loadStudioState', 'setBuildingDeleted', 'deleteSelectedAsset',
+  'spawnAsset', 'duplicateSelected'].map(name =>
   source.match(new RegExp(`^  function ${name}\\([^\\n]*\\n[\\s\\S]*?^  }`, 'm'))[0]);
+const duplicateButton = source.match(/^  document\.querySelector\('#btn-foliage-duplicate'\)[\s\S]*?^  }\);/m)[0];
 const {layoutRevision} = JSON.parse(readFileSync(new URL('./physical-topology.json', import.meta.url), 'utf8'));
 const relocated = ['google', 'schedule', 'reserve'].map(name => 'bld:facility:' + name);
 const hq = 'bld:facility:hq';
@@ -32,27 +34,44 @@ function fixture() {
   }
   const noop = () => {};
   let action;
+  let clickDuplicate;
   const context = {
       buildingFootprints, deletedBuildings: new Map(), scene, clickable, tMesh: null, layers: null,
       LAYOUT_REVISION: layoutRevision, GRID: {land: 12}, nx: 1, nz: 1,
       modifiedHeightIndices: [], modifiedColorIndices: [], baseColorArray: null,
       customRoadsList: [], gridRoadsMap: new Map(), customPlacedObjects: [], demolishedNativeItems: [],
-      initialNativeCourts: [], initialNativeWalks: [], terrain: null, roads: null,
+      initialNativeCourts: [], initialNativeWalks: [], terrain: {height: () => 0}, roads: null,
       undoStack: [], redoStack: [],
       migrateHQForecourt, clearCustomRoads: noop, clearAllCustomAssets: noop,
       T,
       nativeWalkwaysGroup: {}, nativeCourtsSmoothGroup: {}, roadsGroup: {}, setTimeout: noop,
       renderRoadsDynamicList: noop, window: {}, syncRoadMarkings: noop, updateHierarchyUI: noop, showToast: noop,
       updateBuildingsQuickList: noop, saveStudioState: noop, selectedObject: null,
+      landOf: state => state.land, landKept: () => true,
+      assetMaterials: {trunk: new T.MeshStandardMaterial(), leavesRound: new T.MeshStandardMaterial()},
+      updatePropsListUI: noop, updateFoliageListUI: noop,
+      selectCustomObject: obj => { context.selectedObject = obj; },
+      document: {
+        querySelector: selector => selector === '#btn-foliage-duplicate' ? {
+          addEventListener: (event, handler) => { if (event === 'click') clickDuplicate = handler; }
+        } : null
+      },
       deselect: () => { context.selectedObject = null; },
       pushUndo: next => { action = next; }
   };
-  const {serializeStudioState, loadStudioState, deleteSelectedAsset} = runInNewContext(
-    functions.join('\n') + '\n({serializeStudioState, loadStudioState, deleteSelectedAsset})', context
+  const {serializeStudioState, loadStudioState, deleteSelectedAsset, spawnAsset} = runInNewContext(
+    [...functions, duplicateButton].join('\n') + '\n({serializeStudioState, loadStudioState, deleteSelectedAsset, spawnAsset})',
+    context
   );
   return {
     save: () => JSON.parse(JSON.stringify(serializeStudioState())),
     load: loadStudioState,
+    assets: context.customPlacedObjects,
+    placeTree: () => spawnAsset('tree_round', 40, 50),
+    duplicateTree(obj) {
+      context.selectCustomObject(obj);
+      clickDuplicate();
+    },
     remove(id) {
       context.selectedObject = buildingFootprints.get(id);
       assert.equal(deleteSelectedAsset(), true);
@@ -74,6 +93,35 @@ function fixture() {
     }
   };
 }
+
+test('Studio saves and reloads each scale axis of a placed model', () => {
+  const editor = fixture();
+  editor.placeTree().scale.set(2, 3, 4);
+  const saved = editor.save();
+  assert.deepEqual(saved.assetsData[0].scale, [2, 3, 4]);
+
+  const reloaded = fixture();
+  assert.equal(reloaded.load(saved).ok, true);
+  assert.deepEqual(reloaded.assets[0].scale.toArray(), [2, 3, 4]);
+});
+
+test('Studio restores legacy scalar asset scale uniformly', () => {
+  const editor = fixture();
+  assert.equal(editor.load({
+    layoutRevision,
+    assetsData: [{id: 'legacy-tree', type: 'tree_round', position: [40, 0, 50], rotationY: 0, scale: 2}]
+  }).ok, true);
+  assert.deepEqual(editor.assets[0].scale.toArray(), [2, 2, 2]);
+});
+
+test('the foliage Duplicate button copies every scale axis', () => {
+  const editor = fixture();
+  const original = editor.placeTree();
+  original.scale.set(2, 3, 4);
+  editor.duplicateTree(original);
+  assert.equal(editor.assets.length, 2);
+  assert.deepEqual(editor.assets[1].scale.toArray(), [2, 3, 4]);
+});
 
 test('new Studio saves restore all relocated building transforms', () => {
   const editor = fixture();
