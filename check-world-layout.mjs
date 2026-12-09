@@ -1076,6 +1076,31 @@ try {
   notes.push('K87K curved sidewalks: continuous paving and curbs above terrain');
 }
 {
+  const {group, frame, slot} = clientDistricts.getDistrictBuildTarget('k87k');
+  const rows = [...new Set(slotLots(slot, tpl).map(lot => lot.s))];
+  const next = rows.findIndex((s, i) => i > 0 && s - rows[i - 1] >= 15);
+  const crossing = (rows[next - 1] + rows[next]) / 2;
+  const ray = new T.Raycaster(), down = new T.Vector3(0, -1, 0);
+  const street = group.children.filter(o => o.isMesh && o.material.color?.getHex() === terrain.materials[1].color.getHex());
+  const paint = group.children.filter(o => o.isMesh && o.material.color?.getHex() === 0xf8fafc);
+  group.updateMatrixWorld(true);
+  let clearance = Infinity;
+  let footingError = 0;
+  for (let i = -2; i <= 2; i++) for (const along of [-0.9, -0.45, 0, 0.45, 0.9]) for (const across of [-0.2, 0, 0.2]) {
+    const [x, z] = frame.toWorld(...frame.road.map(crossing + along, i * 1.1 + across));
+    ray.set(new T.Vector3(x, frame.y + 20, z), down);
+    const asphalt = ray.intersectObjects(street, false)[0];
+    const stripe = ray.intersectObjects(paint, false)[0];
+    clearance = Math.min(clearance, asphalt && stripe ? stripe.point.y - asphalt.point.y : -Infinity);
+    const footing = clientDistricts.streetSurfaceHeight(x, z);
+    footingError = Math.max(footingError, asphalt && footing != null ? Math.abs(footing - asphalt.point.y) : Infinity);
+  }
+  check(clearance > 0.005, `K87K Alpine Lodge: crosswalk must clear the rendered asphalt along every stripe (minimum ${clearance.toFixed(3)} m)`);
+  if (clearance > 0.005) notes.push(`K87K Alpine Lodge: all five crosswalk stripes clear the asphalt (minimum ${clearance.toFixed(3)} m)`);
+  check(footingError < 1e-5, 'K87K Alpine Lodge: player footing at the crosswalk must match the asphalt, not the paint');
+  if (footingError < 1e-5) notes.push('K87K Alpine Lodge: player footing at the crosswalk matches the asphalt');
+}
+{
   const slot = plan.slots.find(s => s.id === 'district:E1');
   const frame = slotFrame(slot, tpl);
   const spine = clientDistricts.streetSpines.find(s => s.id === 'road:district:E1:spine');
