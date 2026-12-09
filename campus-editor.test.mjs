@@ -422,6 +422,85 @@ test('adding an orange court is undone and redone by both Add Court buttons', ()
   }
 });
 
+test('dock Undo removes the added yellow walkway before reverting a terrain stroke', () => {
+  const addBinding = source.match(/^  document\.querySelector\('#btn-add-new-walk'\)[\s\S]*?^  }\);/m)[0];
+  const undoBinding = source.match(/^  document\.querySelector\('#dock-btn-undo'\).*$/m)[0];
+  const strokeBinding = source.match(/^  renderer\.domElement\.addEventListener\('pointerup', e => \{\n    isPointerDown = false;[\s\S]*?^  }\);/m)[0];
+  const clicks = new Map();
+  const existing = {id: 'existing', points: [[0, 0], [1, 0]]};
+  const paths = [existing];
+  const basePosArray = [0, 3, 0];
+  const nativeProxyObj = new T.Object3D();
+  const helper = {visible: false};
+  const walkControls = {hidden: true};
+  const transformControls = {
+    object: null,
+    setMode() {},
+    attach(obj) { this.object = obj; },
+    detach() { this.object = null; }
+  };
+  const noop = () => {};
+  let finishStroke;
+  let rendered;
+  let saved;
+  const context = {
+    T, controls: {target: {x: 10, z: 20}}, roads: {paths},
+    terrain: {syncLiveBuffers: noop}, basePosArray, activeSculptStroke: new Map([[0, 1]]),
+    activeSculptSnaps: null, activePaintStroke: null, isDraggingAssetLine: false, isDraggingRoad: false,
+    isPointerDown: true, flattenTargetY: null, rebuildTerrainGrid: noop, refreshAllRoadsOnTerrainChange: noop,
+    setSnappedHeights: noop, undoStack: [], redoStack: [], editModeActive: true,
+    selectedNativeCourt: null, selectedNativeWalk: null, selectedObject: null,
+    nativeProxyObj, transformControls, helper, nativeHandlesGroup: {}, rebuildNativeSurfaceHandles: noop,
+    nativeWalkProxyHeight: () => 0, isAccessRoadBridgeNode: () => false, updateSelectTargetInfoUI: noop,
+    setTimeout: noop, showToast: noop, syncRoadMarkings: noop, syncUI: noop,
+    rebuildTerrainSurfaces: () => { rendered = [...paths]; },
+    saveStudioState: () => { saved = {paths: [...paths], height: basePosArray[1]}; },
+    renderer: {domElement: {addEventListener: (_event, handler) => { finishStroke = handler; }}},
+    document: {
+      querySelector(selector) {
+        if (selector === '#native-walk-controls') return walkControls;
+        if (selector === '#btn-add-new-walk' || selector === '#dock-btn-undo') {
+          return {addEventListener: (_event, handler) => clicks.set(selector, handler)};
+        }
+        return null;
+      }
+    }
+  };
+  const {executeRedo} = runInNewContext(
+    ['pushUndo', 'executeUndo', 'executeRedo', 'syncNativeProxyToTarget', 'deselect', 'selectNativeWalkPoint',
+      'syncNativeSurfaceUI'].map(functionSource).join('\n') +
+    `\n${addBinding}\n${undoBinding}\n${strokeBinding}\n({executeRedo})`, context
+  );
+  const undo = clicks.get('#dock-btn-undo');
+
+  finishStroke();
+  clicks.get('#btn-add-new-walk')();
+  const added = paths[1];
+  assert.equal(context.selectedNativeWalk.path, added);
+  assert.equal(walkControls.hidden, false);
+
+  assert.deepEqual({...undo()}, {ok: true, action: 'add_native_walk'});
+  assert.deepEqual(paths, [existing]);
+  assert.deepEqual(rendered, [existing]);
+  assert.equal(context.selectedNativeWalk, null);
+  assert.equal(context.selectedObject, null);
+  assert.equal(transformControls.object, null);
+  assert.equal(helper.visible, false);
+  assert.equal(walkControls.hidden, true);
+  assert.equal(basePosArray[1], 3);
+  assert.deepEqual(saved, {paths: [existing], height: 3});
+
+  assert.equal(undo().action, 'terrain_sculpt_stroke');
+  assert.equal(basePosArray[1], 1);
+  assert.deepEqual(saved, {paths: [existing], height: 1});
+
+  assert.equal(executeRedo().action, 'terrain_sculpt_stroke');
+  assert.equal(executeRedo().action, 'add_native_walk');
+  assert.deepEqual(paths, [existing, added]);
+  assert.equal(context.selectedNativeWalk.path, added);
+  assert.deepEqual(saved, {paths: [existing, added], height: 3});
+});
+
 const three = new URL('./vendor/three.module.js', import.meta.url).href;
 register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
 const {createUrbanPlanningEngine} = await import('./urban-planning-engine.js');

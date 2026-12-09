@@ -7889,10 +7889,26 @@ export async function createCampusEditor({
       hidden: false,
       curve
     };
-    roads.paths.push(newWalk);
-    rebuildTerrainSurfaces();
-    selectNativeWalkPoint(newWalk, 1);
-    saveStudioState();
+    const add = () => {
+      roads.paths.push(newWalk);
+      rebuildTerrainSurfaces();
+      if (editModeActive) selectNativeWalkPoint(newWalk, 1);
+      saveStudioState();
+    };
+    add();
+    pushUndo({
+      type: 'add_native_walk',
+      undo: () => {
+        const index = roads.paths.indexOf(newWalk);
+        if (index !== -1) roads.paths.splice(index, 1);
+        if (selectedNativeWalk?.path === newWalk) selectedNativeWalk = null;
+        if (selectedObject === nativeProxyObj && !selectedNativeCourt && !selectedNativeWalk) deselect();
+        rebuildTerrainSurfaces();
+        syncNativeSurfaceUI();
+        saveStudioState();
+      },
+      redo: add
+    });
   });
 
   document.querySelector('#btn-reset-native-surfaces')?.addEventListener('click', () => {
