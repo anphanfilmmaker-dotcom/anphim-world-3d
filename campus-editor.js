@@ -7637,7 +7637,7 @@ export async function createCampusEditor({
     const add = () => {
       terrain.courts.push(court);
       rebuildTerrainSurfaces();
-      selectNativeCourt(court);
+      if (editModeActive) selectNativeCourt(court);
       saveStudioState();
     };
     add();
