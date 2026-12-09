@@ -17,7 +17,7 @@ const three = pathToFileURL('./vendor/three.module.js').href;
 register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
 const T = await import('three'), {createTerrain} = await import('./terrain.js');
 const {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} = await import('./district-layout.js');
-const {createWorldBackdrop, SEA_LEVEL} = await import('./world-landscape.js'), {DataConnector} = await import('./data-connector.js');
+const {createWorldBackdrop, createWorldLandform, SEA_LEVEL} = await import('./world-landscape.js'), {DataConnector} = await import('./data-connector.js');
 const {createRoads} = await import('./roads.js');
 const {createHQGardens} = await import('./hq-gardens.js');
 const {buildCourtFurniture} = await import('./court-furniture.js');
@@ -26,8 +26,9 @@ const {createPedestrianRouter} = await import('./pedestrian-router.js');
 const {analyseRoadNetwork} = await import('./road-markings.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 const {approachGeometry} = await import('./district-approach.js');
-const {accessRoadAlignment} = await import('./access-roads.js');
+const {accessRoadAlignment, isAccessRoadBridgeNode, isAccessRoadBridgeSegment, shiftAccessRoadBridgeIndices, straightenRoadApproaches} = await import('./access-roads.js');
 const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
+const {roadCorridor, placementRectangle} = await import('./building-road-placement.js');
 const {APPROVED_FLOORS, approvedFloorsFor} = await import('./approved-floor-plans.js');
 const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
 const {floorFromRings, insideFloor} = await import('./floor-geometry.js');
@@ -35,7 +36,7 @@ const {buildInterior} = await import('./interior-builder.js');
 const {CutawayAnimator, cutawayFloorY} = await import('./cutaway-animator.js');
 const {addWindowDaylight, windowSpansAtFloor} = await import('./interior-lighting.js');
 const {createArchitecture} = await import('./architecture.js');
-const {createClientDistricts} = await import('./client-districts.js');
+const {createClientDistricts, restoreAccessRoadNodes} = await import('./client-districts.js');
 const {buildShell, sectionOf, planOf} = await import('./building-section.js');
 
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
@@ -201,6 +202,61 @@ for (const old of plan0.accessRoads || []) {
   const studio = roads.find(r => r.id === 'road:district-studio-ascent');
   check(k87k && studio && studio.points.some(q => q[0] === k87k.points[0][0] && q[1] === k87k.points[0][1] && q[2] === k87k.points[0][2]),
     'road:district-branch-northwest must branch from a shared junction on road:district-studio-ascent');
+}
+{
+  const road = structuredClone(roads.find(r => r.id === 'road:district-studio-ascent'));
+  const original = accessRoadAlignment(road);
+  check(accessRoadAlignment(road) === original, 'Access road: unchanged points should reuse the cached alignment');
+  road.points[4][0] += 6;
+  const moved = accessRoadAlignment(road);
+  const hasNode = (alignment, [x,z,y]) => alignment.points.some(p => p[0] === x && p[1] === z && p[2] === y);
+  check(moved !== original && hasNode(moved, road.points[4]), 'Access road: moving an authored node must rebuild the curve and grade');
+  road.points = road.points.map(p => [...p]);
+  road.points[4][2] += 1;
+  check(hasNode(accessRoadAlignment(road), road.points[4]), 'Access road: restored coordinates must replace the cached grade');
+}
+{
+  const edited = structuredClone(L);
+  const road = districtPlan(edited).accessRoads.find(r => r.id === 'road:district-studio-ascent');
+  const [x, z] = road.points[3];
+  road.points[4] = [x, z, road.points[4][2]];
+  check(accessRoadAlignment(road).points.every(p => Number.isFinite(p[2])) &&
+    Number.isFinite(createWorldLandform(edited).shape(x, z, 0)),
+    'Access road: overlapping elevated nodes must not poison the road grade or terrain heights');
+}
+{
+  const id = 'road:district-bridge-east';
+  const original = roads.find(r => r.id === id);
+  const points = structuredClone(original.points), index = 2;
+  points.splice(index, 0, [75, 15, 2.9]);
+  const bridges = shiftAccessRoadBridgeIndices(original.bridges, index, true);
+  check(bridges[0][0] === 4 && bridges[0][1] === 5 &&
+    JSON.stringify(shiftAccessRoadBridgeIndices(bridges, index, false)) === JSON.stringify(original.bridges),
+    'Access road: inserting before the east bridge must shift and undo must restore its abutment indices');
+  const shifted = {bridges};
+  check(!isAccessRoadBridgeNode(shifted, 3) && isAccessRoadBridgeNode(shifted, 4) && isAccessRoadBridgeNode(shifted, 5) &&
+    !isAccessRoadBridgeSegment(shifted, 3) && isAccessRoadBridgeSegment(shifted, 4) && !isAccessRoadBridgeSegment(shifted, 5),
+    'Access road: bridge edit locks must cover both abutments and the deck between them, but not the approach');
+  for (const saved of [{points, bridges}, points]) {
+    const edited = structuredClone(L);
+    const baseline = restoreAccessRoadNodes(edited, {getItem: () => JSON.stringify({[id]: saved})});
+    const restored = districtPlan(edited).accessRoads.find(r => r.id === id);
+    const land = createWorldLandform(edited);
+    check(restored.points.length === points.length && restored.bridges[0][0] === 4 &&
+      baseline.get(id).bridges[0][0] === 3 && land.deck(105, 15) === 3.8 && land.shape(105, 15, 0) < 0,
+      'Access road: reloading a node before the east bridge must retain the deck and leave the river bed below water');
+  }
+}
+{
+  const original = roads.find(r => r.id === 'road:district-river-south');
+  const road = structuredClone(original);
+  straightenRoadApproaches(road);
+  const riverSide = ([x, z]) => Math.sign(z - terrain.riverZ(x));
+  const crossings = accessRoadAlignment(road).segments.filter(({a, b}) => riverSide(a) !== riverSide(b));
+  check(crossings.length === 1 && crossings[0].bridge &&
+    original.bridges.flat().every(i => road.points[i].every((v, axis) => v === original.points[i][axis])) &&
+    road.points[8][0] !== original.points[8][0],
+    'Access road: straightening the South River approaches must leave the only crossing on the authored deck');
 }
 // S1 and Clevergroup form a 4-way crossroad on the southwest/south-bridge trunk at (-73, 78).
 {
@@ -531,6 +587,24 @@ studioRoads.paths[1].hidden = true;
 studioCirculation.syncCampusWalks();
 check(studioCirculation.walkRevision() > restoredWalkRevision && studioCirculation.clear(0, 22), 'Studio circulation: hiding the last walkway clears its footprint');
 notes.push('circulation: restored and hidden Studio walkways replace footprints and invalidate construction clearance');
+
+await import('./vendor/turf.min.js');
+const turf = globalThis.turf;
+const studioLane = roadCorridor(turf, [[30, -130], [55, -130]], 2);
+const overlapsStudioLane = (x, z, w, d, yaw = 0) =>
+  turf.booleanIntersects(studioLane, placementRectangle(turf, x, z, w, d, yaw));
+check(overlapsStudioLane(43, -127, 3, 3), 'Studio placement: reject overlap even if the building origin is clear');
+check(!overlapsStudioLane(43, -126, 6, 2) && overlapsStudioLane(43, -126, 6, 2, Math.PI / 3),
+  'Studio placement: honor the rotated footprint at the edge of a lane');
+const studioRing = (await createRoads(null, null, L, terrain)).paths.find(p => p.id === 'road:campus-ring');
+const ringCorridor = roadCorridor(turf, sampleCirculationCurve(studioRing.curve), RING_SURFACE_HALF_WIDTH);
+const ringCenterline = studioRing.curve.getPointAt(0.35);
+check(turf.booleanIntersects(ringCorridor, placementRectangle(turf, ringCenterline.x, ringCenterline.z, 1, 1)),
+  'Studio placement: reject a footprint on the campus ring asphalt');
+check(!turf.booleanIntersects(ringCorridor, placementRectangle(turf, 0, 0, 1, 1)),
+  'Studio placement: the interior of the campus ring is not itself a road');
+notes.push('Studio building placement: metric road corridors and rotated footprint intersections');
+
 notes.push(`districts: ${frames.filter(f => f.frame.road.curved).length} of ${frames.length} on a curved road of their own, lot 1 nearest the gate, lots clear of each other and of the road, every road long enough for all its lots`);
 notes.push(`roads: ${roads.length} access roads dry and outside the districts, ${roads.reduce((n, r) => n + (r.bridges || []).length, 0)} bridges (${bridgeLength.toFixed(0)} m)`);
 
@@ -929,15 +1003,38 @@ if (pedestal && telegramUpper) {
 
 const projectHosts = new Map();
 const districtScene = new T.Scene();
+let addedDistrictClient;
+const districtData = Object.create(data);
+districtData.getClients = () => addedDistrictClient ? [...data.getClients(), addedDistrictClient] : data.getClients();
 const signContext = {
   fillRect() {}, strokeRect() {}, fillText() {}, clearRect() {}, translate() {}, scale() {},
   measureText: () => ({width: 1, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 1, actualBoundingBoxAscent: 1, actualBoundingBoxDescent: 0})
 };
 globalThis.document = {createElement: () => ({getContext: () => signContext})};
+let clientDistricts;
 try {
-  createClientDistricts({scene: districtScene, terrain, L, dataConnector: data, buildingObjects: projectHosts, clickable: []});
+  clientDistricts = createClientDistricts({scene: districtScene, terrain, L, dataConnector: districtData, buildingObjects: projectHosts, clickable: []});
 } finally {
   delete globalThis.document;
+}
+{
+  const slot = plan.slots.find(s => s.id === 'district:E1');
+  const frame = slotFrame(slot, tpl);
+  const spine = clientDistricts.streetSpines.find(s => s.id === 'road:district:E1:spine');
+  const [x, z] = frame.toWorld(...frame.road.map(30, 0));
+  const [offX, offZ] = frame.toWorld(...frame.road.map(30, tpl.roadWidth / 2 + 3));
+  const accessClear = roads.every(r =>
+    !turf.booleanIntersects(roadCorridor(turf, sampleCirculationCurve(accessRoadAlignment(r).curve), r.width / 2),
+      placementRectangle(turf, x, z, 1, 1)));
+  check(accessClear && !turf.booleanIntersects(ringCorridor, placementRectangle(turf, x, z, 1, 1)),
+    'Studio placement: Inverse internal street is not covered by the ring or district access roads');
+  const corridor = spine && roadCorridor(turf, spine.points, spine.halfW);
+  check(corridor && turf.booleanIntersects(corridor, placementRectangle(turf, x, z, 1, 1)) &&
+    !turf.booleanIntersects(corridor, placementRectangle(turf, offX, offZ, 1, 1)),
+    'Studio placement: block the Inverse internal street without blocking clear ground beside it');
+  check(clientDistricts.streetSpines.length === clientDistricts.districts.filter(d => d.client).length,
+    'Studio placement: include streets for built districts only');
+  notes.push('Studio building placement: rendered district streets participate in road clearance');
 }
 for(const [pid,lotId] of Object.entries(now.out)) {
   const host=projectHosts.get('bld:project:proj_'+String(projectNumber(pid)).padStart(2,'0'));
@@ -1189,6 +1286,26 @@ check(arrivalSurfaces.length > 0 && arrivalSurfaces.every((m, i) =>
 check(stairLawns.every((m, i) =>
   Math.abs(m.geometry.attributes.position.getY(0) - lawnY[i] - .5) < 1e-5
 ), 'HQ stair lawns must follow a terrain height sync');
+
+{
+  const reserve = clientDistricts.districts.find(d => !d.client);
+  const spineId = `road:${reserve.id}:spine`;
+  let syncedSpines = clientDistricts.streetSpines;
+  const buildingCount = projectHosts.size;
+  check(!syncedSpines.some(s => s.id === spineId), 'Studio placement: reserve has no street before client creation');
+  clientDistricts.onChange = () => { syncedSpines = clientDistricts.streetSpines; };
+  addedDistrictClient = {id: 'layout-test-client', name: 'Layout test client', aliases: [], kind: 'client', slotId: reserve.id, landscape: 'grassland'};
+  globalThis.document = {createElement: () => ({getContext: () => signContext})};
+  try {
+    clientDistricts.refresh();
+  } finally {
+    delete globalThis.document;
+  }
+  check(projectHosts.size === buildingCount && clientDistricts.districts.find(d => d.id === reserve.id)?.projects === 0 &&
+    syncedSpines.some(s => s.id === spineId),
+    'Studio placement: notify the placement corridor consumer after a client is created without projects');
+  notes.push('Studio building placement: district-only refresh publishes new street corridors');
+}
 
 for (const n of notes) console.log('ok   ' + n);
 const unique = [...new Set(fails)];
