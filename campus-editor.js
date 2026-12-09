@@ -7646,10 +7646,8 @@ export async function createCampusEditor({
       undo: () => {
         const index = terrain.courts.indexOf(court);
         if (index !== -1) terrain.courts.splice(index, 1);
-        if (selectedNativeCourt === court) {
-          selectedNativeCourt = null;
-          if (selectedObject === nativeProxyObj) deselect();
-        }
+        if (selectedNativeCourt === court) selectedNativeCourt = null;
+        if (selectedObject === nativeProxyObj && !selectedNativeCourt && !selectedNativeWalk) deselect();
         rebuildTerrainSurfaces();
         syncNativeSurfaceUI();
         saveStudioState();

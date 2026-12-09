@@ -345,28 +345,40 @@ test('adding an orange court is undone and redone by both Add Court buttons', ()
     const courts = [existing];
     const nativeProxyObj = {};
     const noop = () => {};
+    const helper = {visible: false};
+    const transformControls = {
+      object: null,
+      attach(obj) { this.object = obj; },
+      detach() { this.object = null; }
+    };
     let click;
     let rendered;
     let shownSelection;
     let saved;
     const context = {
-      terrain: {courts}, controls: {target: {x: 10.25, z: -6.75}}, nativeProxyObj,
-      selectedNativeCourt: null, selectedObject: null, undoStack: [], redoStack: [],
-      document: {querySelector: () => ({addEventListener: (_event, handler) => { click = handler; }})},
+      terrain: {courts}, controls: {target: {x: 10.25, z: -6.75}, mouseButtons: {}}, nativeProxyObj,
+      selectedNativeCourt: null, selectedNativeWalk: null, selectedObject: null, undoStack: [], redoStack: [],
+      activeTab: 'roads', bottomDrawer: null, tabs: [], nativeHandlesGroup: {}, brushMarker: {},
+      transformControls, helper, T, syncTransformGizmoAxes: noop, setTimeout: noop, updateSelectTargetInfoUI: noop,
+      document: {
+        getElementById: () => null, querySelectorAll: () => [],
+        querySelector: key => key === selector ? {addEventListener: (_event, handler) => { click = handler; }} : null
+      },
       showToast: noop, syncRoadMarkings: noop, syncNativeProxyToTarget: noop, syncUI: noop,
       rebuildTerrainSurfaces: () => { rendered = [...courts]; },
       syncNativeSurfaceUI: () => { shownSelection = context.selectedNativeCourt; },
       saveStudioState: () => { saved = [...courts]; },
-      deselect: () => { context.selectedObject = null; },
       selectNativeCourt: court => {
         context.selectedNativeCourt = court;
         context.selectedObject = nativeProxyObj;
+        transformControls.attach(nativeProxyObj);
+        helper.visible = true;
         context.syncNativeSurfaceUI();
       }
     };
-    const {executeUndo, executeRedo} = runInNewContext(
-      ['pushUndo', 'executeUndo', 'executeRedo', 'addNativeCourt'].map(functionSource).join('\n') +
-      `\n${clickBinding}\n({executeUndo, executeRedo})`, context
+    const {executeUndo, executeRedo, switchTab} = runInNewContext(
+      ['pushUndo', 'executeUndo', 'executeRedo', 'addNativeCourt', 'deselect', 'switchTab'].map(functionSource).join('\n') +
+      `\n${clickBinding}\n({executeUndo, executeRedo, switchTab})`, context
     );
     const assertCourts = (expected, selection) => {
       assert.deepEqual(courts, expected);
@@ -375,6 +387,8 @@ test('adding an orange court is undone and redone by both Add Court buttons', ()
       assert.equal(context.selectedNativeCourt, selection);
       assert.equal(shownSelection, selection);
       assert.equal(context.selectedObject, selection ? nativeProxyObj : null);
+      assert.equal(transformControls.object, selection ? nativeProxyObj : null);
+      assert.equal(helper.visible, !!selection);
     };
 
     click();
@@ -389,6 +403,10 @@ test('adding an orange court is undone and redone by both Add Court buttons', ()
     context.selectNativeCourt(existing);
     assert.equal(executeUndo().ok, true);
     assertCourts([existing], existing);
+    assert.equal(executeRedo().ok, true);
+    switchTab('select');
+    assert.equal(executeUndo().ok, true);
+    assertCourts([existing], null);
   }
 });
 
