@@ -7330,7 +7330,7 @@ export function createCampusEditor({
     });
 
     if (bottomDrawer) {
-      const showDrawer = editModeActive && ['roads', 'foliage', 'terrain'].includes(targetTab);
+      const showDrawer = editModeActive && ['buildings', 'props', 'foliage', 'roads', 'terrain', 'bulldoze'].includes(targetTab);
       bottomDrawer.hidden = !showDrawer;
       bottomDrawer.style.display = showDrawer ? 'block' : 'none';
       // Sit just above the dock, whatever height the dock has at this window size
