@@ -483,10 +483,15 @@ export function createPlayerController({
           const {pos: rPos, rot: rRot} = activeRoomPose.section;
           const dx = nx - rPos.x, dz = nz - rPos.z;
           const cos = Math.cos(rRot), sin = Math.sin(rRot);
-          let lx = T.MathUtils.clamp(dx * cos - dz * sin, activeRoomPose.bounds.x0, activeRoomPose.bounds.x1);
-          let lz = T.MathUtils.clamp(dx * sin + dz * cos, activeRoomPose.bounds.z0, activeRoomPose.bounds.z1);
-          playerRoot.position.x = rPos.x + lx * cos + lz * sin;
-          playerRoot.position.z = rPos.z - lx * sin + lz * cos;
+          const lx = T.MathUtils.clamp(dx * cos - dz * sin, activeRoomPose.bounds.x0, activeRoomPose.bounds.x1);
+          const lz = T.MathUtils.clamp(dx * sin + dz * cos, activeRoomPose.bounds.z0, activeRoomPose.bounds.z1);
+          let roomX = rPos.x + lx * cos + lz * sin;
+          let roomZ = rPos.z - lx * sin + lz * cos;
+          if (activeRoomPose.resolvePlayerStep) {
+            [roomX, roomZ] = activeRoomPose.resolvePlayerStep(playerRoot.position.x, playerRoot.position.z, roomX, roomZ);
+          }
+          playerRoot.position.x = roomX;
+          playerRoot.position.z = roomZ;
 
           const targetYaw = Math.atan2(_move.x, _move.z);
           let diff = ((targetYaw - yaw + Math.PI) % (Math.PI * 2)) - Math.PI;

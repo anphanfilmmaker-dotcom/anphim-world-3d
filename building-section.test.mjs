@@ -13,6 +13,8 @@ const {createArchitecture} = await import('./architecture.js');
 const {insideFloor, slabEdgeGeometry} = await import('./floor-geometry.js');
 const {buildInterior, fitRoom, FLOOR_Y} = await import('./interior-builder.js');
 const {CutawayAnimator} = await import('./cutaway-animator.js');
+const {createPlayerController} = await import('./player-controller.js');
+const {GLTFLoader} = await import('./vendor/GLTFLoader.js');
 
 const perimeter = shell => shell.group.getObjectByName('cutaway-perimeter');
 const positions = ({geometry}) => [...geometry.attributes.position.array.slice(0, geometry.drawRange.count * 3)];
@@ -75,6 +77,104 @@ test('unplanned cutaway grounds the player on the animated interior slab instead
   }
   delete interior.userData.playerFloorOffsetY;
   assert.equal(animator.getPlayerRoomPose().floorY, 4.05);
+});
+
+test('Play Mode blocks the vault bulkhead and only allows passage through the open doorway', t => {
+  const gradient = {addColorStop() {}};
+  const context = new Proxy({}, {get: (ctx, key) => ctx[key] ??
+    (String(key).startsWith('create') ? () => gradient : () => {})});
+  const element = () => ({
+    style: {}, classList: {add() {}, remove() {}}, querySelector: element,
+    addEventListener() {}, appendChild() {}, prepend() {}, remove() {},
+    getContext: () => context
+  });
+  const browser = new EventTarget();
+  const frameQueue = [];
+  let cutawayAnimator;
+  const globals = {
+    document: {head: element(), body: element(), createElement: element, querySelector: element},
+    window: browser,
+    requestAnimationFrame: fn => frameQueue.push(fn)
+  };
+  Object.assign(globalThis, globals);
+  t.after(() => {
+    cutawayAnimator?.unstage();
+    for (const key of Object.keys(globals)) delete globalThis[key];
+  });
+  t.mock.method(T.TextureLoader.prototype, 'load', () => new T.Texture());
+  t.mock.method(GLTFLoader.prototype, 'load', () => {});
+
+  const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
+  const {buildings} = read('./physical-topology.json');
+  const binding = buildings.find(b => b.id === 'bld:facility:reserve');
+  const host = createArchitecture(read('./campus-palette.json')).vaultBuilding();
+  host.position.fromArray(binding.position);
+  host.rotation.y = binding.rotationY;
+  host.userData.binding = binding;
+  const scene = new T.Scene();
+  scene.add(host);
+  scene.updateMatrixWorld(true);
+  const camera = new T.OrthographicCamera();
+  const controls = {target: new T.Vector3(), mouseButtons: {}};
+  const director = {flyTo({position, target}) {
+    camera.position.set(...(Array.isArray(position) ? position : position.toArray()));
+    controls.target.set(...(Array.isArray(target) ? target : target.toArray()));
+    camera.lookAt(controls.target);
+  }};
+  const buildingObjects = new Map([[binding.id, host]]);
+  cutawayAnimator = new CutawayAnimator(scene, camera, controls, buildingObjects, null, null, director);
+  cutawayAnimator.getFrameAspect = () => 16 / 9;
+  const player = createPlayerController({
+    scene, camera, controls, director, buildingObjects, cutawayAnimator,
+    terrain: {grid: {x0: 0, z0: 0, nx: 1, nz: 1, stepX: 1, stepZ: 1}, height: () => 6}
+  });
+  player.enterPlayMode({name: 'Tester'});
+  cutawayAnimator.inspect(binding.id);
+  cutawayAnimator.update(cutawayAnimator.openAt);
+  player.tick(0);
+  const avatar = scene.getObjectByName('active-player-character');
+  const vault = cutawayAnimator.currentInterior;
+  const x = () => avatar.position.x - vault.position.x;
+  const z = () => avatar.position.z - vault.position.z;
+  const hold = (code, sprint = false, ticks = 70) => {
+    const event = (type, code) => browser.dispatchEvent(Object.assign(new Event(type), {code}));
+    event('keydown', code);
+    if (sprint) event('keydown', 'ShiftLeft');
+    for (let i = 0; i < ticks; i++) player.tick(0.05);
+    event('keyup', code);
+    if (sprint) event('keyup', 'ShiftLeft');
+  };
+  const spawn = avatar.position.clone();
+  const entryView = camera.quaternion.clone();
+  assert.ok(Math.abs(x() - 2.75) < 0.01, `vault spawn X=${x().toFixed(3)}`);
+  t.diagnostic(`Vault spawn X=${x().toFixed(3)}, Z=${z().toFixed(3)}`);
+  hold('KeyA');
+  assert.ok(x() > -0.975 && x() < -0.6, `locked spawn route stopped at X=${x().toFixed(3)}, Z=${z().toFixed(3)}`);
+  t.diagnostic(`Locked spawn route: X=${x().toFixed(3)}, Z=${z().toFixed(3)}`);
+
+  vault.userData.setVaultUnlocked(true);
+  avatar.position.copy(spawn);
+  avatar.position.z = vault.position.z;
+  camera.lookAt(camera.position.clone().add(new T.Vector3(0, -0.2, -1)));
+  hold('KeyA');
+  assert.ok(x() > -0.975 && x() < -0.6, `opening doorway stopped at X=${x().toFixed(3)}`);
+
+  while (frameQueue.length) frameQueue.shift()();
+  avatar.position.copy(spawn);
+  camera.quaternion.copy(entryView);
+  hold('KeyA', true);
+  assert.ok(x() > -0.975 && x() < -0.6, `unlocked solid wall stopped at X=${x().toFixed(3)}`);
+  t.diagnostic(`Unlocked solid wall: X=${x().toFixed(3)}, Z=${z().toFixed(3)}`);
+  camera.lookAt(camera.position.clone().add(new T.Vector3(0, -0.2, -1)));
+  avatar.position.z = vault.position.z;
+  hold('KeyA');
+  assert.ok(x() < -1.825, `open doorway passed to X=${x().toFixed(3)}`);
+  t.diagnostic(`Open doorway crossed: X=${x().toFixed(3)}, Z=${z().toFixed(3)}`);
+
+  vault.userData.setVaultUnlocked(false);
+  hold('KeyD', true);
+  assert.ok(x() < -1.825 && x() > -2.2, `relocked doorway stopped at X=${x().toFixed(3)}`);
+  t.diagnostic(`Relocked doorway from inside: X=${x().toFixed(3)}, Z=${z().toFixed(3)}`);
 });
 
 test('Database Tầng 4 slab closes the exposed front and curtain-wall seams below the parquet', () => {
