@@ -1,6 +1,7 @@
 import * as T from 'three';
 
 export const APPROACH_LIFT = 0.075;
+export const APPROACH_STEP = 0.32;
 export const DISTRICT_PAVING = {asphalt: 0.12, curb: 0.22, sidewalk: 0.2, curbWidth: 0.18};
 const KERB = DISTRICT_PAVING.curbWidth, VERGE = 1.05;
 
@@ -19,7 +20,7 @@ export function approachGeometry(curve, {width, sidewalk, surface, shoulder = ()
     if (endJoin) t.lerp(endJoin.tangent, joinWeight(d)).normalize();
     return [p.x - t.z * o, p.z + t.x * o];
   };
-  const across = Math.ceil(width / 0.32), steps = Math.ceil(length / 0.32);
+  const across = Math.ceil(width / APPROACH_STEP), steps = Math.ceil(length / APPROACH_STEP);
   const {asphalt, curb, sidewalk: walk} = DISTRICT_PAVING;
   const edge = [[0, 0.155, 0, curb], [KERB, 0.155, 0, curb],
     ...(endJoin ? [[KERB, 0.155, 0, walk]] : []),
@@ -32,6 +33,7 @@ export function approachGeometry(curve, {width, sidewalk, surface, shoulder = ()
   const cols = profile.length, count = (steps + 1) * cols, edges = edge.length, curbBands = endJoin ? 3 : 2;
   const joinWeights = Array.from({length: steps + 1}, (_, i) => joinWeight(i * length / steps));
   const pos = new Float32Array(count * 3), rgba = new Float32Array(count * 4), index = [[], [], [], []];
+  const landingMix = endJoin?.blendWalk && new Float32Array(count);
   const tint = new T.Color(0x93896c);
   for (let i = 0; i <= steps; i++) {
     const d = i * length / steps;
@@ -42,6 +44,7 @@ export function approachGeometry(curve, {width, sidewalk, surface, shoulder = ()
       const [x, z] = at(d, offset), k = i * cols + j;
       pos[k * 3] = x;
       pos[k * 3 + 2] = z;
+      if (landingMix) landingMix[k] = joinWeights[i];
       rgba.set([tint.r, tint.g, tint.b, alpha * vergeScale], k * 4);
     }
   }
@@ -67,6 +70,7 @@ export function approachGeometry(curve, {width, sidewalk, surface, shoulder = ()
   geometry.setIndex(index.flat());
   geometry.setAttribute('position', new T.BufferAttribute(pos, 3));
   geometry.setAttribute('color', new T.BufferAttribute(rgba, 4));
+  if (landingMix) geometry.setAttribute('landingMix', new T.BufferAttribute(landingMix, 1));
   function syncHeight() {
     for (let i = 0; i < count; i++) {
       const y = surface(pos[i * 3], pos[i * 3 + 2]);
