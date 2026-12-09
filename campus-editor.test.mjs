@@ -169,7 +169,7 @@ test('new Studio saves restore all relocated building transforms', () => {
 test('edit-mode dock clicks display only the selected tool panel', () => {
   const switchTab = source.match(/^  function switchTab\([^\n]*\n[\s\S]*?^  }/m)[0];
   const tabNames = source.match(/^  const tabs = \[.*\];$/m)[0];
-  const dockBindings = source.match(/^  \/\/ SimCity Dock & New Tools Bindings\n([\s\S]*?^  }\);)/m)[1];
+  const dockBindings = source.match(/^  \/\/ SimCity Dock & New Tools Bindings\r?\n([\s\S]*?^  }\);)/m)[1];
   const toolTabs = ['buildings', 'props', 'foliage', 'bulldoze'];
   const panels = new Map(toolTabs.map(tab => ['tab-content-' + tab, {hidden: true}]));
   const drawer = {hidden: true, style: {display: 'none'}};

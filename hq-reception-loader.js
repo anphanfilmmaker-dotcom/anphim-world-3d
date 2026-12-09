@@ -143,7 +143,7 @@ export function mountReceptionCluster(parent, nodeNames, { w = 0, h = 0, d = 0, 
 }
 
 // Preload lightweight reception + locker kit & meeting chair in background so first HQ entry renders immediately
-ensureLoaded();
+if (typeof window !== 'undefined') ensureLoaded();
 
 const CHAIR_URL = './models/kit/hq-meeting-chair.glb';
 let chairPromise = null;
@@ -244,4 +244,4 @@ export function mountMeetingChair(parent, { w = 0.56, h = 0.86, d = 0.56, x = 0,
   return holder;
 }
 
-ensureChairLoaded();
+if (typeof window !== 'undefined') ensureChairLoaded();
