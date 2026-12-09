@@ -20,10 +20,6 @@ export async function createLandscape(scene,P,L,terrain,paths,adapter,layers,rep
    // Quảng trường Finance (tây kho quỹ)
    if (Math.abs(x + 30.2) < 6.4 + margin && Math.abs(z - 20.9) < 4.2 + margin) return false;
 
-   // 3. Chặn tuyệt đối quanh sảnh HQ và đảo U-turn
-   if (urbanEngine.isInsideUTurnCorridor(x, z, margin)) return false;
-   if (urbanEngine.isInsideHQForecourt(x, z, margin)) return false;
-
    return true;
  }
 
