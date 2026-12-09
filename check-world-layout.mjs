@@ -23,6 +23,7 @@ const {createHQGardens} = await import('./hq-gardens.js');
 const {buildCourtFurniture} = await import('./court-furniture.js');
 const {migrateHQForecourt} = await import('./hq-forecourt-state.js');
 const {createPedestrianRouter} = await import('./pedestrian-router.js');
+const {createPlayerGroundHeight} = await import('./player-controller.js');
 const {analyseRoadNetwork} = await import('./road-markings.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
 const {approachGeometry} = await import('./district-approach.js');
@@ -1102,6 +1103,51 @@ notes.push('hillside neighborhoods: six rising levels, continuous road grades, f
   check(reserve.height(33,-64)===1.5&&reserve.height(33,-154)===1.5,
     'Unopened reserve E2: keep flat plain elevation 1.5 m across the entire slot');
 }
+
+const groundY = createPlayerGroundHeight({terrain, clientDistricts, backdropLand: coast});
+for (const {label, id, color, side, stations, insets, onStudioGrid, coveredEdge} of [
+  {label: 'Film Studio lamp-post bend', id: 'district:N1', color: 0xbeb6a8, side: -1,
+    stations: [22.8, 23, 23.2, 23.4, 23.6, 23.8], insets: [0.15, 0.45, 0.75, 1.05, 1.35, 1.65]},
+  {label: 'K87K summit bend', id: 'district:W3', color: 0xb6c6cc, side: 1,
+    stations: [139.1, 139.3, 139.5, 139.7, 139.9], insets: [0.1, 0.4, 0.7, 1, 1.3, 1.6]},
+  {label: 'K87K lower sidewalk', id: 'district:W3', color: 0xb6c6cc, side: 1,
+    stations: [63.5], insets: [0.4], onStudioGrid: true},
+  {label: 'K87K lower outer edge', id: 'district:W3', color: 0xb6c6cc, side: 1,
+    stations: [31.9, 32, 32.1], insets: [0.1], onStudioGrid: true, coveredEdge: true},
+  {label: 'K87K summit outer edge', id: 'district:W3', color: 0xb6c6cc, side: 1,
+    stations: [140.5, 140.6, 140.7], insets: [0.1], coveredEdge: true}
+]) {
+  const {frame} = frames.find(f => f.slot.id === id), walks = [];
+  districtScene.getObjectByName(id).traverse(mesh => {
+    if (mesh.isMesh && mesh.material.color?.getHex() === color) walks.push(mesh);
+  });
+  let minClearance = Infinity, maxFootingError = 0;
+  for (const station of stations) for (const inset of insets) {
+    const [x, z] = frame.toWorld(...frame.road.map(station, side * (tpl.roadWidth / 2 + tpl.sidewalkWidth - inset)));
+    const ray = new T.Raycaster(new T.Vector3(x, 50, z), new T.Vector3(0, -1, 0));
+    const [walk] = ray.intersectObjects(walks, false), land = [];
+    if (!onStudioGrid) T.Mesh.prototype.raycast.call(coast, ray, land);
+    const landY = onStudioGrid ? terrain.height(x, z) : Math.max(...land.map(hit => hit.point.y));
+    const footing = groundY(x, z);
+    const visibleY = Math.max(walk?.point.y ?? -Infinity, landY);
+    maxFootingError = Math.max(maxFootingError,
+      walk && Number.isFinite(landY) ? Math.abs(footing - visibleY) : Infinity);
+    minClearance = Math.min(minClearance,
+      walk && Number.isFinite(landY) ? walk.point.y - landY : -Infinity);
+  }
+  if (coveredEdge) {
+    check(Number.isFinite(minClearance) && minClearance < -0.1,
+      `${label}: samples must include land visibly above the sidewalk`);
+  } else {
+    const result = `${label}: minimum rendered sidewalk clearance ${minClearance.toFixed(2)} m`;
+    check(minClearance > 0.05, result);
+    if (minClearance > 0.05) notes.push(result);
+  }
+  check(maxFootingError < 1e-5, `${label}: player footing must match the topmost rendered surface`);
+  if (maxFootingError < 1e-5) notes.push(`${label}: player footing matches the topmost rendered surface`);
+}
+check(clientDistricts.streetSurfaceHeight(0, 0) === undefined && groundY(0, 0) === terrain.surfaceHeight(0, 0),
+  'Graded street footing must fall back to terrain away from district streets');
 
 for (const [number, index] of [[2, 1], [3, 1], [6, 1], [8, 1], [10, 1], [15, 2], [17, 3], [27, 2]]) {
   const id = `bld:project:proj_${String(number).padStart(2, '0')}`;
