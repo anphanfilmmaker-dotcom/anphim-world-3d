@@ -114,6 +114,8 @@ const PAPERS = [
   {key: 'handover', short: 'BBTL', label: 'BBTL'}
 ];
 
+const CAMPUS_META_TAG = /\[campus:(\{(?:[^{}]|\{[^{}]*\})*\})\]/;
+
 const midnight = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 /** "dd/mm/yyyy" -> local-midnight timestamp (NaN when unreadable). */
 const dateKey = text => {
@@ -125,6 +127,7 @@ export class DataConnector {
   constructor() {
     this.cache = null;
     this.lastFetched = null;
+    this._loadGeneration = 0;
     this.ttl = 30000; // 30s cache TTL
     this.source = 'offline'; // 'snapshot' | 'api' | 'offline'
     this.listeners = new Set();
@@ -137,6 +140,7 @@ export class DataConnector {
     if (!force && this.cache && !this.problem && (Date.now() - this.lastFetched < this.ttl)) {
       return this.cache;
     }
+    const generation = ++this._loadGeneration;
     const failures = [];
     const errors = [];
     const cachedLive = this.source === 'api' && this.cache && this.cache.sample !== true;
@@ -160,6 +164,7 @@ export class DataConnector {
         failures.push(`${source}: ${err?.name === 'SyntaxError' ? 'không phải JSON' : err?.message || err}`);
         continue;
       }
+      if (generation !== this._loadGeneration) return this.cache || this._getDefaults();
       const check = validateCampusData(data);
       if (!check.ok) {
         failures.push(`${source}: ${check.errors.length} lỗi cấu trúc`);
@@ -176,7 +181,9 @@ export class DataConnector {
       if (url === 'supabase') this._ensureRealtime();
       return this._store(data, source);
     }
-    this._setProblem({state: errors.length ? 'invalid' : 'failed', detail: failures.join(' · '), errors});
+    if (generation === this._loadGeneration) {
+      this._setProblem({state: errors.length ? 'invalid' : 'failed', detail: failures.join(' · '), errors});
+    }
     return this.cache || this._getDefaults();
   }
 
@@ -899,13 +906,13 @@ export class DataConnector {
   }
 
   _parseCampusMeta(notes) {
-    const m = String(notes || '').match(/\[campus:(\{[^}]*\})\]/);
+    const m = String(notes || '').match(CAMPUS_META_TAG);
     if (!m) return null;
     try { return JSON.parse(m[1]); } catch { return null; }
   }
 
   _encodeCampusMeta(meta, baseNotes = '') {
-    const clean = String(baseNotes || '').replace(/\[campus:\{[^}]*\}\]/g, '').trim();
+    const clean = String(baseNotes || '').replaceAll(new RegExp(CAMPUS_META_TAG, 'g'), '').trim();
     const tag = `[campus:${JSON.stringify(meta)}]`;
     return clean ? `${clean} ${tag}` : tag;
   }
@@ -999,6 +1006,7 @@ export class DataConnector {
       const snapP = snapProjectsByNum.get(n);
       const meta = this._parseCampusMeta(row.notes);
       const clientId = typeof meta?.clientId === 'string' ? meta.clientId : null;
+      const paperwork = meta?.paperwork ?? snapP?.paperwork;
       const budget = Number(row.budget) || 0;
       const received = Number(row.received) || 0;
       const rawStatus = String(row.status || 'Đang làm').trim();
@@ -1035,7 +1043,7 @@ export class DataConnector {
         milestones,
         documents,
         ...(meta?.lot ? {lot: Number(meta.lot)} : snapP?.lot ? {lot: snapP.lot} : {}),
-        ...(snapP?.paperwork ? {paperwork: snapP.paperwork} : {})
+        ...(paperwork ? {paperwork} : {})
       });
     }
     // Keep any snapshot project missing from DB so topology lots stay stable
@@ -1125,7 +1133,7 @@ export class DataConnector {
       nextaction: project.nextaction,
       projecttype: project.type,
       milestones: project.milestones,
-      notes: this._encodeCampusMeta({lot: project.lot, clientId: project.clientId})
+      notes: this._encodeCampusMeta({lot: project.lot, clientId: project.clientId, paperwork: project.paperwork})
     });
     if (error) throw new Error(error.message);
   }
