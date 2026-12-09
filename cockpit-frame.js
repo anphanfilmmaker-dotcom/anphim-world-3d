@@ -345,6 +345,8 @@ button.cf-note:hover{background:var(--cf-bg2-hover)}
 &.cf-inside .cf-right,&.cf-building .cf-right{transform:translateX(24px)}
 &.cf-building .cf-left,&.cf-building .cf-dock,&.bp-open>.cf-dock{transform:translateX(-24px)}
 &.cf-inside .cf-right *,&.cf-building .cf-side *,&.cf-building .cf-dock *,&.cf-building .cf-place *,&.cf-building .cf-tiles *,&.bp-open>.cf-dock *{pointer-events:none}
+/* Open menus and modals lift the frame above the Hollywood character picker (#ap-lobby, z-index 60). */
+&:has(.cf-menu.cf-open,.cf-modal-bg.cf-open){z-index:61}
 @media (max-width:1280px){--cf-side:276px}
 @media (max-width:1100px){.cf-brand>div:last-child{display:none}.cf-brand{padding:0 5px}.cf-res{padding-right:11px;height:36px}.cf-res strong{font-size:13px}}
 @media (max-width:900px){.cf-tile{width:46px;height:46px}.cf-tile>span{display:none}.cf-place .cf-lbl{max-width:110px}}
