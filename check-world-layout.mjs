@@ -1079,6 +1079,25 @@ try {
     check(!approachAt(-0.005, o).length && !streetAt(0.005, o).length,
       'F35Story entrance: outside edges must match the district sidewalk width');
   }
+  const brush = {x: slot.gateXZ[0] - 1, z: slot.gateXZ[1], radius: 5};
+  const changed = [];
+  for (let i = 0; i < terrain.basePosArray.length; i += 3) {
+    const dx = terrain.basePosArray[i] - brush.x, dz = terrain.basePosArray[i + 2] - brush.z;
+    const weight = 1 - (dx * dx + dz * dz) / brush.radius ** 2;
+    if (weight <= 0) continue;
+    changed.push([i + 1, terrain.basePosArray[i + 1]]);
+    terrain.basePosArray[i + 1] += 0.9 * weight ** 2;
+  }
+  terrain.syncLiveBuffers(true, false, brush);
+  const clear = hit => hit && hit.point.y > terrain.height(hit.point.x, hit.point.z) + 0.02;
+  check(clear(approachAt(-1, 0)[0]), 'F35Story entrance: a raised Studio brush must not bury the approach');
+  for (const o of [0, -half - 0.9, half + 0.9]) {
+    const a = approachAt(-0.005, o)[0], b = streetAt(0.005, o)[0];
+    check(clear(a) && clear(b) && Math.abs(a.point.y - b.point.y) < 0.01,
+      `F35Story entrance: both ends must stay flush and clear of sculpted ground at offset ${o}`);
+  }
+  for (const [i, y] of changed) terrain.basePosArray[i] = y;
+  terrain.syncLiveBuffers(true, false, brush);
   const branch = clientDistricts.getAccessRoads().find(r => r.id === 'road:district-branch-northeast');
   const end = branch.points.at(-1);
   branch.points[branch.points.length - 1] = [end[0] - 1, end[1], end[2]];

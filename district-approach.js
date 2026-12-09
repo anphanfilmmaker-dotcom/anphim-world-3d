@@ -67,12 +67,13 @@ export function approachGeometry(curve, {width, sidewalk, surface, shoulder = ()
   geometry.setAttribute('position', new T.BufferAttribute(pos, 3));
   geometry.setAttribute('color', new T.BufferAttribute(rgba, 4));
   function syncHeight() {
+    const joinHeight = join?.height();
     for (let i = 0; i <= steps; i++) {
       const blend = joinBlend(i * length / steps);
       for (let j = 0; j < cols; j++) {
         const k = (i * cols + j) * 3, [, lift, , target] = profile[j];
         const ground = surface(pos[k], pos[k + 2]);
-        pos[k + 1] = blend ? T.MathUtils.lerp(ground + lift, join.height + target, blend) : ground + lift;
+        pos[k + 1] = blend ? T.MathUtils.lerp(ground + lift, Math.max(ground, joinHeight) + target, blend) : ground + lift;
       }
     }
     geometry.attributes.position.needsUpdate = true;
