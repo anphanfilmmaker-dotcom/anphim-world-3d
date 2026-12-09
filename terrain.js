@@ -103,11 +103,12 @@ export function createTerrain(scene,P,L){
     '#918c7c', '#d1c6ae'   // 4: Chân đế móng
   ].map(color => new T.MeshStandardMaterial({ color, roughness: 0.94, vertexColors: true }));
  // AAA world-space procedural surface detail on shared ground/backdrop material (0 extra draw calls/textures).
- const terrainShaderUniforms = { uTime: { value: 0 } };
+ const terrainShaderUniforms = { uTime: { value: 0 }, uNight: { value: 0 } };
  {
   const groundMat = materials[0];
   groundMat.onBeforeCompile = (shader) => {
    shader.uniforms.uTime = terrainShaderUniforms.uTime;
+   shader.uniforms.uNight = terrainShaderUniforms.uNight;
    shader.vertexShader =
     'varying vec3 vTerrWPos;\nvarying vec3 vTerrWNorm;\n' +
     shader.vertexShader.replace(
@@ -117,7 +118,7 @@ export function createTerrain(scene,P,L){
       vTerrWNorm = normalize(mat3(modelMatrix) * objectNormal);`
     );
    shader.fragmentShader =
-    `uniform float uTime;
+    `uniform float uTime, uNight;
      varying vec3 vTerrWPos;
      varying vec3 vTerrWNorm;
      float terrHash(vec2 p){
@@ -216,9 +217,18 @@ export function createTerrain(scene,P,L){
          float wetShore = (1.0 - smoothstep(0.0, 0.55, abs(vTerrWPos.y - 0.24))) * smoothstep(-0.2, 0.1, vTerrWPos.y);
          roughnessFactor = clamp(roughnessFactor + (rNoise - 0.5) * 0.08 * rFade + slopeR * 0.05 - snowR * 0.14 * rFade - wetShore * 0.36 * rFade, 0.42, 0.99);
        }`
+     )
+     .replace(
+      '#include <opaque_fragment>',
+      `// Below the shallows, water scattering hides the lit seabed and its paint boundaries.
+       float waterDepth = ${SEA_LEVEL.toFixed(2)} - vTerrWPos.y;
+       float scattering = smoothstep(0.45, 2.8, waterDepth);
+       vec3 waterScatter = mix(vec3(0.05, 0.24, 0.43), vec3(0.015, 0.035, 0.09), uNight);
+       outgoingLight = mix(outgoingLight, waterScatter, scattering);
+       #include <opaque_fragment>`
      );
   };
-  groundMat.customProgramCacheKey = () => 'anphim-aaa-terrain-surface-v3';
+  groundMat.customProgramCacheKey = () => 'anphim-aaa-terrain-surface-v4';
  }
  shade();
  world.paint(basePosArray,baseColorArray,geo.attributes.normal.array,materials[0].color);
@@ -262,9 +272,9 @@ export function createTerrain(scene,P,L){
  geo.setAttribute("uv", new T.Float32BufferAttribute(uvs, 2));
  geo.clearGroups();let start=0;index.forEach((arr,i)=>{geo.addGroup(start,arr.length,i);start+=arr.length;});const data=new Uint32Array(start);let offset=0;for(const arr of index){data.set(arr,offset);offset+=arr.length;}geo.setIndex(new T.BufferAttribute(data,1));shade();surfaces.splice(0,surfaces.length,...index.map((a,i)=>({material:i,triangles:a.length/3})));}
  const wg=new T.PlaneGeometry(GW,1,320,1);wg.rotateX(-Math.PI/2);const wp=wg.attributes.position;for(let i=0;i<wp.count;i++){let x=wp.getX(i)+(GX0+GX1)/2,s=wp.getZ(i)>0?1:-1;wp.setXYZ(i,x,.18,riverZ(x)+s*riverR(x));}wg.computeVertexNormals();const water=new T.Mesh(wg,new T.MeshStandardMaterial({color:P.colors.water,roughness:0.04,metalness:0.25,transparent:true,opacity:0.90}));water.name='river-only';scene.add(water);
- return {world,seam,grid:{x0:GX0,z0:GZ0,nx,nz,stepX,stepZ,legacy:[506,453],land:13,kept:(rev,x,z,channel)=>landKept(rev,Math.round((x-GX0)/stepX),Math.round((z-GZ0)/stepZ),channel)},designColorArray,designHeight,height,surfaceHeight,stairs,stairDefs,pads,zones,terrain,courts,rebuild,surfaces,riverZ,riverR,waterNormalY:1,riverWidth:[4.6,8.2],materials,baseCount,basePosArray,origHeights,baseColorArray,syncLiveBuffers,tick(t){terrainShaderUniforms.uTime.value=t;},onHeightSync(listener){heightSyncListeners.push(listener);}};
+ return {world,seam,grid:{x0:GX0,z0:GZ0,nx,nz,stepX,stepZ,legacy:[506,453],land:13,kept:(rev,x,z,channel)=>landKept(rev,Math.round((x-GX0)/stepX),Math.round((z-GZ0)/stepZ),channel)},designColorArray,designHeight,height,surfaceHeight,stairs,stairDefs,pads,zones,terrain,courts,rebuild,surfaces,riverZ,riverR,waterNormalY:1,riverWidth:[4.6,8.2],materials,baseCount,basePosArray,origHeights,baseColorArray,syncLiveBuffers,tick(t,nightAmt=0){terrainShaderUniforms.uTime.value=t;terrainShaderUniforms.uNight.value=nightAmt;},onHeightSync(listener){heightSyncListeners.push(listener);}};
 }
 export function ribbon(){throw Error('Art C surfaces must be part of continuous ground');}
 import {districtGroundPads} from './district-layout.js';
-import {createWorldLandform,createSeam} from './world-landscape.js';
+import {createWorldLandform,createSeam,SEA_LEVEL} from './world-landscape.js';
 import {landKept} from './land-kept.js';
