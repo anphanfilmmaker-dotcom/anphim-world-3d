@@ -70,6 +70,38 @@ test('a sample API response is a fallback for live Supabase data in the browser'
   assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), ['/api/db', '/api/db']);
 });
 
+test('a tagged Vite snapshot without a sample flag never replaces live Supabase data', async t => {
+  globalThis.window = {};
+  t.after(() => { delete globalThis.window; });
+  const localExport = {...snapshot};
+  delete localExport.sample;
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, '/api/db');
+    return Response.json(localExport, {headers: {'X-Anphim-Dev-Snapshot': '1'}});
+  });
+  const live = {...snapshot, sample: false, updatedAt: new Date().toISOString()};
+  let supabaseAvailable = true;
+  t.mock.method(DataConnector.prototype, '_loadFromSupabase', async () => {
+    if (!supabaseAvailable) throw new Error('Unavailable');
+    return live;
+  });
+  const data = new DataConnector();
+  const realtime = t.mock.method(data, '_ensureRealtime', () => {});
+
+  assert.deepEqual(await data.load(), live);
+  assert.equal(data.getDataStatus().source, 'api');
+  assert.equal(realtime.mock.callCount(), 1);
+
+  supabaseAvailable = false;
+  assert.deepEqual(await data.load(true), live);
+  assert.equal(data.getDataStatus().state, 'failed');
+
+  const fallback = new DataConnector();
+  assert.deepEqual(await fallback.load(), localExport);
+  assert.equal(fallback.getDataStatus().source, 'snapshot');
+  assertDisconnected(fallback);
+});
+
 test('invalid API data falls back to a valid campus snapshot', async t => {
   t.mock.method(globalThis, 'fetch', async url =>
     url === '/api/db' ? Response.json({projects: []}) : Response.json(snapshot));

@@ -153,6 +153,7 @@ export class DataConnector {
     let apiSnapshot;
     for (const [source, url, shape] of sources) {
       let data;
+      let isDevSnapshot = false;
       try {
         if (url === 'supabase') {
           data = await this._loadFromSupabase();
@@ -162,6 +163,7 @@ export class DataConnector {
         } else {
           const res = await fetch(url, {cache: 'no-store'});
           if (!res.ok) { failures.push(`${source}: HTTP ${res.status}`); continue; }
+          isDevSnapshot = url === '/api/db' && res.headers.get('X-Anphim-Dev-Snapshot') === '1';
           data = shape(await res.json());
         }
       } catch (err) {
@@ -175,11 +177,11 @@ export class DataConnector {
         errors.push(...check.errors);
         continue;
       }
-      if (cachedLive && data.sample === true) {
-        failures.push(`${source}: dữ liệu mẫu`);
+      if (cachedLive && (data.sample === true || isDevSnapshot)) {
+        failures.push(`${source}: ${isDevSnapshot ? 'bản chụp cục bộ' : 'dữ liệu mẫu'}`);
         continue;
       }
-      if (url === '/api/db' && data.sample === true && canLoadFromSupabase) {
+      if (isDevSnapshot || (url === '/api/db' && data.sample === true && canLoadFromSupabase)) {
         apiSnapshot = data;
         continue;
       }

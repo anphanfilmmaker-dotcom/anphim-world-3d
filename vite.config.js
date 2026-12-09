@@ -56,7 +56,11 @@ function serveCampusSnapshot() {
           return;
         }
 
-        const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+        const headers = {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
+          'X-Anphim-Dev-Snapshot': '1'
+        };
         try {
           const snapshot = await readFile(resolve(server.config.root, 'live_campus_data.json'));
           res.writeHead(200, headers).end(req.method === 'HEAD' ? undefined : snapshot);

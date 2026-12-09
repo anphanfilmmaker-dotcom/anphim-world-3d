@@ -81,6 +81,7 @@ test('Vite dev serves the sample campus snapshot as JSON at /api/db', async t =>
   const response = await fetch(url);
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type'), /^application\/json\b/);
+  assert.equal(response.headers.get('X-Anphim-Dev-Snapshot'), '1');
   const snapshot = JSON.parse(await readFile(new URL('./live_campus_data.json', import.meta.url), 'utf8'));
   assert.equal(snapshot.sample, true);
   assert.deepEqual(await response.json(), snapshot);
