@@ -2831,6 +2831,7 @@ export async function createCampusEditor({
         }
         setCreatedPath(false);
         updateHierarchyUI();
+        renderRoadsDynamicList();
         saveStudioState();
       },
       redo: () => {
@@ -2838,6 +2839,7 @@ export async function createCampusEditor({
         if (!customRoadsList.includes(roadRecord)) customRoadsList.push(roadRecord);
         setCreatedPath(true);
         updateHierarchyUI();
+        renderRoadsDynamicList();
         saveStudioState();
       }
     });
@@ -7931,10 +7933,12 @@ export async function createCampusEditor({
 
   document.querySelector('#btn-reset-native-surfaces')?.addEventListener('click', () => {
     if (!confirm('Khôi phục toàn bộ Hộp màu cam & Đường màu vàng về trạng thái mặc định ban đầu?')) return;
+    const customRoadIds = new Set(customRoadsList.map(road => road.id));
+    const resetsWalk = path => path.class === 1 && !path.isCustomRoad && !customRoadIds.has(path.id);
     for (const stack of [undoStack, redoStack]) {
       for (let i = stack.length - 1; i >= 0; i--) {
         const action = stack[i];
-        if (action.court || action.paths?.some(path => path.class === 1)) stack.splice(i, 1);
+        if (action.court || action.paths?.some(resetsWalk)) stack.splice(i, 1);
       }
     }
     if (terrain && terrain.courts) {
@@ -7943,7 +7947,7 @@ export async function createCampusEditor({
     }
     if (roads && roads.paths) {
       for (let i = roads.paths.length - 1; i >= 0; i--) {
-        if (roads.paths[i].class === 1) roads.paths.splice(i, 1);
+        if (resetsWalk(roads.paths[i])) roads.paths.splice(i, 1);
       }
       for (const iw of initialNativeWalks) {
         const pts = iw.points.map(pt => [pt[0], pt[1]]);
