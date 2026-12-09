@@ -92,6 +92,7 @@ Mỗi dự án một tòa. Thứ tự trong danh sách là thứ tự nhận lô
 | `projects[].id` | chữ | có | Kết thúc bằng số (proj_5). Số này nối với projectId trong physical-topology.json, không đổi. |
 | `projects[].name` | chữ | có |  |
 | `projects[].client` | chữ | có | Tên, id hoặc alias của một khách trong clients. |
+| `projects[].clientId` | chữ |  | Id chính xác trong clients để xếp dự án vào đúng khu; nếu không tìm thấy id, dùng client. |
 | `projects[].type` | chữ |  |  |
 | `projects[].status` | "Đang làm" / "Chờ feedback" / "Cần revise" / "Tạm dừng" / "Hoàn thành" | có | Quyết định hình ngoài của tòa: giàn giáo, cờ, biển delay. |
 | `projects[].budget` | số | có |  |

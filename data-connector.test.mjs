@@ -176,6 +176,64 @@ for (const [table, method, add, get, info] of [
   });
 }
 
+test('projects stay in the selected Elan Media district after a Supabase reload', async t => {
+  const legacy = {...snapshot.projects[0], client: 'ÉLAN MEDIA'};
+  const rows = {
+    clients: ['elan-media', 'elan-media-2'].map((id, i) => ({
+      id, name: 'Elan Media', notes: `[campus:{"slotId":"reserve-${i + 1}"}]`
+    })),
+    projects: [],
+    incomes: [],
+    documents: []
+  };
+  t.mock.method(globalThis, 'fetch', async () => Response.json({...snapshot, projects: [legacy]}));
+  t.mock.method(supabase, 'from', table => ({
+    select: async () => ({data: rows[table], error: null}),
+    insert: async row => {
+      assert.equal(table, 'projects');
+      rows.projects.push(row);
+      return {error: null};
+    }
+  }));
+
+  const data = new DataConnector();
+  data._store(await data._loadFromSupabase(), 'api');
+  const project = await data.addProject({
+    name: 'New Elan Media project', clientId: 'elan-media-2', clientName: 'Elan Media', lot: 3
+  });
+  assert.equal(project.clientId, 'elan-media-2');
+
+  const fresh = new DataConnector();
+  fresh._store(await fresh._loadFromSupabase(), 'api');
+  for (const connector of [data, fresh]) {
+    const placed = connector.getClientProjects('elan-media-2');
+    assert.deepEqual(placed.map(p => p.id), [project.id]);
+    assert.equal(placed[0].clientId, 'elan-media-2');
+    assert.equal(placed[0].client, 'Elan Media');
+    assert.equal(placed[0].lot, 3);
+    assert.deepEqual(placed[0].paperwork, project.paperwork);
+    assert.deepEqual(connector.getClientProjects('elan-media').map(p => p.id), [legacy.id]);
+  }
+});
+
+test('projects remain assigned when a saved client replaces an inferred district', async t => {
+  const clientName = 'Inferred Client';
+  const legacy = {...snapshot.projects[0], client: clientName};
+  const data = new DataConnector();
+  data._store({...snapshot, projects: [legacy]}, 'api');
+  t.mock.method(supabase, 'from', () => ({insert: async () => ({error: null})}));
+
+  const clientId = data.getClient(clientName).id;
+  const project = await data.addProject({name: 'Saved project', clientId, clientName, lot: 3});
+  const projectIds = [legacy.id, project.id];
+  assert.deepEqual(data.getClientProjects(clientId).map(p => p.id), projectIds);
+
+  const client = await data.addClient({name: clientName, slotId: 'reserve-1'});
+  assert.notEqual(client.id, clientId);
+  assert.ok(!data.getClients().some(c => c.id === clientId));
+  assert.deepEqual(data.getClientProjects(client.id).map(p => p.id), projectIds);
+});
+
 test('a new client named after an alias does not replace the existing alias match', async t => {
   const data = new DataConnector();
   data._store(snapshot, 'api');
