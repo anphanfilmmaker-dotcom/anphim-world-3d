@@ -1101,12 +1101,15 @@ try {
     terrain.basePosArray[i + 1] += 0.9 * weight ** 2;
   }
   terrain.syncLiveBuffers(true, false, brush);
+  const playerY = createPlayerGroundHeight({terrain, clientDistricts});
   const clear = hit => hit && hit.point.y > terrain.height(hit.point.x, hit.point.z) + 0.02;
   check(clear(approachAt(-1, 0)[0]), 'F35Story entrance: a raised Studio brush must not bury the approach');
   for (const o of [0, -half - 0.9, half + 0.9]) {
     const a = approachAt(-0.005, o)[0], b = streetAt(0.005, o)[0];
     check(clear(a) && clear(b) && Math.abs(a.point.y - b.point.y) < 0.01,
       `F35Story entrance: both ends must stay flush and clear of sculpted ground at offset ${o}`);
+    check(b && Math.abs(playerY(b.point.x, b.point.z) - b.point.y) < 1e-5,
+      `F35Story entrance: player footing must match the raised paving at offset ${o}`);
   }
   for (const [i, y] of changed) terrain.basePosArray[i] = y;
   terrain.syncLiveBuffers(true, false, brush);

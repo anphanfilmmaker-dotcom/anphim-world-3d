@@ -242,7 +242,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       raw.solid(material, g, u, y, v);
     };
     const disc = (material, r, s, y, o, seg) => { const [u, v] = road.map(s, o); raw.disc(material, r, u, y, v, seg); };
-    const strip = (material, s0, s1, o, width, y, h, surfaceGrade) => {
+    const strip = (material, s0, s1, o, width, y, h, surfaceGrade, walkable = !!surfaceGrade) => {
       if (s1 <= s0) return;
       if (!road.curved) return raw.box(material, s1 - s0, h, width, (s0 + s1) / 2, y, o, 0, surfaceGrade);
       const step = streetHeight ? 0.25 : 1;
@@ -286,7 +286,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
       g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
       g.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
-      raw.add(material, g, undefined, streetHeight ? null : surfaceGrade, !!surfaceGrade);
+      raw.add(material, g, undefined, streetHeight ? null : surfaceGrade, walkable);
     };
     const build = (parent, options) => {
       if (!streetHeight) return raw.build(parent, options);
@@ -690,6 +690,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     };
     const street = slot.flushAccessRoad ? along(road, gateGrade)
       : road.curved && road.grade ? along(road, (u, v) => streetGround(...frame.toWorld(u, v)) - frame.y) : b;
+    const walkable = !!(slot.flushAccessRoad || road.streetGrade);
     const paint = (s, o, length, width, thickness) => {
       if (street === b) flatB.box(M.line, length, thickness, width, s, 0.125, o);
       else if (road.clear(s, o)) street.strip(M.line, s - length / 2, s + length / 2, o, width, STREET_TOP + 0.03, thickness);
@@ -781,7 +782,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
     if (parkAccess != null) spokes.push(parkAccess);
 
-    street.strip(surface, streetStart, roadEnd, 0, tpl.roadWidth, 0, STREET_TOP, road.streetGrade);
+    street.strip(surface, streetStart, roadEnd, 0, tpl.roadWidth, 0, STREET_TOP, road.streetGrade, walkable);
     const streetSpine = {id: `road:${slot.id}:spine`, points: strip(streetStart, roadEnd, 0, tpl.roadWidth), halfW: rw};
     if (!road.joins) {
       if (form?.end === 'court' && !slot.road?.tierRise) {
@@ -802,11 +803,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const cut = side < 0 && backlot ? [service - 2.2, service + 2.2] : !outside && parkAccess != null ? [parkAccess - 1.2, parkAccess + 1.2] : null;
       const bands = start => cut ? [[start, cut[0]], [cut[1], end]] : [[start, end]];
       if (outside) for (const [from, to] of bands(streetStart)) {
-        street.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, STREET_WALK_TOP, road.streetGrade);
+        street.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, STREET_WALK_TOP, road.streetGrade, walkable);
         strip(from, to, side * (rw + width / 2), width);
       }
       const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : streetStart;
-      for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + DISTRICT_CURB_WIDTH / 2), DISTRICT_CURB_WIDTH, 0, STREET_CURB_TOP, road.streetGrade);
+      for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + DISTRICT_CURB_WIDTH / 2), DISTRICT_CURB_WIDTH, 0, STREET_CURB_TOP, road.streetGrade, walkable);
     }
     for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) paint(u, i * 1.1, 2.2, 0.55, 0.012);
 
