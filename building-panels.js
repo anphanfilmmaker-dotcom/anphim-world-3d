@@ -100,8 +100,8 @@ button.bp-rowbtn:hover{background:rgba(255,255,255,.13);border-color:rgba(255,17
 .bp-kv{display:flex;justify-content:space-between;gap:10px;padding:3px 0;font-size:12px}
 .bp-kv b{text-align:right}
 .bp-flash{animation:bp-flash 1.4s ease-out}
-@keyframes bp-flash{0%,40%{box-shadow:0 0 0 2px var(--cf-accent);background:rgba(247,148,29,.22)}100%{box-shadow:0 0 0 2px transparent}}
 }
+@keyframes bp-flash{0%,40%{box-shadow:0 0 0 2px var(--cf-accent);background:rgba(247,148,29,.22)}100%{box-shadow:0 0 0 2px transparent}}
 body.cf-tools #cockpit-frame-root .bp-storeys{top:var(--cf-tools-top,166px)}
 body.bp-open #cockpit-hud-root{display:none!important}
 `;
@@ -197,7 +197,7 @@ export class BuildingPanels {
   }
 
   render() {
-    const v = this.building && this.data.getBuildingView(this.building);
+    const v = this.building && this.data.getBuildingView(this.building, {focusedProjectId: this.state.focusedProjectId});
     this.setOpen(!!v);
     if (!v) return false;
     this.view = v;
@@ -234,6 +234,10 @@ export class BuildingPanels {
   focus(f) {
     if (!f) return;
     if (f.section === 'calendar-day') return this.selectCalendarDay(f.id);
+    if (this.view?.type === 'hq' && f.section === 'project' && f.id != null && f.id !== this.state.focusedProjectId) {
+      this.state.focusedProjectId = f.id;
+      this.render();
+    }
     const root = this.frame.root;
     const findItem = () => f.id != null && root.querySelector(`.bp-side [data-focus="${f.section}:${CSS.escape(String(f.id))}"]`);
     if (!findItem() && (this.state.q || this.state.only)) {
@@ -356,7 +360,8 @@ export class BuildingPanels {
       done.map(m => `<div class="cf-done">${this.frame.text(m.title)}${m.project ? ' (' + esc(m.project.name) + ')' : ''}</div>`).join('') +
       this.agents(v.agents, 'Chưa có agent nào được gán cho tòa AN PHIM.');
     const mismatch = v.runningKpi == null ? '' : `<div class="bp-box" data-tone="warn" style="margin-bottom:6px">Số liệu lệch nhau: chỉ số dashboard báo <b>${esc(v.runningKpi)}</b> dự án đang chạy, danh sách dự án có <b>${v.projects.length}</b> dự án ở trạng thái Đang làm.</div>`;
-    const right = this.sec('Tổng quan dự án', v.projects.length + (v.runningKpi == null ? ' đang chạy' : ' trong danh sách'), 'projects') + mismatch + v.projects.map(p => {
+    const projects = v.focusedProject ? [...v.projects, v.focusedProject] : v.projects;
+    const right = this.sec('Tổng quan dự án', v.projects.length + (v.runningKpi == null ? ' đang chạy' : ' trong danh sách'), 'projects') + mismatch + projects.map(p => {
       const b = this.frame.buildings.find(x => x.kind === 'project' && this.data.getProject(x.projectId)?.id === p.id);
       return `<button class="bp-rowbtn" data-focus="project:${esc(p.id)}" ${b ? `data-enter="${esc(b.id)}" title="→ Đến tòa ${esc(p.name)}"` : 'disabled title="Dự án này chưa có tòa trên campus"'}>
         <span class="cf-row"><b class="cf-fill">${esc(p.name)}</b><span class="bp-amt">${esc(this.frame.money(p.budgetFormatted))}</span></span>
