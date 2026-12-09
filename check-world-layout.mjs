@@ -1003,6 +1003,7 @@ if (pedestal && telegramUpper) {
 
 const projectHosts = new Map();
 const districtScene = new T.Scene();
+districtScene.add(coast);
 let addedDistrictClient;
 const districtData = Object.create(data);
 districtData.getClients = () => addedDistrictClient ? [...data.getClients(), addedDistrictClient] : data.getClients();
@@ -1016,6 +1017,38 @@ try {
   clientDistricts = createClientDistricts({scene: districtScene, terrain, L, dataConnector: districtData, buildingObjects: projectHosts, clickable: []});
 } finally {
   delete globalThis.document;
+}
+{
+  const slot = plan.slots.find(s => s.id === 'district:W3');
+  const frame = slotFrame(slot, tpl), district = districtScene.getObjectByName(slot.id);
+  districtScene.updateMatrixWorld(true);
+  const sidewalk = district.children.filter(o => o.material?.color?.getHex() === 0xb6c6cc);
+  const curb = district.children.filter(o => o.material?.color?.getHex() === 0xb9bec4);
+  const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+  const clearanceAt = (s, o, meshes) => {
+    const [x, z] = frame.toWorld(...frame.road.map(s, o));
+    ray.ray.origin.set(x, 100, z);
+    const visible = ray.intersectObjects(meshes, false)[0];
+    let land = terrain.height(x, z);
+    if (x < terrain.grid.x0 || z < terrain.grid.z0) {
+      const hits = [];
+      T.Mesh.prototype.raycast.call(coast, ray, hits);
+      land = hits[0]?.point.y;
+    }
+    return visible && land !== undefined ? visible.point.y - land : -Infinity;
+  };
+  for (const [side, from, to] of [[-1, 21, 24], [1, 41, 44], [1, 62, 65], [-1, 110, 112], [1, 138, 141]]) {
+    const half = tpl.roadWidth / 2;
+    let walkClearance = Infinity, curbClearance = Infinity;
+    for (let s = from; s <= to; s += 0.125) {
+      for (const across of [0.25, 0.75, 1.25, 1.75, tpl.sidewalkWidth - 0.02])
+        walkClearance = Math.min(walkClearance, clearanceAt(s, side * (half + across), sidewalk));
+      curbClearance = Math.min(curbClearance, clearanceAt(s, side * (half + 0.09), curb));
+    }
+    check(walkClearance > 0.02 && curbClearance > 0.02,
+      `K87K: terrain cuts the sidewalk or curb between stations ${from} and ${to} (${walkClearance.toFixed(3)} m walk, ${curbClearance.toFixed(3)} m curb)`);
+  }
+  notes.push('K87K curved sidewalks: continuous paving and curbs above terrain');
 }
 {
   const slot = plan.slots.find(s => s.id === 'district:E1');
