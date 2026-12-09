@@ -362,7 +362,15 @@ async function main() {
   window.setCameraView = view;
   window.cameraDirector = director;
 
-  const cameraPresets = document.querySelector('#camera-presets');
+  const cameraTools = document.querySelector('#camera-tools');
+  const cameraToggle = document.querySelector('#camera-tools-toggle');
+  document.addEventListener('keydown', e => {
+    if ((e.key === 'Escape' && cameraTools.matches(':popover-open')) ||
+        (e.key === 'Enter' && (e.target === cameraToggle || cameraTools.contains(e.target)))) {
+      e.stopPropagation();
+    }
+  });
+  const cameraPresets = cameraTools.querySelector('#camera-presets');
   for (const [key, preset] of Object.entries(views)) {
     const button = document.createElement('button');
     button.type = 'button';
