@@ -2,6 +2,53 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {CockpitFrame} from './cockpit-frame.js';
 
+for (const menu of ['place', 'projects']) {
+  test(`A cockpit refresh updates the ${menu} menu without dismissing it or resetting its scroll`, () => {
+    const menuSlot = (name, open) => {
+      const slot = {
+        list: makeList(open, open ? 64 : 0),
+        set innerHTML(html) {
+          this.html = html;
+          this.list = html.includes(`data-menu="${name}"`) ? makeList(false, 0) : null;
+        },
+        querySelector(selector) {
+          return selector.includes('.cf-open') && !this.list?.open ? null : this.list;
+        }
+      };
+      return slot;
+    };
+    function makeList(open, scrollTop) {
+      const list = {open, scrollTop};
+      list.parentElement = {classList: {add: name => { if (name === 'cf-open') list.open = true; }}};
+      return list;
+    }
+    const frame = Object.create(CockpitFrame.prototype);
+    frame.slot = {place: menuSlot('place', menu === 'place'), jump: menuSlot('projects', menu === 'projects')};
+    frame.buildings = [{id: 'project', kind: 'project', projectId: '1'}];
+    frame.byId = new Map();
+    frame.getDistricts = () => [{id: 'district', client: {name: 'New district label'}, projects: 1, lots: 4}];
+    frame.data = {
+      getMissionCounts: () => new Map(),
+      getProject: () => ({name: 'Project', status: 'Cần revise'}),
+      getProjectClient: () => null,
+      getClients: () => [],
+      getWorkspacePage: () => null
+    };
+    for (const name of ['DataState', 'Resources', 'Dock', 'DayNight', 'Sound', 'Controls', 'Missions', 'Building', 'Agents', 'Rail', 'Results']) {
+      frame['render' + name] = () => {};
+    }
+
+    frame.render();
+    const active = menu === 'place' ? frame.slot.place : frame.slot.jump;
+    const inactive = menu === 'place' ? frame.slot.jump : frame.slot.place;
+    assert.match(frame.slot.place.html, /New district label/);
+    assert.match(frame.slot.jump.html, /Cần revise/);
+    assert.equal(active.list.open, true);
+    assert.equal(active.list.scrollTop, 64);
+    assert.equal(inactive.list.open, false);
+  });
+}
+
 test('Settings shifts above the Campus button when space runs out and realigns when resized', () => {
   const anchorTop = 450;
   let placeTop = 656;
