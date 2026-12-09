@@ -157,3 +157,33 @@ test('Studio saves building deletions by ID and restores their transforms with u
   olderLayout.assertPresent(reserve, true);
   olderLayout.assertPresent(schedule, true);
 });
+
+test('typing a rotation angle records an Undo step that restores the previous angle', () => {
+  const extract = name => source.match(new RegExp(`^  function ${name}\\([^\\n]*\\n[\\s\\S]*?^  }`, 'm'))[0];
+  const onChange = source.match(/querySelector\('#inp-rotate-y'\)\?\.addEventListener\('change', (.+)\);$/m)[1];
+  const group = new T.Group();
+  group.rotation.y = Math.PI / 2;
+  const noop = () => {};
+  const context = {
+    selectedObject: {id: hq, group}, undoStack: [], redoStack: [],
+    showToast: noop, syncNativeProxyToTarget: noop, syncRoadMarkings: noop, syncUI: noop,
+    onTransformChange: noop, saveStudioState: noop
+  };
+  const {handler, executeUndo, executeRedo} = runInNewContext(
+    ['pushUndo', 'executeUndo', 'executeRedo', 'setRotationSelectedObject'].map(extract).join('\n') +
+      `\n({handler: ${onChange}, executeUndo, executeRedo})`,
+    context
+  );
+
+  handler({target: {value: '135'}});
+  assert.equal(group.rotation.y, (135 * Math.PI) / 180);
+  assert.equal(context.undoStack.length, 1);
+
+  assert.equal(executeUndo().ok, true);
+  assert.equal(group.rotation.y, Math.PI / 2);
+  assert.equal(executeRedo().ok, true);
+  assert.equal(group.rotation.y, (135 * Math.PI) / 180);
+
+  handler({target: {value: '135'}});
+  assert.equal(context.undoStack.length, 1);
+});

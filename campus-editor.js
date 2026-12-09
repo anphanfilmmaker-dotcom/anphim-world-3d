@@ -864,13 +864,22 @@ export function createCampusEditor({
     showToast(`🔄 Đã xoay ${deltaDeg > 0 ? '+' : ''}${deltaDeg}° (Góc hiện tại: ${deg}°)`, '#059669');
   }
 
-  function setRotationSelectedObject(targetDeg) {
+  function setRotationSelectedObject(targetDeg, { recordUndo = false } = {}) {
     if (!selectedObject) return;
     const grp = selectedObject.group || selectedObject;
+    const oldRot = grp.rotation.y;
     let deg = parseFloat(targetDeg) % 360;
     if (isNaN(deg)) deg = 0;
     if (deg < 0) deg += 360;
-    grp.rotation.y = (deg * Math.PI) / 180;
+    const newRot = (deg * Math.PI) / 180;
+    grp.rotation.y = newRot;
+    if (recordUndo && newRot !== oldRot) {
+      pushUndo({
+        type: 'rotate_object',
+        undo: () => { grp.rotation.y = oldRot; onTransformChange(); saveStudioState(); },
+        redo: () => { grp.rotation.y = newRot; onTransformChange(); saveStudioState(); }
+      });
+    }
     onTransformChange();
     saveStudioState();
   }
@@ -8046,7 +8055,7 @@ export function createCampusEditor({
   document.querySelector('#btn-rotate-45')?.addEventListener('click', () => rotateSelectedObject(45));
   document.querySelector('#btn-rotate-180')?.addEventListener('click', () => rotateSelectedObject(180));
   document.querySelector('#slider-rotate-y')?.addEventListener('input', e => setRotationSelectedObject(e.target.value));
-  document.querySelector('#inp-rotate-y')?.addEventListener('change', e => setRotationSelectedObject(e.target.value));
+  document.querySelector('#inp-rotate-y')?.addEventListener('change', e => setRotationSelectedObject(e.target.value, { recordUndo: true }));
 
   // Rotate Quick Buttons for Props
   document.querySelector('#btn-prop-rot-ccw')?.addEventListener('click', () => rotateSelectedObject(-90));
