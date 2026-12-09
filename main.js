@@ -1492,6 +1492,7 @@ async function main() {
     onEnterBuilding: b => { campusAudio.playCutaway(true); inspector(buildingObjects.get(b.id)?.userData.binding || b); },
     onEnterDistrict: d => cockpitFrame.onEnterDistrict?.(d),
     onFocusRoomObject: focus => buildingPanels?.focus?.(focus),
+    onExitBuilding: exitInspect,
     cutawayAnimator
   });
   window.__playerController = playerController;
