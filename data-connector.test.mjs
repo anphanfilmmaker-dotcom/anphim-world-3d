@@ -77,6 +77,34 @@ test('a valid live API takes priority and cached metrics stop showing when refre
   assertDisconnected(data);
 });
 
+test('an older refresh cannot roll back newer campus data', async t => {
+  const response = name => Response.json({
+    ...snapshot, sample: false,
+    projects: [{...snapshot.projects[0], name}, ...snapshot.projects.slice(1)]
+  });
+  const older = Promise.withResolvers();
+  const newer = Promise.withResolvers();
+  const responses = [response('Initial'), older.promise, newer.promise];
+  t.mock.method(globalThis, 'fetch', async () => responses.shift());
+
+  const data = new DataConnector();
+  const projectNames = [];
+  data.subscribe(() => projectNames.push(data.getProjects()[0].name));
+  await data.load();
+  assert.equal(data.getProjects()[0].name, 'Initial');
+
+  const olderLoad = data.load(true);
+  const newerLoad = data.load(true);
+  newer.resolve(response('Newer'));
+  await newerLoad;
+  assert.equal(data.getProjects()[0].name, 'Newer');
+
+  older.resolve(response('Older'));
+  await olderLoad;
+  assert.equal(data.getProjects()[0].name, 'Newer');
+  assert.deepEqual(projectNames, ['Initial', 'Newer']);
+});
+
 test('failed refresh retains real campus projects and dashboard links when a snapshot is available', async t => {
   const live = {
     ...snapshot, sample: false,
