@@ -16,6 +16,29 @@ const {CutawayAnimator} = await import('./cutaway-animator.js');
 const perimeter = shell => shell.group.getObjectByName('cutaway-perimeter');
 const positions = ({geometry}) => [...geometry.attributes.position.array.slice(0, geometry.drawRange.count * 3)];
 
+test('Telegram keeps both approved floors when measurement misses the upper storey', () => {
+  const id = 'bld:facility:telegram';
+  const {grades, buildings} = JSON.parse(readFileSync(new URL('./physical-topology.json', import.meta.url)));
+  const palette = JSON.parse(readFileSync(new URL('./campus-palette.json', import.meta.url)));
+  const {grade, position: [x, y, z]} = buildings.find(b => b.id === id);
+  const architecture = createArchitecture(palette);
+  const {group: host} = architecture.fit(architecture.telegramTower(), grade, grades);
+  host.position.set(x, y + 0.05, z);
+  const section = sectionOf(host);
+  assert.equal(section.floors.length, 1);
+
+  approveSection(section, id);
+  const lower = planOf(section, 0);
+  assert.ok(lower);
+  section.tris = new Float32Array();
+  const upper = planOf(section, 1);
+  assert.equal(upper?.outline, FLOOR_PLANS[id][1].slabOutline);
+  assert.ok(insideFloor([upper.rect.cx, upper.rect.cz], upper.outline));
+  assert.ok(section.floors[1].top - section.floors[1].y >= 1.6);
+  lower.geometry.dispose();
+  upper.geometry.dispose();
+});
+
 test('unplanned cutaway grounds the player on the animated interior slab instead of the host', () => {
   const animator = Object.create(CutawayAnimator.prototype);
   animator.currentInspectedId = 'bld:facility:reserve';

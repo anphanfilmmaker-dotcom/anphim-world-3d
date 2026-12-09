@@ -66,7 +66,9 @@ export function approveSection(section, id) {
   const floors = plans.map((p, i) => {
     const y = base + p.level, next = plans[i + 1] ? base + plans[i + 1].level : Infinity;
     const same = measured.find(f => Math.abs(f.y - y) < 0.15), over = measured.findLast(f => f.y <= y + 0.15) || measured[0];
-    return {y: same ? same.y : y, top: Math.min(same ? same.top : over.top, next), slabOutline: p.slabOutline ?? section.slabOutlines[i]};
+    const top = same?.top ?? (over.top >= y + 0.45 ? over.top
+      : section.surfaceHeights.find(height => height >= y + 1.6) ?? section.box.y1);
+    return {y: same ? same.y : y, top: Math.min(top, next), slabOutline: p.slabOutline ?? section.slabOutlines[i]};
   });
   section.floors = floors;
   section.plans = [];
