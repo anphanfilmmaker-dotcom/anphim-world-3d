@@ -26,7 +26,7 @@ const {createPedestrianRouter} = await import('./pedestrian-router.js');
 const {createPlayerGroundHeight} = await import('./player-controller.js');
 const {analyseRoadNetwork} = await import('./road-markings.js');
 const {districtRoadCurve, junctionReturns, RING_SURFACE_HALF_WIDTH} = await import('./road-surfaces.js');
-const {approachGeometry} = await import('./district-approach.js');
+const {DISTRICT_PAVING, approachGeometry} = await import('./district-approach.js');
 const {accessRoadAlignment, isAccessRoadBridgeNode, isAccessRoadBridgeSegment, shiftAccessRoadBridgeIndices, straightenRoadApproaches} = await import('./access-roads.js');
 const {createCampusCirculation, createCirculation, sampleCirculationCurve} = await import('./circulation.js');
 const {roadCorridor, placementRectangle} = await import('./building-road-placement.js');
@@ -1045,6 +1045,43 @@ try {
   clientDistricts = createClientDistricts({scene: districtScene, terrain, L, dataConnector: districtData, buildingObjects: projectHosts, clickable: []});
 } finally {
   delete globalThis.document;
+}
+{
+  const slot = plan.slots.find(s => s.clientId === '9kolor');
+  const frame = slotFrame(slot, tpl), district = districtScene.getObjectByName(slot.id);
+  const approaches = [];
+  districtScene.traverse(o => { if (o.name === 'district-approach-surface') approaches.push(o); });
+  districtScene.updateMatrixWorld(true);
+  const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+  const hits = (s, o, meshes) => {
+    const [x, z] = frame.toWorld(...frame.road.map(s, o));
+    ray.ray.origin.set(x, frame.y + 1, z);
+    return ray.intersectObjects(meshes, false);
+  };
+  const half = tpl.roadWidth / 2;
+  const {asphalt, curb, sidewalk, curbWidth} = DISTRICT_PAVING;
+  for (const [o, h] of [[0, asphalt], ...[-1, 1].flatMap(side => [
+    [side * (half - 0.01), asphalt], [side * (half + curbWidth / 2), curb],
+    [side * (half + curbWidth + 0.01), sidewalk], [side * (half + tpl.sidewalkWidth - 0.01), sidewalk]
+  ])]) {
+    const branch = hits(-0.001, o, approaches)[0], street = hits(0.001, o, district.children)[0];
+    check(branch && street && Math.abs(branch.point.y - (frame.y + h)) < 0.001 &&
+      Math.abs(street.point.y - branch.point.y) < 0.001, `9KOLOR paving: surfaces don't meet at offset ${o}`);
+    check(!hits(-0.001, o, district.children).length && !hits(0.001, o, approaches).length,
+      `9KOLOR paving: entrance surfaces overlap at offset ${o}`);
+  }
+  const branch = hits(-0.001, 0, approaches)[0]?.object.geometry;
+  if (branch) {
+    const {position: p} = branch.attributes, {array: indices} = branch.index;
+    let folds = 0;
+    for (let i = 0; i < indices.length; i += 3) {
+      const [a, b, c] = indices.subarray(i, i + 3);
+      if ((p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) -
+        (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a)) < -1e-6) folds++;
+    }
+    check(folds === 0, `9KOLOR paving: approach contains ${folds} folded triangles`);
+  }
+  notes.push('9KOLOR entrance: flush asphalt, curbs and sidewalks without overlapping paving');
 }
 {
   const {slot, frame, group} = clientDistricts.getDistrictBuildTarget('district:N2');

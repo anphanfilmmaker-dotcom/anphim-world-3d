@@ -14,7 +14,7 @@ import * as T from 'three';
 import {buildHillsideHomes} from './hillside-homes.js';
 import {districtRoadCurve,campusRingCurve} from './road-surfaces.js?rev=1';
 import {accessRoadAlignment} from './access-roads.js';
-import {APPROACH_LIFT, APPROACH_STEP, approachGeometry} from './district-approach.js';
+import {APPROACH_LIFT, APPROACH_STEP, DISTRICT_PAVING, approachGeometry} from './district-approach.js';
 import {createCampusCirculation, sampleCirculationCurve} from './circulation.js';
 import {mergeGeometries, mergeVertices} from './vendor/BufferGeometryUtils.js';
 import {MeshBVH} from './vendor/three-mesh-bvh.module.js';
@@ -49,7 +49,6 @@ const DISTRICT_FORM = {
 const HEX = n => '#' + n.toString(16).padStart(6, '0');
 const CLEVERGROUP_SLOT = 'district:N2';
 const PALM_RADIUS = 2.4;
-const STREET_TOP = 0.12, WALK_TOP = 0.2, CURB_TOP = 0.22;
 
 /** Small deterministic generator, so a district looks the same on every load. */
 function seeded(text) {
@@ -375,9 +374,10 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, landingColor, vLandingMix);');
   };
   const landingMaterials = [M.asphalt, M.curb, landingWalk, approachMaterials[3]];
-  function approach(curve, width, shoulder, verge, landing) {
-    const {geometry, syncHeight, at} = approachGeometry(curve, {width, sidewalk: tpl.sidewalkWidth, surface: roadHeight, shoulder, verge, landing});
-    const mesh = new T.Mesh(geometry, landing ? landingMaterials : approachMaterials);
+  function approach(curve, width, shoulder, verge, endJoin) {
+    const {geometry, syncHeight, at} = approachGeometry(curve, {width, sidewalk: tpl.sidewalkWidth, surface: roadHeight, shoulder, verge, endJoin});
+    const materials = endJoin?.blendWalk ? landingMaterials : endJoin ? [M.asphalt, M.curb, M.walk, approachMaterials[3]] : approachMaterials;
+    const mesh = new T.Mesh(geometry, materials);
     mesh.name = 'district-approach-surface';
     mesh.receiveShadow = true;
     mesh.userData.studioPassThrough = true;
@@ -697,11 +697,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     group.userData.groundLift=frame.localHeight;
     const {depth, road} = frame, b = along(road), flatB = along(road);
     const street = road.curved && road.grade ? along(road, (u, v) => streetGround(...frame.toWorld(u, v)) - frame.y) : b;
-    const flushStart = slot.id === CLEVERGROUP_SLOT;
-    const streetStart = flushStart ? 0 : -1.5;
+    const streetTop = DISTRICT_PAVING.asphalt, streetStart = slot.road?.joinAccessPaving ? 0 : -1.5;
+    const flushStart = streetStart === 0 && slot.id === CLEVERGROUP_SLOT;
     const paint = (s, o, length, width, thickness) => {
       if (street === b) flatB.box(M.line, length, thickness, width, s, 0.125, o);
-      else if (road.clear(s, o)) street.strip(M.line, s - length / 2, s + length / 2, o, width, STREET_TOP + 0.03, thickness);
+      else if (road.clear(s, o)) street.strip(M.line, s - length / 2, s + length / 2, o, width, streetTop + 0.03, thickness);
     };
     const open = openLotCount(slot, tpl, used), roadEnd = spineEnd(slot, tpl, slot.road?.tierRise?slot.lots:open);
     const rw = tpl.roadWidth / 2, sw = tpl.sidewalkWidth, loop = tpl.walkLoopOffset, lots = slotLots(slot, tpl);
@@ -791,7 +791,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
     if (parkAccess != null) spokes.push(parkAccess);
 
-    street.strip(surface, streetStart, roadEnd, 0, tpl.roadWidth, 0, STREET_TOP, road.streetGrade, flushStart);
+    street.strip(surface, streetStart, roadEnd, 0, tpl.roadWidth, 0, streetTop, road.streetGrade, flushStart);
     const streetSpine = {id: `road:${slot.id}:spine`, points: strip(streetStart, roadEnd, 0, tpl.roadWidth), halfW: rw};
     if (!road.joins) {
       if (form?.end === 'court' && !slot.road?.tierRise) {
@@ -812,11 +812,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const cut = side < 0 && backlot ? [service - 2.2, service + 2.2] : !outside && parkAccess != null ? [parkAccess - 1.2, parkAccess + 1.2] : null;
       const bands = start => cut ? [[start, cut[0]], [cut[1], end]] : [[start, end]];
       if (outside) for (const [from, to] of bands(streetStart)) {
-        street.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, WALK_TOP, road.streetGrade, flushStart && from === 0);
+        street.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, DISTRICT_PAVING.sidewalk, road.streetGrade, flushStart && from === 0);
         strip(from, to, side * (rw + width / 2), width);
       }
+      const curbWidth = DISTRICT_PAVING.curbWidth;
       const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : streetStart;
-      for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, CURB_TOP, road.streetGrade, flushStart && from === 0);
+      for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + curbWidth / 2), curbWidth, 0, DISTRICT_PAVING.curb, road.streetGrade, flushStart && from === 0);
     }
     for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) paint(u, i * 1.1, 2.2, 0.55, 0.012);
 
@@ -1747,7 +1748,6 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const gates = [...districts.values()].filter(d => d.road).map(d => [d.slot.ringXZ || d.slot.roadJoinXZ, d.slot.gateXZ]);
     const alignments = new Map((plan.accessRoads || []).map(road => [road, accessRoadAlignment(road)]));
     const northwest = (plan.accessRoads || []).find(r => r.id === 'road:district-branch-northwest');
-    const clever = districts.get(CLEVERGROUP_SLOT);
     const northwestCurve = alignments.get(northwest)?.curve;
     const start = northwestCurve?.getPointAt(0), tangent = northwestCurve?.getTangentAt(0);
     const northwestStart = start && ((x, z) => (start.x - x) * tangent.x + (start.z - z) * tangent.z);
@@ -1779,17 +1779,20 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const {curve} = alignments.get(road);
       const len = curve.getLength();
       const reach = road.width / 2 + tpl.sidewalkWidth;
-      const end = road.points.at(-1);
-      let landing;
-      if (clever?.client && end[0] === clever.slot.gateXZ[0] && end[1] === clever.slot.gateXZ[1] && road.width === tpl.roadWidth) {
-        const frame = slotFrame(clever.slot, tpl), [x, z] = frame.toWorld(...frame.road.map(1, 0));
-        landing = {tangent: new T.Vector3(x - end[0], 0, z - end[1]).normalize(), height: frame.y,
-          asphalt: STREET_TOP, curb: CURB_TOP, walk: WALK_TOP};
+      const [endX, endZ] = road.points.at(-1);
+      const joinedSlot = !myCul && road.width === tpl.roadWidth && [...districts.values()].find(({slot, client}) =>
+        client && slot.road?.joinAccessPaving && slot.gateXZ[0] === endX && slot.gateXZ[1] === endZ)?.slot;
+      let endJoin;
+      if (joinedSlot) {
+        const f = slotFrame(joinedSlot, tpl);
+        const [, , tu, tv] = f.road.at(0);
+        const [x, z] = f.toWorld(tu, tv);
+        endJoin = {height: f.y, tangent: new T.Vector3(x - endX, 0, z - endZ).normalize(), blendWalk: joinedSlot.id === CLEVERGROUP_SLOT};
       }
       const mesh = approach(curve, road.width,
         (d, s, at) => free(at(d, s * (reach - tpl.sidewalkWidth / 2)), tpl.sidewalkWidth / 2 + 0.2) && (!myCul || d < len - myCul.radius + 0.7),
         (d, s, at) => free(at(d, s * reach), 1.05) && railTop(road, at(d, s * reach)) == null && (!myCul || d < len - myCul.radius + 0.7),
-        landing);
+        endJoin);
       const at = mesh.userData.approachAt;
       branchDress.add(mesh);
       const dashEnd = myCul ? len - myCul.radius - 1.2 : len - 3.5;

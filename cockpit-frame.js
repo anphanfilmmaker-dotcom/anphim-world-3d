@@ -835,7 +835,7 @@ export class CockpitFrame {
     this.renderBuilding();
     this.renderAgents();
     this.renderRail();
-    this.renderJump();
+    this.renderJump(true);
     this.renderResults();
   }
 
@@ -993,7 +993,7 @@ export class CockpitFrame {
   }
 
   /** Bottom-left: where the camera is, with the menu of districts and infrastructure. Bottom-right: main buildings as tiles. */
-  renderJump() {
+  renderJump(keepMenuOpen = false) {
     const counts = this.data.getMissionCounts();
     const badge = id => counts.get(id) ? `<i class="cf-badge" title="${counts.get(id)} việc chờ anh">${counts.get(id)}</i>` : '';
     const main = MAIN_JUMPS.map(id => this.byId.get(id)).filter(Boolean);
@@ -1008,7 +1008,7 @@ export class CockpitFrame {
     const infra = this.buildings.filter(b => b.kind !== 'project' && !MAIN_JUMPS.includes(b.id));
     const marketing = this.data.getWorkspacePage('marketing');
 
-    this.slot.place.innerHTML = `<div class="cf-menu" data-menu="place">
+    const place = `<div class="cf-menu" data-menu="place">
         <button class="cf-chip cf-btn" data-act="menu" aria-haspopup="true" title="Khu vực: toàn cảnh, quận, hạ tầng">${icon('cube', 20)}<span class="cf-lbl">${esc(this.inside ? this.label(this.inside) : 'Campus')}</span>${icon('up', 14)}</button>
         <div class="cf-chip cf-menu-list">
           <button data-act="overview">Toàn cảnh campus</button>
@@ -1022,7 +1022,7 @@ export class CockpitFrame {
       ${this.inside ? `<button class="cf-chip cf-btn" data-act="overview" title="Esc">${icon('close', 13)} Thoát</button>` : ''}`;
 
     const tile = (b, t) => `<button class="cf-tile" data-enter="${esc(b.id)}" aria-pressed="${String(this.inside?.id === b.id)}" title="${esc(b.name)}">${icon(t.icon, 22)}<span>${esc(t.short || b.name)}</span>${badge(b.id)}</button>`;
-    this.slot.jump.innerHTML = `
+    const jump = `
       ${main.map(b => tile(b, TILES[b.id])).join('')}
       ${marketing && !this.byId.has('bld:facility:marketing') ? (marketing.url
         ? `<a class="cf-tile" href="${esc(marketing.url)}" target="_blank" rel="noopener" title="Marketing (mở dashboard)">${icon('megaphone', 22)}<span>Marketing</span></a>`
@@ -1031,6 +1031,17 @@ export class CockpitFrame {
         <button class="cf-tile" data-act="menu" aria-haspopup="true" aria-pressed="${projects.some(({b}) => b.id === this.inside?.id)}" title="Dự án">${icon('crane', 22)}<span>Dự án</span></button>
         <div class="cf-chip cf-menu-list">${projectRows}</div>
       </div>`}`;
+
+    for (const [slot, html] of [[this.slot.place, place], [this.slot.jump, jump]]) {
+      const previous = keepMenuOpen ? slot.querySelector('.cf-menu.cf-open > .cf-menu-list') : null;
+      const scrollTop = previous?.scrollTop;
+      slot.innerHTML = html;
+      if (scrollTop === undefined) continue;
+      const list = slot.querySelector('.cf-menu > .cf-menu-list');
+      if (!list) continue;
+      list.parentElement.classList.add('cf-open');
+      list.scrollTop = scrollTop;
+    }
   }
 
   renderResults() {

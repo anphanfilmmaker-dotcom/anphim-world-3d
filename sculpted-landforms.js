@@ -62,7 +62,7 @@ export function createSculptedLandforms() {
       // The reserve meadow is a broad rolling shoulder, not a stack of
       // polygonal green walls. Keep the rock/snow shelves deliberately tiered.
       if(f.kind==='meadow')return d< -20?null:{height:f.foot+(f.top-f.foot)*smooth((d+20)/42),weight:smooth((d+20)/20)};
-      if(f.kind==='snow-mountain')return d< -8?null:{height:f.foot+(f.top-f.foot)*smooth((d+8)/22),weight:smooth((d+8)/10)};
+      if(f.kind==='snow-mountain')return d< -8?null:{height:f.foot+(f.top-f.foot)*smooth((d+8)/22),weight:smooth((d+8)/10),paint:smooth((d+7.5)/5.5)};
       if(d<(withPaint?-8:-5))return null;
       // Three planted benches with smooth beveled rock faces (wide enough for 0.75m grid without diagonal sawtooth ribbing).
       const step=.25*smooth((d+1.2)/4.2)+.3*smooth((d-4.2)/4.0)+.45*smooth((d-9.0)/4.6);
@@ -116,10 +116,11 @@ export function createSculptedLandforms() {
   }
   function biome(x,z,paint) {
     let best=null,weight=0;
-    if(paint)paint.canyon=0;
+    if(paint)paint.canyon=paint.snow=0;
     for(const f of nearby(x,z)) {
       const s=sample(f,x,z,!!paint);
       if(paint && s && f.kind==='red-canyon')paint.canyon=Math.max(paint.canyon,s.paint ?? smooth(s.weight/.25));
+      if(paint && s && f.kind==='snow-mountain')paint.snow=Math.max(paint.snow,s.paint ?? smooth(s.weight/.5));
       if(s && s.weight>weight){best=f.kind;weight=s.weight;}
     }
     return weight>.25?best:null;

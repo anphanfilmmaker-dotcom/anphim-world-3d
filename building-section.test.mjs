@@ -13,6 +13,8 @@ const {createArchitecture} = await import('./architecture.js');
 const {insideFloor, slabEdgeGeometry} = await import('./floor-geometry.js');
 const {buildInterior, fitRoom, FLOOR_Y} = await import('./interior-builder.js');
 const {CutawayAnimator} = await import('./cutaway-animator.js');
+const {createPlayerController} = await import('./player-controller.js');
+const {GLTFLoader} = await import('./vendor/GLTFLoader.js');
 
 const perimeter = shell => shell.group.getObjectByName('cutaway-perimeter');
 const positions = ({geometry}) => [...geometry.attributes.position.array.slice(0, geometry.drawRange.count * 3)];
@@ -75,6 +77,60 @@ test('unplanned cutaway grounds the player on the animated interior slab instead
   }
   delete interior.userData.playerFloorOffsetY;
   assert.equal(animator.getPlayerRoomPose().floorY, 4.05);
+});
+
+test('the Play Mode exit pill leaves the room without replacing nearby interaction', t => {
+  const pill = Object.assign(new EventTarget(), {classList: {add() {}, remove() {}}});
+  const makeElement = () => Object.assign(new EventTarget(), {
+    classList: {add() {}, remove() {}},
+    querySelector: selector => selector === '#ap-action-pill' ? pill : new EventTarget(),
+    getContext: () => ({
+      createRadialGradient: () => ({addColorStop() {}}),
+      fillRect() {}
+    })
+  });
+  const setGlobal = (name, value) => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, {configurable: true, value});
+    t.after(() => original ? Object.defineProperty(globalThis, name, original) : delete globalThis[name]);
+  };
+  const window = new EventTarget();
+  setGlobal('window', window);
+  setGlobal('document', {createElement: makeElement, head: {appendChild() {}}, body: {appendChild() {}}});
+  t.mock.method(GLTFLoader.prototype, 'load', () => {});
+
+  let nearby = null;
+  const animator = {
+    isInspecting: true,
+    staged: true,
+    getPlayerRoomPose: () => ({pos: new T.Vector3(), yaw: 0, floorY: 0}),
+    getNearestInteriorFocus: () => nearby
+  };
+  const exit = t.mock.fn(() => { animator.isInspecting = false; });
+  const focusRoomObject = t.mock.fn();
+  const controller = createPlayerController({
+    scene: new T.Scene(),
+    terrain: {grid: {x0: 0, z0: 0, nx: 1, nz: 1, stepX: 1, stepZ: 1}, height: () => 0},
+    director: {flyTo() {}},
+    cutawayAnimator: animator,
+    onExitBuilding: exit,
+    onFocusRoomObject: focusRoomObject
+  });
+  controller.enterPlayMode({name: 'Tester'});
+  nearby = {focus: {section: 'vault'}};
+  controller.tick(0);
+  pill.dispatchEvent(new Event('click'));
+  assert.deepEqual(focusRoomObject.mock.calls[0].arguments, [nearby.focus]);
+  assert.equal(exit.mock.callCount(), 0);
+
+  nearby = null;
+  controller.tick(0);
+  assert.match(pill.innerHTML, /Ra khỏi tòa nhà/);
+  window.dispatchEvent(Object.assign(new Event('keydown'), {code: 'KeyE'}));
+  assert.equal(exit.mock.callCount(), 0);
+  pill.dispatchEvent(new Event('click'));
+  assert.equal(exit.mock.callCount(), 1);
+  assert.equal(controller.isPlaying(), true);
 });
 
 test('Database Tầng 4 slab closes the exposed front and curtain-wall seams below the parquet', () => {
