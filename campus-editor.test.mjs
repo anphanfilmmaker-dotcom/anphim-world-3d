@@ -69,6 +69,7 @@ function fixture({getStudioModelById, storedState = null, landKept = () => true,
     '\n({serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, placeSingleAsset, doActualSave})', context
   );
   return {
+    scene,
     save: () => JSON.parse(JSON.stringify(serializeStudioState())),
     load: loadStudioState,
     placeCatalog: () => placeSingleAsset('#030', 2, 3, 0.5, noop),
@@ -187,6 +188,7 @@ test('Studio saves building deletions by ID and restores their transforms with u
 
 const three = new URL('./vendor/three.module.js', import.meta.url).href;
 register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
+const {createUrbanPlanningEngine} = await import('./urban-planning-engine.js');
 const catalog = readFileSync(new URL('./catalog-146.json', import.meta.url), 'utf8');
 const model = JSON.parse(catalog).find(item => item.id === '#030');
 
@@ -351,6 +353,24 @@ test('a missing model is saved at the new ground height before the land revision
   assert.equal((await recovered.restoreCached()).ok, true);
   assert.deepEqual(recovered.catalogStatus().sceneAssets, [asset.id]);
   assert.deepEqual(recovered.save().assetsData, stored.assetsData);
+});
+
+test('arrival cleanup preserves a restored catalog model outside the editor corridor', async t => {
+  const asset = {id: 'saved-model', type: '#030', position: [11.5, 1, 24], rotationY: 0, scale: 1};
+  const loader = await catalogLoader(t, 'arrival-edge', new Response(catalogGlb(true)));
+  const editor = fixture({...loader, storedState: {layoutRevision, assetsData: [asset]}});
+  assert.equal((await editor.restoreCached()).ok, true);
+  const restoredMesh = editor.scene.getObjectByName(asset.id).getObjectByProperty('isMesh', true);
+  const scenery = new T.Mesh(new T.BoxGeometry());
+  scenery.position.set(...asset.position);
+  editor.scene.add(scenery);
+
+  const engine = createUrbanPlanningEngine({}, {});
+  const purged = engine.enforceUrbanSpatialClearance(editor.scene);
+  assert.equal(purged, 1);
+  assert.equal(scenery.visible, false);
+  assert.equal(restoredMesh.visible, true);
+  assert.deepEqual(editor.save().assetsData, [asset]);
 });
 
 test('a catalog brush saves a successful drag sample after the initial sample finds no room', async () => {

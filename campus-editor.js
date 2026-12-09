@@ -3438,7 +3438,11 @@ export async function createCampusEditor({
       cap.position.y = 1.72;
       group.add(cap);
     } else if (isStudioItem) {
-      group.add(studioRoot.clone(true));
+      const model = studioRoot.clone(true);
+      model.traverse(node => {
+        if (node.isMesh) node.userData.keepInArrivalZone = true;
+      });
+      group.add(model);
     }
 
     group.rotation.y = rotationY !== null ? rotationY : (isStudioItem ? 0 : Math.random() * Math.PI * 2);
