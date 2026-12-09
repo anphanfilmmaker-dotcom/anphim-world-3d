@@ -7633,6 +7633,31 @@ export async function createCampusEditor({
     syncNativeSurfaceUI();
     saveStudioState();
   });
+  function addNativeCourt(court) {
+    const add = () => {
+      terrain.courts.push(court);
+      rebuildTerrainSurfaces();
+      selectNativeCourt(court);
+      saveStudioState();
+    };
+    add();
+    pushUndo({
+      type: 'add_native_court',
+      undo: () => {
+        const index = terrain.courts.indexOf(court);
+        if (index !== -1) terrain.courts.splice(index, 1);
+        if (selectedNativeCourt === court) {
+          selectedNativeCourt = null;
+          if (selectedObject === nativeProxyObj) deselect();
+        }
+        rebuildTerrainSurfaces();
+        syncNativeSurfaceUI();
+        saveStudioState();
+      },
+      redo: add
+    });
+  }
+
   document.querySelector('#btn-court-add-new')?.addEventListener('click', () => {
     const camTarget = (controls && controls.target) ? controls.target : { x: 0, z: 0 };
     if (!terrain.courts) terrain.courts = [];
@@ -7646,10 +7671,7 @@ export async function createCampusEditor({
       rotY: 0,
       hidden: false
     };
-    terrain.courts.push(newCourt);
-    rebuildTerrainSurfaces();
-    selectNativeCourt(newCourt);
-    saveStudioState();
+    addNativeCourt(newCourt);
     showToast(`🟧 Đã tạo Hộp Cam mới (${newCourt.id})! Kéo di chuyển hoặc chỉnh W/D bên dưới.`, '#ea580c');
   });
 
@@ -7853,10 +7875,7 @@ export async function createCampusEditor({
       rotY: 0,
       hidden: false
     };
-    terrain.courts.push(newCourt);
-    rebuildTerrainSurfaces();
-    selectNativeCourt(newCourt);
-    saveStudioState();
+    addNativeCourt(newCourt);
   });
 
   document.querySelector('#btn-add-new-walk')?.addEventListener('click', () => {

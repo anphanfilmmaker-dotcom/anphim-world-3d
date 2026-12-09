@@ -338,6 +338,60 @@ test('typing an orange court angle undoes that court even after another court is
   assert.equal(second.rotY, Math.PI / 4);
 });
 
+test('adding an orange court is undone and redone by both Add Court buttons', () => {
+  for (const selector of ['#btn-court-add-new', '#btn-add-new-court']) {
+    const clickBinding = source.match(new RegExp(`^  document\\.querySelector\\('${selector}'\\)[\\s\\S]*?^  }\\);`, 'm'))[0];
+    const existing = {id: 'existing'};
+    const courts = [existing];
+    const nativeProxyObj = {};
+    const noop = () => {};
+    let click;
+    let rendered;
+    let shownSelection;
+    let saved;
+    const context = {
+      terrain: {courts}, controls: {target: {x: 10.25, z: -6.75}}, nativeProxyObj,
+      selectedNativeCourt: null, selectedObject: null, undoStack: [], redoStack: [],
+      document: {querySelector: () => ({addEventListener: (_event, handler) => { click = handler; }})},
+      showToast: noop, syncRoadMarkings: noop, syncNativeProxyToTarget: noop, syncUI: noop,
+      rebuildTerrainSurfaces: () => { rendered = [...courts]; },
+      syncNativeSurfaceUI: () => { shownSelection = context.selectedNativeCourt; },
+      saveStudioState: () => { saved = [...courts]; },
+      deselect: () => { context.selectedObject = null; },
+      selectNativeCourt: court => {
+        context.selectedNativeCourt = court;
+        context.selectedObject = nativeProxyObj;
+        context.syncNativeSurfaceUI();
+      }
+    };
+    const {executeUndo, executeRedo} = runInNewContext(
+      ['pushUndo', 'executeUndo', 'executeRedo', 'addNativeCourt'].map(functionSource).join('\n') +
+      `\n${clickBinding}\n({executeUndo, executeRedo})`, context
+    );
+    const assertCourts = (expected, selection) => {
+      assert.deepEqual(courts, expected);
+      assert.deepEqual(rendered, expected);
+      assert.deepEqual(saved, expected);
+      assert.equal(context.selectedNativeCourt, selection);
+      assert.equal(shownSelection, selection);
+      assert.equal(context.selectedObject, selection ? nativeProxyObj : null);
+    };
+
+    click();
+    const added = courts[1];
+    assert.equal(added.id, 'Court_2');
+    assertCourts([existing, added], added);
+    assert.equal(executeUndo().ok, true);
+    assertCourts([existing], null);
+    assert.equal(executeRedo().ok, true);
+    assert.strictEqual(courts[1], added);
+    assertCourts([existing, added], added);
+    context.selectNativeCourt(existing);
+    assert.equal(executeUndo().ok, true);
+    assertCourts([existing], existing);
+  }
+});
+
 const three = new URL('./vendor/three.module.js', import.meta.url).href;
 register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
 const {createUrbanPlanningEngine} = await import('./urban-planning-engine.js');
