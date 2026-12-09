@@ -28,10 +28,19 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export function createCameraDirector({
   camera, controls, domElement, getSpan, setSpan, minSpan = () => SPAN_MIN,
+  districtPads = [],
   keyboardEnabled = () => true,
   leftDragRotates = () => true,
   onUserMove = () => {}
 }) {
+  const targetMin = TARGET_MIN.clone(), targetMax = TARGET_MAX.clone();
+  for (const {x, z, hx, hz} of districtPads) {
+    targetMin.x = Math.min(targetMin.x, x - hx);
+    targetMin.z = Math.min(targetMin.z, z - hz);
+    targetMax.x = Math.max(targetMax.x, x + hx);
+    targetMax.z = Math.max(targetMax.z, z + hz);
+  }
+
   // Event handlers inside OrbitControls and other modules call controls.update().
   // Those calls only re-aim the camera at the target, so code that renders right
   // after moving it sees the right view; damping advances once per frame in update().
@@ -186,7 +195,7 @@ export function createCameraDirector({
 
     controls.dampingFactor = 1 - Math.pow(1 - DAMPING_AT_60HZ, dt * 60);
     applyControls();
-    _a.copy(controls.target).clamp(TARGET_MIN, TARGET_MAX);
+    _a.copy(controls.target).clamp(targetMin, targetMax);
     if (!_a.equals(controls.target)) {
       camera.position.add(_a).sub(controls.target);
       controls.target.copy(_a);
