@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 import { cpSync, existsSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -41,6 +41,30 @@ function copyRuntimeAssets() {
           });
         }
       }
+    }
+  };
+}
+
+function serveCampusSnapshot() {
+  return {
+    name: 'serve-campus-snapshot',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if (req.url?.split('?', 1)[0] !== '/api/db') return next();
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          res.writeHead(405, { Allow: 'GET, HEAD' }).end();
+          return;
+        }
+
+        const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+        try {
+          const snapshot = await readFile(resolve(server.config.root, 'live_campus_data.json'));
+          res.writeHead(200, headers).end(req.method === 'HEAD' ? undefined : snapshot);
+        } catch (error) {
+          server.config.logger.error(`Could not read campus snapshot: ${error.message}`);
+          res.writeHead(500, headers).end(JSON.stringify({ error: 'Could not read campus snapshot' }));
+        }
+      });
     }
   };
 }
@@ -107,5 +131,5 @@ export default defineConfig({
       three: fileURLToPath(new URL('./vendor/three.module.js', import.meta.url))
     }
   },
-  plugins: [copyRuntimeAssets(), saveBuildingConfig()]
+  plugins: [copyRuntimeAssets(), saveBuildingConfig(), serveCampusSnapshot()]
 });

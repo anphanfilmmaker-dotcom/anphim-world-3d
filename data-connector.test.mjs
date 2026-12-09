@@ -45,6 +45,31 @@ test('sample payload cannot supply operational data even through the API', async
   assertDisconnected(data);
 });
 
+test('a sample API response is a fallback for live Supabase data in the browser', async t => {
+  globalThis.window = {};
+  t.after(() => { delete globalThis.window; });
+  const fetch = t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, '/api/db');
+    return Response.json(snapshot);
+  });
+  const live = {...snapshot, sample: false};
+  t.mock.method(DataConnector.prototype, '_loadFromSupabase', async function () {
+    if (this === fallback) throw new Error('Unavailable');
+    return live;
+  });
+  const data = new DataConnector();
+  const fallback = new DataConnector();
+  const realtime = t.mock.method(data, '_ensureRealtime', () => {});
+
+  assert.deepEqual(await data.load(), live);
+  assert.equal(data.getDataStatus().source, 'api');
+  assert.equal(realtime.mock.callCount(), 1);
+  assert.deepEqual(await fallback.load(), snapshot);
+  assert.equal(fallback.getDataStatus().source, 'snapshot');
+  assertDisconnected(fallback);
+  assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), ['/api/db', '/api/db']);
+});
+
 test('invalid API data falls back to a valid campus snapshot', async t => {
   t.mock.method(globalThis, 'fetch', async url =>
     url === '/api/db' ? Response.json({projects: []}) : Response.json(snapshot));
