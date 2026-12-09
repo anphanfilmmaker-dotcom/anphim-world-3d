@@ -1886,7 +1886,7 @@ async function main() {
     const active = skyMoving || cameraMoving || networkMoving || biomesMoving || plotHoverMoving || buildMoving || insideMoving || playerMoving || now < activeUntil;
     if (active || now - lastRender >= IDLE_RENDER_MS) {
       lastRender = now;
-      clientMapLabels.update({span, enabled: !inEdit && !cutawayAnimator.isInspecting && layers.labels.visible});
+      clientMapLabels.update({span, enabled: !inEdit && !cutawayAnimator.isInspecting});
       drawFrame();
       cockpitFrame?.updateAnchor?.();
     }
