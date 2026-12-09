@@ -427,6 +427,7 @@ function nativeSurfaceFixture() {
   const addCourtBinding = source.match(/^  document\.querySelector\('#btn-add-new-court'\)[\s\S]*?^  }\);/m)[0];
   const rotateBinding = source.match(/^  document\.querySelector\('#dock-btn-rotate'\)[\s\S]*?^  }\);/m)[0];
   const undoBinding = source.match(/^  document\.querySelector\('#dock-btn-undo'\).*$/m)[0];
+  const finishRoadBinding = source.match(/^  document\.querySelector\('#btn-finish-road'\).*$/m)[0];
   const resetBinding = source.match(/^  document\.querySelector\('#btn-reset-native-surfaces'\)[\s\S]*?^  }\);/m)[0];
   const extendBinding = source.match(/^  document\.querySelector\('#btn-walk-add-pt'\)[\s\S]*?^  }\);/m)[0];
   const strokeBinding = source.match(/^  renderer\.domElement\.addEventListener\('pointerup', e => \{\n    isPointerDown = false;[\s\S]*?^  }\);/m)[0];
@@ -461,8 +462,12 @@ function nativeSurfaceFixture() {
   let saved;
   const context = {
     T, controls: {target: {x: 10, z: 20}}, roads: {paths},
-    terrain: {courts, height: () => 0, syncLiveBuffers: noop}, initialNativeWalks: [existing],
+    terrain: {courts, height: () => 0, syncLiveBuffers: noop, rebuild: noop}, initialNativeWalks: [existing],
     initialNativeCourts: [existingCourt], confirm: () => true,
+    currentRoadPoints: [[12, 20], [16, 22]], currentRoadMesh: new T.Object3D(), currentControlHandles: [],
+    ROAD_WIDTH_PRESETS: {road_yellow: 2}, activeRoadType: 'road_yellow', customRoadsList: [],
+    roadsGroup: new T.Group(), clickable: [], selectCustomRoad: noop, updateHierarchyUI: noop,
+    rebuildNativeWalkwaysAndCourtsMeshes: () => { rendered = paths.filter(path => !path.hidden); },
     basePosArray, activeSculptStroke: new Map([[0, 1]]),
     activeSculptSnaps: null, activePaintStroke: null, isDraggingAssetLine: false, isDraggingRoad: false,
     isPointerDown: true, flattenTargetY: null, rebuildTerrainGrid: noop, refreshAllRoadsOnTerrainChange: noop,
@@ -484,7 +489,7 @@ function nativeSurfaceFixture() {
         if (selector === '#roads-dynamic-list') return roadsList;
         if (selector === 'input[name="road-draw-mode"]:checked') return {value: 'native'};
         if (['#btn-add-new-walk', '#btn-add-new-court', '#dock-btn-undo', '#dock-btn-rotate',
-          '#btn-reset-native-surfaces', '#btn-walk-add-pt'].includes(selector)) {
+          '#btn-reset-native-surfaces', '#btn-walk-add-pt', '#btn-finish-road'].includes(selector)) {
           return {addEventListener: (_event, handler) => clicks.set(selector, handler)};
         }
         return null;
@@ -494,8 +499,8 @@ function nativeSurfaceFixture() {
   const {executeRedo, renderRoadsDynamicList} = runInNewContext(
     ['pushUndo', 'executeUndo', 'executeRedo', 'syncNativeProxyToTarget', 'deselect', 'selectNativeWalkPoint',
       'syncNativeSurfaceUI', 'renderRoadsDynamicList', 'editNativeWalkNode', 'finishNativeWalkNodeEdit',
-      'finishNativeWalkEdit', 'addNativeCourt', 'selectNativeCourt', 'rotateSelectedObject'].map(functionSource).join('\n') +
-    [addBinding, addCourtBinding, undoBinding, rotateBinding, resetBinding, extendBinding, strokeBinding,
+      'finishNativeWalkEdit', 'addNativeCourt', 'selectNativeCourt', 'rotateSelectedObject', 'finishCurrentRoad'].map(functionSource).join('\n') +
+    [addBinding, addCourtBinding, undoBinding, rotateBinding, resetBinding, extendBinding, strokeBinding, finishRoadBinding,
       '({executeRedo, renderRoadsDynamicList})'].join('\n') + '\n', context
   );
   const undo = clicks.get('#dock-btn-undo');
@@ -612,6 +617,33 @@ test('reset discards Orange Court adds and edits from Undo and Redo', () => {
     assert.deepEqual(courts.map(c => c.id), ['existingCourt']);
     assert.equal(context.selectedNativeCourt, null);
   }
+});
+
+test('native-surface reset preserves a yellow spline and its creation can still be undone', () => {
+  const fixture = nativeSurfaceFixture();
+  const {clicks, paths, undo, context, roadsList} = fixture;
+  context.roadsGroup.add(context.currentRoadMesh);
+  clicks.get('#btn-add-new-walk')();
+  const discarded = paths[1];
+  const road = clicks.get('#btn-finish-road')();
+  const spline = paths.find(path => path.id === road.id);
+  assert.equal(spline.class, 1);
+
+  clicks.get('#btn-reset-native-surfaces')();
+  assert.ok(!paths.includes(discarded));
+  assert.ok(paths.includes(spline));
+  assert.equal(spline.hidden, false);
+  assert.equal(context.customRoadsList[0], road);
+  assert.equal(road.mesh.parent, context.roadsGroup);
+  assert.ok(roadsList.innerHTML.includes(road.id));
+  assert.ok(fixture.saved.paths.includes(spline));
+
+  assert.equal(undo().action, 'road_create');
+  assert.ok(!paths.includes(spline));
+  assert.ok(!roadsList.innerHTML.includes(road.id));
+  assert.equal(context.customRoadsList.length, 0);
+  assert.equal(road.mesh.parent, null);
+  assert.equal(undo().ok, false);
 });
 
 test('redo restores a visible Orange Court after it was deleted from the list and its add was undone', () => {
