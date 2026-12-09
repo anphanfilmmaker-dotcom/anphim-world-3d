@@ -1849,7 +1849,7 @@ async function main() {
         scene.fog.far = 1180;
       }
     }
-    terrain?.tick?.(now * 0.001);
+    terrain?.tick?.(now * 0.001, dayNight.amount);
     worldBackdrop?.userData?.tick?.(now * 0.001, dayNight.amount);
     const skyMoving = dayNight.tick(now);
     const playerMoving = playerController?.tick?.(Math.min((now - previous) / 1000, 0.05));
