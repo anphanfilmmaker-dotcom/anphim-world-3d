@@ -1507,6 +1507,9 @@
                              Math.abs(c.position.x - origP.x) > 0.01 ||
                              Math.abs(c.position.y - origP.y) > 0.01 ||
                              Math.abs(c.position.z - origP.z) > 0.01 ||
+                             Math.abs(c.rotation.x - origR.x) > 0.001 ||
+                             Math.abs(c.rotation.y - origR.y) > 0.001 ||
+                             Math.abs(c.rotation.z - origR.z) > 0.001 ||
                              c.visible === false;
           
           if (isModified) {
