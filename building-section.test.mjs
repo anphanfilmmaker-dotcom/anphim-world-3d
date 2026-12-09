@@ -11,10 +11,52 @@ const {approvedFloorsFor} = await import('./approved-floor-plans.js');
 const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./floor-plans.js');
 const {createArchitecture} = await import('./architecture.js');
 const {insideFloor, slabEdgeGeometry} = await import('./floor-geometry.js');
+const {buildInterior, fitRoom, FLOOR_Y} = await import('./interior-builder.js');
 const {CutawayAnimator} = await import('./cutaway-animator.js');
 
 const perimeter = shell => shell.group.getObjectByName('cutaway-perimeter');
 const positions = ({geometry}) => [...geometry.attributes.position.array.slice(0, geometry.drawRange.count * 3)];
+
+test('generated storeys furnish only usable space, including notched and narrow upper floors', () => {
+  const host = new T.Group();
+  host.position.set(12, 3, -8);
+  host.rotation.y = Math.PI / 3;
+  host.userData.storeyBlocks = [
+    {x: -1.5, z: -0.5, w: 3, d: 6, y: 0, count: 2, height: 1.45},
+    {x: 1.3, z: 0, w: 2.6, d: 4, y: 0, count: 3, height: 1.45},
+    {x: 1.3, z: 0, w: 2.6, d: 2.6, y: 4.55, count: 1, height: 1.45},
+  ];
+  const section = sectionOf(host);
+  assert.equal(section.floors.length, 4);
+  const desks = [];
+  for (const [i, {y, top}] of section.floors.entries()) {
+    const plan = planOf(section, i);
+    assert.ok(plan.generated);
+    const {cx, cz, hx, hz} = plan.rect;
+    if (!i) {
+      assert.ok(hx > 2.5, 'the fit can cross the seam between adjoining wings');
+      assert.ok(!insideFloor([1, 2.4], plan.outline), 'the fitting rectangle must not fill the notch');
+    }
+    const fit = fitRoom(plan.rect, [0, 4]);
+    const clearance = top - y;
+    const room = buildInterior({type: 'project', id: 'project'}, {...fit, floor: i, storey: plan, clearance});
+    room.position.set(cx, -FLOOR_Y, cz);
+    room.rotation.y = fit.turn;
+    room.updateMatrixWorld(true);
+    assert.ok(room.getObjectByName('project-meeting-room'));
+    assert.ok(room.getObjectByName('project-plant'));
+    desks.push(room.children.filter(o => o.name === 'project-desk').length);
+    for (const fixture of room.children) {
+      const bounds = new T.Box3().setFromObject(fixture);
+      assert.ok(bounds.min.y >= -1e-6 && bounds.max.y < clearance - 0.08);
+      for (const x of [bounds.min.x, bounds.max.x]) for (const z of [bounds.min.z, bounds.max.z]) {
+        assert.ok(Math.abs(x - cx) < hx && Math.abs(z - cz) < hz);
+        assert.ok(insideFloor([x, z], plan.outline), `storey ${i + 1}: (${x}, ${z}) is on the slab`);
+      }
+    }
+  }
+  assert.deepEqual(desks, [2, 2, 2, 1]);
+});
 
 test('unplanned cutaway grounds the player on the animated interior slab instead of the host', () => {
   const animator = Object.create(CutawayAnimator.prototype);

@@ -301,7 +301,8 @@ export class CutawayAnimator {
         new T.Quaternion().setFromAxisAngle(WORLD_UP, section.rot), new T.Vector3(1, 1, 1));
       const y0 = prev != null ? section.floors[prev].y + 0.05 : level;
       this.shell.setHoles(holes.map(([x0, x1, z0, z1]) => ({matrix: frame, x0: x0 + 0.02, x1: x1 - 0.02, z0: z0 + 0.02, z1: z1 - 0.02, y0, y1: level + 0.065})));
-      const ground = buildFloor(holedFloor(plan.geometry, holes, approved?.bridges), view.type, !!plan.layout);
+      const ground = buildFloor(holedFloor(plan.geometry, holes, approved?.bridges), view.type,
+        {authored: !!plan.layout, wood: plan.generated});
       ground.position.y = cutawayFloorY(section, floor);
       if (approved?.slabDepth) {
         const material = new T.MeshStandardMaterial({color: ground.material.color, roughness: ground.material.roughness});
