@@ -38,7 +38,7 @@ test('Building Studio saves parts edited only by rotation on any axis', () => {
 
 const studioFunctions = [
   'tagBuildingParts', 'buildAuthenticBuilding', 'updateSceneBuilding', 'applyDeletedPartsFilter',
-  'getStudioSaveData', 'saveStudioConfig', 'preloadSavedState', 'applyStudioSaveData'
+  'getStudioSaveData', 'saveStudioConfig', 'preloadSavedState', 'applyStudioSaveData', 'isValidStudioImport'
 ].map(name => source.match(new RegExp(`^    (?:async )?function ${name}\\([^\\n]*\\n[\\s\\S]*?^    }`, 'm'))[0]);
 const importHandler = source.match(/^    document\.getElementById\('file-import-json'\)\.onchange = [\s\S]*?^    };/m)[0];
 
@@ -47,6 +47,7 @@ function fixture(config) {
   const fields = new Map();
   const writes = [];
   const toasts = [];
+  const alerts = [];
   const context = {
     THREE, canSaveStudio: true, scene: new THREE.Scene(),
     currentBuildingType: 'hq', currentBuildingGroup: null,
@@ -83,7 +84,7 @@ function fixture(config) {
     localStorage: { removeItem: noop },
     deselectPart: noop, measureDimensions: noop, applyWireframe: noop,
     renderComponentToggles: noop, getFriendlyPartName: () => 'Test part',
-    showToast: message => toasts.push(message), alert: assert.fail
+    showToast: message => toasts.push(message), alert: message => alerts.push(message)
   };
   const studio = runInNewContext(`${studioFunctions.join('\n')}\n${importHandler}
     ({ updateSceneBuilding, saveStudioConfig })`, context);
@@ -100,7 +101,10 @@ function fixture(config) {
     solar: () => context.currentBuildingGroup.children[1],
     fields,
     writes,
-    toasts
+    toasts,
+    alerts,
+    deletedHistory: context.deletedHistory,
+    deletedPartIds: context.currentDeletedPartIds
   };
 }
 
@@ -163,4 +167,28 @@ test('importing another building’s JSON does not overwrite the active building
   assert.equal(studio.mesh().rotation.y, 1);
   assert.equal(studio.mesh().material.color.getHexString(), '2d8781');
   assert.match(studio.toasts.at(-1), /bank.*hq/);
+});
+
+test('rejecting malformed JSON config preserves unsaved edits and delete undo history', () => {
+  const studio = fixture();
+  const mesh = studio.mesh();
+  mesh.rotation.y = 1;
+  const deletion = [{ partId: 'hq_part_1' }];
+  studio.deletedHistory.push(deletion);
+  studio.deletedPartIds.add('hq_part_1');
+
+  studio.importJSON({
+    buildingType: 'hq',
+    version: 3,
+    colors: { glassColor: '#38bdf8' },
+    modifiedParts: [null]
+  });
+
+  assert.deepEqual(studio.alerts, ['File JSON không hợp lệ!']);
+  assert.equal(studio.mesh(), mesh);
+  assert.equal(mesh.rotation.y, 1);
+  assert.equal(mesh.material.color.getHexString(), '2d8781');
+  assert.equal(studio.deletedHistory.at(-1), deletion);
+  assert.deepEqual([...studio.deletedPartIds], ['hq_part_1']);
+  assert.equal(studio.writes.length, 0);
 });

@@ -1678,6 +1678,27 @@
       showToast(`📥 Đã tải file riêng: ${currentBuildingType}.json`);
     }
 
+    function isValidStudioImport(data) {
+      const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+      const isString = value => typeof value === 'string' && value.length > 0;
+      const isBoolean = value => typeof value === 'boolean';
+      const isVector = value => isRecord(value) && [value.x, value.y, value.z].every(Number.isFinite);
+      const optional = (value, validate) => value === undefined || validate(value);
+
+      return isRecord(data) && Number.isInteger(data.version) && data.version >= 3 &&
+        optional(data.buildingType, isString) &&
+        optional(data.colors, colors => isRecord(colors) &&
+          optional(colors.glassColor, isString) && optional(colors.accentColor, isString)) &&
+        optional(data.scales, scales => isRecord(scales) &&
+          optional(scales.towerScale, Number.isFinite) && optional(scales.podiumScale, Number.isFinite)) &&
+        optional(data.toggles, toggles => isRecord(toggles) && Object.values(toggles).every(isBoolean)) &&
+        optional(data.deletedPartIds, ids => Array.isArray(ids) && ids.every(isString)) &&
+        optional(data.modifiedParts, parts => Array.isArray(parts) && parts.every(part =>
+          isRecord(part) && isString(part.partId) &&
+          optional(part.position, isVector) && optional(part.scale, isVector) &&
+          optional(part.rotation, isVector) && optional(part.visible, isBoolean)));
+    }
+
     if (canSaveStudio) {
       const saveButton = document.getElementById('btn-save-studio');
       saveButton.disabled = false;
@@ -1696,7 +1717,7 @@
       reader.onload = (evt) => {
         try {
           const data = JSON.parse(evt.target.result);
-          if (!data?.version || data.version < 3) throw new Error('Unsupported Studio config version');
+          if (!isValidStudioImport(data)) throw new Error('Invalid Studio config');
           if (data.buildingType !== undefined && data.buildingType !== currentBuildingType) {
             showToast(`Không thể nạp cấu hình của ${data.buildingType} vào ${currentBuildingType}.`);
             return;
