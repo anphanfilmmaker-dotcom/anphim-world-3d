@@ -114,7 +114,8 @@ export function slotFrame(slot, template) {
     let cut = 0;
     for (const [p, q] of road.joins ? [[g0, g1]] : [[g0, g1], [e0, e1]]) {
       const l = Math.hypot(q[0] - p[0], q[1] - p[1]), over = -((u - p[0]) * (q[0] - p[0]) + (v - p[1]) * (q[1] - p[1])) / l;
-      const near = Math.min(1, Math.max(0, (Math.hypot(u - p[0], v - p[1]) - half) / half));
+      // Keep the square-end cut active past terrain's 38 m blend zone so it never dips back down into a V-crease.
+      const near = Math.min(1, Math.max(0, (Math.hypot(u - p[0], v - p[1]) - half * 3) / (half * 2)));
       cut = Math.max(cut, over * (1 - near * near * (3 - 2 * near)));
     }
     return Math.max(0, best - half, cut);

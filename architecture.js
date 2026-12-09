@@ -871,117 +871,403 @@ export function createArchitecture(P) {
   }
 
   // ==========================================
-  // --- PILOT 1B: CENTRAL CASH VAULT ---
+  // --- PILOT 1B: SUNKEN TUNNEL STAIRWELL ENTRANCE (LỐI XUỐNG HẦM KHO DỰ TRỮ ÂM ĐẤT) ---
+  // Nhìn từ trên: mặt cỏ phẳng bình thường, chỉ có đường hầm cầu thang đi xuống + vòm đá + cửa kính khóa an ninh.
+  // Khi bấm vào: cutaway-animator.js mở ra Đại Hầm Ngầm khổng lồ bên dưới + lối bí mật đi dưới Ngân Hàng.
   // ==========================================
   function vaultBuilding() {
     const g = new T.Group();
     g.name = 'secure-cash-vault';
 
-    // 1. Tầng 1: Courtyard Apron & Curb (9.8m x 9.8m)
-    apronPad(g, 9.8, 9.8, { entranceWidth: 3.4 });
-
-    // 2. Fortified Plinth & Bunker Body (8.4m x 5.4m x 8.4m)
-    box(g, 9.0, 0.45, 9.0, 0, 0, 0, M.stone);
-    box(g, 8.0, 4.8, 8.0, 0, 0.45, -0.2, M.cream); // thân kem theo ảnh tham chiếu; mặt cửa kho giữ tông tối
-
-    // 3. 4 Heavy Corner Reinforcement Buttresses
-    const buttressesG = new T.Group();
-    buttressesG.userData.toggleKey = 'buttresses';
-    for (const [cx, cz] of [[-3.9, -4.1], [3.9, -4.1], [-3.9, 3.7], [3.9, 3.7]]) {
-      box(buttressesG, 1.25, 5.4, 1.25, cx, 0.45, cz, M.stone);
-      box(buttressesG, 1.35, 0.15, 1.35, cx, 5.85, cz, M.orange);
-    }
-    g.add(buttressesG);
-
-    // 4. Chunky Parapet & Cornice
-    box(g, 8.8, 0.45, 8.8, 0, 5.25, -0.2, M.stone);
-    box(g, 9.0, 0.30, 9.0, 0, 5.50, -0.2, M.orange); // dày 0.3: tấm 0.1 quá mỏng nên mặt mái tự đổ bóng lốm đốm
-
-    // 5. Massive Circular Vault Portal Structure
-    const blastDoorG = new T.Group();
-    blastDoorG.userData.toggleKey = 'blastDoor';
-    box(blastDoorG, 5.6, 4.2, 0.7, 0, 0.5, 3.9, M.metal);
-    const portal = new T.Mesh(new T.CylinderGeometry(2.1, 2.1, 0.55, 32), M.metal);
-    portal.rotation.x = Math.PI / 2;
-    portal.position.set(0, 2.7, 4.3);
-    portal.castShadow = true;
-    blastDoorG.add(portal);
-
-    // Brushed Steel Main Vault Door
-    const doorMat = new T.MeshStandardMaterial({ color: 0x9098a5, metalness: 0.90, roughness: 0.22 });
-    const door = new T.Mesh(new T.CylinderGeometry(1.75, 1.75, 0.45, 32), doorMat);
-    door.rotation.x = Math.PI / 2;
-    door.position.set(0, 2.7, 4.6);
-    door.castShadow = true;
-    blastDoorG.add(door);
-
-    // 16 Chrome Radial Locking Bolts
-    for (let i = 0; i < 16; i++) {
-      const ang = (i / 16) * Math.PI * 2;
-      const bx = Math.cos(ang) * 1.55;
-      const by = 2.7 + Math.sin(ang) * 1.55;
-      cylinder(blastDoorG, 0.08, 0.45, bx, by - 0.22, 4.8, M.white, 8);
-    }
-
-    // Heavy Hinges at Left
-    box(blastDoorG, 0.55, 1.1, 0.55, -1.9, 3.2, 4.55, M.dark);
-    box(blastDoorG, 0.55, 1.1, 0.55, -1.9, 1.8, 4.55, M.dark);
-
-    // Central 4-Spoke Handwheel in AN PHIM Orange
-    const wheelHub = new T.Mesh(new T.CylinderGeometry(0.35, 0.35, 0.22, 16), M.orange);
-    wheelHub.rotation.x = Math.PI / 2;
-    wheelHub.position.set(0, 2.7, 4.9);
-    blastDoorG.add(wheelHub);
-    const rim = new T.Mesh(new T.TorusGeometry(0.85, 0.08, 12, 32), M.orange);
-    rim.position.set(0, 2.7, 4.95);
-    blastDoorG.add(rim);
-    for (let i = 0; i < 4; i++) {
-      const ang = (i / 4) * Math.PI * 2;
-      beam(blastDoorG, [0, 2.7, 4.95], [Math.cos(ang) * 0.85, 2.7 + Math.sin(ang) * 0.85, 4.95], 0.09, 0.09, M.white);
-    }
-
-    // Digital Keypad & Biometrics Panel at Right
-    box(blastDoorG, 0.50, 1.2, 0.35, 2.1, 0.5, 4.5, M.metal);
-    box(blastDoorG, 0.35, 0.45, 0.08, 2.1, 1.25, 4.7, M.orange);
-    const ledMat = new T.MeshStandardMaterial({ color: 0x00ff88, emissive: 0x00ff88, emissiveIntensity: 1.5 });
-    const led = new T.Mesh(new T.SphereGeometry(0.06, 8, 8), ledMat);
-    led.position.set(2.1, 1.6, 4.75);
-    blastDoorG.add(led);
-    g.add(blastDoorG);
-
-    // 6. Gold Bar Pedestals Flanking the Entrance
-    const goldPedestalsG = new T.Group();
-    goldPedestalsG.userData.toggleKey = 'goldPedestals';
-    for (const [gx, gz] of [[-2.5, 4.5], [2.5, 4.5]]) {
-      box(goldPedestalsG, 0.85, 0.55, 0.85, gx, 0.12, gz, M.stone);
-      for (let l = 0; l < 3; l++) {
-        box(goldPedestalsG, 0.55 - l * 0.08, 0.09, 0.35 - l * 0.06, gx, 0.67 + l * 0.09, gz, M.gold);
+    // Procedural stone-paver tile texture (texture gạch đá kiến trúc cho nền sân dày nâng cao)
+    const tileCv = document.createElement('canvas');
+    tileCv.width = 512; tileCv.height = 512;
+    const tCtx = tileCv.getContext('2d');
+    tCtx.fillStyle = '#a8a092'; // mortar joint color
+    tCtx.fillRect(0, 0, 512, 512);
+    const tilePalette = ['#ded8cc', '#d4cebf', '#e5dfd3', '#cbc4b5', '#dad3c6'];
+    const rows = 8, cols = 4, cellH = 512 / rows, cellW = 512 / cols;
+    for (let r = 0; r < rows; r++) {
+      const xOff = (r % 2) * (cellW * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        const px = c * cellW + xOff;
+        const py = r * cellH;
+        const colIdx = Math.abs((r * 7 + c * 13)) % tilePalette.length;
+        tCtx.fillStyle = tilePalette[colIdx];
+        tCtx.fillRect(px + 3, py + 3, cellW - 6, cellH - 6);
+        // Subtle bevel highlight on top-left edge of each stone tile
+        tCtx.fillStyle = 'rgba(255,255,255,0.18)';
+        tCtx.fillRect(px + 3, py + 3, cellW - 6, 3);
+        tCtx.fillRect(px + 3, py + 3, 3, cellH - 6);
       }
     }
-    g.add(goldPedestalsG);
+    const stoneTileTex = new T.CanvasTexture(tileCv);
+    stoneTileTex.wrapS = stoneTileTex.wrapT = T.RepeatWrapping;
+    stoneTileTex.colorSpace = T.SRGBColorSpace;
+    stoneTileTex.anisotropy = 8;
 
-    // 7. 3D Prominent Signage "CENTRAL CASH VAULT"
+    const podiumH         = 0.18; // Nền đá nguyên khối mỏng gọn 0.18m, không cần bậc thang bước lên!
+    const slateWallMat    = new T.MeshStandardMaterial({ color: 0x3b4856, roughness: 0.85, metalness: 0.14 });
+    const plazaStoneMat   = new T.MeshStandardMaterial({ map: stoneTileTex, color: 0xf4f0e8, roughness: 0.82 });
+    const podiumEdgeMat   = new T.MeshStandardMaterial({ color: 0xc2b9a8, roughness: 0.86 });
+    const orangeAccentMat = new T.MeshStandardMaterial({ color: 0xe8833a, roughness: 0.40, metalness: 0.18 });
+    const stairMat        = new T.MeshStandardMaterial({ color: 0xc5c0b5, roughness: 0.84 });
+    const stairAltMat     = new T.MeshStandardMaterial({ color: 0xafa99e, roughness: 0.86 });
+    const darkTunnelMat   = new T.MeshStandardMaterial({ color: 0x0f151e, roughness: 0.95 });
+    const brushedSteelMat = new T.MeshStandardMaterial({ color: 0xb0bac4, roughness: 0.28, metalness: 0.78 });
+    const escStepMat      = new T.MeshStandardMaterial({ color: 0x64748b, roughness: 0.36, metalness: 0.65 });
+    const rubberRailMat   = new T.MeshStandardMaterial({ color: 0xe8833a, roughness: 0.46, metalness: 0.15 });
+    const archSteelMat    = new T.MeshStandardMaterial({ color: 0xe8833a, roughness: 0.36, metalness: 0.22 });
+    const domeGlassMat    = new T.MeshStandardMaterial({
+      color: 0x10a39a,
+      roughness: 0.08,
+      metalness: 0.22,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      side: T.DoubleSide
+    });
+    const balGlassMat     = new T.MeshStandardMaterial({
+      color: 0x93d9eb,
+      roughness: 0.10,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false
+    });
+    const glassDoorMat    = new T.MeshStandardMaterial({
+      color: 0x26899b,
+      roughness: 0.12,
+      metalness: 0.35,
+      transparent: true,
+      opacity: 0.68
+    });
+    const warmLedMat  = new T.MeshStandardMaterial({ color: 0xffd78a, emissive: 0xffb84d, emissiveIntensity: 2.4 });
+    const whiteLedMat = new T.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xe0f2fe, emissiveIntensity: 2.2 });
+    const greenLedMat = new T.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 2.2 });
+
+    // =========================================================================
+    // 1. SINGLE MONOLITHIC STONE-TILED PODIUM SLAB (1 tấm nguyên khối duy nhất khoét lỗ cầu thang, UV đồng nhất 100%, dày 0.18m, không bậc bước!)
+    // =========================================================================
+    {
+      const x0 = -5.2, x1 = 5.2, z0 = -5.05, z1 = 5.35, rC = 0.45;
+      // Shape in XY where shapeX = worldX, shapeY = -worldZ (after rotateX(-PI/2): localY -> -worldZ, extrudeZ -> +worldY)
+      const sh = new T.Shape();
+      sh.moveTo(x0 + rC, -z1);
+      sh.lineTo(x1 - rC, -z1);
+      sh.quadraticCurveTo(x1, -z1, x1, -z1 + rC);
+      sh.lineTo(x1, -z0 - rC);
+      sh.quadraticCurveTo(x1, -z0, x1 - rC, -z0);
+      sh.lineTo(x0 + rC, -z0);
+      sh.quadraticCurveTo(x0, -z0, x0, -z0 - rC);
+      sh.lineTo(x0, -z1 + rC);
+      sh.quadraticCurveTo(x0, -z1, x0 + rC, -z1);
+
+      // Clean rectangular stairwell opening hole (x in [-2.95, 2.95], z in [-1.75, 2.05])
+      const hole = new T.Path();
+      hole.moveTo(-2.95, -2.05);
+      hole.lineTo( 2.95, -2.05);
+      hole.lineTo( 2.95,  1.75);
+      hole.lineTo(-2.95,  1.75);
+      hole.closePath();
+      sh.holes.push(hole);
+
+      const slabThick = podiumH + 0.08;
+      const slabGeo = new T.ExtrudeGeometry(sh, { depth: slabThick, bevelEnabled: false, curveSegments: 8 });
+      slabGeo.rotateX(-Math.PI / 2);
+      slabGeo.translate(0, -0.08, 0);
+
+      // Compute seamless world-metric UVs so every single stone tile matches across the entire slab (0 seams!)
+      const posAttr = slabGeo.attributes.position;
+      const normAttr = slabGeo.attributes.normal;
+      const uvAttr = slabGeo.attributes.uv;
+      const uvScale = 0.42;
+      for (let i = 0; i < posAttr.count; i++) {
+        const px = posAttr.getX(i), py = posAttr.getY(i), pz = posAttr.getZ(i);
+        const ny = Math.abs(normAttr.getY(i));
+        if (ny > 0.5) {
+          uvAttr.setXY(i, px * uvScale, pz * uvScale);
+        } else {
+          uvAttr.setXY(i, (px + pz) * uvScale, py * uvScale);
+        }
+      }
+      uvAttr.needsUpdate = true;
+
+      const podiumMesh = new T.Mesh(slabGeo, plazaStoneMat);
+      podiumMesh.castShadow = podiumMesh.receiveShadow = true;
+      g.add(podiumMesh);
+    }
+
+    // Vibrant AN PHIM Orange welcome strip on the forecourt
+    box(g, 5.8, 0.025, 1.05, 0, podiumH + 0.005, 3.10, orangeAccentMat);
+    // 5 Brushed-steel bollards with AN PHIM Orange rings standing cleanly on the raised forecourt
+    for (const bx of [-3.0, -1.5, 0, 1.5, 3.0]) {
+      const post = new T.Mesh(new T.CylinderGeometry(0.11, 0.12, 0.82, 12), brushedSteelMat);
+      post.position.set(bx, podiumH + 0.41, 4.55);
+      post.castShadow = true;
+      g.add(post);
+      const ring = new T.Mesh(new T.CylinderGeometry(0.118, 0.118, 0.12, 12), orangeAccentMat);
+      ring.position.set(bx, podiumH + 0.66, 4.55);
+      g.add(ring);
+    }
+
+    // =========================================================================
+    // 2. SUNKEN PIT LINING & UNDERGROUND CONCOURSE FLOOR (z = -1.5 .. +2.1)
+    // =========================================================================
+    for (const side of [-1, 1]) {
+      box(g, 0.34, 2.55 + podiumH, 4.3, side * 2.95, -2.48, 0.30, slateWallMat);
+    }
+    // Back concrete retaining wall & solid underground concourse floor (completely shields stairs from terrain underneath!)
+    box(g, 6.2, 2.55 + podiumH, 0.36, 0, -2.48, -1.75, slateWallMat);
+    box(g, 6.1, 0.22, 4.5, 0, -2.30, 0.35, darkTunnelMat);
+    // Dark underground interior recess strictly below ground
+    box(g, 5.65, 2.05, 1.4, 0, -2.20, -2.40, darkTunnelMat);
+    // Wide underground landing floor at bottom of escalators & stairs
+    box(g, 5.75, 0.16, 1.8, 0, -2.12, -1.35, stairMat);
+
+    // =========================================================================
+    // 3. THREE-LANE DESCENT (Starts cleanly from raised podium y = +0.42 down to y = -1.96!)
+    // =========================================================================
+    const zTop = 2.05, zBot = -1.15;
+    const zMid = (zTop + zBot) * 0.5;
+    const runZ = zTop - zBot;
+    const yTop = podiumH;
+    const yBot = -1.96;
+    const yMid = (yTop + yBot) * 0.5;
+    const dropY = yTop - yBot;
+    const slopeAngle = Math.atan2(dropY, runZ);
+    const slopeLen = Math.hypot(dropY, runZ);
+
+    // --- A. CENTER ARCHITECTURAL STAIRCASE (Thang bộ ở giữa, width = 2.15m) ---
+    const stairCount = 10;
+    for (let i = 0; i < stairCount; i++) {
+      const t = i / (stairCount - 1);
+      const sz = zTop - t * runZ;
+      const sy = yTop - 0.12 - t * (dropY - 0.12);
+      box(g, 2.15, 0.22, 0.44, 0, sy - 0.11, sz, i % 2 === 0 ? stairMat : stairAltMat);
+      if (i % 2 === 1) {
+        box(g, 1.96, 0.028, 0.036, 0, sy + 0.095, sz + 0.20, warmLedMat);
+      }
+    }
+    const centerRail = new T.Mesh(new T.BoxGeometry(0.06, 0.06, slopeLen), brushedSteelMat);
+    centerRail.position.set(0, yMid + 0.68, zMid);
+    centerRail.rotation.x = -slopeAngle;
+    g.add(centerRail);
+    for (const [pz, py] of [[zTop, yTop], [zMid, yMid], [zBot, yBot]]) {
+      box(g, 0.05, 0.72, 0.05, 0, py, pz, brushedSteelMat);
+    }
+
+    // --- B. TWO SIDE ESCALATORS (Left x = -2.02 DOWN, Right x = +2.02 UP) ---
+    function buildEscalator(cx, isUp) {
+      const eg = new T.Group();
+      const truss = new T.Mesh(new T.BoxGeometry(1.42, 0.28, slopeLen + 0.2), brushedSteelMat);
+      truss.position.set(cx, yMid - 0.20, zMid);
+      truss.rotation.x = -slopeAngle;
+      truss.castShadow = truss.receiveShadow = true;
+      eg.add(truss);
+
+      const eSteps = 12;
+      for (let i = 0; i < eSteps; i++) {
+        const t = i / (eSteps - 1);
+        const sz = zTop - t * runZ;
+        const sy = yTop - 0.10 - t * (dropY - 0.12);
+        box(eg, 1.10, 0.14, 0.34, cx, sy - 0.07, sz, escStepMat);
+        box(eg, 1.08, 0.024, 0.04, cx, sy + 0.068, sz + 0.15, warmLedMat);
+      }
+
+      for (const bs of [-1, 1]) {
+        const bx = cx + bs * 0.65;
+        const skirt = new T.Mesh(new T.BoxGeometry(0.11, 0.26, slopeLen + 0.22), brushedSteelMat);
+        skirt.position.set(bx, yMid + 0.14, zMid);
+        skirt.rotation.x = -slopeAngle;
+        eg.add(skirt);
+        const bal = new T.Mesh(new T.BoxGeometry(0.05, 0.74, slopeLen), balGlassMat);
+        bal.position.set(bx, yMid + 0.60, zMid);
+        bal.rotation.x = -slopeAngle;
+        eg.add(bal);
+        const rail = new T.Mesh(new T.BoxGeometry(0.11, 0.075, slopeLen + 0.15), rubberRailMat);
+        rail.position.set(bx, yMid + 0.98, zMid);
+        rail.rotation.x = -slopeAngle;
+        eg.add(rail);
+        box(eg, 0.11, 0.075, 0.42, bx, yTop + 0.88, zTop + 0.18, rubberRailMat);
+        const topNewel = new T.Mesh(new T.TorusGeometry(0.28, 0.045, 8, 14, Math.PI), rubberRailMat);
+        topNewel.rotation.y = Math.PI / 2;
+        topNewel.position.set(bx, yTop + 0.62, zTop + 0.38);
+        eg.add(topNewel);
+        box(eg, 0.11, 0.62, 0.46, bx, yTop + 0.02, zTop + 0.22, brushedSteelMat);
+      }
+
+      const indMat = isUp ? greenLedMat : warmLedMat;
+      box(eg, 0.58, 0.035, 0.28, cx, yTop + 0.03, zTop + 0.48, indMat);
+      g.add(eg);
+    }
+    buildEscalator(-2.02, false);
+    buildEscalator( 2.02, true);
+
+    // =========================================================================
+    // 4. LOCKED SECURITY GLASS VAULT DOORS AT BOTTOM OF CONCOURSE
+    // =========================================================================
+    const doorG = new T.Group();
+    doorG.userData.toggleKey = 'blastDoor';
+    box(doorG, 5.58, 1.98, 0.14, 0, -2.02, -1.55, M.dark);
+    box(doorG, 1.18, 1.78, 0.06, -2.02, -1.92, -1.50, glassDoorMat);
+    box(doorG, 1.24, 1.78, 0.06, -0.68, -1.92, -1.50, glassDoorMat);
+    box(doorG, 1.24, 1.78, 0.06,  0.68, -1.92, -1.50, glassDoorMat);
+    box(doorG, 1.18, 1.78, 0.06,  2.02, -1.92, -1.50, glassDoorMat);
+    for (const mx of [-1.34, 0, 1.34]) {
+      box(doorG, 0.09, 1.86, 0.14, mx, -1.94, -1.50, M.metal);
+    }
+    box(doorG, 0.44, 0.28, 0.16, 0, -1.08, -1.45, M.orange);
+    const led = new T.Mesh(new T.SphereGeometry(0.075, 8, 8), greenLedMat);
+    led.position.set(0.40, -0.94, -1.40);
+    doorG.add(led);
+    g.add(doorG);
+
+    // =========================================================================
+    // 5. GRAND BARREL-ARCH GREEN-GLASS METRO CANOPY ENCLOSING THE ENTIRE STRUCTURE (8.6m wide × 4.35m tall)
+    //    Wraps completely outside the stairwell & pit walls (z = +4.10 back to closed curved tail at z = -4.05)
+    // =========================================================================
+    const archW = 4.30;     // half-width -> 8.60m wide, wraps completely OUTSIDE the stairwell & stone collar!
+    const archH = 4.35;     // 4.35m tall grand front arch!
+    const zFront = 4.10;
+    const zCurveStart = -0.80;
+    const rearTailLen = 3.25; // curves smoothly down to ground at z = -4.05 (completely enclosing rear pit!)
+
+    // Continuous parametric cross-section u in [0..1]:
+    //  - [0..0.55]: grand barrel vault (z = +3.65 -> -0.35, height 4.05m -> 3.65m)
+    //  - [0.55..1]: closed quarter-ellipsoid apse curving all the way down to y = 0 at z = -3.15!
+    function vaultSection(u) {
+      if (u <= 0.55) {
+        const t = u / 0.55;
+        return {
+          z: zFront - t * (zFront - zCurveStart),
+          w: archW,
+          h: archH * (1.0 - 0.10 * t * t)
+        };
+      }
+      const phi = ((u - 0.55) / 0.45) * (Math.PI * 0.5);
+      const cp = Math.cos(phi);
+      const sp = Math.sin(phi);
+      return {
+        z: zCurveStart - sp * rearTailLen,
+        w: archW * Math.sqrt(Math.max(0.0, 1.0 - sp * sp * 0.88)),
+        h: archH * 0.90 * cp
+      };
+    }
+
+    // Crystal-clear glass barrel + closed curved rear apse shell
+    const ribSlices = 18;
+    const radialSegs = 24;
+    const positions = [];
+    const indices = [];
+    for (let s = 0; s <= ribSlices; s++) {
+      const u = s / ribSlices;
+      const sec = vaultSection(u);
+      for (let r = 0; r <= radialSegs; r++) {
+        const a = (r / radialSegs) * Math.PI; // 0 (+X) -> PI (-X)
+        positions.push(Math.cos(a) * sec.w, Math.sin(a) * sec.h + podiumH, sec.z);
+      }
+    }
+    const row = radialSegs + 1;
+    for (let s = 0; s < ribSlices; s++) {
+      for (let r = 0; r < radialSegs; r++) {
+        const a = s * row + r;
+        const b = a + 1;
+        const c = (s + 1) * row + r;
+        const d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+    const vaultGeo = new T.BufferGeometry();
+    vaultGeo.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+    vaultGeo.setIndex(indices);
+    vaultGeo.computeVertexNormals();
+    const vaultGlass = new T.Mesh(vaultGeo, domeGlassMat);
+    g.add(vaultGlass);
+
+    // Helper for curved structural steel ribs
+    function addArchRib(pts, radius = 0.065, mat = archSteelMat) {
+      const curve = new T.CatmullRomCurve3(pts);
+      const m = new T.Mesh(new T.TubeGeometry(curve, 24, radius, 8, false), mat);
+      m.castShadow = true;
+      g.add(m);
+    }
+
+    // 7 Transverse curved steel arches along barrel + curving rear apse (front arch bold AN PHIM Orange!)
+    for (const u of [0, 0.14, 0.28, 0.42, 0.55, 0.72, 0.88]) {
+      const sec = vaultSection(u);
+      const pts = [];
+      for (let i = 0; i <= 18; i++) {
+        const a = (i / 18) * Math.PI;
+        pts.push(new T.Vector3(Math.cos(a) * sec.w, Math.sin(a) * sec.h + podiumH, sec.z));
+      }
+      const isFront = u === 0;
+      addArchRib(pts, isFront ? 0.15 : 0.06, isFront ? orangeAccentMat : brushedSteelMat);
+    }
+
+    // 5 Longitudinal steel ribs sweeping smoothly from front arch ALL THE WAY DOWN into the rear podium curb!
+    for (const aFrac of [0.16, 0.33, 0.50, 0.67, 0.84]) {
+      const a = aFrac * Math.PI;
+      const pts = [];
+      for (let s = 0; s <= 18; s++) {
+        const u = s / 18;
+        const sec = vaultSection(u);
+        pts.push(new T.Vector3(Math.cos(a) * sec.w, Math.sin(a) * sec.h + podiumH, sec.z));
+      }
+      addArchRib(pts, aFrac === 0.50 ? 0.075 : 0.05, brushedSteelMat);
+    }
+
+    // Continuous U-shaped AN PHIM Orange base curb wrapping BOTH straight sides AND the closed curved rear tail seamlessly!
+    const baseCurbPts = [
+      new T.Vector3(archW, podiumH + 0.05, zFront),
+      new T.Vector3(archW, podiumH + 0.05, zCurveStart + 0.5)
+    ];
+    for (let i = 0; i <= 20; i++) {
+      const ang = (i / 20) * Math.PI;
+      baseCurbPts.push(new T.Vector3(Math.cos(ang) * archW, podiumH + 0.05, zCurveStart - Math.sin(ang) * rearTailLen));
+    }
+    baseCurbPts.push(
+      new T.Vector3(-archW, podiumH + 0.05, zCurveStart + 0.5),
+      new T.Vector3(-archW, podiumH + 0.05, zFront)
+    );
+    addArchRib(baseCurbPts, 0.11, orangeAccentMat);
+
+    // Linear glowing white LED metro light bars suspended along both inside flanks of the barrel section
+    for (const side of [-1, 1]) {
+      const a = side > 0 ? 0.24 * Math.PI : 0.76 * Math.PI;
+      const pts = [];
+      for (let s = 0; s <= 6; s++) {
+        const u = 0.04 + (s / 6) * 0.54;
+        const sec = vaultSection(u);
+        pts.push(new T.Vector3(Math.cos(a) * (sec.w - 0.18), Math.sin(a) * (sec.h - 0.18) + podiumH, sec.z));
+      }
+      addArchRib(pts, 0.045, whiteLedMat);
+    }
+
+    // Iconic Round AN PHIM Orange Metro Emblem high inside the front glass arch
+    const emblemGroup = new T.Group();
+    const outerDisc = new T.Mesh(new T.CylinderGeometry(0.46, 0.46, 0.08, 24), orangeAccentMat);
+    outerDisc.rotation.x = Math.PI / 2;
+    emblemGroup.add(outerDisc);
+    const innerDisc = new T.Mesh(new T.CylinderGeometry(0.32, 0.32, 0.10, 24), brushedSteelMat);
+    innerDisc.rotation.x = Math.PI / 2;
+    emblemGroup.add(innerDisc);
+    const centerDot = new T.Mesh(new T.CylinderGeometry(0.18, 0.18, 0.12, 24), whiteLedMat);
+    centerDot.rotation.x = Math.PI / 2;
+    emblemGroup.add(centerDot);
+    emblemGroup.position.set(0, podiumH + archH - 0.75, zFront + 0.06);
+    g.add(emblemGroup);
+
+    // Crisp wide "KHO DỰ TRỮ" metro station sign mounted cleanly on the front portal transom
     const signG = new T.Group();
     signG.userData.toggleKey = 'sign';
-    sign(signG, 'CENTRAL CASH VAULT', 4.2, 0.7, 0, 5.0, 4.5);
+    sign(signG, 'KHO DỰ TRỮ', 3.4, 0.46, 0, podiumH + 2.55, zFront + 0.12);
     g.add(signG);
 
-    // 8. Rooftop Engineering: Chiller, Air Duct, Security Beacon
-    const roofEquipmentG = new T.Group();
-    roofEquipmentG.userData.toggleKey = 'roofEquipment';
-    box(roofEquipmentG, 3.8, 1.0, 3.8, 0, 5.75, -0.2, M.metal);
-    cylinder(roofEquipmentG, 0.75, 1.1, 0, 6.75, -0.2, M.dark, 16);
-    cylinder(roofEquipmentG, 0.06, 1.4, 2.6, 5.75, 2.6, M.white, 8);
-    const beaconMat = new T.MeshStandardMaterial({ color: 0xff3300, emissive: 0xff2200, emissiveIntensity: 2.0 });
-    const beacon = new T.Mesh(new T.SphereGeometry(0.14, 12, 12), beaconMat);
-    beacon.position.set(2.6, 7.15, 2.6);
-    roofEquipmentG.add(beacon);
-    g.add(roofEquipmentG);
-
-    // 9. Navigation Socket
+    // 6. Navigation Socket (at front edge of monolithic stone podium on local +Z → maps to East +X toward walkway)
     const socket = new T.Object3D();
     socket.name = 'entry-socket';
-    socket.position.set(0, 0, 5.0);
+    socket.position.set(0, 0, 5.35);
     g.add(socket);
 
     return g;
@@ -1852,27 +2138,108 @@ export function createArchitecture(P) {
     return g;
   }
 
+  // ==========================================
+  // --- CALENDAR GLASS DOME PAVILION (NHÀ VÒM LỊCH LÀM VIỆC) ---
+  // ==========================================
   function scheduleKiosk() {
     const g = new T.Group();
     g.name = 'schedule-operations-kiosk';
-    box(g, 6.8, 0.35, 6.8, 0, 0, 0, M.stone);
-    box(g, 5.4, 3.6, 5.0, 0, 0.35, -0.3, M.cream);
-    windows(g, 4.8, 2.8, 0.1, 0, 0.7, 2.22, 1, 3);
-    const schedScreen = new T.Mesh(new T.BoxGeometry(4.2, 2.2, 0.15), M.dark);
-    schedScreen.position.set(0, 2.1, 2.3);
-    g.add(schedScreen);
-    box(g, 4.4, 0.1, 0.25, 0, 3.25, 2.3, M.orange);
-    box(g, 6.6, 0.25, 6.4, 0, 3.95, -0.2, M.stone);
-    box(g, 6.8, 0.12, 6.6, 0, 4.15, -0.2, M.orange);
-    for (const [px, pz] of [[-3.1, -3.0], [3.1, -3.0], [-3.1, 2.8], [3.1, 2.8]]) {
-      cylinder(g, 0.14, 3.95, px, 0, pz, M.metal, 12);
+
+    const domeGlassMat = new T.MeshStandardMaterial({
+      color: 0x3fa8b5,
+      roughness: 0.14,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.78
+    });
+    const ribMat = new T.MeshStandardMaterial({ color: 0x2c3a44, roughness: 0.45, metalness: 0.65 });
+
+    // 1. Stepped circular warm-stone plaza & plinth
+    cylinder(g, 4.45, 0.18, 0, 0, 0, M.walk, 24);
+    cylinder(g, 3.85, 0.28, 0, 0.18, 0, M.stone, 24);
+
+    // 2. Panoramic recessed turquoise glass drum + warm cream base ring
+    cylinder(g, 3.25, 0.55, 0, 0.46, 0, M.cream, 20);
+    const glassDrum = new T.Mesh(new T.CylinderGeometry(3.10, 3.10, 2.25, 20), domeGlassMat);
+    glassDrum.position.set(0, 2.10, 0);
+    glassDrum.castShadow = true;
+    glassDrum.receiveShadow = true;
+    g.add(glassDrum);
+
+    // 8 architectural columns around the pavilion perimeter
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      const cx = Math.cos(ang) * 3.35, cz = Math.sin(ang) * 3.35;
+      cylinder(g, 0.18, 2.95, cx, 0.46, cz, M.cream, 10);
+      cylinder(g, 0.24, 0.22, cx, 0.46, cz, M.stone, 10);
     }
-    box(g, 1.8, 0.85, 0.6, 0, 0.35, 2.8, M.stone);
-    box(g, 1.4, 0.08, 0.45, 0, 1.2, 2.8, M.glass);
-    sign(g, 'SCHEDULE & OPERATIONS', 4.4, 0.65, 0, 3.6, 2.5);
+
+    // 3. Chunky ring cornice (>= 0.30m) + AN PHIM orange accent ring
+    cylinder(g, 3.72, 0.34, 0, 3.22, 0, M.cream, 24);
+    cylinder(g, 3.84, 0.18, 0, 3.56, 0, M.orange, 24);
+
+    // 4. Translucent faceted Glass Dome + 8 curved meridian ribs
+    const domeGeo = new T.SphereGeometry(3.25, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    const dome = new T.Mesh(domeGeo, domeGlassMat);
+    dome.position.set(0, 3.68, 0);
+    dome.castShadow = true;
+    g.add(dome);
+    for (let i = 0; i < 8; i++) {
+      const rib = new T.Mesh(new T.TorusGeometry(3.28, 0.065, 6, 18, Math.PI), ribMat);
+      rib.position.set(0, 3.68, 0);
+      rib.rotation.y = (i / 8) * Math.PI;
+      g.add(rib);
+    }
+
+    // 5. Iconic 3D AN PHIM Calendar Sculpture perched on the dome crown
+    const calG = new T.Group();
+    calG.position.set(0, 7.05, 0);
+    calG.rotation.y = 0.28;
+    // Pedestal collar on dome apex
+    cylinder(calG, 0.85, 0.30, 0, -0.35, 0, M.stone, 16);
+    // Calendar main page block (warm white) + bright AN PHIM orange header bar
+    box(calG, 2.35, 1.55, 0.34, 0, 0.0, 0, M.white);
+    box(calG, 2.42, 0.52, 0.40, 0, 1.52, 0, M.orange);
+    // 3 silver binder rings at top
+    for (const rx of [-0.72, 0, 0.72]) {
+      const ring = new T.Mesh(new T.TorusGeometry(0.18, 0.055, 8, 16), M.metal);
+      ring.position.set(rx, 2.08, 0);
+      ring.rotation.y = Math.PI / 2;
+      calG.add(ring);
+    }
+    // Crisp calendar grid graphic on both front and back faces
+    const calCanvas = document.createElement('canvas');
+    calCanvas.width = 256; calCanvas.height = 192;
+    const cctx = calCanvas.getContext('2d');
+    cctx.fillStyle = '#fffdf7'; cctx.fillRect(0, 0, 256, 192);
+    cctx.fillStyle = '#e8833a'; cctx.fillRect(0, 0, 256, 46);
+    cctx.fillStyle = '#ffffff'; cctx.font = '900 28px "Be Vietnam Pro", Arial, sans-serif';
+    cctx.textAlign = 'center'; cctx.textBaseline = 'middle';
+    cctx.fillText('LỊCH', 128, 24);
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) {
+      cctx.fillStyle = (r === 1 && c === 2) ? '#e8833a' : '#dbe2ea';
+      cctx.fillRect(24 + c * 54, 62 + r * 38, 42, 26);
+    }
+    const calTex = new T.CanvasTexture(calCanvas);
+    calTex.colorSpace = T.SRGBColorSpace;
+    const calFaceMat = new T.MeshBasicMaterial({ map: calTex });
+    for (const s of [-1, 1]) {
+      const face = new T.Mesh(new T.PlaneGeometry(2.18, 1.62), calFaceMat);
+      face.position.set(0, 0.96, s * 0.21);
+      face.rotation.y = s > 0 ? 0 : Math.PI;
+      calG.add(face);
+    }
+    g.add(calG);
+
+    // 6. Welcoming Front Portico facing +Z
+    box(g, 2.9, 0.28, 1.35, 0, 2.95, 3.65, M.orange);
+    box(g, 2.4, 2.45, 0.28, 0, 0.46, 3.32, M.dark);
+    box(g, 1.9, 2.20, 0.14, 0, 0.50, 3.44, domeGlassMat);
+    sign(g, 'LỊCH LÀM VIỆC', 2.8, 0.48, 0, 3.38, 3.92);
+
     const socket = new T.Object3D();
     socket.name = 'entry-socket';
-    socket.position.set(0, 0, 3.5);
+    socket.position.set(0, 0, 4.4);
     g.add(socket);
     return g;
   }

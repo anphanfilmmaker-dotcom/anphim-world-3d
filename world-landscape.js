@@ -232,7 +232,10 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
     const wx = x + 140 * (fbm(x / 130 + 3.1, z / 130, 2) - 0.5), wz = z + 140 * (fbm(x / 130, z / 130 + 7.7, 2) - 0.5);
     let total = 0, best = 0;
     for (let k = 0; k < anchors.length; k++) {
-      const a = anchors[k], d = (k === seaAnchor ? seaGap(wx, wz) : a.gap ? a.gap(wx, wz) : rectGap(wx, wz, a.rect)) + 9, w = 1 / (d * d * d * d);
+      const a = anchors[k], d = (k === seaAnchor ? seaGap(wx, wz) : a.gap ? a.gap(wx, wz) : rectGap(wx, wz, a.rect)) + 9;
+      let w = 1 / (d * d * d * d);
+      // Prevent red-canyon (±70m domain warp) from bleeding west across reserve E2 into the Film Studio hillside.
+      if (a.land === 'red-canyon') w *= smooth((x - 56) / 22);
       weights[k] = w;
       total += w;
       if (w > weights[best]) best = k;
@@ -267,9 +270,10 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         // An irregular grassy shoulder, a steeper rock face, then a lower
         // planted shelf: not the same broad, inflated slope around every plot.
         const rim = d - 2 - e*.4;
-        const tier=slots[i].tier,limit=tier?38:16;
+        const tier=slots[i].tier, wideBlend=(!slots[i].occupied && !slots[i].named) || slots[i].land==='red-canyon';
+        const limit=tier?38:(wideBlend?28:16);
         // Blend hillside districts smoothly into the natural surrounding hills without carving a rectangular cliff wall or harsh stair moat.
-        near[i] = d < limit ? (tier?smooth((d-4-e*.55)/30):smooth(rim/10)) : 1;
+        near[i] = d < limit ? (tier?smooth((d-4-e*.55)/30):(wideBlend?smooth((d-1-e*.35)/22):smooth(rim/10))) : 1;
         if (d >= limit) continue;
         // The nearer a district, the more its level counts: on its own ground it is the only one, whatever lies next door.
         const w = (1 - near[i]) / (d * d + 9);
@@ -400,8 +404,8 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
           if (slope > 0.95) t.lerp(cliff, smooth((slope - 0.95) / 0.4));
           if (y > 104) t.lerp(snow, smooth((y - 104) / 14));
         }
-        // Exposed mineral strata on steep banks; level lawns & Hollywood Hills stay green.
-        const inFilmHills = x > -138 && x < 75 && z < -145 && z > -430;
+        // Exposed mineral strata on steep banks; level lawns & Hollywood Hills / E2 hillside stay green.
+        const inFilmHills = (x > -138 && x < 75 && z < -145 && z > -430) || (x > -55 && x < 65 && z <= -70 && z >= -155);
         if (name !== 'snow-mountain' && name !== 'red-canyon' && name !== 'sea' && name !== 'film-set' && !inFilmHills) {
           const strata = 0.5 + 0.5*Math.sin(y*1.15 + drift*2.8);
           t.lerp(s1.copy(cliff).lerp(sandstone,0.22+0.22*strata), smooth((slope-0.45)/0.8)*0.78);
@@ -452,6 +456,15 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         const band = .5+.5*Math.sin(y*1.65+.28*Math.sin(x*.17));
         c.copy(mesaTop).lerp(s1.copy(clay).lerp(sandstone,.22+.64*band),face);
         cover = 1;
+      } else if (x > 155 && z < -80 && z > -120 && y > SEA_LEVEL + 0.35) {
+        // Keep the southern foot of the Red Canyon cliffs warm sandstone down to the strait beach (no stray green grass patch under orange cliffs).
+        const canyonFoot = smooth((x - 155) / 20) * smooth((-80 - z) / 8);
+        if (canyonFoot > 0) {
+          if (!cover) c.copy(b);
+          const band = .5+.5*Math.sin(y*1.65+.28*Math.sin(x*.17));
+          c.lerp(s1.copy(mesaTop).lerp(clay, face * (0.45 + 0.35 * band)), canyonFoot);
+          cover = Math.max(cover, canyonFoot);
+        }
       } else if (geology === 'snow-mountain') {
         c.copy(snowAt(t));
         cover = 1;

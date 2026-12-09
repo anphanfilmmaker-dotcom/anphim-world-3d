@@ -1,9 +1,9 @@
-import {createModularRoadSystem} from './modular-roads.js?rev=16';
+import {createModularRoadSystem} from './modular-roads.js?rev=18';
 import {createHQGardens} from './hq-gardens.js?rev=66';
 import {createGamePostProcessing} from './game-postprocessing.js?rev=2';
 import {createCampusEditor} from './campus-editor.js?rev=138';
 import {createLandscapePolish} from './landscape-polish.js?rev=121';
-import {createCampusGreenery} from './campus-greenery.js?rev=13';
+import {createCampusGreenery} from './campus-greenery.js?rev=15';
 import {createCozyNature} from './cozy-nature.js?rev=2';
 import {createCampusAudio} from './campus-audio.js?rev=1';
 import {createGroundDebug} from './ground-debug.js?rev=20';
@@ -17,16 +17,16 @@ import {createNetwork} from './network.js?rev=21';
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {createCameraDirector} from './camera-director.js?rev=4';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
-import {createArchitecture} from './architecture.js?rev=v48';
+import {createArchitecture} from './architecture.js?rev=v57';
 import {createAdapter, nightWindowGlow} from './materials.js?rev=10';
 import {createAssetRegistry} from './asset-registry.js?rev=8';
-import {createTerrain} from './terrain.js?rev=hq30';
+import {createTerrain} from './terrain.js?rev=hq34';
 import {createRoads} from './roads.js?rev=9';
 import {districtRoadCurve} from './road-surfaces.js?rev=2';
 import {createLandscape} from './landscape.js?rev=up4';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js?rev=median3';
 import {dataConnector} from './data-connector.js';
-import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v26';
+import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v34';
 import {CockpitHUD} from './cockpit-hud.js';
 import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
@@ -377,6 +377,7 @@ async function main() {
   const layers = Object.fromEntries(['groundcover', 'shrubs', 'canopy', 'parcels', 'footprints', 'labels', 'biomes'].map(k => [k, new T.Group()]));
   for (const g of Object.values(layers)) scene.add(g);
   layers.parcels.visible = layers.footprints.visible = false;
+  layers.canopy.visible = layers.shrubs.visible = layers.groundcover.visible = layers.labels.visible = false;
   layers.biomes.visible = true;
   document.querySelectorAll('[data-layer]').forEach(el => {
     el.onchange = () => { if (layers[el.dataset.layer]) layers[el.dataset.layer].visible = el.checked; };
@@ -731,25 +732,31 @@ async function main() {
       // Tòa nhỏ dựng bằng code nằm gọn trong mặt bằng của model cũ, nên khe hở và khoảng lùi giữa các tòa không đổi
       // Vài tòa có lô được nới rộng tại chỗ cho cánh nhà chữ L (plot.front != null): khối đế vẫn đứng đúng vị trí topology và mép trước
       // của lô ở chỗ cũ, nên lô chỉ nới về phía cánh và ra sau; vị trí và id trong topology giữ nguyên.
-      const plot = isSmallBuilding ? currentA.smallBuildingPlot(b.legacyId) : null;
-      const merged = mergeBuilding(rawBuilding);
-      const coreX = plot && plot.front !== null ? new T.Box3().setFromObject(merged).getCenter(new T.Vector3()).x : 0;
-      f = A.fit(merged, b.grade, plot ? {[b.grade]: [plot.size[0], plot.size[1] || L.grades[b.grade][1], plot.size[2]]} : L.grades);
-      if (plot && plot.front !== null) {
-        const dz = (plot.front - f.bbox[2] / 2) / f.scale;
-        for (const child of f.group.children) {
-          child.position.x += coreX;
-          child.position.z += dz;
+      if (b.legacyId === 'reserve' || b.style === 'vault') {
+        // Sunken underground stairwell entrance: preserve exact ground-level y=0 pivot (stairs descend to y=-2.0m below grass)
+        g = rawBuilding;
+        bbox = [4.2, 2.5, 6.8];
+      } else {
+        const plot = isSmallBuilding ? currentA.smallBuildingPlot(b.legacyId) : null;
+        const merged = mergeBuilding(rawBuilding);
+        const coreX = plot && plot.front !== null ? new T.Box3().setFromObject(merged).getCenter(new T.Vector3()).x : 0;
+        f = A.fit(merged, b.grade, plot ? {[b.grade]: [plot.size[0], plot.size[1] || L.grades[b.grade][1], plot.size[2]]} : L.grades);
+        if (plot && plot.front !== null) {
+          const dz = (plot.front - f.bbox[2] / 2) / f.scale;
+          for (const child of f.group.children) {
+            child.position.x += coreX;
+            child.position.z += dz;
+          }
+          offsetLot = true;
         }
-        offsetLot = true;
+        g = f.group;
+        bbox = f.bbox;
       }
-      g = f.group;
-      bbox = f.bbox;
     }
     // Snap Y theo cao độ thực tế của địa hình terrain (P5)
     const groundY = terrain.height(b.position[0], b.position[2]);
-    // Giữ nguyên thiết kế đặc biệt cho HQ trên bệ dốc cao (Y=6.8)
-    const finalY = (b.style === 'hq') ? b.position[1] : groundY;
+    // Giữ nguyên cao độ thiết kế cho HQ (Y=6.8) và lối xuống hầm Kho Dự Trữ (Y=4.0 ngang mặt cỏ phẳng xung quanh)
+    const finalY = (b.style === 'hq' || b.legacyId === 'reserve' || b.style === 'vault') ? b.position[1] : groundY;
     b.position[1] = finalY;
 
     g.position.set(b.position[0], finalY, b.position[2]);
@@ -1126,16 +1133,13 @@ async function main() {
     return animating;
   }
 
-  // Schedule kiosk - Restored to compact original kiosk at [17, 31.5]
-  const sx = 17, sz = 31.5, sy = terrain.height(sx, sz);
-  const sg = new T.Group();
+  // Calendar Glass Dome Pavilion (Lịch Làm Việc) — placed at Google Cloud's former slot [28, 3.8, 18.05]
+  const [sx, , sz] = L.schedule.position;
+  const sy = terrain.height(sx, sz);
+  const sg = A.scheduleKiosk();
   sg.name = 'schedule-kiosk';
-  A.box(sg, 4.1, 1.7, 0.3, 0, 0.6, 0, A.M.moss);
-  A.box(sg, 4.4, 0.15, 0.7, 0, 2.3, 0, A.M.orange);
-  A.sign(sg, 'LỊCH LÀM VIỆC', 3.8, 0.7, 0, 1.5, 0.18).userData.exteriorOnly = true;
-  for (const x of [-1.5, 1.5]) A.box(sg, 0.15, 0.7, 0.15, x, 0, 0, A.M.metal);
   sg.position.set(sx, sy, sz);
-  sg.userData.binding = {...L.schedule, department: 'campus'};
+  sg.userData.binding = {...L.schedule, department: 'it'};
   sg.userData.buildingId = L.schedule.id;
   sg.userData.isBuildingRoot = true;
   sg.traverse(c => {
@@ -1145,7 +1149,6 @@ async function main() {
   scene.add(sg);
   clickable.push(sg);
   buildingObjects.set(L.schedule.id, sg);
-  // Riêng Lịch làm việc không cần đường đi bộ tới theo yêu cầu của Sếp
   report.schedule = {...L.schedule, groundY: sy};
   const schedBtn = document.createElement('button');
   schedBtn.textContent = 'Lịch làm việc';
@@ -1632,40 +1635,12 @@ async function main() {
   });
 
   // Massing Review toggle implementation
-  const massingToggle = document.querySelector('#massing-review');
-  let savedLayers = null;
-  function setMassingReview(active) {
-    report.massingReview = active;
-    if (active) {
-      savedLayers = {
-        canopy: layers.canopy.visible,
-        shrubs: layers.shrubs.visible,
-        groundcover: layers.groundcover.visible,
-        labels: layers.labels.visible
-      };
-      layers.canopy.visible = false;
-      layers.shrubs.visible = false;
-      layers.groundcover.visible = false;
-      layers.labels.visible = false;
-      if (network?.group) network.group.visible = false;
-      layers.footprints.visible = true;
-    } else {
-      if (savedLayers) {
-        layers.canopy.visible = savedLayers.canopy;
-        layers.shrubs.visible = savedLayers.shrubs;
-        layers.groundcover.visible = savedLayers.groundcover;
-        layers.labels.visible = savedLayers.labels;
-      }
-      if (network?.group && report.mode !== 'world') {
-        network.group.visible = true;
-      }
-      layers.footprints.visible = false;
-    }
-    sync();
-  }
-  if (massingToggle) {
-    massingToggle.onchange = e => setMassingReview(e.target.checked);
-  }
+  // Tắt mặc định toàn bộ canopy, shrubs, groundcover, labels và network theo yêu cầu của Sếp.
+  report.massingReview = false;
+  layers.footprints.visible = false;
+  layers.canopy.visible = layers.shrubs.visible = layers.groundcover.visible = layers.labels.visible = false;
+  if (network?.group) network.group.visible = false;
+  function setMassingReview() {}
 
   const names = {
     arrivalLow: 'AFTER_ARRIVAL_LOW', internalLow: 'AFTER_INTERNAL_LOW', forecourt: 'AFTER_HQ_FORECOURT',

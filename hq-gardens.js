@@ -176,11 +176,11 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
   }
 
   const stair = terrain.stairDefs.find(s => s.id === 'HQ arrival stair');
-  createStairLawns(root, terrain, stair);
+  // 2 ô chữ nhật xanh viền be hai bên cầu thang trước sảnh HQ đã gỡ bỏ theo yêu cầu của Sếp.
   report.hqGarden = {
     revision: 'hq-axial-forecourt',
     stairs: stair.width,
-    stairLawns: 2
+    stairLawns: 0
   };
 
   return root;
