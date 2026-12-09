@@ -3210,7 +3210,7 @@ export async function createCampusEditor({
     return null;
   }
 
-  function spawnAsset(type, x, z, scaleMultiplier = 1.0, rotationY = null, customId = null, studioRoot = null) {
+  function spawnAsset(type, x, z, scale = 1.0, rotationY = null, customId = null, studioRoot = null) {
     const isStudioItem = isCatalogAsset(type);
     if (isStudioItem && !studioRoot) return null;
     const y = terrain.height(x, z);
@@ -3446,8 +3446,11 @@ export async function createCampusEditor({
     }
 
     group.rotation.y = rotationY !== null ? rotationY : (isStudioItem ? 0 : Math.random() * Math.PI * 2);
-    const finalScale = isStudioItem ? scaleMultiplier : ((0.85 + Math.random() * 0.3) * scaleMultiplier);
-    group.scale.set(finalScale, finalScale, finalScale);
+    if (Array.isArray(scale)) {
+      group.scale.fromArray(scale);
+    } else {
+      group.scale.setScalar(isStudioItem ? scale : (0.85 + Math.random() * 0.3) * scale);
+    }
 
     const isProp = isStudioItem ? studioRoot.userData.studioCat !== 'landscape'
       : ['bench', 'lamp', 'rock', 'trash_can', 'signpost'].includes(type);
@@ -3697,7 +3700,7 @@ export async function createCampusEditor({
       const type = target.userData.assetType || 'bench';
       const nx = target.position.x + offset[0];
       const nz = target.position.z + offset[2];
-      const scale = target.scale.x;
+      const scale = target.scale.toArray();
       const rotY = target.rotation.y;
 
       const root = isCatalogAsset(type) ? await loadCatalogAsset(type) : null;
@@ -4075,7 +4078,7 @@ export async function createCampusEditor({
       type: obj.userData?.assetType,
       position: [Number(obj.position.x.toFixed(2)), Number(obj.position.y.toFixed(2)), Number(obj.position.z.toFixed(2))],
       rotationY: Number(obj.rotation.y.toFixed(3)),
-      scale: Number(obj.scale.x.toFixed(2))
+      scale: obj.scale.toArray()
     }));
 
     const buildingTransforms = {};
@@ -4330,7 +4333,9 @@ export async function createCampusEditor({
         // On land re-laid since the state was saved the saved height is the old ground's: the prop stays on the new ground.
         const keepHeight = [-0.5, 0.5].every(i => [-0.5, 0.5].every(j =>
           landKept(x + i * GRID.stepX, z + j * GRID.stepZ, landOf(savedState), 'height')));
-        const obj = spawnAsset(a.type, x, z, a.scale || 1.0, a.rotationY, a.id, catalogRoots.get(a.type));
+        const scale = a.scale || 1.0;
+        const axes = Array.isArray(scale) ? scale : [scale, scale, scale];
+        const obj = spawnAsset(a.type, x, z, axes, a.rotationY, a.id, catalogRoots.get(a.type));
         if (obj) {
           if (keepHeight) obj.position.y = y;
         } else {

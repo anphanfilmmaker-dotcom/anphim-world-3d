@@ -9,7 +9,9 @@ import * as T from './vendor/three.module.js';
 const source = readFileSync(new URL('./campus-editor.js', import.meta.url), 'utf8');
 const functionSource = name =>
   source.match(new RegExp(`^  (?:async )?function ${name}\\([^\\n]*\\n[\\s\\S]*?^  }`, 'm'))[0];
-const functions = ['serializeStudioState', 'loadStudioState', 'setBuildingDeleted', 'deleteSelectedAsset'].map(functionSource);
+const functions = ['serializeStudioState', 'loadStudioState', 'setBuildingDeleted', 'deleteSelectedAsset',
+  'duplicateSelected'].map(functionSource);
+const duplicateButton = source.match(/^  document\.querySelector\('#btn-foliage-duplicate'\)[\s\S]*?^  }\);/m)[0];
 const {layoutRevision} = JSON.parse(readFileSync(new URL('./physical-topology.json', import.meta.url), 'utf8'));
 const relocated = ['google', 'schedule', 'reserve'].map(name => 'bld:facility:' + name);
 const hq = 'bld:facility:hq';
@@ -34,8 +36,10 @@ function fixture({getStudioModelById, loadStudioCatalog, storedState = null, lan
   }
   const noop = () => {};
   let action;
+  let clickDuplicate;
   let cached = storedState && JSON.stringify(storedState);
   const alert = {hidden: true};
+  const duplicate = {addEventListener: (event, handler) => { if (event === 'click') clickDuplicate = handler; }};
   const localStorage = {
     getItem: () => cached,
     setItem: (_key, value) => { cached = value; }
@@ -45,7 +49,7 @@ function fixture({getStudioModelById, loadStudioCatalog, storedState = null, lan
       LAYOUT_REVISION: layoutRevision, GRID: {land: 12, stepX: 1, stepZ: 1}, nx: 1, nz: 1,
       modifiedHeightIndices: [], modifiedColorIndices: [], baseColorArray: null,
       customRoadsList: [], gridRoadsMap: new Map(), customPlacedObjects: [], unavailableCatalogAssets: [], demolishedNativeItems: [],
-      initialNativeCourts: [], initialNativeWalks: [], terrain: null, roads: null,
+      initialNativeCourts: [], initialNativeWalks: [], terrain: {height}, roads: null,
       undoStack: [], redoStack: [],
       migrateHQForecourt, clearCustomRoads: noop, loadStudioCatalog,
       T,
@@ -55,23 +59,33 @@ function fixture({getStudioModelById, loadStudioCatalog, storedState = null, lan
       deselect: () => { context.selectedObject = null; },
       pushUndo: next => { action = next; },
       getStudioModelById, localStorage, STORAGE_KEY: 'test-campus-state', clearTimeout: noop,
-      document: {querySelector: selector => selector === '#catalog-load-error' ? alert : null},
+      document: {
+        querySelector: selector => ({
+          '#catalog-load-error': alert,
+          '#btn-foliage-duplicate': duplicate
+        })[selector] ?? null
+      },
       console, landKept, landOf: state => state.land, assetMaterials: {},
       selectCustomObject: obj => { context.selectedObject = obj; },
       updatePropsListUI: noop, updateFoliageListUI: noop, syncMasterPlanToDisk: noop,
       saveStudioState: () => doActualSave()
   };
-  if (getStudioModelById) context.terrain = {height};
   const catalogFunctions = ['restoreStudioState', 'isCatalogAsset', 'loadCatalogAsset', 'showCatalogLoadError',
     'spawnAsset', 'placeSingleAsset', 'doActualSave', 'clearAllCustomAssets', 'clearPlantedFoliage'];
-  const {serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, placeSingleAsset, doActualSave, clearPlantedFoliage} = runInNewContext(
-    [...functions, ...catalogFunctions.map(functionSource)].join('\n') +
-    '\n({serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, placeSingleAsset, doActualSave, clearPlantedFoliage})', context
+  const {serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, spawnAsset, placeSingleAsset, doActualSave, clearPlantedFoliage} = runInNewContext(
+    [...functions, ...catalogFunctions.map(functionSource), duplicateButton].join('\n') +
+    '\n({serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, spawnAsset, placeSingleAsset, doActualSave, clearPlantedFoliage})', context
   );
   return {
     scene,
     save: () => JSON.parse(JSON.stringify(serializeStudioState())),
     load: loadStudioState,
+    assets: context.customPlacedObjects,
+    placeTree: () => spawnAsset('tree_round', 40, 50),
+    duplicateTree(obj) {
+      context.selectCustomObject(obj);
+      clickDuplicate();
+    },
     placeCatalog: () => placeSingleAsset('#030', 2, 3, 0.5, noop),
     restoreCached: () => restoreStudioState(JSON.parse(cached)),
     clearPlantedFoliage,
@@ -103,6 +117,44 @@ function fixture({getStudioModelById, loadStudioCatalog, storedState = null, lan
     }
   };
 }
+
+test('Studio saves and reloads each scale axis of a placed model', () => {
+  const editor = fixture();
+  editor.placeTree().scale.set(2, 3, 4);
+  const saved = editor.save();
+  assert.deepEqual(saved.assetsData[0].scale, [2, 3, 4]);
+
+  const reloaded = fixture();
+  assert.equal(reloaded.load(saved).ok, true);
+  assert.deepEqual(reloaded.assets[0].scale.toArray(), [2, 3, 4]);
+});
+
+test('Studio restores legacy scalar asset scale uniformly', () => {
+  const editor = fixture();
+  assert.equal(editor.load({
+    layoutRevision,
+    assetsData: [{id: 'legacy-tree', type: 'tree_round', position: [40, 0, 50], rotationY: 0, scale: 2}]
+  }).ok, true);
+  assert.deepEqual(editor.assets[0].scale.toArray(), [2, 2, 2]);
+});
+
+test('Studio retains the default scale for legacy scalar zero', () => {
+  const editor = fixture();
+  assert.equal(editor.load({
+    layoutRevision,
+    assetsData: [{id: 'legacy-tree', type: 'tree_round', position: [40, 0, 50], rotationY: 0, scale: 0}]
+  }).ok, true);
+  assert.deepEqual(editor.assets[0].scale.toArray(), [1, 1, 1]);
+});
+
+test('the foliage Duplicate button copies every scale axis', () => {
+  const editor = fixture();
+  const original = editor.placeTree();
+  original.scale.set(2, 3, 4);
+  editor.duplicateTree(original);
+  assert.equal(editor.assets.length, 2);
+  assert.deepEqual(editor.assets[1].scale.toArray(), [2, 3, 4]);
+});
 
 test('new Studio saves restore all relocated building transforms', () => {
   const editor = fixture();
@@ -312,7 +364,7 @@ test('a valid #030 is saved and can be restored with its mesh and transform', as
   assert.equal(alert.hidden, true);
   assert.deepEqual(stored.assetsData, editor.save().assetsData);
   assert.deepEqual(stored.assetsData, [
-    {id: selected.name, type: '#030', position: [2, 1, 3], rotationY: 0.5, scale: 1}
+    {id: selected.name, type: '#030', position: [2, 1, 3], rotationY: 0.5, scale: [1, 1, 1]}
   ]);
   const reloaded = fixture({...loader, storedState: stored});
   assert.equal((await reloaded.restoreCached()).ok, true);
@@ -342,7 +394,7 @@ test('an unavailable saved model stays out of the scene but survives saves and c
   const recovered = fixture({...recoveredLoader, storedState: stored});
   assert.equal((await recovered.restoreCached()).ok, true);
   assert.deepEqual(recovered.catalogStatus().sceneAssets, ['bench', unavailable.id]);
-  assert.deepEqual(recovered.save().assetsData.find(asset => asset.id === unavailable.id), unavailable);
+  assert.deepEqual(recovered.save().assetsData.find(asset => asset.id === unavailable.id), {...unavailable, scale: [1, 1, 1]});
 });
 
 test('startup waits for saved catalog models before continuing editor setup', async () => {
@@ -389,7 +441,7 @@ test('a missing model is saved at the new ground height before the land revision
   const recovered = fixture({...available, storedState: stored, landKept, height});
   assert.equal((await recovered.restoreCached()).ok, true);
   assert.deepEqual(recovered.catalogStatus().sceneAssets, [asset.id]);
-  assert.deepEqual(recovered.save().assetsData, stored.assetsData);
+  assert.deepEqual(recovered.save().assetsData, [{...stored.assetsData[0], scale: [1, 1, 1]}]);
 });
 
 test('arrival cleanup preserves a restored catalog model outside the editor corridor', async t => {
@@ -407,7 +459,7 @@ test('arrival cleanup preserves a restored catalog model outside the editor corr
   assert.equal(purged, 1);
   assert.equal(scenery.visible, false);
   assert.equal(restoredMesh.visible, true);
-  assert.deepEqual(editor.save().assetsData, [asset]);
+  assert.deepEqual(editor.save().assetsData, [{...asset, scale: [1, 1, 1]}]);
 });
 
 test('clear planted foliage removes only planted landscape records when their pack is unavailable', async t => {
