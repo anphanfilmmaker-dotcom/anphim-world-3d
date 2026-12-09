@@ -885,7 +885,8 @@
     controls.target.set(0, 9, 0);
     controls.maxPolarAngle = Math.PI * 0.48;
     controls.minDistance = 6;
-    controls.maxDistance = 140;
+    const studioMaxCameraDistance = 140;
+    controls.maxDistance = studioMaxCameraDistance;
     // Chặn OrbitControls chiếm giữ chuột trái khi giữ phím Shift (dành riêng Shift + Click cho Multi-Select)
     controls.mouseButtons = {
       LEFT: THREE.MOUSE.ROTATE,
@@ -1453,6 +1454,52 @@
     });
 
     // Camera Views
+    function frameFrontView() {
+      if (!currentBuildingGroup) return;
+      const bounds = new THREE.Box3().setFromObject(currentBuildingGroup);
+      if (bounds.isEmpty()) return;
+
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      const panelLeft = document.getElementById('sidebar-panel').getBoundingClientRect().left;
+      const right = panelLeft > 0 ? Math.min(width, panelLeft) : width;
+      let top = document.getElementById('top-bar').getBoundingClientRect().bottom;
+      let bottom = document.getElementById('cam-toolbar').getBoundingClientRect().top;
+      if (bottom <= top) {
+        top = 0;
+        bottom = height;
+      }
+
+      const target = bounds.getCenter(new THREE.Vector3());
+      const angle = controls.maxPolarAngle;
+      const back = new THREE.Vector3(0, Math.cos(angle), Math.sin(angle));
+      const up = new THREE.Vector3(0, back.z, -back.y);
+      const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2);
+      const tanX = tanHalfFov * right / height * 0.9;
+      const tanY = tanHalfFov * (bottom - top) / height * 0.9;
+      const corner = new THREE.Vector3();
+      let distance = controls.minDistance;
+      for (const x of [bounds.min.x, bounds.max.x]) {
+        for (const y of [bounds.min.y, bounds.max.y]) {
+          for (const z of [bounds.min.z, bounds.max.z]) {
+            corner.set(x, y, z).sub(target);
+            distance = Math.max(distance, corner.dot(back) +
+              Math.max(Math.abs(corner.x) / tanX, Math.abs(corner.dot(up)) / tanY, camera.near));
+          }
+        }
+      }
+
+      const damping = controls.enableDamping;
+      controls.enableDamping = false;
+      controls.update();
+      controls.enableDamping = damping;
+      controls.maxDistance = Math.max(studioMaxCameraDistance, distance);
+      controls.target.copy(target);
+      camera.position.copy(target).addScaledVector(back, distance);
+      camera.setViewOffset(width, height, (width - right) / 2, (height - top - bottom) / 2, width, height);
+      controls.update();
+    }
+
     const camBtns = document.querySelectorAll('.cam-btn');
     camBtns.forEach(btn => {
       btn.onclick = () => {
@@ -1460,11 +1507,15 @@
         btn.classList.add('active');
         const mode = btn.dataset.cam;
 
+        if (mode === 'front') {
+          frameFrontView();
+          return;
+        }
+        camera.clearViewOffset();
+        controls.maxDistance = studioMaxCameraDistance;
+
         if (mode === 'iso') {
           camera.position.set(45, 30, 55);
-          controls.target.set(0, 9, 0);
-        } else if (mode === 'front') {
-          camera.position.set(0, 12, 58);
           controls.target.set(0, 9, 0);
         } else if (mode === 'back') {
           camera.position.set(0, 12, -58);
@@ -2257,6 +2308,7 @@
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
+      if (camera.view?.enabled) frameFrontView();
     });
 
     // ĐỌC URL QUERY PARAMS (ví dụ: ?type=oracle hoặc ?bld=bank)
