@@ -1118,6 +1118,47 @@ try {
   notes.push('9KOLOR entrance: flush authored and reset paving, no gap after drag, no folds after Straighten');
 }
 {
+  const {slot, frame, group} = clientDistricts.getDistrictBuildTarget('district:N2');
+  districtScene.updateMatrixWorld(true);
+  const branch = roads.find(r => r.id === 'road:district-branch-southwest');
+  const length = accessRoadAlignment(branch).curve.getLength();
+  const access = districtScene.getObjectByName('client-district-access');
+  const approach = access.children.flatMap(o => o.children).find(o =>
+    o.name === 'district-approach-surface' &&
+    o.userData.approachAt(length, 0).every((x, axis) => Math.abs(x - slot.gateXZ[axis]) < 1e-5));
+  for (const [offset, materialIndex, height] of [[-2.9, 0, 0.12], [0, 0, 0.12], [2.9, 0, 0.12], [3.09, 1, 0.22], [4, 2, 0.2]]) {
+    const ray = s => {
+      const [x, z] = frame.toWorld(...frame.road.map(s, offset));
+      return new T.Raycaster(new T.Vector3(x, 50, z), new T.Vector3(0, -1, 0));
+    };
+    const incoming = approach && ray(-0.02).intersectObject(approach, false).find(hit => hit.face.materialIndex === materialIndex);
+    const districtMaterial = materialIndex === 2 ? terrain.materials[2].color : approach?.material[materialIndex].color;
+    const outgoing = ray(0.02).intersectObject(group, true).find(hit => hit.object.material.color?.equals(districtMaterial));
+    check(incoming && outgoing && Math.abs(incoming.point.y - outgoing.point.y) < 0.002 &&
+      Math.abs(outgoing.point.y - (frame.y + height)) < 0.002 &&
+      !ray(-0.02).intersectObject(group, true).some(hit => hit.object.material === outgoing.object.material),
+    `Clevergroup west approach: paving band at offset ${offset} must join at flush height without overlapping`);
+  }
+  const palmTrunks = group.children.find(o => o.isInstancedMesh && o.material.color.getHex() === 0x7a5a3c);
+  const matrix = new T.Matrix4(), point = new T.Vector3(), scale = new T.Vector3(), rotation = new T.Quaternion();
+  const palms = Array.from({length: palmTrunks.count}, (_, i) => {
+    palmTrunks.getMatrixAt(i, matrix);
+    matrix.decompose(point, rotation, scale);
+    return [point.x, point.z, 2.4 * scale.x];
+  });
+  const parasols = new Map();
+  for (const mesh of group.children.filter(o => [0xf2545b, 0xffffff, 0xf7b32b, 0x2bb3c0].includes(o.material?.color?.getHex()) && !o.isInstancedMesh)) {
+    const pos = mesh.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) if (Math.abs(pos.getY(i) - 2.8) < 1e-5) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      parasols.set(`${x},${z}`, [x, z]);
+    }
+  }
+  check(parasols.size === 6 && [...parasols.values()].every(([x, z]) =>
+    palms.every(([px, pz, r]) => Math.hypot(x - px, z - pz) >= r + 1.35)),
+  'Clevergroup beach: keep all six parasols clear of the planted palm canopies');
+}
+{
   const slot = plan.slots.find(s => s.id === 'district:W3');
   const frame = slotFrame(slot, tpl), district = districtScene.getObjectByName(slot.id);
   districtScene.updateMatrixWorld(true);

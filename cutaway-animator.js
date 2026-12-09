@@ -137,7 +137,7 @@ export class CutawayAnimator {
     return out.set(pos.x + x * Math.cos(rot) + z * Math.sin(rot), y, pos.z - x * Math.sin(rot) + z * Math.cos(rot));
   }
 
-  /** World-space entrance pose, floor height, and walkable bounds for the player inside the open room. */
+  /** World-space entrance pose, floor height, and movement limits for the player inside the open room. */
   getPlayerRoomPose() {
     const {room} = this;
     if (!room) return null;
@@ -161,6 +161,7 @@ export class CutawayAnimator {
         pos: world,
         yaw: Math.atan2(centerWorld.x - world.x, centerWorld.z - world.z),
         bounds: {x0: box.x0 + 0.6, x1: box.x1 - 0.6, z0: box.z0 + 0.6, z1: box.z1 - 0.6},
+        resolvePlayerStep: this.currentInterior?.userData.resolvePlayerStep,
         floorY,
         section
       };
@@ -974,29 +975,31 @@ function buildUndergroundMegaVault(origin) {
   addBox(g, 21.8, 0.55, 0.55, -3.6, 0, 7.5, wallTopMat);
 
   // --- HEAVY REINFORCED VAULT BULKHEAD PARTITION (x = -1.4) WITH TRUE CIRCULAR CUTOUT (ZERO 4-CORNER GAPS!) ---
+  const bulkheadX = -1.4, bulkheadDepth = 0.85, bulkheadHalfSpan = 7.5;
+  const doorwayY = 2.08, frameRadius = 2.04, frameTube = 0.20;
   {
     const wallShape = new T.Shape();
-    wallShape.moveTo(-7.5, 0);
-    wallShape.lineTo( 7.5, 0);
-    wallShape.lineTo( 7.5, WH);
-    wallShape.lineTo(-7.5, WH);
+    wallShape.moveTo(-bulkheadHalfSpan, 0);
+    wallShape.lineTo( bulkheadHalfSpan, 0);
+    wallShape.lineTo( bulkheadHalfSpan, WH);
+    wallShape.lineTo(-bulkheadHalfSpan, WH);
     wallShape.closePath();
 
     const circHole = new T.Path();
-    circHole.absarc(0, 2.08, 2.02, 0, Math.PI * 2, true);
+    circHole.absarc(0, doorwayY, 2.02, 0, Math.PI * 2, true);
     wallShape.holes.push(circHole);
 
-    const wallGeo = new T.ExtrudeGeometry(wallShape, { depth: 0.85, bevelEnabled: false, curveSegments: 36 });
+    const wallGeo = new T.ExtrudeGeometry(wallShape, { depth: bulkheadDepth, bevelEnabled: false, curveSegments: 36 });
     wallGeo.rotateY(Math.PI / 2); // shapeX -> -worldZ, shapeY -> +worldY, extrudeZ -> +worldX
-    wallGeo.translate(-1.4 - 0.425, 0, 0);
+    wallGeo.translate(bulkheadX - bulkheadDepth / 2, 0, 0);
     const bulkheadMesh = new T.Mesh(wallGeo, concreteMat);
     bulkheadMesh.castShadow = bulkheadMesh.receiveShadow = true;
     g.add(bulkheadMesh);
   }
   // Heavy brushed-steel circular door ring frame embedded cleanly into the circular concrete cutout
-  const doorFrameRing = new T.Mesh(new T.TorusGeometry(2.04, 0.20, 14, 40), steelMat);
+  const doorFrameRing = new T.Mesh(new T.TorusGeometry(frameRadius, frameTube, 14, 40), steelMat);
   doorFrameRing.rotation.y = Math.PI / 2;
-  doorFrameRing.position.set(-1.4, 2.08, 0);
+  doorFrameRing.position.set(bulkheadX, doorwayY, 0);
   g.add(doorFrameRing);
 
   // =========================================================================
@@ -1408,7 +1411,7 @@ function buildUndergroundMegaVault(origin) {
   // 6. GIANT CIRCULAR TITANIUM BANK VAULT DOOR (Hinged at x = -1.4, z = -2.05, animates OPEN on Password!)
   // =========================================================================
   const doorPivot = new T.Group();
-  doorPivot.position.set(-1.15, 2.08, -2.05);
+  doorPivot.position.set(-1.15, doorwayY, -2.05);
   // Heavy hinge arm + multi-tier titanium circular vault door (centered at local z = +2.05)
   const doorSlab = new T.Mesh(new T.CylinderGeometry(1.92, 1.92, 0.46, 36), titaniumMat);
   doorSlab.rotation.z = Math.PI / 2;
@@ -1668,6 +1671,30 @@ function buildUndergroundMegaVault(origin) {
   let targetOpen = 0; // 0 = locked/closed, 1 = unlocked/open
   let curOpen = 0;
   let animRaf = 0;
+
+  const playerRadius = 0.28;
+  const wallHalfWidth = bulkheadDepth / 2 + playerRadius;
+  const wallHalfSpan = bulkheadHalfSpan + playerRadius;
+  // Clearance near the bottom of the round opening, allowing a step over the sill.
+  const stepY = floorThickness + 0.4;
+  const doorwayHalfSpan = Math.sqrt((frameRadius - frameTube) ** 2 - (doorwayY - stepY) ** 2) - playerRadius;
+  g.userData.resolvePlayerStep = (x, z, nx, nz) => {
+    const wallX = g.position.x + bulkheadX, centerZ = g.position.z;
+    const minX = wallX - wallHalfWidth, maxX = wallX + wallHalfWidth;
+    const minZ = centerZ - wallHalfSpan, maxZ = centerZ + wallHalfSpan;
+    const gapMinZ = centerZ - doorwayHalfSpan, gapMaxZ = centerZ + doorwayHalfSpan;
+    const doorOpen = targetOpen === 1 && curOpen === 1;
+    // Clip each axis in turn so the player can slide along the wall and doorway jamb.
+    if (z > minZ && z < maxZ && (!doorOpen || z < gapMinZ || z > gapMaxZ)) {
+      nx = x < wallX ? Math.min(nx, minX) : Math.max(nx, maxX);
+    }
+    if (nx > minX && nx < maxX) {
+      if (z <= minZ) nz = Math.min(nz, minZ);
+      else if (z >= maxZ) nz = Math.max(nz, maxZ);
+      else nz = T.MathUtils.clamp(nz, gapMinZ, gapMaxZ);
+    }
+    return [nx, nz];
+  };
 
   const applyVaultOpenState = (v) => {
     // Swing giant circular titanium vault door open 112° cleanly outward into the lobby

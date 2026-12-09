@@ -30,6 +30,14 @@ test('production build emits each tool page linked from the campus', async t => 
   }
 
   const studio = await readPage('building-studio.html');
+  for (const [name, html] of [['Campus', campus], ['Building Studio', studio]]) {
+    const icon = html.match(/<link rel="icon" type="image\/svg\+xml" href="([^"]+)"/)?.[1];
+    assert.ok(icon, `${name} declares an SVG favicon`);
+    const svg = icon.startsWith('data:image/svg+xml,')
+      ? decodeURIComponent(icon.slice('data:image/svg+xml,'.length))
+      : await readPage(icon);
+    assert.match(svg, /^<svg\b/);
+  }
   assert.match(studio, /id="btn-save-studio" disabled/);
   assert.match(studio, /KHÔNG THỂ LƯU TRÊN BẢN TĨNH/);
   const script = studio.match(/<script type="module"[^>]*src="([^"]+)"/)?.[1];
@@ -44,6 +52,11 @@ test('Campus toolbar opens the camera presets and real view modes', async () => 
   const controls = campus.match(/<section id="camera-tools"[^>]*\bpopover\b[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? '';
   assert.match(controls, /id="camera-presets"/);
   assert.deepEqual([...controls.matchAll(/data-mode="([^"]+)"/g)].map(match => match[1]), ['world', 'operations', 'system']);
+});
+
+test('Campus dock Save tooltip explains browser auto-save', async () => {
+  const campus = await readFile(new URL('./index.html', import.meta.url), 'utf8');
+  assert.match(campus, /<button\b[^>]*\bid="dock-btn-save"[^>]*\btitle="Save Studio now \[Ctrl\+S\] \(Auto-saves in this browser\)"/);
 });
 
 test('Vite dev saves Building Studio configs to their building JSON files', async t => {

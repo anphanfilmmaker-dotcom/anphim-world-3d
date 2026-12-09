@@ -309,6 +309,7 @@ export async function createCampusEditor({
           const newX = snap.court.x, newZ = snap.court.z, newRot = snap.court.rotY || 0;
           pushUndo({
             type: 'move_native_court',
+            court: snap.court,
             undo: () => {
               snap.court.x = snap.x;
               snap.court.z = snap.z;
@@ -335,6 +336,7 @@ export async function createCampusEditor({
             };
             pushUndo({
               type: 'move_native_walk_pt',
+              paths: nodes.map(node => node.path),
               undo: () => restoreMove('origPt'),
               redo: () => restoreMove('newPt')
             });
@@ -838,6 +840,7 @@ export async function createCampusEditor({
       saveStudioState();
       pushUndo({
         type: 'rotate_native_court',
+        court: c,
         undo: () => { c.rotY = oldRot; nativeProxyObj.rotation.y = oldRot; rebuildTerrainSurfaces(); syncNativeSurfaceUI(); saveStudioState(); },
         redo: () => { c.rotY = newRot; nativeProxyObj.rotation.y = newRot; rebuildTerrainSurfaces(); syncNativeSurfaceUI(); saveStudioState(); }
       });
@@ -2819,6 +2822,7 @@ export async function createCampusEditor({
     };
     pushUndo({
       type: 'road_create',
+      paths: createdPath ? [createdPath] : [],
       undo: () => {
         const rIdx = customRoadsList.findIndex(r => r.id === roadRecord.id);
         if (rIdx > -1) {
@@ -2975,6 +2979,7 @@ export async function createCampusEditor({
 
     pushUndo({
       type: 'road_delete',
+      paths: path ? [path] : [],
       undo: () => {
         if (roadRecord.mesh) roadsGroup.add(roadRecord.mesh);
         if (!customRoadsList.includes(roadRecord)) customRoadsList.push(roadRecord);
@@ -5385,6 +5390,7 @@ export async function createCampusEditor({
 
         pushUndo({
           type: 'nudge_walk',
+          paths: connectedNodes.map(node => node.path),
           undo: () => {
             for (const node of connectedNodes) {
               if (node.path.points && node.path.points[node.pointIndex]) {
@@ -5426,6 +5432,7 @@ export async function createCampusEditor({
 
         pushUndo({
           type: 'nudge_court',
+          court: c,
           undo: () => {
             c.x = oldX; c.z = oldZ;
             nativeProxyObj.position.set(oldX, terrain.height(oldX, oldZ) + 0.22, oldZ);
@@ -6349,6 +6356,7 @@ export async function createCampusEditor({
         saveStudioState();
         pushUndo({
           type: 'bulldoze_road_segment',
+          paths: [p],
           undo: () => {
             p.hidden = false;
             p.points = oldPts;
@@ -6396,6 +6404,7 @@ export async function createCampusEditor({
         const newPts = r.points.map(pt => [...pt]);
         pushUndo({
           type: 'bulldoze_custom_road_segment',
+          paths: addedRoad?.path ? [addedRoad.path] : [],
           undo: () => {
             if (addedRoad) setCustomRoadAttached(addedRoad, false);
             r.points = oldPts.map(pt => [...pt]);
@@ -6507,6 +6516,7 @@ export async function createCampusEditor({
       saveStudioState();
       pushUndo({
         type: 'bulldoze_native_court',
+        court: c,
         undo: () => {
           c.hidden = false;
           rebuildTerrainSurfaces();
@@ -7635,6 +7645,7 @@ export async function createCampusEditor({
   });
   function addNativeCourt(court) {
     const add = () => {
+      court.hidden = false;
       terrain.courts.push(court);
       rebuildTerrainSurfaces();
       if (editModeActive) selectNativeCourt(court);
@@ -7643,6 +7654,7 @@ export async function createCampusEditor({
     add();
     pushUndo({
       type: 'add_native_court',
+      court,
       undo: () => {
         const index = terrain.courts.indexOf(court);
         if (index !== -1) terrain.courts.splice(index, 1);
@@ -7703,6 +7715,7 @@ export async function createCampusEditor({
     saveStudioState();
     pushUndo({
       type: 'delete_native_court',
+      court: c,
       undo: () => { c.hidden = false; rebuildTerrainSurfaces(); saveStudioState(); },
       redo: () => { c.hidden = true; rebuildTerrainSurfaces(); saveStudioState(); }
     });
@@ -7763,6 +7776,7 @@ export async function createCampusEditor({
     apply(insert, selectionAfter);
     pushUndo({
       type,
+      paths: [path],
       undo: () => apply(!insert, selectionBefore),
       redo: () => apply(insert, selectionAfter)
     });
@@ -7824,6 +7838,7 @@ export async function createCampusEditor({
       setHidden(true);
       pushUndo({
         type: 'delete_native_walk_pt',
+        paths: [path],
         undo: () => setHidden(false),
         redo: () => setHidden(true)
       });
@@ -7853,6 +7868,7 @@ export async function createCampusEditor({
     saveStudioState();
     pushUndo({
       type: 'delete_native_walk',
+      paths: [p],
       undo: () => { p.hidden = false; rebuildTerrainSurfaces(); saveStudioState(); },
       redo: () => { p.hidden = true; rebuildTerrainSurfaces(); saveStudioState(); }
     });
@@ -7899,6 +7915,7 @@ export async function createCampusEditor({
     add();
     pushUndo({
       type: 'add_native_walk',
+      paths: [newWalk],
       undo: () => {
         const index = roads.paths.indexOf(newWalk);
         if (index !== -1) roads.paths.splice(index, 1);
@@ -7916,7 +7933,8 @@ export async function createCampusEditor({
     if (!confirm('Khôi phục toàn bộ Hộp màu cam & Đường màu vàng về trạng thái mặc định ban đầu?')) return;
     for (const stack of [undoStack, redoStack]) {
       for (let i = stack.length - 1; i >= 0; i--) {
-        if (stack[i].type === 'add_native_walk') stack.splice(i, 1);
+        const action = stack[i];
+        if (action.court || action.paths?.some(path => path.class === 1)) stack.splice(i, 1);
       }
     }
     if (terrain && terrain.courts) {
