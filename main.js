@@ -276,8 +276,17 @@ async function main() {
 
   // Ngăn chặn context menu trình duyệt khi kéo chuột phải & autoscroll chuột giữa
   renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+  const cameraTools = document.querySelector('#camera-tools');
+  let pointerDown;
   renderer.domElement.addEventListener('pointerdown', e => {
     if (e.button === 1) e.preventDefault();
+    // OrbitControls already received this event; do not start a pick or editor gesture.
+    if (cameraTools.matches(':popover-open')) {
+      pointerDown = null;
+      e.stopImmediatePropagation();
+      return;
+    }
+    pointerDown = [e.clientX, e.clientY];
   });
 
   let postPipeline = null;
@@ -362,7 +371,6 @@ async function main() {
   window.setCameraView = view;
   window.cameraDirector = director;
 
-  const cameraTools = document.querySelector('#camera-tools');
   const cameraToggle = document.querySelector('#camera-tools-toggle');
   document.addEventListener('keydown', e => {
     if ((e.key === 'Escape' && cameraTools.matches(':popover-open')) ||
@@ -1553,8 +1561,6 @@ async function main() {
 
   // Pointer picking
   const ray = new T.Raycaster(), mouse = new T.Vector2();
-  let pointerDown;
-  renderer.domElement.addEventListener('pointerdown', e => pointerDown = [e.clientX, e.clientY]);
   renderer.domElement.addEventListener('pointerup', e => {
     if (editor && editor.isEditMode()) return;
     if (!pointerDown || Math.hypot(e.clientX - pointerDown[0], e.clientY - pointerDown[1]) > 5) return;
