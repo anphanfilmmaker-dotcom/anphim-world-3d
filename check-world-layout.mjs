@@ -16,7 +16,7 @@ import {pathToFileURL} from 'node:url';
 const three = pathToFileURL('./vendor/three.module.js').href;
 register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
 const T = await import('three'), {createTerrain} = await import('./terrain.js');
-const {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} = await import('./district-layout.js');
+const {districtPlan, slotFrame, slotLots, spineEnd} = await import('./district-layout.js');
 const {createWorldBackdrop, createWorldLandform, SEA_LEVEL} = await import('./world-landscape.js'), {DataConnector} = await import('./data-connector.js');
 const {createRoads} = await import('./roads.js');
 const {createHQGardens} = await import('./hq-gardens.js');
