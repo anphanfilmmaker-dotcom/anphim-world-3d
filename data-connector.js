@@ -267,7 +267,7 @@ export class DataConnector {
     const raw = String(key || '').trim();
     if (!raw) return null;
     const clients = this.getClients();
-    const exact = clients.find(c => c.id === raw || c.name === raw);
+    const exact = clients.find(c => [c.id, c.name, ...c.aliases].includes(raw));
     if (exact) return exact;
     const k = plain(raw);
     return (k && clients.find(c => [c.id, c.name, ...c.aliases].some(n => plain(n) === k))) || null;

@@ -148,6 +148,16 @@ for (const [table, method, add, get, info] of [
   });
 }
 
+test('a new client named after an alias does not replace the existing alias match', async t => {
+  const data = new DataConnector();
+  data._store(snapshot, 'api');
+  t.mock.method(supabase, 'from', () => ({insert: async () => ({error: null})}));
+
+  const added = await data.addClient({name: 'Winterland87', slotId: 'district:E2'});
+  assert.equal(data.getClient(added.id)?.id, added.id);
+  assert.equal(data.getClient('Winterland87')?.id, 'k87k');
+});
+
 test('concurrent client creations with the same normalized name keep both districts', {timeout: 3000}, async t => {
   const attempts = [];
   const records = new Map();
