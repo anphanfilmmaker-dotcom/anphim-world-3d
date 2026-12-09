@@ -1048,10 +1048,13 @@ try {
 }
 {
   const slot = plan.slots.find(s => s.clientId === '9kolor');
-  const frame = slotFrame(slot, tpl), district = districtScene.getObjectByName(slot.id);
-  const approaches = [];
-  districtScene.traverse(o => { if (o.name === 'district-approach-surface') approaches.push(o); });
-  districtScene.updateMatrixWorld(true);
+  const frame = slotFrame(slot, tpl), district = () => districtScene.getObjectByName(slot.id);
+  const approaches = () => {
+    const meshes = [];
+    districtScene.updateMatrixWorld(true);
+    districtScene.traverse(o => { if (o.name === 'district-approach-surface') meshes.push(o); });
+    return meshes;
+  };
   const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
   const hits = (s, o, meshes) => {
     const [x, z] = frame.toWorld(...frame.road.map(s, o));
@@ -1060,18 +1063,9 @@ try {
   };
   const half = tpl.roadWidth / 2;
   const {asphalt, curb, sidewalk, curbWidth} = DISTRICT_PAVING;
-  for (const [o, h] of [[0, asphalt], ...[-1, 1].flatMap(side => [
-    [side * (half - 0.01), asphalt], [side * (half + curbWidth / 2), curb],
-    [side * (half + curbWidth + 0.01), sidewalk], [side * (half + tpl.sidewalkWidth - 0.01), sidewalk]
-  ])]) {
-    const branch = hits(-0.001, o, approaches)[0], street = hits(0.001, o, district.children)[0];
-    check(branch && street && Math.abs(branch.point.y - (frame.y + h)) < 0.001 &&
-      Math.abs(street.point.y - branch.point.y) < 0.001, `9KOLOR paving: surfaces don't meet at offset ${o}`);
-    check(!hits(-0.001, o, district.children).length && !hits(0.001, o, approaches).length,
-      `9KOLOR paving: entrance surfaces overlap at offset ${o}`);
-  }
-  const branch = hits(-0.001, 0, approaches)[0]?.object.geometry;
-  if (branch) {
+  const checkFolds = (branch, stage) => {
+    check(!!branch, `9KOLOR paving: ${stage} approach was not found`);
+    if (!branch) return;
     const {position: p} = branch.attributes, {array: indices} = branch.index;
     let folds = 0;
     for (let i = 0; i < indices.length; i += 3) {
@@ -1079,9 +1073,49 @@ try {
       if ((p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) -
         (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a)) < -1e-6) folds++;
     }
-    check(folds === 0, `9KOLOR paving: approach contains ${folds} folded triangles`);
+    check(folds === 0, `9KOLOR paving: ${stage} approach contains ${folds} folded triangles`);
+  };
+  const checkFlush = stage => {
+    const branches = approaches(), meshes = district().children;
+    for (const [o, h] of [[0, asphalt], ...[-1, 1].flatMap(side => [
+      [side * (half - 0.01), asphalt], [side * (half + curbWidth / 2), curb],
+      [side * (half + curbWidth + 0.01), sidewalk], [side * (half + tpl.sidewalkWidth - 0.01), sidewalk]
+    ])]) {
+      const branch = hits(-0.001, o, branches)[0], street = hits(0.001, o, meshes)[0];
+      check(branch && street && Math.abs(branch.point.y - (frame.y + h)) < 0.001 &&
+        Math.abs(street.point.y - branch.point.y) < 0.001, `9KOLOR paving: ${stage} surfaces don't meet at offset ${o}`);
+      check(!hits(-0.001, o, meshes).length && !hits(0.001, o, branches).length,
+        `9KOLOR paving: ${stage} entrance surfaces overlap at offset ${o}`);
+    }
+    checkFolds(hits(-0.001, 0, branches)[0]?.object.geometry, stage);
+  };
+  checkFlush('authored');
+  const road = clientDistricts.getAccessRoads().find(r => r.id === 'road:district-island-south');
+  globalThis.document = {createElement: () => ({getContext: () => signContext})};
+  try {
+    road.points.at(-1)[0] -= 1;
+    clientDistricts.rebuildAccessRoads();
+    let branches = approaches();
+    for (const o of [0, ...[-1, 1].flatMap(side => [side * (half + curbWidth / 2), side * (half + 1)])]) {
+      check(hits(-0.5, o, district().children).length > 0, `9KOLOR paving: dragging the endpoint left a gap at offset ${o}`);
+    }
+    check(!hits(-0.5, 0, branches).length, '9KOLOR paving: drag test did not move the approach away from the gap');
+    const fallbackDistrict = district();
+    clientDistricts.rebuildAccessRoads();
+    check(district() === fallbackDistrict, '9KOLOR paving: an unchanged join decision must not rebuild the district');
+    clientDistricts.resetAccessRoads(road.id);
+    checkFlush('reset after drag');
+    straightenRoadApproaches(road);
+    clientDistricts.rebuildAccessRoads();
+    branches = approaches();
+    checkFolds(hits(-0.01, 0, branches)[0]?.object.geometry, 'straightened');
+    check(hits(-0.5, 0, district().children).length > 0, '9KOLOR paving: straightening must restore the district extension');
+    clientDistricts.resetAccessRoads(road.id);
+    checkFlush('reset after straighten');
+  } finally {
+    delete globalThis.document;
   }
-  notes.push('9KOLOR entrance: flush asphalt, curbs and sidewalks without overlapping paving');
+  notes.push('9KOLOR entrance: flush authored and reset paving, no gap after drag, no folds after Straighten');
 }
 {
   const slot = plan.slots.find(s => s.id === 'district:W3');
