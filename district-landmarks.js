@@ -9,7 +9,7 @@ import * as T from 'three';
 import {SEA_LEVEL} from './world-landscape.js';
 
 /** How far around `at` a landmark keeps the wild trees away. */
-export const LANDMARK_REACH = {'alpine-lodge': 13, 'hill-sign': 5, lookout: 7, 'lagoon-club': 15, beach: 20, 'flower-hill': 17, 'rock-arch': 11};
+const LANDMARK_REACH = {'alpine-lodge': 13, 'hill-sign': 5, lookout: 7, 'lagoon-club': 15, beach: 20, 'flower-hill': 17, 'rock-arch': 11};
 
 /** The ground a landmark keeps free of trees: [x, z, radius] round it and, every 2 m, along its path. */
 export function landmarkClearings(mark) {

@@ -13,8 +13,7 @@ import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { getStudioModelById, loadStudioCatalog } from './asset-pack-extractor.js?rev=146';
 import {
   computeBoundsTree,
-  disposeBoundsTree,
-  acceleratedRaycast
+  disposeBoundsTree
 } from './vendor/three-mesh-bvh.module.js';
 
 // Note: Keep native T.Mesh.prototype.raycast intact because terrain mesh uses multi-material groups

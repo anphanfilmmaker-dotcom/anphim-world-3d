@@ -96,7 +96,7 @@ function isGlb(data) {
   return data.byteLength >= 4 && new DataView(data).getUint32(0, true) === 0x46546c67; // 'glTF'
 }
 
-export async function loadPackByKey(packKey) {
+async function loadPackByKey(packKey) {
   const url = PACK_URLS[packKey];
   if (!url) return null;
   if (packCache.has(packKey)) return packCache.get(packKey);

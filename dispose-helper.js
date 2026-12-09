@@ -31,7 +31,7 @@ export function disposeObject(root) {
   }
 }
 
-export function disposeMaterial(mat) {
+function disposeMaterial(mat) {
   if (!mat || mat.userData?.isSharedMaterial || mat.userData?.isCached) return;
 
   // Dispose all attached textures on the material

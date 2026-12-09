@@ -8,7 +8,6 @@
  */
 import * as T from 'three';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
-import {getStudioModelById} from './asset-pack-extractor.js?rev=146';
 
 // Preloaded & normalized real GLB construction site assets (cached once for 60fps realtime playback)
 const _glbLoader = new GLTFLoader();

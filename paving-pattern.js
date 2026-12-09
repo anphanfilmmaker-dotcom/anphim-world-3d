@@ -8,7 +8,7 @@ export function applyCampusPaving(P, courtMaterial, walkMaterial) {
   applyPavingTiles(walkMaterial, cfg.tileSize, cfg.walkStrength);
 }
 
-export function applyPavingTiles(material, tile = 1.5, strength = .2) {
+function applyPavingTiles(material, tile = 1.5, strength = .2) {
   if (!material || material.userData.pavingTiles || !(strength > 0) || !(tile > 0)) return material;
   material.userData.pavingTiles = true;
   const prev = material.onBeforeCompile;
