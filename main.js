@@ -1353,8 +1353,8 @@ async function main() {
     dayNight,
     audio: campusAudio,
     projectAnchor: projectBuildingAnchor,
-    onCreateProject: info => {
-      const created = dataConnector.addProject(info);
+    onCreateProject: async info => {
+      const created = await dataConnector.addProject(info);
       if (created) {
         const target = clientDistricts.getProjectBuildTarget?.(created.id);
         if (target?.group) {
@@ -1377,8 +1377,8 @@ async function main() {
         window.requestRender?.();
       }
     },
-    onCreateClient: info => {
-      const created = dataConnector.addClient(info);
+    onCreateClient: async info => {
+      const created = await dataConnector.addClient(info);
       if (created) {
         const target = clientDistricts.getDistrictBuildTarget?.(created.slotId || info.slotId || created.id);
         if (target?.group) {

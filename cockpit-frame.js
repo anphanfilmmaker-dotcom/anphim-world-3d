@@ -327,9 +327,11 @@ button.cf-note:hover{background:var(--cf-bg2-hover)}
 .cf-field input,.cf-field select{width:100%;height:38px;padding:0 12px;border-radius:11px;background:rgba(255,255,255,.08);border:1px solid var(--cf-line);color:var(--cf-text);font:inherit;font-size:13px;user-select:text}
 .cf-field select option{color:#111}
 .cf-modal-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cf-modal-error{margin:0;color:#ffb3a6;font-size:12px}
 .cf-modal-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .cf-modal-foot .cf-btn{height:38px;padding:0 16px;border-radius:12px;background:rgba(255,255,255,.09);border:1px solid var(--cf-line)}
 .cf-modal-foot .cf-primary{background:linear-gradient(155deg,#ffae42 0%,#f08214 100%);color:#172125;border-color:rgba(255,255,255,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 18px rgba(247,148,29,.34);text-shadow:none}
+.cf-modal button:disabled{opacity:.6;cursor:wait}
 /* Construction progress pill (top-center during 3D build assembly) */
 .cf-build-toast{position:fixed;z-index:52;top:14px;left:50%;transform:translate3d(-50%,-10px,0) scale(.96);min-width:290px;max-width:min(420px,calc(100vw - 32px));padding:10px 14px;border-radius:16px;pointer-events:none;opacity:0;transition:opacity .2s ease,transform .24s cubic-bezier(.22,1,.36,1)}
 .cf-build-toast.cf-show{opacity:1;transform:translate3d(-50%,0,0) scale(1)}
@@ -578,7 +580,7 @@ export class CockpitFrame {
   }
 
   openNewProjectModal(slotInfo) {
-    if (!slotInfo || !this.slot.newModal) return;
+    if (!slotInfo || !this.slot.newModal || this.savingNewRecord) return;
     this.audio?.playClick();
     this.slot.tip.classList.remove('cf-show');
     const lotStr = String(slotInfo.lotNumber).padStart(2, '0');
@@ -616,6 +618,7 @@ export class CockpitFrame {
           <label for="cf-np-budget">Ngân sách dự kiến (VNĐ)</label>
           <input id="cf-np-budget" name="budget" type="number" min="0" step="1000000" value="100000000">
         </div>
+        <p class="cf-modal-error" role="alert"></p>
         <div class="cf-modal-foot">
           <button type="button" class="cf-btn" data-close-modal>Hủy</button>
           <button type="submit" class="cf-btn cf-primary">✓ Xây dự án tại Lô ${lotStr}</button>
@@ -631,7 +634,7 @@ export class CockpitFrame {
       const fd = new FormData(form);
       const name = String(fd.get('name') || '').trim();
       if (!name) return;
-      this.onCreateProject?.({
+      return this.saveNewRecord(form, () => this.onCreateProject?.({
         name,
         clientId: slotInfo.clientId,
         clientName: slotInfo.clientName,
@@ -639,14 +642,13 @@ export class CockpitFrame {
         type: String(fd.get('type') || 'AI Film'),
         status: String(fd.get('status') || 'Đang làm'),
         budget: Number(fd.get('budget') || 0)
-      });
-      this.closeNewProjectModal();
+      }));
     };
     setTimeout(() => nameInput?.focus(), 30);
   }
 
   openNewClientModal(slotInfo) {
-    if (!slotInfo || !this.slot.newModal) return;
+    if (!slotInfo || !this.slot.newModal || this.savingNewRecord) return;
     this.audio?.playClick();
     this.slot.tip.classList.remove('cf-show');
     const bg = this.slot.newModal;
@@ -671,6 +673,7 @@ export class CockpitFrame {
             <option value="red-canyon">Hẻm núi đỏ</option>
           </select>
         </div>
+        <p class="cf-modal-error" role="alert"></p>
         <div class="cf-modal-foot">
           <button type="button" class="cf-btn" data-close-modal>Hủy</button>
           <button type="submit" class="cf-btn cf-primary">✓ Mở quận tại khu ${esc(slotInfo.slotLabel)}</button>
@@ -686,19 +689,37 @@ export class CockpitFrame {
       const fd = new FormData(form);
       const name = String(fd.get('name') || '').trim();
       if (!name) return;
-      this.onCreateClient?.({
+      return this.saveNewRecord(form, () => this.onCreateClient?.({
         name,
         slotId: slotInfo.slotId,
         slotLabel: slotInfo.slotLabel,
         landscape: String(fd.get('landscape') || 'grassland')
-      });
-      this.closeNewProjectModal();
+      }));
     };
     setTimeout(() => nameInput?.focus(), 30);
   }
 
+  async saveNewRecord(form, save) {
+    if (this.savingNewRecord) return;
+    const error = form.querySelector('[role="alert"]');
+    const buttons = form.querySelectorAll('button');
+    this.savingNewRecord = true;
+    error.textContent = '';
+    for (const button of buttons) button.disabled = true;
+    try {
+      await save();
+    } catch {
+      error.textContent = 'Không thể lưu. Vui lòng thử lại.';
+      return;
+    } finally {
+      this.savingNewRecord = false;
+      for (const button of buttons) button.disabled = false;
+    }
+    this.closeNewProjectModal();
+  }
+
   closeNewProjectModal() {
-    if (!this.slot?.newModal) return;
+    if (!this.slot?.newModal || this.savingNewRecord) return;
     this.slot.newModal.classList.remove('cf-open');
     this.slot.newModal.innerHTML = '';
   }

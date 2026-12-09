@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {DataConnector} from './data-connector.js';
+import {DataConnector, supabase} from './data-connector.js';
 
 const snapshot = JSON.parse(readFileSync(new URL('./live_campus_data.json', import.meta.url), 'utf8'));
 const topology = JSON.parse(readFileSync(new URL('./physical-topology.json', import.meta.url), 'utf8'));
@@ -105,6 +105,49 @@ test('failed refresh retains real campus projects and dashboard links when a sna
   }
 });
 
+for (const [table, method, add, get, info] of [
+  ['clients', 'upsert', 'addClient', 'getClient', {name: 'New customer', slotId: 'reserve-1'}],
+  ['projects', 'insert', 'addProject', 'getProject', {name: 'New project', clientName: 'AN PHIM', lot: 1}]
+]) {
+  test(`new ${table} are published only after Supabase confirms the save`, async t => {
+    const data = new DataConnector();
+    data._store(snapshot, 'api');
+    let notifications = 0;
+    data.subscribe(() => notifications++);
+    let row;
+    let write;
+    t.mock.method(supabase, 'from', requestedTable => {
+      assert.equal(requestedTable, table);
+      return {[method]: record => {
+        row = record;
+        return write();
+      }};
+    });
+
+    write = async () => ({error: {message: 'Write denied'}});
+    await assert.rejects(data[add](info), /Write denied/);
+    assert.equal(data[get](row.id), null);
+    assert.equal(data.cache, snapshot);
+    assert.equal(notifications, 0);
+
+    write = async () => { throw new TypeError('Network unavailable'); };
+    await assert.rejects(data[add](info), /Network unavailable/);
+    assert.equal(data[get](row.id), null);
+    assert.equal(data.cache, snapshot);
+    assert.equal(notifications, 0);
+
+    let confirmSave;
+    write = () => new Promise(resolve => { confirmSave = resolve; });
+    const saving = data[add](info);
+    assert.equal(data[get](row.id), null);
+    assert.equal(notifications, 0);
+    confirmSave({error: null});
+    const saved = await saving;
+    assert.deepEqual(data[get](row.id), saved);
+    assert.equal(notifications, 1);
+  });
+}
+
 test('concurrent project creations from the same snapshot insert distinct projects', {timeout: 3000}, async t => {
   const writes = [];
   const records = new Map();
@@ -127,9 +170,10 @@ test('concurrent project creations from the same snapshot insert distinct projec
   const firstTab = new DataConnector();
   const secondTab = new DataConnector();
   await Promise.all([firstTab.load(), secondTab.load()]);
-  const first = firstTab.addProject({name: 'New project A', clientName: 'VISTA X', lot: 11});
-  const second = secondTab.addProject({name: 'New project B', clientName: 'VISTA X', lot: 12});
-  await bothWritesStarted;
+  const [first, second] = await Promise.all([
+    firstTab.addProject({name: 'New project A', clientName: 'VISTA X', lot: 11}),
+    secondTab.addProject({name: 'New project B', clientName: 'VISTA X', lot: 12})
+  ]);
 
   assert.notEqual(first.id, second.id);
   for (const [project, tab] of [[first, firstTab], [second, secondTab]]) {
