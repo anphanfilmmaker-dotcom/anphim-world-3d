@@ -73,3 +73,34 @@ test('Vite dev saves Building Studio configs to their building JSON files', asyn
   assert.deepEqual(JSON.parse(await readFile(join(root, 'buildings_config', 'hq.json'), 'utf8')), data);
   assert.equal((await save({ ...data, buildingType: '../hq' })).status, 400);
 });
+
+test('Vite dev serves the sample campus snapshot as JSON at /api/db', async t => {
+  const vite = await createViteServer({
+    logLevel: 'error',
+    server: { middlewareMode: true, hmr: false }
+  });
+  const http = createHttpServer(vite.middlewares);
+  t.after(async () => {
+    await new Promise(resolve => http.close(resolve));
+    await vite.close();
+  });
+  await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${http.address().port}/api/db`;
+
+  const response = await fetch(url);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type'), /^application\/json\b/);
+  assert.equal(response.headers.get('X-Anphim-Dev-Snapshot'), '1');
+  const snapshot = JSON.parse(await readFile(new URL('./live_campus_data.json', import.meta.url), 'utf8'));
+  assert.equal(snapshot.sample, true);
+  assert.deepEqual(await response.json(), snapshot);
+
+  const head = await fetch(`${url}?t=1`, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.match(head.headers.get('content-type'), /^application\/json\b/);
+  assert.equal(await head.text(), '');
+
+  const post = await fetch(url, { method: 'POST' });
+  assert.equal(post.status, 405);
+  assert.equal(post.headers.get('allow'), 'GET, HEAD');
+});

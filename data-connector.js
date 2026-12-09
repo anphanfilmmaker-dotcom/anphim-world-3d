@@ -144,20 +144,26 @@ export class DataConnector {
     const failures = [];
     const errors = [];
     const cachedLive = this.source === 'api' && this.cache && this.cache.sample !== true;
+    const canLoadFromSupabase = supabase && typeof window !== 'undefined';
     const sources = [['api', '/api/db', raw => this._transformRawDb(raw)]];
-    if (supabase && typeof window !== 'undefined') {
+    if (canLoadFromSupabase) {
       sources.push(['api', 'supabase', null]);
     }
     if (!cachedLive) sources.push(['snapshot', './live_campus_data.json?t=' + Date.now(), raw => raw]);
+    let apiSnapshot;
     for (const [source, url, shape] of sources) {
       let data;
+      let isDevSnapshot = false;
       try {
         if (url === 'supabase') {
           data = await this._loadFromSupabase();
           if (!data) { failures.push('supabase: không có dữ liệu'); continue; }
+        } else if (source === 'snapshot' && apiSnapshot) {
+          data = apiSnapshot;
         } else {
           const res = await fetch(url, {cache: 'no-store'});
           if (!res.ok) { failures.push(`${source}: HTTP ${res.status}`); continue; }
+          isDevSnapshot = url === '/api/db' && res.headers.get('X-Anphim-Dev-Snapshot') === '1';
           data = shape(await res.json());
         }
       } catch (err) {
@@ -171,8 +177,12 @@ export class DataConnector {
         errors.push(...check.errors);
         continue;
       }
-      if (cachedLive && data.sample === true) {
-        failures.push(`${source}: dữ liệu mẫu`);
+      if (cachedLive && (data.sample === true || isDevSnapshot)) {
+        failures.push(`${source}: ${isDevSnapshot ? 'bản chụp cục bộ' : 'dữ liệu mẫu'}`);
+        continue;
+      }
+      if (isDevSnapshot || (url === '/api/db' && data.sample === true && canLoadFromSupabase)) {
+        apiSnapshot = data;
         continue;
       }
       const note = check.warnings.join('\n');
