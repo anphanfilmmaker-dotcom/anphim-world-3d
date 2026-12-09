@@ -8537,12 +8537,7 @@ agentAPI.placeGridRoadTile = (gx, gz, type, stepSize) => placeGridRoadTile(gx, g
 
   // 5. Kết nối các nút Quick View góc camera
   document.querySelectorAll('[data-quick-view]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const v = btn.dataset.quickView;
-      const targetBtn = document.querySelector(`nav.panel button[data-view="${v}"]`);
-      if (targetBtn) targetBtn.click();
-      else if (viewFn) viewFn(v);
-    });
+    btn.addEventListener('click', () => viewFn?.(btn.dataset.quickView));
   });
 
   // 6. Tự động nạp toàn bộ 146 Models Chuẩn Hóa vào Dropdown Props & Foliage của SimCity Studio Editor
