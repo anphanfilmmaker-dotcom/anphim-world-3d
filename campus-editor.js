@@ -1257,63 +1257,6 @@ export function createCampusEditor({
     lines.renderOrder = 2;
     return lines;
   }
-  function legacyBuildTerrainGridObjectDummy() {
-    const positions = [];
-    const colors = [];
-    const minX = -86, maxX = 86;
-    const minZ = -62, maxZ = 54;
-    const subStep = 1.0;
-
-    const colMajor = new T.Color(0x047857); // Deep emerald every 5 tiles
-    const colMinor = new T.Color(0x10b981); // Crisp bright green tile lines
-
-    const minIx = Math.floor(minX / stepSize);
-    const maxIx = Math.ceil(maxX / stepSize);
-    const minIz = Math.floor(minZ / stepSize);
-    const maxIz = Math.ceil(maxZ / stepSize);
-
-    // Lines parallel to Z (constant X = (ix + 0.5) * stepSize)
-    for (let ix = minIx; ix <= maxIx; ix++) {
-      const x = (ix + 0.5) * stepSize;
-      const isMajor = (ix % 5 === 0);
-      const c = isMajor ? colMajor : colMinor;
-      for (let z = minZ; z < maxZ; z += subStep) {
-        const zNext = Math.min(maxZ, z + subStep);
-        const y1 = terrain.height(x, z) + 0.09;
-        const y2 = terrain.height(x, zNext) + 0.09;
-        positions.push(x, y1, z, x, y2, zNext);
-        colors.push(c.r, c.g, c.b, c.r, c.g, c.b);
-      }
-    }
-
-    // Lines parallel to X (constant Z = (iz + 0.5) * stepSize)
-    for (let iz = minIz; iz <= maxIz; iz++) {
-      const z = (iz + 0.5) * stepSize;
-      const isMajor = (iz % 5 === 0);
-      const c = isMajor ? colMajor : colMinor;
-      for (let x = minX; x < maxX; x += subStep) {
-        const xNext = Math.min(maxX, x + subStep);
-        const y1 = terrain.height(x, z) + 0.09;
-        const y2 = terrain.height(xNext, z) + 0.09;
-        positions.push(x, y1, z, xNext, y2, z);
-        colors.push(c.r, c.g, c.b, c.r, c.g, c.b);
-      }
-    }
-
-    const geo = new T.BufferGeometry();
-    geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
-    geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
-    const mat = new T.LineBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.68,
-      depthWrite: false
-    });
-    const lines = new T.LineSegments(geo, mat);
-    lines.name = 'grid-helper';
-    lines.renderOrder = 2;
-    return lines;
-  }
 
   let gridHelper = buildTerrainGridObject(gridStep);
   gridHelper.visible = false;
@@ -2536,26 +2479,6 @@ export function createCampusEditor({
     }
     showToast('↩️ Đã lùi 1 điểm vẽ đường cong', '#0284c7');
     return true;
-  }
-
-  function shouldClipNativeWalkwayQuad(x, z) {
-    // 1. Do not draw yellow walkway over the 3D grey HQ Arrival Stair steps (width=5.0 => x in [-2.48, 2.48], z in [10.02, 14.98])
-    if (Math.abs(x) <= 2.48 && z >= 10.02 && z <= 14.98) return true;
-    // 2. Do not draw yellow walkway inside the U-turn asphalt road (tucks cleanly under outer cream sidewalk at r=2.95m)
-    if (z >= 15.45 && z <= 31.85 && Math.abs(x) <= 11.5) {
-      const uRoad = roads && roads.paths ? roads.paths.find(p => p.id === 'road:HQ-arrival' || p.class === 2) : null;
-      if (uRoad && uRoad.curve) {
-        let minDist = Infinity;
-        const steps = 48;
-        for (let i = 0; i <= steps; i++) {
-          const q = uRoad.curve.getPointAt(i / steps);
-          const d = Math.hypot(q.x - x, q.z - z);
-          if (d < minDist) minDist = d;
-        }
-        if (minDist <= 2.85) return true;
-      }
-    }
-    return false;
   }
 
   // Lọc điểm trùng và tách polyline tại các khúc quay đầu gấp: dùng chung cho mesh mặt đường và vạch kẻ đường
@@ -4133,9 +4056,7 @@ export function createCampusEditor({
     };
   }
 
-  let isStudioDirty = false;
   function markStudioDirty() {
-    isStudioDirty = true;
     const toast = document.querySelector('#save-status-toast');
     if (toast) {
       toast.innerHTML = '<span style="color:#f59e0b;font-weight:bold;">● Unsaved changes (Press Ctrl+S or click Save)</span>';
@@ -4203,7 +4124,6 @@ export function createCampusEditor({
     try {
       const state = serializeStudioState();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      isStudioDirty = false;
       const toast = document.querySelector('#save-status-toast');
       if (toast) {
         toast.innerHTML = '<span style="color:#10b981;font-weight:bold;">✔ Đã tự động lưu Campus</span>';
@@ -5882,12 +5802,6 @@ export function createCampusEditor({
       cur = cur.parent;
     }
     return false;
-  }
-
-  function countMeshesInObject(obj) {
-    let count = 0;
-    obj.traverse(c => { if (c.isMesh) count++; });
-    return count;
   }
 
   
