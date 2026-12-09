@@ -38,6 +38,7 @@ function fixture() {
       modifiedHeightIndices: [], modifiedColorIndices: [], baseColorArray: null,
       customRoadsList: [], gridRoadsMap: new Map(), customPlacedObjects: [], demolishedNativeItems: [],
       initialNativeCourts: [], initialNativeWalks: [], terrain: null, roads: null,
+      undoStack: [], redoStack: [],
       migrateHQForecourt, clearCustomRoads: noop, clearAllCustomAssets: noop,
       T,
       nativeWalkwaysGroup: {}, nativeCourtsSmoothGroup: {}, roadsGroup: {}, setTimeout: noop,

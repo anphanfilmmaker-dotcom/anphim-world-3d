@@ -157,20 +157,22 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   // ---- geometry helpers: collect by material, merge once per district ----
   function batch(grade=null) {
     const byMat = new Map();
-    const add = (material, geo, pane) => {
-      if(grade) {
+    const add = (material, geo, pane, streetGrade, walkable = !!streetGrade) => {
+      const surfaceGrade = streetGrade ?? grade;
+      if(surfaceGrade) {
         const p=geo.attributes.position;
-        for(let i=0;i<p.count;i++)p.setY(i,p.getY(i)+grade(p.getX(i),p.getZ(i)));
+        for(let i=0;i<p.count;i++)p.setY(i,p.getY(i)+surfaceGrade(p.getX(i),p.getZ(i)));
         geo.computeVertexNormals();
       }
-      if (!byMat.has(material)) byMat.set(material, {geos: [], panes: [], count: 0});
+      if (!byMat.has(material)) byMat.set(material, {geos: [], panes: [], streetRanges: [], count: 0});
       const bucket = byMat.get(material), geometry = geo.index ? geo.toNonIndexed() : geo;
       const count = geometry.attributes.position.count;
       if (pane) bucket.panes.push({...pane, start: bucket.count, count});
+      if (walkable) bucket.streetRanges.push([bucket.count / 3, (bucket.count + count) / 3]);
       bucket.geos.push(geometry);
       bucket.count += count;
     };
-    const box = (material, w, h, d, x, y, z, ry = 0) => {
+    const box = (material, w, h, d, x, y, z, ry = 0, surfaceGrade) => {
       const g = new T.BoxGeometry(w, h, d);
       if (ry) g.rotateY(ry);
       g.translate(x, y + h / 2, z);
@@ -179,7 +181,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         axis: alongX ? [Math.cos(ry), 0, -Math.sin(ry)] : [Math.sin(ry), 0, Math.cos(ry)],
         rows: 1, cols: Math.max(1, Math.round(Math.max(w, d) / 0.9))
       } : undefined;
-      add(material, g, pane);
+      add(material, g, pane, surfaceGrade);
     };
     const flat = (material, shape, y) => {
       const g = new T.ShapeGeometry(shape, 10);
@@ -198,12 +200,18 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       add(material, g);
     };
     const build = (parent, {shadow = true, studioPassThrough = false} = {}) => {
-      for (const [material, {geos, panes}] of byMat) {
+      for (const [material, {geos, panes, streetRanges}] of byMat) {
         for (const g of geos) for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
         const mesh = new T.Mesh(mergeGeometries(geos, false), material);
         mesh.castShadow = shadow;
         mesh.receiveShadow = true;
         if (panes.length) mesh.userData.windowPanes = panes;
+        if (streetRanges.length) {
+          const street = new Uint8Array(mesh.geometry.attributes.position.count);
+          for (const [a, b] of streetRanges) street.fill(1, a * 3, b * 3);
+          mesh.geometry.setAttribute('walkableStreet', new T.BufferAttribute(street, 1));
+          mesh.geometry.computeBoundingBox();
+        }
         if (studioPassThrough) mesh.userData.studioPassThrough = true;
         parent.add(mesh);
         geos.forEach(g => g.dispose());
@@ -232,9 +240,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       raw.solid(material, g, u, y, v);
     };
     const disc = (material, r, s, y, o, seg) => { const [u, v] = road.map(s, o); raw.disc(material, r, u, y, v, seg); };
-    const strip = (material, s0, s1, o, width, y, h) => {
+    const strip = (material, s0, s1, o, width, y, h, surfaceGrade) => {
       if (s1 <= s0) return;
-      if (!road.curved) return raw.box(material, s1 - s0, h, width, (s0 + s1) / 2, y, o);
+      if (!road.curved) return raw.box(material, s1 - s0, h, width, (s0 + s1) / 2, y, o, 0, surfaceGrade);
       const step = streetHeight ? 0.25 : 1;
       const n = Math.ceil((s1 - s0) / step), across = streetHeight ? Math.ceil(width / step) : 1;
       const pos = [], nor = [], top = y + h;
@@ -276,7 +284,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
       g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
       g.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
-      raw.add(material, g);
+      raw.add(material, g, undefined, streetHeight ? null : surfaceGrade, !!surfaceGrade);
     };
     const build = (parent, options) => {
       if (!streetHeight) return raw.build(parent, options);
@@ -747,7 +755,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
     if (parkAccess != null) spokes.push(parkAccess);
 
-    street.strip(surface, -1.5, roadEnd, 0, tpl.roadWidth, 0, 0.12);
+    street.strip(surface, -1.5, roadEnd, 0, tpl.roadWidth, 0, 0.12, road.streetGrade);
     const streetSpine = {id: `road:${slot.id}:spine`, points: strip(-1.5, roadEnd, 0, tpl.roadWidth), halfW: rw};
     if (!road.joins) {
       if (form?.end === 'court' && !slot.road?.tierRise) {
@@ -768,11 +776,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const cut = side < 0 && backlot ? [service - 2.2, service + 2.2] : !outside && parkAccess != null ? [parkAccess - 1.2, parkAccess + 1.2] : null;
       const bands = start => cut ? [[start, cut[0]], [cut[1], end]] : [[start, end]];
       if (outside) for (const [from, to] of bands(-1.5)) {
-        street.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, 0.2);
+        street.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, 0.2, road.streetGrade);
         strip(from, to, side * (rw + width / 2), width);
       }
       const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : -1.5;
-      for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, 0.22);
+      for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, 0.22, road.streetGrade);
     }
     for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) roadPaint.box(M.line, 2.2, 0.012, 0.55, u, 0.125, i * 1.1);
 
@@ -1333,6 +1341,15 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
 
   const byProject = new Map();   // project number -> {group, binding, lot, slotId}
   const districts = new Map();   // slot id -> {slot, client, group, open, key}
+  let walkableStreets = [];
+  const footRay = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+  api.streetSurfaceHeight = (x, z) => {
+    if (!root.parent) return undefined;
+    footRay.ray.origin.set(x, 1000, z);
+    const hits = footRay.intersectObjects(walkableStreets.filter(mesh => mesh.visible && mesh.parent.visible), false);
+    const hit = hits.find(({object, face}) => object.geometry.getAttribute('walkableStreet').getX(face.a) === 1);
+    return hit?.point.y;
+  };
   const signs = new T.Group();
   signs.name = 'client-district-signs';
   root.add(signs);
@@ -1520,6 +1537,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       }
     }
     for (const dress of dressing) dress();
+    walkableStreets = [...districts.values()].flatMap(d => d.group.children.filter(mesh => mesh.geometry?.hasAttribute('walkableStreet')));
+    root.updateMatrixWorld(true);
     api.streetSpines = [...districts.values()].flatMap(d => d.streetSpine ? [d.streetSpine] : []);
     api.districts = [...districts.values()].map(d => {
       const f = slotFrame(d.slot, tpl);
