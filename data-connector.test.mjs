@@ -105,9 +105,9 @@ test('failed refresh retains real campus projects and dashboard links when a sna
   }
 });
 
-for (const [table, add, get, info] of [
-  ['clients', 'addClient', 'getClient', {name: 'New customer', slotId: 'reserve-1'}],
-  ['projects', 'addProject', 'getProject', {name: 'New project', clientName: 'AN PHIM', lot: 1}]
+for (const [table, method, add, get, info] of [
+  ['clients', 'upsert', 'addClient', 'getClient', {name: 'New customer', slotId: 'reserve-1'}],
+  ['projects', 'insert', 'addProject', 'getProject', {name: 'New project', clientName: 'AN PHIM', lot: 1}]
 ]) {
   test(`new ${table} are published only after Supabase confirms the save`, async t => {
     const data = new DataConnector();
@@ -115,29 +115,29 @@ for (const [table, add, get, info] of [
     let notifications = 0;
     data.subscribe(() => notifications++);
     let row;
-    let upsert;
+    let write;
     t.mock.method(supabase, 'from', requestedTable => {
       assert.equal(requestedTable, table);
-      return {upsert: record => {
+      return {[method]: record => {
         row = record;
-        return upsert();
+        return write();
       }};
     });
 
-    upsert = async () => ({error: {message: 'Write denied'}});
+    write = async () => ({error: {message: 'Write denied'}});
     await assert.rejects(data[add](info), /Write denied/);
     assert.equal(data[get](row.id), null);
     assert.equal(data.cache, snapshot);
     assert.equal(notifications, 0);
 
-    upsert = async () => { throw new TypeError('Network unavailable'); };
+    write = async () => { throw new TypeError('Network unavailable'); };
     await assert.rejects(data[add](info), /Network unavailable/);
     assert.equal(data[get](row.id), null);
     assert.equal(data.cache, snapshot);
     assert.equal(notifications, 0);
 
     let confirmSave;
-    upsert = () => new Promise(resolve => { confirmSave = resolve; });
+    write = () => new Promise(resolve => { confirmSave = resolve; });
     const saving = data[add](info);
     assert.equal(data[get](row.id), null);
     assert.equal(notifications, 0);
@@ -147,3 +147,46 @@ for (const [table, add, get, info] of [
     assert.equal(notifications, 1);
   });
 }
+
+test('concurrent project creations from the same snapshot insert distinct projects', {timeout: 3000}, async t => {
+  const writes = [];
+  const records = new Map();
+  let finishWrites;
+  const bothWritesStarted = new Promise(resolve => { finishWrites = resolve; });
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === '/api/db') return Response.json(snapshot);
+    const endpoint = new URL(url);
+    assert.equal(endpoint.pathname, '/rest/v1/projects');
+    const row = JSON.parse(options.body);
+    writes.push({row, method: options.method, prefer: new Headers(options.headers).get('prefer')});
+    const duplicate = records.has(row.id);
+    if (!duplicate) records.set(row.id, row);
+    if (writes.length === 2) finishWrites();
+    await bothWritesStarted;
+    if (duplicate) return Response.json({code: '23505', message: 'Duplicate ID'}, {status: 409});
+    return new Response(null, {status: 201});
+  });
+
+  const firstTab = new DataConnector();
+  const secondTab = new DataConnector();
+  await Promise.all([firstTab.load(), secondTab.load()]);
+  const [first, second] = await Promise.all([
+    firstTab.addProject({name: 'New project A', clientName: 'VISTA X', lot: 11}),
+    secondTab.addProject({name: 'New project B', clientName: 'VISTA X', lot: 12})
+  ]);
+
+  assert.notEqual(first.id, second.id);
+  for (const [project, tab] of [[first, firstTab], [second, secondTab]]) {
+    assert.match(project.id, /^proj_\d+$/);
+    const projectNumber = Number(project.id.slice('proj_'.length));
+    assert.ok(Number.isSafeInteger(projectNumber));
+    assert.equal(tab.getProject(String(projectNumber)), project);
+    assert.equal(records.get(project.id)?.name, project.name);
+    assert.equal(records.get(project.id)?.notes, `[campus:{"lot":${project.lot}}]`);
+  }
+  assert.equal(records.size, 2);
+  for (const {method, prefer} of writes) {
+    assert.equal(method, 'POST');
+    assert.doesNotMatch(prefer || '', /resolution=/);
+  }
+});

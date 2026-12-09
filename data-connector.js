@@ -23,6 +23,11 @@ const projectNumber = id => {
   return m ? parseInt(m[1], 10) : null;
 };
 
+const randomProjectNumber = () => {
+  const [high, low] = crypto.getRandomValues(new Uint32Array(2));
+  return 2 ** 52 + (high & 0xfffff) * 2 ** 32 + low;
+};
+
 const PRIORITY_ORDER = {high: 0, medium: 1, low: 2};
 
 const SYSTEM_STATUS = {
@@ -1096,7 +1101,7 @@ export class DataConnector {
 
   async _persistProjectToSupabase(project) {
     if (!supabase || (typeof location !== 'undefined' && new URLSearchParams(location.search).get('test') === '1')) return;
-    const {error} = await supabase.from('projects').upsert({
+    const {error} = await supabase.from('projects').insert({
       id: project.id,
       name: project.name,
       client: project.client,
@@ -1111,7 +1116,7 @@ export class DataConnector {
       projecttype: project.type,
       milestones: project.milestones,
       notes: this._encodeCampusMeta({lot: project.lot})
-    }, {onConflict: 'id'});
+    });
     if (error) throw new Error(error.message);
   }
 
@@ -1187,9 +1192,12 @@ export class DataConnector {
   async addProject({name, clientName, lot, type = 'AI Film', status = 'Đang làm', budget = 100000000}) {
     const cleanName = String(name || '').trim();
     if (!cleanName) return null;
-    const all = this.getProjects();
-    const maxNum = all.reduce((m, p) => Math.max(m, projectNumber(p.id) || 0), 25);
-    const id = `proj_${maxNum + 1}`;
+    const existing = new Set(this.getProjects().map(p => projectNumber(p.id)));
+    let number;
+    do {
+      number = randomProjectNumber();
+    } while (existing.has(number));
+    const id = `proj_${number}`;
     const numBudget = Math.max(0, Number(budget) || 0);
     const fmtVnd = v => Math.round(v).toLocaleString('vi-VN') + ' đ';
     const today = new Date();
