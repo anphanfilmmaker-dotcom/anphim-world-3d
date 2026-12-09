@@ -249,6 +249,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const tri = (a, b, c) => {
         const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
         const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1;
+        pos.push(...a, ...b, ...c);
         for (let i = 0; i < 3; i++) nor.push(nx / l, ny / l, nz / l);
       };
       const cut = i => {
@@ -781,7 +782,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         strip(from, to, side * (rw + width / 2), width);
       }
       const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : -1.5;
-      for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, 0.22, road.streetGrade);
+      for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + curbWidth / 2), curbWidth, 0, 0.22, road.streetGrade);
     }
     for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) {
       roadPaint.strip(M.line, u - 1.1, u + 1.1, i * 1.1, 0.55, asphaltTop + 0.035, 0.012);

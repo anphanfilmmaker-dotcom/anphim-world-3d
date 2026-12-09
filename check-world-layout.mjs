@@ -1098,14 +1098,19 @@ try {
   const {slot, frame} = frames.find(f => f.slot.id === 'district:W3');
   const {road} = frame, half = tpl.roadWidth / 2;
   const district = districtScene.getObjectByName(slot.id);
-  const rows = [...new Set(slotLots(slot, tpl).map(l => l.s))], crossing = (rows[0] + rows[1]) / 2;
+  const rows = [...new Set(slotLots(slot, tpl).map(l => l.s))];
+  const next = rows.findIndex((s, i) => i > 0 && s - rows[i - 1] >= 15);
+  const crossing = (rows[next - 1] + rows[next]) / 2;
   district.updateMatrixWorld(true);
   const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
   const hitsAt = (s, o) => {
     const [x, z] = frame.toWorld(...road.map(s, o));
-    ray.ray.origin.set(x, frame.y + 10, z);
-    return ray.intersectObjects(district.children, true)
-      .filter(h => h.object.material.visible && h.point.y > terrain.height(x, z));
+    ray.ray.origin.set(x, 100, z);
+    const groundHits = [];
+    if (x < terrain.grid.x0 || z < terrain.grid.z0) T.Mesh.prototype.raycast.call(coast, ray, groundHits);
+    const ground = groundHits[0]?.point.y ?? terrain.height(x, z);
+    return ray.intersectObjects(district.children)
+      .filter(h => h.object.material.visible && h.point.y > ground);
   };
   const colorOf = hit => hit?.object.material.color?.getHex();
   for (let bar = -2; bar <= 2; bar++) for (const d of [-1, -0.5, 0, 0.5, 1]) for (const lateral of [-0.24, 0, 0.24]) {
@@ -1124,7 +1129,7 @@ try {
   const sidewalkEnd = spineEnd(slot, tpl, slot.lots) - 3;
   for (const side of [-1, 1]) for (let s = -1.375; s < sidewalkEnd; s += 0.125) for (const inset of [0.01, 0.05, 0.09, 0.13, 0.17]) {
     const [x, z] = frame.toWorld(...road.map(s, side * (half + inset)));
-    ray.ray.origin.set(x, frame.y + road.elevation(s) + 2, z);
+    ray.ray.origin.set(x, 100, z);
     const hits = ray.intersectObjects(curbAndWalk);
     const curb = hits.find(hit => colorOf(hit) === 0xb9bec4), walk = hits.find(hit => colorOf(hit) === 0xb6c6cc);
     check(curb ? walk && walk.point.y < curb.point.y : inset !== 0.09,
