@@ -85,6 +85,42 @@ test('new Studio saves restore all relocated building transforms', () => {
   assert.deepEqual(reloaded.save().buildingTransforms, saved.buildingTransforms);
 });
 
+test('edit-mode dock clicks display only the selected tool panel', () => {
+  const switchTab = source.match(/^  function switchTab\([^\n]*\n[\s\S]*?^  }/m)[0];
+  const tabNames = source.match(/^  const tabs = \[.*\];$/m)[0];
+  const dockBindings = source.match(/^  \/\/ SimCity Dock & New Tools Bindings\n([\s\S]*?^  }\);)/m)[1];
+  const toolTabs = ['buildings', 'props', 'foliage', 'bulldoze'];
+  const panels = new Map(toolTabs.map(tab => ['tab-content-' + tab, {hidden: true}]));
+  const drawer = {hidden: true, style: {display: 'none'}};
+  const buttons = toolTabs.map(tab => ({
+    style: {},
+    getAttribute: name => name === 'data-dock-tab' ? tab : null,
+    addEventListener(type, listener) {
+      assert.equal(type, 'click');
+      this.click = listener;
+    }
+  }));
+  const noop = () => {};
+  runInNewContext([tabNames, switchTab, dockBindings].join('\n'), {
+    activeTab: 'select', editModeActive: true, bottomDrawer: drawer, window: {innerHeight: 900},
+    document: {
+      getElementById: id => panels.get(id),
+      querySelectorAll: selector => selector === '.sim-dock-btn' ? buttons : [],
+      querySelector: selector => selector === '#simcity-dock' ? {getBoundingClientRect: () => ({top: 840})} : null
+    },
+    nativeHandlesGroup: {}, selectedNativeCourt: null, selectedNativeWalk: null, selectedObject: null,
+    controls: {mouseButtons: {}}, T, brushMarker: {},
+    updateBuildingsQuickList: noop, updatePropsListUI: noop, updateFoliageListUI: noop
+  });
+
+  const visiblePanels = buttons.map(button => {
+    button.click();
+    return [...panels].filter(([, panel]) => !panel.hidden && !drawer.hidden && drawer.style.display !== 'none')
+      .map(([id]) => id);
+  });
+  assert.deepEqual(visiblePanels, toolTabs.map(tab => ['tab-content-' + tab]));
+});
+
 test('Studio still skips stale relocated transforms and rejects transforms from an older layout', () => {
   const original = fixture().save().buildingTransforms;
   const edited = fixture();
