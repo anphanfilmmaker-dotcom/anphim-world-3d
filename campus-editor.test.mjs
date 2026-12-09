@@ -1,20 +1,22 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {register} from 'node:module';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 import {migrateHQForecourt} from './hq-forecourt-state.js';
 import * as T from './vendor/three.module.js';
 
 const source = readFileSync(new URL('./campus-editor.js', import.meta.url), 'utf8');
-const functions = ['serializeStudioState', 'loadStudioState', 'setBuildingDeleted', 'deleteSelectedAsset'].map(name =>
-  source.match(new RegExp(`^  function ${name}\\([^\\n]*\\n[\\s\\S]*?^  }`, 'm'))[0]);
+const functionSource = name =>
+  source.match(new RegExp(`^  (?:async )?function ${name}\\([^\\n]*\\n[\\s\\S]*?^  }`, 'm'))[0];
+const functions = ['serializeStudioState', 'loadStudioState', 'setBuildingDeleted', 'deleteSelectedAsset'].map(functionSource);
 const {layoutRevision} = JSON.parse(readFileSync(new URL('./physical-topology.json', import.meta.url), 'utf8'));
 const relocated = ['google', 'schedule', 'reserve'].map(name => 'bld:facility:' + name);
 const hq = 'bld:facility:hq';
 const ids = [...relocated, hq];
 
 // Execute the editor's persistence routines without initializing its DOM or WebGL UI.
-function fixture() {
+function fixture({getStudioModelById, storedState = null} = {}) {
   const scene = new T.Scene();
   const footprints = new T.Group();
   scene.add(footprints);
@@ -32,6 +34,12 @@ function fixture() {
   }
   const noop = () => {};
   let action;
+  let cached = storedState && JSON.stringify(storedState);
+  const alert = {hidden: true};
+  const localStorage = {
+    getItem: () => cached,
+    setItem: (_key, value) => { cached = value; }
+  };
   const context = {
       buildingFootprints, deletedBuildings: new Map(), scene, clickable, tMesh: null, layers: null,
       LAYOUT_REVISION: layoutRevision, GRID: {land: 12}, nx: 1, nz: 1,
@@ -43,16 +51,34 @@ function fixture() {
       T,
       nativeWalkwaysGroup: {}, nativeCourtsSmoothGroup: {}, roadsGroup: {}, setTimeout: noop,
       renderRoadsDynamicList: noop, window: {}, syncRoadMarkings: noop, updateHierarchyUI: noop, showToast: noop,
-      updateBuildingsQuickList: noop, saveStudioState: noop, selectedObject: null,
+      updateBuildingsQuickList: noop, selectedObject: null,
       deselect: () => { context.selectedObject = null; },
-      pushUndo: next => { action = next; }
+      pushUndo: next => { action = next; },
+      getStudioModelById, localStorage, STORAGE_KEY: 'test-campus-state', clearTimeout: noop,
+      document: {querySelector: selector => selector === '#catalog-load-error' ? alert : null},
+      console, landKept: () => true, landOf: noop, assetMaterials: {},
+      selectCustomObject: obj => { context.selectedObject = obj; },
+      updatePropsListUI: noop, updateFoliageListUI: noop, syncMasterPlanToDisk: noop,
+      saveStudioState: () => doActualSave()
   };
-  const {serializeStudioState, loadStudioState, deleteSelectedAsset} = runInNewContext(
-    functions.join('\n') + '\n({serializeStudioState, loadStudioState, deleteSelectedAsset})', context
+  if (getStudioModelById) context.terrain = {height: () => 1};
+  const catalogFunctions = ['restoreStudioState', 'isCatalogAsset', 'loadCatalogAsset', 'showCatalogLoadError',
+    'spawnAsset', 'placeSingleAsset', 'doActualSave'];
+  const {serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, placeSingleAsset, doActualSave} = runInNewContext(
+    [...functions, ...catalogFunctions.map(functionSource)].join('\n') +
+    '\n({serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, placeSingleAsset, doActualSave})', context
   );
   return {
     save: () => JSON.parse(JSON.stringify(serializeStudioState())),
     load: loadStudioState,
+    placeCatalog: () => placeSingleAsset('#030', 2, 3, 0.5, noop),
+    restoreCached: () => restoreStudioState(JSON.parse(cached), cached),
+    catalogStatus: () => ({
+      alert, undo: action, selected: context.selectedObject,
+      sceneAssets: scene.children.filter(obj => obj.userData.isCustomAsset).map(obj => obj.name),
+      clickableAssets: clickable.filter(obj => obj.userData.isCustomAsset).map(obj => obj.name),
+      stored: cached && JSON.parse(cached)
+    }),
     remove(id) {
       context.selectedObject = buildingFootprints.get(id);
       assert.equal(deleteSelectedAsset(), true);
@@ -156,4 +182,119 @@ test('Studio saves building deletions by ID and restores their transforms with u
   olderLayout.load({...saved, layoutRevision: 'older-layout'});
   olderLayout.assertPresent(reserve, true);
   olderLayout.assertPresent(schedule, true);
+});
+
+const three = new URL('./vendor/three.module.js', import.meta.url).href;
+register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
+const catalog = readFileSync(new URL('./catalog-146.json', import.meta.url), 'utf8');
+const model = JSON.parse(catalog).find(item => item.id === '#030');
+
+function catalogGlb(withMesh) {
+  const data = {
+    asset: {version: '2.0'},
+    scene: 0,
+    scenes: [{nodes: [0]}],
+    nodes: [{name: model.meshName}]
+  };
+  const bin = Buffer.alloc(withMesh ? 44 : 0);
+  if (withMesh) {
+    data.nodes[0].mesh = 0;
+    data.meshes = [{primitives: [{attributes: {POSITION: 0}}]}];
+    data.accessors = [{bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0]}];
+    data.bufferViews = [{buffer: 0, byteLength: 36}];
+    data.buffers = [{byteLength: 36}];
+    bin.writeUInt32LE(36);
+    bin.write('BIN\0', 4);
+    bin.writeFloatLE(1, 20);
+    bin.writeFloatLE(1, 36);
+  }
+  const json = JSON.stringify(data);
+  const padded = json.padEnd(Math.ceil(json.length / 4) * 4);
+  const header = Buffer.alloc(20);
+  header.write('glTF');
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(header.length + padded.length + bin.length, 8);
+  header.writeUInt32LE(padded.length, 12);
+  header.write('JSON', 16);
+  return Buffer.concat([header, Buffer.from(padded), bin]);
+}
+
+async function catalogLoader(t, scenario, packResponse) {
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url === './catalog-146.json') return new Response(catalog);
+    if (url === './catalog-extra.json') return new Response(null, {status: 404});
+    assert.equal(url, './models/packs/lowpoly_city_street_pack_buildings_stylized.glb');
+    return packResponse;
+  });
+  globalThis.window = {};
+  t.after(() => { delete globalThis.window; });
+  return import(`./asset-pack-extractor.js?test=${scenario}`);
+}
+
+test('failed #030 placement does not attach, select, record undo or save an invisible group', async t => {
+  const scenarios = [
+    ['404', new Response(null, {status: 404})],
+    ['HTML fallback', new Response('<!doctype html><html>Not a model</html>', {headers: {'Content-Type': 'text/html'}})],
+    ['parse error', new Response('glTF-invalid')],
+    ['zero meshes', new Response(catalogGlb(false))]
+  ];
+  for (const [scenario, response] of scenarios) {
+    await t.test(scenario, async t => {
+      const editor = fixture(await catalogLoader(t, scenario, response));
+      const placement = editor.placeCatalog();
+      assert.deepEqual(editor.catalogStatus().sceneAssets, []);
+      await placement;
+      const {sceneAssets, clickableAssets, stored, undo, selected, alert} = editor.catalogStatus();
+      assert.deepEqual(sceneAssets, []);
+      assert.deepEqual(clickableAssets, []);
+      assert.deepEqual(editor.save().assetsData, []);
+      assert.equal(stored, null);
+      assert.equal(undo, undefined);
+      assert.equal(selected, null);
+      assert.equal(alert.hidden, false);
+      assert.match(alert.textContent, /Không thể tải mô hình #030.*GLB.*Không đặt mô hình/);
+    });
+  }
+});
+
+test('a valid #030 is saved and can be restored with its mesh and transform', async t => {
+  const loader = await catalogLoader(t, 'valid', new Response(catalogGlb(true)));
+  const editor = fixture(loader);
+  const placement = editor.placeCatalog();
+  assert.deepEqual(editor.catalogStatus().sceneAssets, []);
+  await placement;
+  const {sceneAssets, clickableAssets, stored, undo, selected, alert} = editor.catalogStatus();
+  assert.deepEqual(sceneAssets, [selected.name]);
+  assert.deepEqual(clickableAssets, sceneAssets);
+  assert.ok(selected.getObjectByProperty('isMesh', true));
+  assert.equal(selected.userData.isFoliage, true);
+  assert.equal(undo.type, 'spawn_asset');
+  assert.equal(alert.hidden, true);
+  assert.deepEqual(stored.assetsData, editor.save().assetsData);
+  assert.deepEqual(stored.assetsData, [
+    {id: selected.name, type: '#030', position: [2, 1, 3], rotationY: 0.5, scale: 1}
+  ]);
+  const reloaded = fixture({...loader, storedState: stored});
+  assert.equal((await reloaded.restoreCached()).ok, true);
+  assert.deepEqual(reloaded.catalogStatus().sceneAssets, sceneAssets);
+  assert.deepEqual(reloaded.save().assetsData, stored.assetsData);
+});
+
+test('restoring an old save removes the failed GLB entry without discarding other saved assets', async t => {
+  const loader = await catalogLoader(t, 'legacy', new Response('<!doctype html>'));
+  const healthy = {id: 'bench', type: 'bench', position: [4, 2, 5], rotationY: 0, scale: 1};
+  const ghost = {...healthy, id: 'ghost', type: '#030'};
+  const storedState = {layoutRevision, timestamp: 123, assetsData: [ghost, healthy]};
+  const editor = fixture({...loader, storedState});
+
+  assert.equal((await editor.restoreCached()).ok, true);
+  const {sceneAssets, clickableAssets, stored, alert} = editor.catalogStatus();
+  assert.deepEqual(sceneAssets, ['bench']);
+  assert.deepEqual(clickableAssets, ['bench']);
+  assert.deepEqual(editor.save().assetsData.map(({scale, ...asset}) => asset), [
+    {id: 'bench', type: 'bench', position: [4, 2, 5], rotationY: 0}
+  ]);
+  assert.deepEqual(stored, {...storedState, assetsData: [healthy]});
+  assert.equal(alert.hidden, false);
+  assert.match(alert.textContent, /Không thể tải mô hình #030.*Đã bỏ qua khi phục hồi/);
 });
