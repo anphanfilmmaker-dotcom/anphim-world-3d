@@ -5384,10 +5384,13 @@ export function createCampusEditor({
   }
 
 
-  window.addEventListener('keydown', e => {
+  function isEditableElement(el) {
+    return !!el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable === true);
+  }
+
+  function handleEditorKeydown(e) {
     // 1. ARROW KEYS: Camera navigation controls
-    const activeEl = document.activeElement;
-    const isTyping = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT');
+    const isTyping = isEditableElement(e.target) || isEditableElement(document.activeElement);
     if (!isTyping && (e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
       // camera-director.js moves the camera for arrow keys, once per frame
       e.preventDefault();
@@ -5429,7 +5432,7 @@ export function createCampusEditor({
         document.body.style.cursor = 'crosshair';
       }
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
-      if (editModeActive) {
+      if (editModeActive && !isTyping) {
         if (selectedRoad) {
           deleteCustomRoad(selectedRoad.id);
           deselectRoad();
@@ -5469,7 +5472,9 @@ export function createCampusEditor({
         document.querySelector('#btn-mode-rotate')?.click();
       }
     }
-  });
+  }
+
+  window.addEventListener('keydown', handleEditorKeydown);
 
   window.addEventListener('keyup', e => {
     if (e.key === 'Shift') {

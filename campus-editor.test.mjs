@@ -193,3 +193,41 @@ test('Studio saves building deletions by ID and restores their transforms with u
   olderLayout.assertPresent(reserve, true);
   olderLayout.assertPresent(schedule, true);
 });
+
+function keydownFixture(activeElement) {
+  const deleted = [];
+  const context = {
+    document: {activeElement}, editModeActive: true, activeTab: 'props', currentRoadPoints: [],
+    selectedRoad: null, selectedObject: {name: 'model'},
+    deleteSelectedAsset: () => deleted.push(context.selectedObject)
+  };
+  const handler = runInNewContext(
+    ['isEditableElement', 'handleEditorKeydown'].map(name =>
+      source.match(new RegExp(`^  function ${name}\\([^\\n]*\\n[\\s\\S]*?^  }`, 'm'))[0]).join('\n') +
+      '\nhandleEditorKeydown', context);
+  const press = key => handler({key, code: key, target: activeElement, preventDefault() {}});
+  return {press, deleted};
+}
+
+for (const [label, el] of [
+  ['a select', {tagName: 'SELECT', id: 'sel-foliage-type'}],
+  ['an input', {tagName: 'INPUT'}],
+  ['a textarea', {tagName: 'TEXTAREA'}],
+  ['a contentEditable element', {tagName: 'DIV', isContentEditable: true}]
+]) {
+  test(`Backspace and Delete keep the selected model while ${label} has focus`, () => {
+    const {press, deleted} = keydownFixture(el);
+    press('Backspace');
+    press('Delete');
+    assert.equal(deleted.length, 0);
+  });
+}
+
+for (const [label, el] of [['body', {tagName: 'BODY'}], ['canvas', {tagName: 'CANVAS'}]]) {
+  test(`Backspace and Delete delete the selected model when the ${label} has focus`, () => {
+    const {press, deleted} = keydownFixture(el);
+    press('Backspace');
+    press('Delete');
+    assert.equal(deleted.length, 2);
+  });
+}
