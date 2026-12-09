@@ -76,6 +76,10 @@ test('Front, Back, and Side presets fit the whole HQ and release their framing f
         }
       }
     }
+    const fitDistance = controls.getDistance();
+    assert.ok(fitDistance > 140, `${mode} narrow fit exceeds the default zoom limit`);
+    controls.dollyOut(0.95);
+    assert.ok(controls.getDistance() > fitDistance, `${mode} can zoom out after a narrow fit`);
     tabs[1].onclick();
     assert.ok(controls.target.distanceTo(bankCenter) < 1e-8, `${mode} Bank target`);
     tabs[0].onclick();

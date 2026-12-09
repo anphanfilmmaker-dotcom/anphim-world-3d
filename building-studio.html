@@ -1498,7 +1498,7 @@
       controls.enableDamping = false;
       controls.update();
       controls.enableDamping = damping;
-      controls.maxDistance = Math.max(studioMaxCameraDistance, distance);
+      controls.maxDistance = Math.max(studioMaxCameraDistance, distance * 1.25);
       controls.target.copy(target);
       camera.position.copy(target).addScaledVector(back, distance);
       camera.far = Math.max(studioCameraFar, controls.maxDistance + bounds.getBoundingSphere(new THREE.Sphere()).radius);
