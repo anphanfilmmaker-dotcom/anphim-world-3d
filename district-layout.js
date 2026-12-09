@@ -222,7 +222,7 @@ export function slotFrame(slot, template) {
     return h+(padY/padW-h)*blend;
   };
   road.grade=lift||profile?frame.localHeight:null;
-  road.streetGrade=road.grade?streetGrade:null;
+  road.streetGrade=road.grade?(u,v)=>Math.max(streetGrade(u,v),frame.localHeight(u,v)):null;
   frame.height=(x,z)=>frame.y+frame.localHeight(...toLocal(x,z));
   return frame;
 }
