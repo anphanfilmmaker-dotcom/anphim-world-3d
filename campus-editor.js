@@ -3768,18 +3768,48 @@ export function createCampusEditor({
     return null;
   }
 
-  function clearAllCustomAssets() {
-    for (const obj of customPlacedObjects) {
-      scene.remove(obj);
-      const cIdx = clickable.indexOf(obj);
-      if (cIdx > -1) clickable.splice(cIdx, 1);
+  function clearAllCustomAssets(matches = () => true, undoable = false) {
+    const syncAssets = () => {
+      deselect();
+      updateHierarchyUI();
+      updatePropsListUI();
+      updateFoliageListUI();
+      saveStudioState();
+    };
+    const removeAssets = filter => {
+      for (let i = customPlacedObjects.length - 1; i >= 0; i--) {
+        const obj = customPlacedObjects[i];
+        if (!filter(obj)) continue;
+        scene.remove(obj);
+        customPlacedObjects.splice(i, 1);
+        const cIdx = clickable.indexOf(obj);
+        if (cIdx > -1) clickable.splice(cIdx, 1);
+      }
+      syncAssets();
+    };
+    if (undoable) {
+      const removed = customPlacedObjects
+        .map((obj, index) => ({ obj, index, wasClickable: clickable.includes(obj) }))
+        .filter(({ obj }) => matches(obj));
+      if (removed.length === 0) return;
+      const removedObjects = new Set(removed.map(({ obj }) => obj));
+      const redo = () => removeAssets(obj => removedObjects.has(obj));
+      redo();
+      pushUndo({
+        type: 'clear_foliage',
+        undo: () => {
+          for (const { obj, index, wasClickable } of removed) {
+            scene.add(obj);
+            customPlacedObjects.splice(index, 0, obj);
+            if (wasClickable) clickable.push(obj);
+          }
+          syncAssets();
+        },
+        redo
+      });
+    } else {
+      removeAssets(matches);
     }
-    customPlacedObjects.length = 0;
-    deselect();
-    updateHierarchyUI();
-    updatePropsListUI();
-    updateFoliageListUI();
-    saveStudioState();
     showToast('Đã dọn dẹp tất cả cảnh quan tự đặt', '#64748b');
   }
 
@@ -4211,6 +4241,9 @@ export function createCampusEditor({
         ];
       }
     }
+
+    undoStack.length = 0;
+    redoStack.length = 0;
 
     // 1. Restore heights
     let needPosSync = false;
@@ -7383,9 +7416,8 @@ export function createCampusEditor({
       }
     });
 
-    // The options drawer stays hidden for every tool except Roads, where it holds the road type and the drawing mode
     if (bottomDrawer) {
-      const showDrawer = editModeActive && targetTab === 'roads';
+      const showDrawer = editModeActive && ['roads', 'foliage', 'terrain'].includes(targetTab);
       bottomDrawer.hidden = !showDrawer;
       bottomDrawer.style.display = showDrawer ? 'block' : 'none';
       // Sit just above the dock, whatever height the dock has at this window size
@@ -8206,11 +8238,14 @@ export function createCampusEditor({
     updateFoliageListUI();
   });
   document.querySelector('#btn-foliage-delete')?.addEventListener('click', () => {
+    if (!selectedObject?.userData?.isFoliage) return;
     deleteSelectedAsset();
     updateFoliageListUI();
   });
   document.querySelector('#btn-foliage-clear')?.addEventListener('click', () => {
-    if (confirm('Dọn dẹp toàn bộ cây cối mới trồng?')) clearAllCustomAssets();
+    if (confirm('Dọn dẹp toàn bộ cây cối mới trồng?')) {
+      clearAllCustomAssets(obj => obj.userData?.isFoliage && obj.name.startsWith(`asset_${obj.userData.assetType}_`), true);
+    }
   });
   document.querySelectorAll('input[name="foliage-place-mode"]').forEach(rad => {
     rad.addEventListener('change', e => {
