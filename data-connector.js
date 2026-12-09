@@ -114,6 +114,8 @@ const PAPERS = [
   {key: 'handover', short: 'BBTL', label: 'BBTL'}
 ];
 
+const CAMPUS_META_TAG = /\[campus:(\{(?:[^{}]|\{[^{}]*\})*\})\]/;
+
 const midnight = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 /** "dd/mm/yyyy" -> local-midnight timestamp (NaN when unreadable). */
 const dateKey = text => {
@@ -895,13 +897,13 @@ export class DataConnector {
   }
 
   _parseCampusMeta(notes) {
-    const m = String(notes || '').match(/\[campus:(\{[^}]*\})\]/);
+    const m = String(notes || '').match(CAMPUS_META_TAG);
     if (!m) return null;
     try { return JSON.parse(m[1]); } catch { return null; }
   }
 
   _encodeCampusMeta(meta, baseNotes = '') {
-    const clean = String(baseNotes || '').replace(/\[campus:\{[^}]*\}\]/g, '').trim();
+    const clean = String(baseNotes || '').replaceAll(new RegExp(CAMPUS_META_TAG, 'g'), '').trim();
     const tag = `[campus:${JSON.stringify(meta)}]`;
     return clean ? `${clean} ${tag}` : tag;
   }
@@ -994,6 +996,7 @@ export class DataConnector {
       if (!row.duedate || !/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(String(row.duedate).trim())) continue;
       const snapP = snapProjectsByNum.get(n);
       const meta = this._parseCampusMeta(row.notes);
+      const paperwork = meta?.paperwork ?? snapP?.paperwork;
       const budget = Number(row.budget) || 0;
       const received = Number(row.received) || 0;
       const rawStatus = String(row.status || 'Đang làm').trim();
@@ -1029,7 +1032,7 @@ export class DataConnector {
         milestones,
         documents,
         ...(meta?.lot ? {lot: Number(meta.lot)} : snapP?.lot ? {lot: snapP.lot} : {}),
-        ...(snapP?.paperwork ? {paperwork: snapP.paperwork} : {})
+        ...(paperwork ? {paperwork} : {})
       });
     }
     // Keep any snapshot project missing from DB so topology lots stay stable
@@ -1119,7 +1122,7 @@ export class DataConnector {
       nextaction: project.nextaction,
       projecttype: project.type,
       milestones: project.milestones,
-      notes: this._encodeCampusMeta({lot: project.lot})
+      notes: this._encodeCampusMeta({lot: project.lot, paperwork: project.paperwork})
     });
     if (error) throw new Error(error.message);
   }
