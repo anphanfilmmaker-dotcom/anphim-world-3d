@@ -12,6 +12,7 @@ const {FLOOR_PLANS, approveSection, floorHoles, holedFloor} = await import('./fl
 const {createArchitecture} = await import('./architecture.js');
 const {insideFloor, slabEdgeGeometry} = await import('./floor-geometry.js');
 const {buildInterior, fitRoom, FLOOR_Y} = await import('./interior-builder.js');
+const {CutawayAnimator} = await import('./cutaway-animator.js');
 
 const perimeter = shell => shell.group.getObjectByName('cutaway-perimeter');
 const positions = ({geometry}) => [...geometry.attributes.position.array.slice(0, geometry.drawRange.count * 3)];
@@ -55,6 +56,25 @@ test('generated storeys furnish only usable space, including notched and narrow 
     }
   }
   assert.deepEqual(desks, [2, 2, 2, 1]);
+});
+
+test('unplanned cutaway grounds the player on the animated interior slab instead of the host', () => {
+  const animator = Object.create(CutawayAnimator.prototype);
+  animator.currentInspectedId = 'bld:facility:reserve';
+  animator.room = {floors: [], floor: 0, section: {
+    pos: new T.Vector3(10, 4, 20), rot: 0, gate: [0, 1],
+    box: {x0: -4, x1: 4, z0: -5, z1: 5}
+  }};
+  const interior = animator.currentInterior = new T.Group();
+  interior.userData.playerFloorOffsetY = 0.1;
+  for (const y of [-7.7, -3.5]) {
+    interior.position.y = y;
+    const pose = animator.getPlayerRoomPose();
+    assert.ok(Math.abs(pose.floorY - (y + 0.1)) < 1e-9);
+    assert.equal(pose.pos.y, pose.floorY);
+  }
+  delete interior.userData.playerFloorOffsetY;
+  assert.equal(animator.getPlayerRoomPose().floorY, 4.05);
 });
 
 test('Database Tầng 4 slab closes the exposed front and curtain-wall seams below the parquet', () => {

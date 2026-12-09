@@ -16,7 +16,7 @@ import {districtRoadCurve,campusRingCurve} from './road-surfaces.js?rev=1';
 import {accessRoadAlignment} from './access-roads.js';
 import {APPROACH_LIFT, approachGeometry} from './district-approach.js';
 import {createCampusCirculation, sampleCirculationCurve} from './circulation.js';
-import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
+import {mergeGeometries, mergeVertices} from './vendor/BufferGeometryUtils.js';
 import {MeshBVH} from './vendor/three-mesh-bvh.module.js';
 import {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} from './district-layout.js';
 import {createLandmarks, landmarkClearings} from './district-landmarks.js';
@@ -291,6 +291,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const first = parent.children.length;
       raw.build(parent, options);
       for (const mesh of parent.children.slice(first)) {
+        if (mesh.material === options?.smoothMaterial) {
+          const geometry = mesh.geometry;
+          mesh.geometry = mergeVertices(geometry);
+          geometry.dispose();
+        }
         const pos = mesh.geometry.attributes.position;
         const offsets = Array.from({length: pos.count}, (_, i) => pos.getY(i));
         const sync = () => {
@@ -666,7 +671,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     group.userData.groundLift=frame.localHeight;
     const {depth, road} = frame, b = along(road), flatB = along(road);
     const street = road.curved && road.grade ? along(road, (u, v) => streetGround(...frame.toWorld(u, v)) - frame.y) : b;
-    const roadPaint = street === b ? flatB : street;
+    const streetTop = 0.12;
+    const paint = (s, o, length, width, thickness) => {
+      if (street === b) flatB.box(M.line, length, thickness, width, s, 0.125, o);
+      else if (road.clear(s, o)) street.strip(M.line, s - length / 2, s + length / 2, o, width, streetTop + 0.03, thickness);
+    };
     const open = openLotCount(slot, tpl, used), roadEnd = spineEnd(slot, tpl, slot.road?.tierRise?slot.lots:open);
     const rw = tpl.roadWidth / 2, sw = tpl.sidewalkWidth, loop = tpl.walkLoopOffset, lots = slotLots(slot, tpl);
     const form = DISTRICT_FORM[slot.landscape], surface = form?.surface ? mat(form.surface) : M.asphalt;
@@ -755,7 +764,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
     if (parkAccess != null) spokes.push(parkAccess);
 
-    street.strip(surface, -1.5, roadEnd, 0, tpl.roadWidth, 0, 0.12, road.streetGrade);
+    street.strip(surface, -1.5, roadEnd, 0, tpl.roadWidth, 0, streetTop, road.streetGrade);
     const streetSpine = {id: `road:${slot.id}:spine`, points: strip(-1.5, roadEnd, 0, tpl.roadWidth), halfW: rw};
     if (!road.joins) {
       if (form?.end === 'court' && !slot.road?.tierRise) {
@@ -768,7 +777,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       }
     }
     if (!form?.unmarked) for (let u = 0.2; u < roadEnd - tpl.turnaroundRadius - 1; u += 3.2) {
-      if (!spokes.some(c => Math.abs(u + 0.8 - c) < 2.2)) roadPaint.box(M.line, 1.6, 0.01, 0.16, u + 0.8, 0.125, 0);
+      if (!spokes.some(c => Math.abs(u + 0.8 - c) < 2.2)) paint(u + 0.8, 0, 1.6, 0.16, 0.01);
     }
     for (const side of [-1, 1]) {
       const outside = sides.includes(side), width = walkWidth(side);
@@ -782,7 +791,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : -1.5;
       for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + 0.09), 0.18, 0, 0.22, road.streetGrade);
     }
-    for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) roadPaint.box(M.line, 2.2, 0.012, 0.55, u, 0.125, i * 1.1);
+    for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) paint(u, i * 1.1, 2.2, 0.55, 0.012);
 
     for (const lot of lots.slice(0, open)) {
       if (!isPaved(lot)) continue;
@@ -1003,7 +1012,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       b.build(group);
       if (street !== b) {
         prepareStreetGround();
-        street.build(group);
+        street.build(group, {smoothMaterial: slot.landscape === 'snow-mountain' ? walk : undefined});
       }
       if (lampHeads.length) {
         const heads = new T.InstancedMesh(LAMP_HEAD, M.lampHead, lampHeads.length), m = new T.Matrix4();
