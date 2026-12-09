@@ -46,6 +46,9 @@
       width: max-content;
       max-width: 96vw;
     }
+    #top-bar:has(.pack-dropdown-container.open) {
+      z-index: 26;
+    }
     .brand {
       display: flex;
       align-items: center;
@@ -4074,12 +4077,20 @@
       applyFilterAndRender();
     };
 
+    function fitOpenPackDropdown() {
+      const menu = document.querySelector('.pack-dropdown-container.open .pack-dropdown-menu');
+      if (!menu) return;
+      const menuTop = menu.offsetParent.getBoundingClientRect().top + menu.offsetTop;
+      menu.style.maxHeight = `${Math.max(0, window.innerHeight - menuTop - 8)}px`;
+    }
+
     window.togglePackDropdown = function(e) {
       if (e) e.stopPropagation();
       const box = document.getElementById('pack-dropdown-box');
       if (box) {
         box.classList.toggle('open');
         if (box.classList.contains('open')) {
+          fitOpenPackDropdown();
           const input = document.getElementById('pack-search-input');
           if (input) {
             input.value = '';
@@ -4750,6 +4761,7 @@
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
+      fitOpenPackDropdown();
     });
 
     // START
