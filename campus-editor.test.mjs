@@ -338,6 +338,90 @@ test('typing an orange court angle undoes that court even after another court is
   assert.equal(second.rotY, Math.PI / 4);
 });
 
+test('adding an orange court is undone and redone by both Add Court buttons', () => {
+  for (const selector of ['#btn-court-add-new', '#btn-add-new-court']) {
+    const clickBinding = source.match(new RegExp(`^  document\\.querySelector\\('${selector}'\\)[\\s\\S]*?^  }\\);`, 'm'))[0];
+    const existing = {id: 'existing'};
+    const courts = [existing];
+    const nativeProxyObj = {};
+    const noop = () => {};
+    const helper = {visible: false};
+    const transformControls = {
+      object: null,
+      attach(obj) { this.object = obj; },
+      detach() { this.object = null; }
+    };
+    let click;
+    let rendered;
+    let shownSelection;
+    let saved;
+    const context = {
+      terrain: {courts}, controls: {target: {x: 10.25, z: -6.75}, mouseButtons: {}}, nativeProxyObj,
+      selectedNativeCourt: null, selectedNativeWalk: null, selectedObject: null, undoStack: [], redoStack: [],
+      editModeActive: true, activeTab: 'roads', bottomDrawer: null, tabs: [], nativeHandlesGroup: {}, brushMarker: {},
+      toggleBtn: null, editPanel: null, simDock: null, gridHelper: null, bulldozeHoveredTarget: null,
+      ghostGroup: {}, tileCursorGroup: {}, linePreviewMesh: {},
+      showPlacementStatus: noop, setEyedropperMode: noop, setGridState: noop,
+      transformControls, helper, T, syncTransformGizmoAxes: noop, setTimeout: noop, updateSelectTargetInfoUI: noop,
+      document: {
+        body: {style: {}}, getElementById: () => null, querySelectorAll: () => [],
+        querySelector: key => key === selector ? {addEventListener: (_event, handler) => { click = handler; }} : null
+      },
+      showToast: noop, syncRoadMarkings: noop, syncNativeProxyToTarget: noop, syncUI: noop,
+      rebuildTerrainSurfaces: () => { rendered = [...courts]; },
+      syncNativeSurfaceUI: () => { shownSelection = context.selectedNativeCourt; },
+      saveStudioState: () => { saved = [...courts]; },
+      selectNativeCourt: court => {
+        context.selectedNativeCourt = court;
+        context.selectedObject = nativeProxyObj;
+        transformControls.attach(nativeProxyObj);
+        helper.visible = true;
+        context.nativeHandlesGroup.visible = true;
+        context.syncNativeSurfaceUI();
+      }
+    };
+    const {executeUndo, executeRedo, switchTab, setEditMode, handleEditorKeydown} = runInNewContext(
+      ['pushUndo', 'executeUndo', 'executeRedo', 'addNativeCourt', 'deselect', 'switchTab', 'setEditMode',
+        'isEditableElement', 'handleEditorKeydown'].map(functionSource).join('\n') +
+      `\n${clickBinding}\n({executeUndo, executeRedo, switchTab, setEditMode, handleEditorKeydown})`, context
+    );
+    const assertCourts = (expected, selection) => {
+      assert.deepEqual(courts, expected);
+      assert.deepEqual(rendered, expected);
+      assert.deepEqual(saved, expected);
+      assert.equal(context.selectedNativeCourt, selection);
+      assert.equal(shownSelection, selection);
+      assert.equal(context.selectedObject, selection ? nativeProxyObj : null);
+      assert.equal(transformControls.object, selection ? nativeProxyObj : null);
+      assert.equal(helper.visible, !!selection);
+    };
+
+    click();
+    const added = courts[1];
+    assert.equal(added.id, 'Court_2');
+    assertCourts([existing, added], added);
+    assert.equal(executeUndo().ok, true);
+    assertCourts([existing], null);
+    assert.equal(executeRedo().ok, true);
+    assert.strictEqual(courts[1], added);
+    assertCourts([existing, added], added);
+    context.selectNativeCourt(existing);
+    assert.equal(executeUndo().ok, true);
+    assertCourts([existing], existing);
+    assert.equal(executeRedo().ok, true);
+    switchTab('select');
+    assert.equal(executeUndo().ok, true);
+    assertCourts([existing], null);
+    assert.equal(executeRedo().ok, true);
+    setEditMode(false);
+    handleEditorKeydown({key: 'z', ctrlKey: true, preventDefault: noop});
+    assertCourts([existing], null);
+    handleEditorKeydown({key: 'y', ctrlKey: true, preventDefault: noop});
+    assertCourts([existing, added], null);
+    assert.equal(context.nativeHandlesGroup.visible, false);
+  }
+});
+
 const three = new URL('./vendor/three.module.js', import.meta.url).href;
 register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
 const {createUrbanPlanningEngine} = await import('./urban-planning-engine.js');
