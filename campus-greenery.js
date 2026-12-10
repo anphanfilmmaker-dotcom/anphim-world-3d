@@ -199,18 +199,18 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
     ]),
     sakura: mergeGeometries([
       trunk(1.35),
-      puff(.90, 0, 1.98, 0, '#f6b3cf', .15),
-      puff(.68, .62, 1.68, .25, '#fbd4e5', .14),
-      puff(.65, -.58, 1.64, -.22, '#ec93b8', .14),
-      puff(.58, .12, 1.68, -.55, '#f8c0d8', .14),
-      puff(.52, -.14, 2.38, .14, '#fde3ee', .12)
+      puff(.90, 0, 1.98, 0, '#619b45', .15),
+      puff(.68, .62, 1.68, .25, '#75ad50', .14),
+      puff(.65, -.58, 1.64, -.22, '#51873b', .14),
+      puff(.58, .12, 1.68, -.55, '#67a246', .14),
+      puff(.52, -.14, 2.38, .14, '#80b759', .12)
     ]),
     autumn: mergeGeometries([
       trunk(1.35),
-      puff(.88, 0, 1.95, 0, '#f0b14b', .16),
-      puff(.66, .58, 1.64, .22, '#f7cb6d', .14),
-      puff(.62, -.55, 1.60, -.20, '#df883a', .14),
-      puff(.54, .06, 1.66, -.52, '#eaa042', .14)
+      puff(.88, 0, 1.95, 0, '#519743', .16),
+      puff(.66, .58, 1.64, .22, '#67ae50', .14),
+      puff(.62, -.55, 1.60, -.20, '#3c833c', .14),
+      puff(.54, .06, 1.66, -.52, '#4a9044', .14)
     ]),
     pine: mergeGeometries([
       trunk(.65, .1, .16),
@@ -348,7 +348,7 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
 
   const trees = {round: roundTree, pine: pineTree, sakura: sakuraTree, autumn: autumnTree};
   const treeCounts = {round: 0, pine: 0, sakura: 0, autumn: 0};
-  const zones = {belt: 0, grove: 0, avenue: 0};
+  const zones = {belt: 0, grove: 0, avenue: 0, frontEdge: 0, entrance: 0, frontLawns: 0};
   const modelRadii = new Map();
   if (registry) await Promise.all([
     ['oak', 'tree_oak.glb'],
@@ -375,12 +375,12 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
     if (G[kind]) modelRadii.set(kind, radius);
   }));
 
-  function plantCampusTree(zone, kind, x, z, scale) {
+  function plantCampusTree(zone, kind, x, z, scale, inside = true) {
     const modelRadius = modelRadii.get(kind);
     const h = scale * (kind === 'conifer' ? 4.5 : 4.0);
     const family = kind === 'oak' ? 'round' : kind === 'conifer' ? 'pine' : kind;
     const r = modelRadius ? modelRadius * h : (family === 'pine' ? 1.2 : 1.8) * scale;
-    if (!insideRing(x, z) || (Math.abs(x) < 12.5 + r && z > 2 && z < 36) || !free(x, z, r)) return false;
+    if (insideRing(x, z) !== inside || (Math.abs(x) < 12.5 + r && z > 2 && z < 36) || !free(x, z, r)) return false;
     if (modelRadius) {
       put(kind, x, ground(x, z), z, h, h, h, rand() * Math.PI * 2, tint(.14));
       occupy(x, z, r);
@@ -443,6 +443,49 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
       const a = i * 2.399963, r = Math.sqrt(i / 21);
       const kind = planted === 0 ? (g % 4 === 0 ? 'sakura' : 'oak') : palette[(g + planted) % palette.length];
       if (plantCampusTree('grove', kind, cx + Math.cos(a) * rx * r, cz + Math.sin(a) * rz * r, 1.12 - planted * .082)) planted++;
+    }
+  }
+
+  const frontPalette = ['oak', 'round', 'conifer', 'round', 'oak', 'pine'];
+  if (ringPath) {
+    const n = Math.ceil(ringPath.curve.getLength() / 3.6);
+    for (let i = 0; i < n; i++) {
+      const t = (i + .5) / n, q = ringPath.curve.getPointAt(t);
+      if (q.z < 31 || Math.abs(q.x) < 16) continue;
+      const side = insideRing(...pathEdge(ringPath, t, 1, 3)) ? 1 : -1;
+      for (const direction of [side, -side]) {
+        const inner = direction === side;
+        for (const setback of [4.3, 5.8]) {
+          const offset = ringPath.width / 2 + setback;
+          const [x, z] = pathEdge(ringPath, t, direction, offset);
+          if (Math.abs(x) < 15.5) continue;
+          const kind = frontPalette[(i + (inner ? 0 : 2)) % frontPalette.length];
+          if (plantCampusTree('frontEdge', kind, x, z, .90, inner)) break;
+        }
+      }
+    }
+  }
+
+  if (arrival) {
+    const n = Math.ceil(arrival.curve.getLength() / 3.2);
+    for (let i = 0; i < n; i++) {
+      const t = (i + .5) / n, q = arrival.curve.getPointAt(t);
+      if (Math.abs(q.x) < 5.5) continue;
+      const wing = Math.sign(q.x);
+      for (const offset of [9, 10.8, 12.6, 14.4]) {
+        const [a, b] = pathEdge(arrival, t, 1, offset);
+        const [x, z] = wing * (a - q.x) > 0 ? [a, b] : pathEdge(arrival, t, -1, offset);
+        if (plantCampusTree('entrance', frontPalette[Math.min(i, n - 1 - i) % frontPalette.length], x, z, .86)) break;
+      }
+    }
+  }
+
+  for (const [row, z] of [27.2, 24.2, 21.2].entries()) {
+    for (const wing of [-1, 1]) {
+      for (let i = 0; i < 12; i++) {
+        const x = wing * (16 + i * 3.1 + (row % 2) * 1.55);
+        plantCampusTree('frontLawns', frontPalette[(i + row) % frontPalette.length], x, z, .82 + (i % 3) * .05);
+      }
     }
   }
 
