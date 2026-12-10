@@ -5,6 +5,20 @@ export const APPROACH_STEP = 0.32;
 export const DISTRICT_PAVING = {asphalt: 0.12, curb: 0.22, sidewalk: 0.2, curbWidth: 0.18};
 const KERB = DISTRICT_PAVING.curbWidth, VERGE = 1.05;
 
+export function approachFitsGate(geometry, [x, z], tangent) {
+  const {position: p} = geometry.attributes, indices = geometry.index?.array;
+  if (!indices?.length) return false;
+  const pastGate = i => (p.getX(i) - x) * tangent.x + (p.getZ(i) - z) * tangent.z > 1e-5;
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i], b = indices[i + 1], c = indices[i + 2];
+    if (pastGate(a) || pastGate(b) || pastGate(c)) return false;
+    const area = (p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) -
+      (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a));
+    if (area < -1e-6) return false;
+  }
+  return true;
+}
+
 export function approachGeometry(curve, {width, sidewalk, surface, shoulder = () => true, verge = shoulder, endJoin}) {
   const length = curve.getLength(), half = width / 2;
   const geometry = new T.BufferGeometry();

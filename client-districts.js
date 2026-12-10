@@ -14,7 +14,7 @@ import * as T from 'three';
 import {buildHillsideHomes} from './hillside-homes.js';
 import {districtRoadCurve,campusRingCurve} from './road-surfaces.js?rev=1';
 import {accessRoadAlignment} from './access-roads.js';
-import {APPROACH_LIFT, APPROACH_STEP, DISTRICT_PAVING, approachGeometry} from './district-approach.js';
+import {APPROACH_LIFT, APPROACH_STEP, DISTRICT_PAVING, approachFitsGate, approachGeometry} from './district-approach.js';
 import {createCampusCirculation, sampleCirculationCurve} from './circulation.js';
 import {mergeGeometries, mergeVertices} from './vendor/BufferGeometryUtils.js';
 import {MeshBVH} from './vendor/three-mesh-bvh.module.js';
@@ -48,6 +48,7 @@ const DISTRICT_FORM = {
 
 const HEX = n => '#' + n.toString(16).padStart(6, '0');
 const CLEVERGROUP_SLOT = 'district:N2';
+const NINE_KOLOR_SLOT = 'district:W2';
 const PALM_RADIUS = 2.4;
 
 /** Small deterministic generator, so a district looks the same on every load. */
@@ -741,7 +742,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   }
 
   // ---- one district ----
-  function buildDistrict(slot, client, used, defer, occupiedLots = null) {
+  function buildDistrict(slot, client, used, defer, occupiedLots, flushJoin) {
     const MAX_READY_PADS = 4;
     const occ = occupiedLots || new Set();
     const lotsAll = slotLots(slot, tpl);
@@ -763,7 +764,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     group.userData.groundLift=frame.localHeight;
     const {depth, road} = frame, b = along(road), flatB = along(road);
     const street = road.curved && road.grade ? along(road, (u, v) => streetGround(...frame.toWorld(u, v)) - frame.y) : b;
-    const hasJoinedAccess = !!slot.road?.joinAccessPaving || (plan.accessRoads || []).some(r => {
+    const hasJoinedAccess = slot.id === NINE_KOLOR_SLOT ? flushJoin : !!slot.road?.joinAccessPaving || (plan.accessRoads || []).some(r => {
       const end = r.points?.[r.points.length - 1];
       return end && r.width === tpl.roadWidth && Math.hypot(slot.gateXZ[0] - end[0], slot.gateXZ[1] - end[1]) <= 0.5;
     });
@@ -1520,6 +1521,34 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     byProject.delete(num);
   }
 
+  const accessJoinCache = new WeakMap();
+  function gateEndJoin(slot) {
+    const [endX, endZ] = slot.gateXZ;
+    const f = slotFrame(slot, tpl);
+    const [, , tu, tv] = f.road.at(0);
+    const [x, z] = f.toWorld(tu, tv);
+    return {height: f.y, tangent: new T.Vector3(x - endX, 0, z - endZ).normalize(), blendWalk: false};
+  }
+
+  function accessPavingJoin(slot) {
+    if (!slot.road?.joinAccessPaving || slot.id !== NINE_KOLOR_SLOT) return;
+    const [endX, endZ] = slot.gateXZ;
+    const road = (plan.accessRoads || []).find(r => !r.turnaround && r.width === tpl.roadWidth &&
+      r.points.at(-1)[0] === endX && r.points.at(-1)[1] === endZ);
+    if (!road) return;
+    const {curve} = accessRoadAlignment(road);
+    const cached = accessJoinCache.get(slot);
+    const frame = slotFrame(slot, tpl);
+    if (cached?.curve === curve && cached.frame === frame) return cached.join;
+    const endJoin = gateEndJoin(slot);
+    // Grade and shoulder trimming don't affect the footprint of the full paving strip.
+    const {geometry} = approachGeometry(curve, {width: road.width, sidewalk: tpl.sidewalkWidth, surface: () => 0, endJoin});
+    const join = approachFitsGate(geometry, slot.gateXZ, endJoin.tangent) ? {road, endJoin} : undefined;
+    geometry.dispose();
+    accessJoinCache.set(slot, {curve, frame, join});
+    return join;
+  }
+
   function refresh() {
     const clients = dataConnector.getClients(), held = assignSlots(clients);
     const dressing = [], defer = fn => dressing.push(fn);
@@ -1569,7 +1598,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const used = Math.max(0, ...taken.keys());
       const occupiedLots = new Set(taken.keys());
       const occKey = '|' + [...occupiedLots].sort((a, b) => a - b).join(',');
-      const key = (client?.id || '') + '|' + (client?.name || '') + '|' + openLotCount(slot, tpl, used) + occKey;
+      const pavingJoin = client ? accessPavingJoin(slot) : undefined;
+      const key = (client?.id || '') + '|' + (client?.name || '') + '|' + openLotCount(slot, tpl, used) + occKey + (pavingJoin ? '|flush' : '');
       let d = districts.get(slot.id);
       if (!d || d.key !== key) {
         circulation.remove(slot.id);
@@ -1585,7 +1615,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
           if (d.marks) root.remove(d.marks);
           release(d.group, d.road, d.marks);
         }
-        const built = client ? buildDistrict(slot, client, used, defer, occupiedLots) : buildReserve(slot);
+        const built = client ? buildDistrict(slot, client, used, defer, occupiedLots, !!pavingJoin) : buildReserve(slot);
         d = {slot, client, key, road: client ? gateRoad(slot) : null, ...built};
         districts.set(slot.id, d);
         changed = true;
@@ -1596,6 +1626,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
             if (d.marks) root.add(d.marks);
         });
       }
+      d.pavingJoin = pavingJoin;
       d.projects = projects.length;
       const land = LANDSCAPES[slot.landscape] || LANDSCAPES.meadow;
       for (const [n, p] of taken) {
@@ -1828,7 +1859,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
 
       const joinedSlot = (plan.slots || []).find(s =>
         Array.isArray(s.gateXZ) && Math.hypot(s.gateXZ[0] - end[0], s.gateXZ[1] - end[1]) <= 0.5);
-      if (!joinedSlot || !Array.isArray(joinedSlot.road?.points) || joinedSlot.road.points.length < 2) continue;
+      if (!joinedSlot || joinedSlot.id === NINE_KOLOR_SLOT || !Array.isArray(joinedSlot.road?.points) || joinedSlot.road.points.length < 2) continue;
 
       // Compute world direction of district's first segment (gate -> points[1])
       const f0 = slotFrame(joinedSlot, tpl);
@@ -1864,6 +1895,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     branchDress.clear();
     const posts = batch(), heads = [];
     const gates = [...districts.values()].filter(d => d.road).map(d => [d.slot.ringXZ || d.slot.roadJoinXZ, d.slot.gateXZ]);
+    const pavingJoins = new Map([...districts.values()].flatMap(({pavingJoin}) => pavingJoin ? [[pavingJoin.road, pavingJoin.endJoin]] : []));
     const alignments = new Map((plan.accessRoads || []).map(road => [road, accessRoadAlignment(road)]));
     const northwest = (plan.accessRoads || []).find(r => r.id === 'road:district-branch-northwest');
     const northwestCurve = alignments.get(northwest)?.curve;
@@ -1920,18 +1952,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const reach = road.width / 2 + tpl.sidewalkWidth;
       const [endX, endZ] = road.points.at(-1);
       const joinedSlot = !myCul && road.width === tpl.roadWidth && [...districts.values()].find(({slot, client}) =>
-        client && Math.hypot(slot.gateXZ[0] - endX, slot.gateXZ[1] - endZ) <= 0.5)?.slot;
-      let endJoin;
-      if (joinedSlot) {
-        const f = slotFrame(joinedSlot, tpl);
-        const [, , tu, tv] = f.road.at(0);
-        const [x, z] = f.toWorld(tu, tv);
-        endJoin = {height: f.y, tangent: new T.Vector3(x - joinedSlot.gateXZ[0], 0, z - joinedSlot.gateXZ[1]).normalize(), blendWalk: false};
-      }
+        client && slot.id !== NINE_KOLOR_SLOT && Math.hypot(slot.gateXZ[0] - endX, slot.gateXZ[1] - endZ) <= 0.5)?.slot;
       const mesh = approach(curve, road.width,
         (d, s, at) => free(at(d, s * (reach - tpl.sidewalkWidth / 2)), tpl.sidewalkWidth / 2 + 0.2) && (!myCul || d < len - myCul.radius + 0.7),
         (d, s, at) => free(at(d, s * reach), 1.05) && railTop(road, at(d, s * reach)) == null && (!myCul || d < len - myCul.radius + 0.7),
-        endJoin);
+        joinedSlot ? gateEndJoin(joinedSlot) : pavingJoins.get(road));
       const at = mesh.userData.approachAt;
       branchDress.add(mesh);
       const dashEnd = myCul ? len - myCul.radius - 1.2 : len - 3.5;
@@ -2345,10 +2370,13 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   };
   api.rebuildAccessRoads = () => {
     syncJoinedRoadTangents();
-    // If any district road shares a joined gate with a modified access road, rebuild its mesh smoothly too
     let touchedDistrict = false;
     for (const d of districts.values()) {
-      if (d.slot.road?._inPoint) {
+      if (d.slot.id === NINE_KOLOR_SLOT && d.client) {
+        const pavingJoin = accessPavingJoin(d.slot);
+        if (!!pavingJoin !== !!d.pavingJoin) touchedDistrict = true;
+        d.pavingJoin = pavingJoin;
+      } else if (d.slot.road?._inPoint) {
         for (const [num, entry] of [...byProject]) {
           if (entry.slotId === d.slot.id) dropBuilding(num);
         }
