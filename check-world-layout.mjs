@@ -1166,16 +1166,26 @@ try {
     return top - land;
   };
   const lots = slotLots(slot, tpl), crossing = (lots[0].s + lots[2].s) / 2;
-  const checkPaint = (station, offset, halfLength, halfWidth, label) => {
+  let footingError = 0;
+  const checkPaint = (station, offset, halfLength, halfWidth, label, checkFooting = false) => {
     let clearance = Infinity;
     for (let i = -10; i <= 10; i++) for (let j = -2; j <= 2; j++) {
       const s = station + i * halfLength / 10, o = offset + j * halfWidth / 2;
       const [roadY, landY] = heightsAt(s, o, asphalt), [paintY] = heightsAt(s, o, paint);
       clearance = Math.min(clearance, paintY - Math.max(roadY, landY));
+      if (checkFooting) {
+        const footing = clientDistricts.streetSurfaceHeight(...frame.toWorld(...frame.road.map(s, o)));
+        footingError = Math.max(footingError, Number.isFinite(roadY) && footing != null ? Math.abs(footing - roadY) : Infinity);
+      }
     }
     check(clearance > 0.005, `K87K entry ${label}: paint must stay above the asphalt and snow (${clearance.toFixed(3)} m)`);
+    return clearance;
   };
-  for (let i = -2; i <= 2; i++) checkPaint(crossing, i * 1.1, 1.02, 0.24, `zebra bar ${i + 3}`);
+  let crossingClearance = Infinity;
+  for (let i = -2; i <= 2; i++) crossingClearance = Math.min(crossingClearance, checkPaint(crossing, i * 1.1, 1.02, 0.24, `zebra bar ${i + 3}`, true));
+  if (crossingClearance > 0.005) notes.push(`K87K Alpine Lodge: all five crosswalk stripes clear the asphalt and snow (minimum ${crossingClearance.toFixed(3)} m)`);
+  check(footingError < 1e-5, 'K87K Alpine Lodge: player footing at the crosswalk must match the asphalt, not the paint');
+  if (footingError < 1e-5) notes.push('K87K Alpine Lodge: player footing at the crosswalk matches the asphalt');
   for (const s of [20.2, 23.4, 29.8, 36.2]) checkPaint(s, 0, 0.75, 0.07, `dash at station ${s}`);
   for (const [side, from, to] of [[-1, 21, 24], [1, 41, 44], [1, 62, 65], [-1, 95, 100], [-1, 105, 109], [-1, 110, 112], [1, 105, 109], [1, 138, 141]]) {
     const half = tpl.roadWidth / 2;
