@@ -587,12 +587,9 @@ export async function createModularRoadSystem(scene, terrain, roads) {
   // =========================================================================
   const fencePosts = [];
   const fenceRails = [];
-  const eastTrees = [];
 
   const postMat = new T.MeshStandardMaterial({ color: 0xdfd9cb, roughness: 0.8 }); // Cọc rào đá kem kiến trúc
   const railMat = new T.MeshStandardMaterial({ color: 0xb5ad98, roughness: 0.75 }); // Thanh rào ngang
-  const treeTrunkMat = new T.MeshStandardMaterial({ color: 0x4a3b2c, roughness: 0.9 }); // Thân cây
-  const treeFoliageMat = new T.MeshStandardMaterial({ color: 0x5c9a3e, roughness: 0.85 }); // Tán cây xanh mát
 
   const fenceX = 52.1;
   const zStart = -34.0, zEnd = 10.0, postStep = 2.4;
@@ -611,14 +608,6 @@ export async function createModularRoadSystem(scene, terrain, roads) {
         d: postStep
       });
     }
-  }
-
-  // Hàng cây xanh tạo dải phân cách sinh thái dọc mép Đông (X = 49.8m, nằm giữa hàng rào và các tòa nhà)
-  for (let z = -32.0; z <= 8.0; z += 4.8) {
-    // Tránh đặt quá sát footprint proj_05 (Z: -24..-21)
-    const treeX = 50.5;
-    const y = terrain.height(treeX, z);
-    eastTrees.push({ x: treeX, y, z, trunkH: 1.6, crownR: 1.35, scale: 0.95 + (Math.sin(z) * 0.15) });
   }
 
   // Instanced Posts
@@ -661,48 +650,6 @@ export async function createModularRoadSystem(scene, terrain, roads) {
     railMesh.instanceMatrix.needsUpdate = true;
     railMesh.computeBoundingSphere();
     roadRoot.add(railMesh);
-  }
-
-  // Instanced East Trees (Trunk + Foliage)
-  if (eastTrees.length > 0) {
-    const trunkGeo = new T.CylinderGeometry(0.12, 0.16, 1.6, 8);
-    const foliageGeo = new T.IcosahedronGeometry(1.15, 1); // Bán kính tán 1.15m: cách cọc rào 0.45m, cách tường 1.85m
-
-    const trunkMesh = new T.InstancedMesh(trunkGeo, treeTrunkMat, eastTrees.length);
-    trunkMesh.name = 'east-trees-trunks-instanced';
-    trunkMesh.castShadow = false;
-    trunkMesh.receiveShadow = true;
-
-    const foliageMesh = new T.InstancedMesh(foliageGeo, treeFoliageMat, eastTrees.length);
-    foliageMesh.name = 'east-trees-foliage-instanced';
-    foliageMesh.castShadow = true;
-    foliageMesh.receiveShadow = true;
-
-    const dummy = new T.Object3D();
-    for (let i = 0; i < eastTrees.length; i++) {
-      const t = eastTrees[i];
-      // Trunk
-      dummy.position.set(t.x, t.y + 0.8, t.z);
-      dummy.scale.set(t.scale, t.scale, t.scale);
-      dummy.rotation.set(0, i * 1.2, 0);
-      dummy.updateMatrix();
-      trunkMesh.setMatrixAt(i, dummy.matrix);
-
-      // Foliage
-      dummy.position.set(t.x, t.y + 1.8 * t.scale, t.z);
-      dummy.scale.set(t.scale, t.scale * 1.15, t.scale);
-      dummy.rotation.set(0, i * 1.7, 0);
-      dummy.updateMatrix();
-      foliageMesh.setMatrixAt(i, dummy.matrix);
-    }
-
-    trunkMesh.instanceMatrix.needsUpdate = true;
-    trunkMesh.computeBoundingSphere();
-    foliageMesh.instanceMatrix.needsUpdate = true;
-    foliageMesh.computeBoundingSphere();
-
-    roadRoot.add(trunkMesh);
-    roadRoot.add(foliageMesh);
   }
 
   return roadRoot;

@@ -18,7 +18,7 @@ import {APPROACH_LIFT, APPROACH_STEP, DISTRICT_PAVING, approachGeometry} from '.
 import {createCampusCirculation, sampleCirculationCurve} from './circulation.js';
 import {mergeGeometries, mergeVertices} from './vendor/BufferGeometryUtils.js';
 import {MeshBVH} from './vendor/three-mesh-bvh.module.js';
-import {districtPlan, slotFrame, slotLots, openLotCount, spineEnd} from './district-layout.js';
+import {districtPlan, slotFrame, slotLots, openLotCount, spineEnd, invalidateSlotFrame} from './district-layout.js';
 import {createLandmarks, landmarkClearings} from './district-landmarks.js';
 import {buildDistrictJunctionsSDF} from './walkway-graph.js?rev=9';
 import {applyDistrictJunctionSDFMaterial, applyStoneGrain} from './paving-pattern.js?rev=11';
@@ -39,10 +39,10 @@ const LANDSCAPES = {
 const DISTRICT_FORM = {
   grassland: {end: 'round', groves: [[0.16, 19, 3], [0.52, -21, 4], [0.86, 21, 3]]},
   'flower-hills': {end: 'round', groves: [[0.18, 21, 4], [0.65, 21, 5], [0.88, -21, 4]]},
-  'snow-mountain': {walk: 0xb6c6cc, end: 'court', groves: [[0.24, 20, 6], [0.68, -20, 6], [0.89, 21, 7]]},
-  'film-set': {walk: 0xbeb6a8, end: 'court', groves: [[0.09, 20, 2], [0.39, 20, 3], [0.92, 21, 3]]},
-  'pine-forest': {walk: 0xb78c5f, groves: [[0.13, 20, 9], [0.41, 20, 13], [0.61, 20, 9], [0.84, 20, 12]]},
-  'red-canyon': {walk: 0xc8916a, surface: 0x99745c, end: 'court', unmarked: true, groves: [[0.22, -21, 4], [0.69, 21, 6], [0.87, -18, 3]]},
+  'snow-mountain': {end: 'court', groves: [[0.24, 20, 6], [0.68, -20, 6], [0.89, 21, 7]]},
+  'film-set': {end: 'court', groves: [[0.09, 20, 2], [0.39, 20, 3], [0.92, 21, 3]]},
+  'pine-forest': {groves: [[0.13, 20, 9], [0.41, 20, 13], [0.61, 20, 9], [0.84, 20, 12]]},
+  'red-canyon': {end: 'court', groves: [[0.22, -21, 4], [0.69, 21, 6], [0.87, -18, 3]]},
   'tropical-beach': {end: 'round', promenade: -1, groves: [[0.18, -21, 3], [0.37, 20, 4], [0.75, -21, 5]]}
 };
 
@@ -66,8 +66,66 @@ const projectNumber = id => {
 };
 
 const ACCESS_ROAD_STORE_KEY = 'anphim_access_road_nodes_v1';
+const DISTRICT_ROAD_STORE_KEY = 'anphim_district_road_nodes_v1';
+
+/** Remove collapsed or 180-degree folded-back control points right after the gate node [0,0]. */
+function sanitizeDistrictRoadPoints(localPts) {
+  if (!Array.isArray(localPts) || localPts.length < 3) return localPts;
+  const pts = localPts.map(p => [p[0], p[1]]);
+  while (pts.length > 2) {
+    const p0 = pts[0], p1 = pts[1], p2 = pts[2];
+    const dx1 = p1[0] - p0[0], dz1 = p1[1] - p0[1];
+    const dx2 = p2[0] - p0[0], dz2 = p2[1] - p0[1];
+    const d01 = Math.hypot(dx1, dz1);
+    const d02 = Math.hypot(dx2, dz2);
+    const dot = dx1 * dx2 + dz1 * dz2;
+    if (d01 < 3.0 || dot <= 0 || (d01 > 0 && d02 > 0 && dot / (d01 * d02) < 0.25 && d01 < d02)) {
+      pts.splice(1, 1);
+    } else {
+      break;
+    }
+  }
+  return pts;
+}
+
+export function restoreDistrictRoadNodes(L, storage) {
+  const slots = districtPlan(L)?.slots || [];
+  const baseline = new Map();
+  for (const s of slots) {
+    if (Array.isArray(s.road?.points) && s.road.points.length >= 2) {
+      baseline.set(s.id, {
+        points: s.road.points.map(p => [Number(p[0]), Number(p[1])]),
+        gateXZ: Array.isArray(s.gateXZ) ? [Number(s.gateXZ[0]), Number(s.gateXZ[1])] : null
+      });
+    }
+  }
+  try {
+    const savedRaw = (storage ?? globalThis.localStorage)?.getItem(DISTRICT_ROAD_STORE_KEY);
+    if (savedRaw) {
+      const savedMap = JSON.parse(savedRaw);
+      for (const s of slots) {
+        const entry = savedMap?.[s.id];
+        const pts = Array.isArray(entry) ? entry : entry?.points;
+        if (!Array.isArray(pts) || pts.length < 2) continue;
+        const clean = pts.map(p => Array.isArray(p) && p.length >= 2 ? [Number(p[0]), Number(p[1])] : null);
+        if (clean.some(p => !p || !Number.isFinite(p[0]) || !Number.isFinite(p[1]))) continue;
+        if (!Array.isArray(entry) && Array.isArray(entry?.gateXZ) && entry.gateXZ.length >= 2 &&
+            Number.isFinite(Number(entry.gateXZ[0])) && Number.isFinite(Number(entry.gateXZ[1]))) {
+          s.gateXZ = [Number(entry.gateXZ[0]), Number(entry.gateXZ[1])];
+        }
+        s.road = s.road || {};
+        s.road.points = sanitizeDistrictRoadPoints(clean);
+        invalidateSlotFrame(s);
+      }
+    }
+  } catch (e) {
+    console.warn('[client-districts] Could not restore saved district road nodes:', e);
+  }
+  return baseline;
+}
 
 export function restoreAccessRoadNodes(L, storage) {
+  const districtBaseline = restoreDistrictRoadNodes(L, storage);
   const roads = districtPlan(L)?.accessRoads || [];
   const baseline = new Map(roads.map(r => [r.id, {
     points: r.points.map(p => [...p]),
@@ -84,6 +142,11 @@ export function restoreAccessRoadNodes(L, storage) {
         if (!Array.isArray(pts) || pts.length < 2 || !pts.every(p => Array.isArray(p) && p.length >= 2)) continue;
         const points = pts.map(p => p.slice(0, 3).map(Number));
         if (!points.every(p => p.every(Number.isFinite))) continue;
+        // Skip stale saved road heights when the topology endpoint elevation was updated (e.g. island floor raised).
+        const baseStartY = r.points[0]?.[2], baseEndY = r.points[r.points.length - 1]?.[2];
+        const savedStartY = points[0]?.[2], savedEndY = points[points.length - 1]?.[2];
+        if ((Number.isFinite(baseStartY) && Number.isFinite(savedStartY) && Math.abs(savedStartY - baseStartY) > 0.15) ||
+            (Number.isFinite(baseEndY) && Number.isFinite(savedEndY) && Math.abs(savedEndY - baseEndY) > 0.15)) continue;
         if (r.bridges) {
           const spans = !legacy ? saved.bridges : points.length === r.points.length ? r.bridges
             : r.bridges.map(span => span.map(index => {
@@ -102,6 +165,7 @@ export function restoreAccessRoadNodes(L, storage) {
   } catch (e) {
     console.warn('[client-districts] Could not restore saved access road nodes:', e);
   }
+  baseline.districtRoads = districtBaseline;
   return baseline;
 }
 
@@ -364,8 +428,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
 
   /** Height a road runs at: the ground, or the deck of a bridge where one carries it over water. */
   const roadHeight = (x, z) => Math.max(terrain.height(x, z), terrain.world?.deck?.(x, z) ?? -Infinity);
-  const approachMaterials = [M.asphalt, M.curb, mat(0xc3bdb0), mat(0xffffff, {vertexColors: true, transparent: true, depthWrite: false})];
-  const landingWalk = approachMaterials[2].clone();
+  const approachMaterials = [M.asphalt, M.curb, M.walk, mat(0xffffff, {vertexColors: true, transparent: true, depthWrite: false})];
+  const landingWalk = M.walk.clone();
   landingWalk.onBeforeCompile = shader => {
     shader.uniforms.landingColor = {value: M.walk.color};
     shader.vertexShader = shader.vertexShader
@@ -378,7 +442,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   const landingMaterials = [M.asphalt, M.curb, landingWalk, approachMaterials[3]];
   function approach(curve, width, shoulder, verge, endJoin) {
     const {geometry, syncHeight, at} = approachGeometry(curve, {width, sidewalk: tpl.sidewalkWidth, surface: roadHeight, shoulder, verge, endJoin});
-    const materials = endJoin?.blendWalk ? landingMaterials : endJoin ? [M.asphalt, M.curb, M.walk, approachMaterials[3]] : approachMaterials;
+    const materials = endJoin?.blendWalk ? landingMaterials : approachMaterials;
     const mesh = new T.Mesh(geometry, materials);
     mesh.name = 'district-approach-surface';
     mesh.receiveShadow = true;
@@ -699,8 +763,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     group.userData.groundLift=frame.localHeight;
     const {depth, road} = frame, b = along(road), flatB = along(road);
     const street = road.curved && road.grade ? along(road, (u, v) => streetGround(...frame.toWorld(u, v)) - frame.y) : b;
-    const streetTop = DISTRICT_PAVING.asphalt, streetStart = slot.road?.joinAccessPaving ? 0 : -1.5;
-    const flushStart = streetStart === 0 && slot.id === CLEVERGROUP_SLOT;
+    const hasJoinedAccess = !!slot.road?.joinAccessPaving || (plan.accessRoads || []).some(r => {
+      const end = r.points?.[r.points.length - 1];
+      return end && r.width === tpl.roadWidth && Math.hypot(slot.gateXZ[0] - end[0], slot.gateXZ[1] - end[1]) <= 0.5;
+    });
+    const streetTop = DISTRICT_PAVING.asphalt, streetStart = hasJoinedAccess ? 0 : -1.5;
+    const flushStart = streetStart === 0;
     const paint = (s, o, length, width, thickness) => {
       if (street === b) flatB.box(M.line, length, thickness, width, s, 0.125, o);
       else if (road.clear(s, o)) street.strip(M.line, s - length / 2, s + length / 2, o, width, streetTop + 0.03, thickness);
@@ -814,7 +882,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const cut = side < 0 && backlot ? [service - 2.2, service + 2.2] : !outside && parkAccess != null ? [parkAccess - 1.2, parkAccess + 1.2] : null;
       const bands = start => cut ? [[start, cut[0]], [cut[1], end]] : [[start, end]];
       if (outside) for (const [from, to] of bands(streetStart)) {
-        street.strip(side === form?.promenade ? boardwalk : walk, from, to, side * (rw + width / 2), width, 0, DISTRICT_PAVING.sidewalk, road.streetGrade, flushStart && from === 0);
+        street.strip(walk, from, to, side * (rw + width / 2), width, 0, DISTRICT_PAVING.sidewalk, road.streetGrade, flushStart && from === 0);
         strip(from, to, side * (rw + width / 2), width);
       }
       const curbWidth = DISTRICT_PAVING.curbWidth;
@@ -1743,7 +1811,55 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     };
     return g;
   }
+  function syncJoinedRoadTangents() {
+    const roadList = plan.accessRoads || [];
+    for (const r of roadList) r._endTangent = null;
+    for (const s of plan.slots || []) {
+      if (s.road) s.road._inPoint = null;
+    }
+    for (const r of roadList) {
+      if (!r.points || r.points.length < 2 || r.width !== tpl.roadWidth) continue;
+      const end = r.points[r.points.length - 1];
+      const prev = r.points[r.points.length - 2];
+      const dInX = end[0] - prev[0], dInZ = end[1] - prev[1];
+      const dInLen = Math.hypot(dInX, dInZ);
+      if (dInLen < 0.5) continue;
+      const uInX = dInX / dInLen, uInZ = dInZ / dInLen;
+
+      const joinedSlot = (plan.slots || []).find(s =>
+        Array.isArray(s.gateXZ) && Math.hypot(s.gateXZ[0] - end[0], s.gateXZ[1] - end[1]) <= 0.5);
+      if (!joinedSlot || !Array.isArray(joinedSlot.road?.points) || joinedSlot.road.points.length < 2) continue;
+
+      // Compute world direction of district's first segment (gate -> points[1])
+      const f0 = slotFrame(joinedSlot, tpl);
+      const [wx1, wz1] = f0.toWorld(joinedSlot.road.points[1][0], joinedSlot.road.points[1][1]);
+      const dOutX = wx1 - joinedSlot.gateXZ[0], dOutZ = wz1 - joinedSlot.gateXZ[1];
+      const dOutLen = Math.hypot(dOutX, dOutZ);
+      if (dOutLen < 0.5) continue;
+      const uOutX = dOutX / dOutLen, uOutZ = dOutZ / dOutLen;
+
+      // Only apply smooth C1 bisector when roads meet flowing forward (not a 180-deg foldback)
+      if (uInX * uOutX + uInZ * uOutZ <= -0.35) continue;
+      let bx = uInX + uOutX, bz = uInZ + uOutZ;
+      const bLen = Math.hypot(bx, bz);
+      if (bLen < 1e-4) continue;
+      bx /= bLen; bz /= bLen;
+
+      // Set C1 tangent on the outer access road's Cubic Bezier end
+      r._endTangent = [bx, bz];
+      // Set matching virtual incoming Catmull-Rom point on the district road's start
+      const [lu, lv] = f0.toLocal(joinedSlot.gateXZ[0] - bx * dOutLen, joinedSlot.gateXZ[1] - bz * dOutLen);
+      const prevIn = joinedSlot.road._inPoint;
+      const nextIn = [Math.round(lu * 100) / 100, Math.round(lv * 100) / 100];
+      joinedSlot.road._inPoint = nextIn;
+      if (!prevIn || Math.abs(prevIn[0] - nextIn[0]) > 0.05 || Math.abs(prevIn[1] - nextIn[1]) > 0.05) {
+        invalidateSlotFrame(joinedSlot);
+      }
+    }
+  }
+
   function dressBranches() {
+    syncJoinedRoadTangents();
     release(branchDress);
     branchDress.clear();
     const posts = batch(), heads = [];
@@ -1804,13 +1920,13 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const reach = road.width / 2 + tpl.sidewalkWidth;
       const [endX, endZ] = road.points.at(-1);
       const joinedSlot = !myCul && road.width === tpl.roadWidth && [...districts.values()].find(({slot, client}) =>
-        client && slot.road?.joinAccessPaving && slot.gateXZ[0] === endX && slot.gateXZ[1] === endZ)?.slot;
+        client && Math.hypot(slot.gateXZ[0] - endX, slot.gateXZ[1] - endZ) <= 0.5)?.slot;
       let endJoin;
       if (joinedSlot) {
         const f = slotFrame(joinedSlot, tpl);
         const [, , tu, tv] = f.road.at(0);
         const [x, z] = f.toWorld(tu, tv);
-        endJoin = {height: f.y, tangent: new T.Vector3(x - endX, 0, z - endZ).normalize(), blendWalk: joinedSlot.id === CLEVERGROUP_SLOT};
+        endJoin = {height: f.y, tangent: new T.Vector3(x - joinedSlot.gateXZ[0], 0, z - joinedSlot.gateXZ[1]).normalize(), blendWalk: false};
       }
       const mesh = approach(curve, road.width,
         (d, s, at) => free(at(d, s * (reach - tpl.sidewalkWidth / 2)), tpl.sidewalkWidth / 2 + 0.2) && (!myCul || d < len - myCul.radius + 0.7),
@@ -1876,7 +1992,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     });
     for (const patch of juncPatches) {
       const jMat = M.asphalt.clone();
-      applyDistrictJunctionSDFMaterial(jMat, patch.sdfTexture, patch.sdfRange, 0xc3bdb0, 0xb9bec4);
+      applyDistrictJunctionSDFMaterial(jMat, patch.sdfTexture, patch.sdfRange, M.walk.color.getHex(), 0xb9bec4);
       const jm = new T.Mesh(patch.geometry, jMat);
       jm.name = 'district-junction-sdf';
       jm.receiveShadow = true;
@@ -2078,20 +2194,169 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     dressBranches();
   };
   api.clearLand = clearLand;
+  const baselineDistrictRoads = initialAccessRoads?.districtRoads instanceof Map
+    ? initialAccessRoads.districtRoads
+    : new Map((plan.slots || []).filter(s => Array.isArray(s.road?.points) && s.road.points.length >= 2).map(s => [s.id, {
+        points: s.road.points.map(p => [Number(p[0]), Number(p[1])]),
+        gateXZ: Array.isArray(s.gateXZ) ? [Number(s.gateXZ[0]), Number(s.gateXZ[1])] : null
+      }]));
+  api.getDistrictRoads = () => {
+    const out = [];
+    for (const d of districts.values()) {
+      const slot = d.slot;
+      if (!d.client || !Array.isArray(slot.road?.points) || slot.road.points.length < 2) continue;
+      const f = slotFrame(slot, tpl);
+      const pts = slot.road.points.map(([u, v], idx) => {
+        const [wx, wz] = f.toWorld(u, v);
+        // Estimate s along road for elevation on hillside districts
+        let sApprox = 0;
+        for (let k = 1; k <= idx; k++) {
+          const [pu, pv] = slot.road.points[k - 1], [cu, cv] = slot.road.points[k];
+          sApprox += Math.hypot(cu - pu, cv - pv);
+        }
+        const wy = f.y + f.road.elevation(Math.min(f.road.len, sApprox));
+        return [wx, wz, wy];
+      });
+      out.push({
+        id: slot.id,
+        label: d.client.name || slot.label,
+        slot,
+        points: pts,
+        __isDistrictRoad: true,
+        lockedCount: 2
+      });
+    }
+    return out;
+  };
+  api.updateDistrictRoad = (slotId, worldPoints) => {
+    const d = districts.get(slotId);
+    if (!d || !Array.isArray(worldPoints) || worldPoints.length < 2) return false;
+    const slot = d.slot;
+    const newGateX = Math.round(Number(worldPoints[0][0]) * 100) / 100;
+    const newGateZ = Math.round(Number(worldPoints[0][1]) * 100) / 100;
+    if (Number.isFinite(newGateX) && Number.isFinite(newGateZ)) {
+      slot.gateXZ = [newGateX, newGateZ];
+    }
+    invalidateSlotFrame(slot);
+    const f = slotFrame(slot, tpl);
+    const localPts = worldPoints.map((pt, idx) => {
+      if (idx === 0) return [0, 0];
+      const [u, v] = f.toLocal(pt[0], pt[1]);
+      return [Math.round(u * 100) / 100, Math.round(v * 100) / 100];
+    });
+    slot.road = slot.road || {};
+    slot.road.points = sanitizeDistrictRoadPoints(localPts);
+    invalidateSlotFrame(slot);
+    syncJoinedRoadTangents();
+    // Drop project buildings in this slot so refresh() rebuilds & repositions every building + sign along the new road!
+    for (const [num, entry] of [...byProject]) {
+      if (entry.slotId === slotId) dropBuilding(num);
+    }
+    d.key = '';
+    refresh();
+    dressBranches();
+    api.onAccessRoadsRebuilt?.();
+    return true;
+  };
+  api.saveDistrictRoads = () => {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      const payload = {};
+      for (const s of plan.slots || []) {
+        if (!Array.isArray(s.road?.points)) continue;
+        const base = baselineDistrictRoads.get(s.id);
+        const cur = {points: s.road.points, gateXZ: s.gateXZ};
+        if (base && JSON.stringify(cur) === JSON.stringify(base)) continue;
+        payload[s.id] = cur;
+      }
+      if (Object.keys(payload).length) localStorage.setItem(DISTRICT_ROAD_STORE_KEY, JSON.stringify(payload));
+      else localStorage.removeItem(DISTRICT_ROAD_STORE_KEY);
+    } catch (e) {
+      console.warn('[client-districts] Save district road nodes failed:', e);
+    }
+  };
+  api.resetDistrictRoad = (slotId = null) => {
+    let touched = false;
+    for (const s of plan.slots || []) {
+      if (slotId && s.id !== slotId) continue;
+      const orig = baselineDistrictRoads.get(s.id);
+      if (!orig) continue;
+      const pts = Array.isArray(orig) ? orig : orig.points;
+      s.road.points = pts.map(p => [...p]);
+      if (!Array.isArray(orig) && Array.isArray(orig.gateXZ)) s.gateXZ = [...orig.gateXZ];
+      invalidateSlotFrame(s);
+      for (const [num, entry] of [...byProject]) {
+        if (entry.slotId === s.id) dropBuilding(num);
+      }
+      const d = districts.get(s.id);
+      if (d) d.key = '';
+      touched = true;
+    }
+    if (!touched) return;
+    if (!slotId) {
+      try { if (typeof localStorage !== 'undefined') localStorage.removeItem(DISTRICT_ROAD_STORE_KEY); } catch {}
+    } else {
+      api.saveDistrictRoads();
+    }
+    refresh();
+    dressBranches();
+    api.onAccessRoadsRebuilt?.();
+  };
+  api.exportRoadTopology = () => ({
+    accessRoads: (plan.accessRoads || []).map(r => ({
+      id: r.id,
+      width: r.width,
+      points: r.points.map(p => [...p]),
+      ...(r.bridges ? {bridges: r.bridges.map(b => [...b])} : {})
+    })),
+    districtRoads: (plan.slots || [])
+      .filter(s => Array.isArray(s.road?.points) && s.road.points.length >= 2)
+      .map(s => ({
+        id: s.id,
+        gateXZ: Array.isArray(s.gateXZ) ? [...s.gateXZ] : null,
+        points: s.road.points.map(p => [Number(p[0]), Number(p[1])])
+      }))
+  });
+  api.clearRoadStorage = () => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(ACCESS_ROAD_STORE_KEY);
+        localStorage.removeItem(DISTRICT_ROAD_STORE_KEY);
+      }
+    } catch {}
+  };
   api.getAccessRoads = () => plan.accessRoads || [];
   api.saveAccessRoads = () => {
     try {
       if (typeof localStorage === 'undefined') return;
       const payload = {};
       for (const r of plan.accessRoads || []) {
-        payload[r.id] = r.bridges ? {points: r.points, bridges: r.bridges} : r.points;
+        const orig = initialAccessRoads.get(r.id);
+        const cur = r.bridges ? {points: r.points, bridges: r.bridges} : r.points;
+        const base = orig ? (orig.bridges ? {points: orig.points, bridges: orig.bridges} : orig.points) : null;
+        if (base && JSON.stringify(cur) === JSON.stringify(base)) continue;
+        payload[r.id] = cur;
       }
-      localStorage.setItem(ACCESS_ROAD_STORE_KEY, JSON.stringify(payload));
+      if (Object.keys(payload).length) localStorage.setItem(ACCESS_ROAD_STORE_KEY, JSON.stringify(payload));
+      else localStorage.removeItem(ACCESS_ROAD_STORE_KEY);
     } catch (e) {
       console.warn('[client-districts] Save access road nodes failed:', e);
     }
   };
   api.rebuildAccessRoads = () => {
+    syncJoinedRoadTangents();
+    // If any district road shares a joined gate with a modified access road, rebuild its mesh smoothly too
+    let touchedDistrict = false;
+    for (const d of districts.values()) {
+      if (d.slot.road?._inPoint) {
+        for (const [num, entry] of [...byProject]) {
+          if (entry.slotId === d.slot.id) dropBuilding(num);
+        }
+        d.key = '';
+        touchedDistrict = true;
+      }
+    }
+    if (touchedDistrict) refresh();
     dressBranches();
     api.onAccessRoadsRebuilt?.();
   };
@@ -2111,6 +2376,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     api.rebuildAccessRoads();
   };
   if (typeof window !== 'undefined') window.__ANPHIM_DISTRICTS__ = api;
+  syncJoinedRoadTangents();
   refresh();
   dressBranches();
   function syncDistrictStreetHeights(brush) {

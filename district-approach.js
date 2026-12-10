@@ -10,14 +10,15 @@ export function approachGeometry(curve, {width, sidewalk, surface, shoulder = ()
   const geometry = new T.BufferGeometry();
   if (!length || width <= 0 || sidewalk <= KERB) return {geometry, syncHeight() {}};
   const reach = half + sidewalk + VERGE, chord = Math.min(reach, length / 2);
-  const joinWeight = d => endJoin ? T.MathUtils.smoothstep(d, length - chord, length) : 0;
+  const joinSpan = Math.min(length * 0.55, Math.max(chord * 1.6, 9));
+  const joinWeight = d => endJoin ? T.MathUtils.smoothstep(d, length - joinSpan, length) : 0;
   const at = (d, o) => {
     // Multiplying the last sample by length can round just past the endpoint;
     // CurvePath correctly has no segment beyond t=1.
     const p = curve.getPointAt(T.MathUtils.clamp(d / length, 0, 1));
     const a = curve.getPointAt(Math.max(0, d - chord) / length);
     const t = curve.getPointAt(Math.min(length, d + chord) / length).sub(a).normalize();
-    if (endJoin) t.lerp(endJoin.tangent, joinWeight(d)).normalize();
+    if (endJoin && t.dot(endJoin.tangent) > 0.25) t.lerp(endJoin.tangent, joinWeight(d)).normalize();
     return [p.x - t.z * o, p.z + t.x * o];
   };
   const across = Math.ceil(width / APPROACH_STEP), steps = Math.ceil(length / APPROACH_STEP);

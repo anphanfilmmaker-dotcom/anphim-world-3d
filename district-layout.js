@@ -27,9 +27,10 @@ export function districtPlan(L) {
  */
 function buildRoad(slot) {
   const ctl = slot.road?.points || [[0, 0], [slot.depth, 0]], fine = [];
+  const inPt = Array.isArray(slot.road?._inPoint) && slot.road._inPoint.length >= 2 ? slot.road._inPoint : null;
   // Catmull-Rom through the control points, then one point per metre of road.
   for (let i = 0; i < ctl.length - 1; i++) {
-    const p0 = ctl[Math.max(i - 1, 0)], p1 = ctl[i], p2 = ctl[i + 1], p3 = ctl[Math.min(i + 2, ctl.length - 1)];
+    const p0 = i === 0 && inPt ? inPt : ctl[Math.max(i - 1, 0)], p1 = ctl[i], p2 = ctl[i + 1], p3 = ctl[Math.min(i + 2, ctl.length - 1)];
     const n = ctl.length > 2 ? Math.max(4, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) * 2)) : 1;
     for (let k = i ? 1 : 0; k <= n; k++) {
       const t = k / n, t2 = t * t, t3 = t2 * t;
@@ -86,6 +87,11 @@ function buildRoad(slot) {
 }
 
 const frames = new WeakMap();
+
+/** Clear cached frame/road geometry for a slot after its internal road points are edited. */
+export function invalidateSlotFrame(slot) {
+  frames.delete(slot);
+}
 /**
  * Local frame of a slot: rotY for a group placed at the gate, (u, v) -> world [x, z] and back, its road, and
  * gap(x, z): how far a world point is outside the slot's land (0 on it). `center` and `halfExtent` box that land.

@@ -271,7 +271,7 @@ for (const old of plan0.accessRoads || []) {
     const restored = districtPlan(edited).accessRoads.find(r => r.id === id);
     const land = createWorldLandform(edited);
     check(restored.points.length === points.length && restored.bridges[0][0] === 4 &&
-      baseline.get(id).bridges[0][0] === 3 && land.deck(105, 15) === 3.8 && land.shape(105, 15, 0) < 0,
+      baseline.get(id).bridges[0][0] === 3 && land.deck(105, 15) === original.points[3][2] && land.shape(105, 15, 0) < 0,
       'Access road: reloading a node before the east bridge must retain the deck and leave the river bed below water');
   }
 }
