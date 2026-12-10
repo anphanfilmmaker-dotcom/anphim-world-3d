@@ -117,6 +117,36 @@ export function createCozyNature(scene, terrain, L, circulation) {
   // ---- 1. BATCHED HERO LUSH & WEEPING WILLOW TREES (2 InstancedMesh Draw Calls Total!) ----
   function buildHeroTreeGeo(type) {
     const parts = [];
+    if (type === 'pine') {
+      const pt = new T.CylinderGeometry(0.16, 0.28, 1.35, 6);
+      pt.translate(0, 0.68, 0);
+      parts.push(colorPart(pt, 0x6b4b34));
+      const pc1 = new T.ConeGeometry(1.55, 2.55, 7); pc1.translate(0, 2.15, 0);
+      parts.push(colorPart(pc1, 0x2e7545));
+      const pc2 = new T.ConeGeometry(1.20, 2.20, 7); pc2.translate(0, 3.55, 0);
+      parts.push(colorPart(pc2, 0x3b8a52));
+      const pc3 = new T.ConeGeometry(0.80, 1.70, 7); pc3.translate(0, 4.75, 0);
+      parts.push(colorPart(pc3, 0x4ca062));
+      const merged = mergeGeometries(parts, false);
+      parts.forEach(p => p.dispose());
+      return merged;
+    }
+    if (type === 'bush') {
+      const b1 = new T.IcosahedronGeometry(0.82, 1); b1.scale(1.15, 0.78, 1.08); b1.translate(0, 0.46, 0);
+      parts.push(colorPart(b1, 0x52a148));
+      const b2 = new T.IcosahedronGeometry(0.58, 1); b2.scale(1.05, 0.82, 1.0); b2.translate(0.58, 0.36, 0.22);
+      parts.push(colorPart(b2, 0x6cba57));
+      const b3 = new T.IcosahedronGeometry(0.52, 1); b3.scale(1.0, 0.80, 1.05); b3.translate(-0.52, 0.32, -0.20);
+      parts.push(colorPart(b3, 0x418a3d));
+      const f1 = new T.IcosahedronGeometry(0.15, 0); f1.translate(0.28, 0.92, 0.14);
+      parts.push(colorPart(f1, 0xffe066));
+      const f2 = new T.IcosahedronGeometry(0.13, 0); f2.translate(-0.24, 0.82, -0.18);
+      parts.push(colorPart(f2, 0xf9b2cf));
+      const merged = mergeGeometries(parts, false);
+      parts.forEach(p => p.dispose());
+      return merged;
+    }
+
     const trunk = new T.CylinderGeometry(0.18, 0.32, 2.5, 7);
     trunk.rotateZ(0.08); trunk.translate(0, 1.25, 0);
     parts.push(colorPart(trunk, 0x6c4c36));
@@ -129,7 +159,10 @@ export function createCozyNature(scene, terrain, L, circulation) {
     b2.rotateZ(0.52); b2.translate(-0.44, 2.4, -0.18);
     parts.push(colorPart(b2, 0x6c4c36));
 
-    const palette = type === 'willow' ? [0x5da550, 0x74bc61, 0x4c8d43] : [0x6bb84f, 0x82c75c, 0x549e43];
+    const palette = type === 'willow' ? [0x5da550, 0x74bc61, 0x4c8d43]
+      : type === 'blossom' ? [0xf59ec4, 0xfbc4de, 0xe87ea9]
+      : type === 'golden' ? [0xf2b84b, 0xf7cf74, 0xdc9a32]
+      : [0x6bb84f, 0x82c75c, 0x549e43];
     const puffs = type === 'willow'
       ? [[0, 3.35, 0, 1.45, 1.0], [1.15, 2.9, 0.4, 1.08, 1.15], [-1.1, 2.85, -0.35, 1.08, 1.15],
          [0.42, 2.75, -0.98, 0.98, 1.1], [-0.46, 2.7, 0.98, 0.98, 1.1]]
@@ -158,17 +191,39 @@ export function createCozyNature(scene, terrain, L, circulation) {
 
   const lushTreeGeo = buildHeroTreeGeo('lush');
   const willowTreeGeo = buildHeroTreeGeo('willow');
+  const blossomTreeGeo = buildHeroTreeGeo('blossom');
+  const goldenTreeGeo = buildHeroTreeGeo('golden');
+  const pineTreeGeo = buildHeroTreeGeo('pine');
+  const campusBushGeo = buildHeroTreeGeo('bush');
   const heroTreeMat = new T.MeshStandardMaterial({vertexColors: true, roughness: 0.86, flatShading: true});
-  const lushTransforms = [], willowTransforms = [];
+  const lushTransforms = [], willowTransforms = [], blossomTransforms = [], goldenTransforms = [], pineTransforms = [], campusBushTransforms = [];
+  const placedHeroTrees = [];
 
   function queueCozyTree(x, z, type = 'lush', sc = 1.0, yaw = 0, force = false) {
     const y = terrain.height(x, z);
-    if (!force && (y < SEA_LEVEL + 0.18 || nearBridge(x, z) || nearAccessRoad(x, z, 1.4) || !clearOfBuildings(x, z, 1.5) || !clearOfCirculation(x, z, 1.8))) return;
+    const isBush = type === 'bush';
+    // Keep the hero sightline corridor from the AN PHIM WORLD U-turn gate to HQ facade 100% open for tall trees
+    if (!force && !isBush && Math.abs(x) < 13.5 && z > 2 && z < 34) return false;
+    if (!force) {
+      const bPad = isBush ? 0.6 : 1.7;
+      const cPad = isBush ? 1.05 : 2.1;
+      if (y < SEA_LEVEL + 0.18 || insidePond(x, z, isBush ? 0.8 : 1.4) || nearBridge(x, z) || nearAccessRoad(x, z, isBush ? 0.9 : 1.8)) return false;
+      if (!clearOfBuildings(x, z, bPad) || !clearOfCirculation(x, z, cPad)) return false;
+      if (!isBush && placedHeroTrees.some(t => Math.hypot(t.x - x, t.z - z) < 4.2)) return false;
+    }
     dummy.position.set(x, y - 0.06, z);
     dummy.rotation.set(0, yaw, 0);
     dummy.scale.setScalar(sc);
     dummy.updateMatrix();
-    (type === 'willow' ? willowTransforms : lushTransforms).push(dummy.matrix.clone());
+    const bucket = type === 'willow' ? willowTransforms
+      : type === 'blossom' ? blossomTransforms
+      : type === 'golden' ? goldenTransforms
+      : type === 'pine' ? pineTransforms
+      : isBush ? campusBushTransforms
+      : lushTransforms;
+    bucket.push(dummy.matrix.clone());
+    if (!isBush) placedHeroTrees.push({x, z});
+    return true;
   }
 
   // Hero lush green & weeping willow trees framing the outer rim of the HQ Backyard Koi Pond
@@ -176,6 +231,70 @@ export function createCozyNature(scene, terrain, L, circulation) {
   queueCozyTree(POND.x + 11.4, POND.z - 1.8, 'willow', 1.20, 2.2, true);
   queueCozyTree(POND.x + 9.8, POND.z + 5.8, 'willow', 1.18, 1.4, true);
   queueCozyTree(POND.x - 9.6, POND.z + 5.8, 'lush', 1.14, 3.8, true);
+
+  // ---- 5-ZONE CAMPUS GREENERY MASTERPLAN (Option B: Lush Green + Blossom & Golden Accents) ----
+  // Zone 1: Perimeter Avenue inside the Campus Ring (West, North, East-North)
+  [
+    // West Perimeter (behind Admin, BANK, Reserve)
+    [-46.2, -32.0, 'lush', 0.96], [-46.5, -21.5, 'pine', 0.98], [-46.5, -11.0, 'lush', 0.94],
+    [-46.5, 0.0, 'lush', 0.92], [-46.5, 11.5, 'pine', 0.95], [-46.0, 22.0, 'lush', 0.96],
+    [-43.5, 29.5, 'lush', 0.90],
+    // North Perimeter (along inside of North Ring Road, clear of road junctions)
+    [-39.5, -48.2, 'pine', 1.02], [-31.5, -48.5, 'lush', 0.96], [-14.0, -48.5, 'lush', 0.98],
+    [-4.5, -48.5, 'pine', 0.96], [6.5, -48.5, 'lush', 0.95], [16.5, -48.5, 'lush', 0.98],
+    [26.5, -48.5, 'pine', 1.00], [38.5, -47.5, 'lush', 0.96], [47.5, -44.5, 'pine', 0.98],
+    // East-North Corner (connecting into existing East sidewalk tree row)
+    [51.5, -35.0, 'lush', 0.94], [51.5, -24.5, 'lush', 0.92]
+  ].forEach(([tx, tz, type, sc], i) => queueCozyTree(tx, tz, type, sc, i * 1.17));
+
+  // Zone 2: Hero Sightline Framing at AN PHIM WORLD Gate (low bushes in center, lush trees on outer wings)
+  [
+    [-10.4, 11.8, 'bush', 0.68], [10.4, 11.8, 'bush', 0.68],
+    [-10.4, 15.2, 'bush', 0.64], [10.4, 15.2, 'bush', 0.64],
+    [-14.8, 22.8, 'bush', 0.72], [14.8, 22.8, 'bush', 0.72],
+    [-15.2, 27.6, 'bush', 0.74], [15.2, 27.6, 'bush', 0.74],
+    [-18.2, 30.2, 'lush', 0.92], [-36.0, 30.2, 'lush', 0.94],
+    [18.2, 29.8, 'lush', 0.92], [29.2, 30.2, 'lush', 0.90]
+  ].forEach(([tx, tz, type, sc], i) => queueCozyTree(tx, tz, type, sc, i * 0.9));
+
+  // Zone 3: Northwest Pocket Park (with Signature Blossom + Golden Accent Trees) & West Finance Buffer
+  [
+    [-36.5, -39.0, 'blossom', 1.16], // Signature Pink Blossom Hero Tree (NW Park)
+    [-43.2, -34.5, 'golden', 1.06],  // Signature Warm Golden Hero Tree (NW Park)
+    [-43.5, -42.8, 'pine', 1.08],
+    [-30.5, -41.5, 'lush', 1.02],
+    [-37.5, -44.8, 'lush', 0.96],
+    [-38.8, -35.8, 'bush', 0.84], [-34.0, -36.5, 'bush', 0.76], [-41.2, -38.5, 'bush', 0.82],
+    // West Finance Buffer (around BANK, Documents, Reserve)
+    [-41.5, -6.0, 'lush', 0.98], [-39.0, -13.5, 'bush', 0.80],
+    [-20.5, -7.5, 'lush', 0.92], [-18.5, -13.0, 'bush', 0.75],
+    [-40.5, 19.5, 'lush', 0.95], [-36.5, 22.5, 'bush', 0.78],
+    [-17.5, 14.5, 'bush', 0.74], [-17.0, 4.5, 'bush', 0.72]
+  ].forEach(([tx, tz, type, sc], i) => queueCozyTree(tx, tz, type, sc, i * 1.35));
+
+  // Zone 4: Koi Pond Expansion & Northeast Buffer (with Signature Blossom + Golden Accent Trees)
+  [
+    [11.2, -41.8, 'blossom', 1.12],  // Signature Pink Blossom Accent (Koi Pond NE)
+    [45.8, -36.5, 'golden', 1.08],   // Signature Warm Golden Accent (NE Park)
+    [22.5, -42.5, 'lush', 1.00],
+    [32.5, -42.0, 'lush', 0.96],
+    [44.5, -24.5, 'lush', 0.98],
+    [47.5, -14.5, 'pine', 0.95],
+    [13.5, -36.5, 'bush', 0.82], [17.5, -39.5, 'bush', 0.76],
+    [42.0, -33.0, 'bush', 0.80], [29.5, -37.5, 'bush', 0.76]
+  ].forEach(([tx, tz, type, sc], i) => queueCozyTree(tx, tz, type, sc, i * 1.23));
+
+  // Zone 5: Interior Courtyard Cushions (low bushes only) & South Foreground Lawn (sparse scenic framing)
+  [
+    // Courtyard low bushes
+    [14.5, -14.5, 'bush', 0.76], [15.5, -4.5, 'bush', 0.74], [16.5, 13.5, 'bush', 0.76],
+    [32.5, -7.5, 'bush', 0.78], [32.5, 13.5, 'bush', 0.76], [-13.5, -24.5, 'bush', 0.78],
+    // South Foreground Lawn (outside south ring road, keeping |x| < 17 open for gate view)
+    [-49.0, 46.5, 'pine', 1.08], [-42.5, 49.5, 'lush', 1.05], [-34.5, 46.0, 'lush', 0.96],
+    [-25.0, 50.5, 'pine', 1.02], [-19.5, 47.0, 'lush', 0.94],
+    [20.5, 46.5, 'lush', 0.96], [28.5, 50.0, 'pine', 1.04], [37.5, 46.5, 'lush', 1.02],
+    [46.5, 49.5, 'pine', 1.06], [53.5, 46.0, 'lush', 0.98]
+  ].forEach(([tx, tz, type, sc], i) => queueCozyTree(tx, tz, type, sc, i * 1.41));
 
   // Scenic riverside lush trees & weeping willows along the south river
   const riverTreeXs = [-118, -94, -74, -46, -24, -4, 18, 42, 66, 92, 114];
@@ -185,11 +304,18 @@ export function createCozyNature(scene, terrain, L, circulation) {
     queueCozyTree(tx, rz + side * (rr + 2.4), idx % 2 === 0 ? 'willow' : 'lush', 1.05 + (idx % 3) * 0.18, idx * 1.3);
   });
 
-  for (const [name, geo, list] of [['cozy-hero-lush-trees', lushTreeGeo, lushTransforms], ['cozy-hero-willow-trees', willowTreeGeo, willowTransforms]]) {
+  for (const [name, geo, list] of [
+    ['cozy-hero-lush-trees', lushTreeGeo, lushTransforms],
+    ['cozy-hero-willow-trees', willowTreeGeo, willowTransforms],
+    ['cozy-hero-blossom-trees', blossomTreeGeo, blossomTransforms],
+    ['cozy-hero-golden-trees', goldenTreeGeo, goldenTransforms],
+    ['cozy-hero-pine-trees', pineTreeGeo, pineTransforms],
+    ['cozy-campus-shrubs', campusBushGeo, campusBushTransforms]
+  ]) {
     if (!list.length) continue;
     const im = new T.InstancedMesh(geo, heroTreeMat, list.length);
     im.name = name;
-    im.castShadow = true;
+    im.castShadow = name !== 'cozy-campus-shrubs';
     im.receiveShadow = true;
     list.forEach((m, i) => im.setMatrixAt(i, m));
     im.instanceMatrix.needsUpdate = true;

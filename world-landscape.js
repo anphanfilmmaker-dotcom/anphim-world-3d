@@ -145,6 +145,14 @@ const FAR = [
 ];
 // The one island in the sea: open water stops at this rectangle, and the districts inside it are its land.
 const ISLAND = [122, -66, 290, 98];
+// Raised floor plateau for the east island (VistaX & 9KOLOR) so the whole island sits proudly above sea level.
+const EAST_ISLAND_LIFT = 2.2;
+function eastIslandLift(x, z) {
+  if (x <= ISLAND[0] - 8 || x >= ISLAND[2] + 22 || z <= ISLAND[1] - 8 || z >= ISLAND[3] + 10) return 0;
+  const wx = smooth((x - (ISLAND[0] - 6)) / 18) * (1 - smooth((x - (ISLAND[2] - 6)) / 24));
+  const wz = smooth((z - (ISLAND[1] - 4)) / 20) * (1 - smooth((z - (ISLAND[3] - 12)) / 20));
+  return EAST_ISLAND_LIFT * wx * wz;
+}
 // East of VistaX, give the headland one seaward slope instead of letting the warped landscape mix set the waterline.
 function eastIslandShore(x, z, y) {
   const east = x - ISLAND[2];
@@ -152,7 +160,7 @@ function eastIslandShore(x, z, y) {
   const along = smooth((z + 47) / 13) * (1 - smooth((z - 16) / 15));
   const across = smooth((east + 4) / 8) * (1 - smooth((east - 36) / 12));
   const shore = 12 + 3 * Math.cos((z + 8) / 17);
-  const slope = SEA_LEVEL + 2.8 * Math.tanh((shore - east) / 8);
+  const slope = SEA_LEVEL + 4.8 * Math.tanh((shore - east) / 8);
   return T.MathUtils.lerp(y, slope, along * across);
 }
 // The strait that keeps the island off the mainland, along its west and north shores: [x, z] points and half its width.
@@ -262,6 +270,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
       }
       y += open * (hills * (1 + 1.5 * smooth((Math.hypot(x, z) - 260) / 380)) * smooth((Math.abs(z - riverZ(x)) - 9) / 60) + deep);
       y = sculpted.height(x,z,y);
+      y += eastIslandLift(x, z);
       // Preserve the existing working pads, not an inflated wall around them.
       const e = edge(x, z);
       let wild = 1, level = 0, share = 0;

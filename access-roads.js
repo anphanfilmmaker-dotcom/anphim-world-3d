@@ -4,7 +4,7 @@ import * as T from 'three';
 // junctions/gates and bridge anchors; round the bends BETWEEN those fixed points.
 const alignments = new WeakMap();
 export function accessRoadAlignment(road) {
-  const signature = JSON.stringify([road.points, road.bridges]);
+  const signature = JSON.stringify([road.points, road.bridges, road._endTangent || null]);
   const cached = alignments.get(road);
   if (cached?.signature === signature) return cached.alignment;
   const points = road.points.map(([x, z]) => new T.Vector3(x, 0, z));
@@ -14,7 +14,17 @@ export function accessRoadAlignment(road) {
     if (bridge(i)) return points[i + 1].clone().sub(p).normalize();
     if (bridge(i - 1)) return p.clone().sub(points[i - 1]).normalize();
     if (i === 0) return points[1].clone().sub(p).normalize();
-    if (i === points.length - 1) return p.clone().sub(points[i - 1]).normalize();
+    if (i === points.length - 1) {
+      const natural = p.clone().sub(points[i - 1]).normalize();
+      if (Array.isArray(road._endTangent) && road._endTangent.length >= 2) {
+        const target = new T.Vector3(road._endTangent[0], 0, road._endTangent[1]);
+        if (target.lengthSq() > 1e-6) {
+          target.normalize();
+          if (natural.dot(target) > 0.15) return target;
+        }
+      }
+      return natural;
+    }
     // Symmetric unit-bisector tangent prevents short segments from pinching into sharp corners.
     const dIn = p.clone().sub(points[i - 1]).normalize();
     const dOut = points[i + 1].clone().sub(p).normalize();

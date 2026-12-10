@@ -12,6 +12,7 @@ const runtimeAssets = [
   'buildings_config',
   'campus-palette.json',
   'physical-topology.json',
+  'physical-topology.default-roads.json',
   'operational-graph.json',
   'system-graph.json',
   'live_campus_data.json',
@@ -115,6 +116,83 @@ function saveBuildingConfig() {
   };
 }
 
+function saveRoadTopology() {
+  async function readJsonBody(req) {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  }
+  function applyRoadPayload(topology, payload) {
+    const cd = topology?.expansion?.clientDistricts;
+    if (!cd) return false;
+    if (Array.isArray(payload?.accessRoads) && Array.isArray(cd.accessRoads)) {
+      const byId = new Map(payload.accessRoads.map(r => [r?.id, r]));
+      for (const road of cd.accessRoads) {
+        const incoming = byId.get(road.id);
+        if (!incoming || !Array.isArray(incoming.points) || incoming.points.length < 2) continue;
+        const pts = incoming.points.map(p => Array.isArray(p) && p.length >= 2 ? p.slice(0, 3).map(Number) : null);
+        if (pts.some(p => !p || p.some(v => !Number.isFinite(v)))) continue;
+        road.points = pts;
+        if (Array.isArray(incoming.bridges)) road.bridges = incoming.bridges;
+        if (Number.isFinite(Number(incoming.width))) road.width = Number(incoming.width);
+      }
+    }
+    if (Array.isArray(payload?.districtRoads) && Array.isArray(cd.slots)) {
+      const byId = new Map(payload.districtRoads.map(d => [d?.id, d]));
+      for (const slot of cd.slots) {
+        const incoming = byId.get(slot.id);
+        if (!incoming || !Array.isArray(incoming.points) || incoming.points.length < 2) continue;
+        const pts = incoming.points.map(p => Array.isArray(p) && p.length >= 2 ? [Number(p[0]), Number(p[1])] : null);
+        if (pts.some(p => !p || !Number.isFinite(p[0]) || !Number.isFinite(p[1]))) continue;
+        slot.road = slot.road || {};
+        slot.road.points = pts;
+        if (Array.isArray(incoming.gateXZ) && incoming.gateXZ.length >= 2 &&
+            Number.isFinite(Number(incoming.gateXZ[0])) && Number.isFinite(Number(incoming.gateXZ[1]))) {
+          slot.gateXZ = [Number(incoming.gateXZ[0]), Number(incoming.gateXZ[1])];
+        }
+      }
+    }
+    return true;
+  }
+  return {
+    name: 'save-road-topology',
+    configureServer(server) {
+      server.middlewares.use('/api/save-roads', async (req, res) => {
+        if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return; }
+        let payload;
+        try { payload = await readJsonBody(req); } catch { res.writeHead(400).end(); return; }
+        try {
+          const topoPath = resolve(server.config.root, 'physical-topology.json');
+          const topology = JSON.parse(await readFile(topoPath, 'utf8'));
+          if (!applyRoadPayload(topology, payload)) { res.writeHead(400).end(); return; }
+          await writeFile(topoPath, JSON.stringify(topology, null, 2) + '\n');
+          res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: true }));
+        } catch (error) {
+          server.config.logger.error(`Could not save road topology: ${error.message}`);
+          res.writeHead(500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: error.message }));
+        }
+      });
+      server.middlewares.use('/api/reset-roads-default', async (req, res) => {
+        if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return; }
+        try {
+          const topoPath = resolve(server.config.root, 'physical-topology.json');
+          const defaultPath = resolve(server.config.root, 'physical-topology.default-roads.json');
+          const [topology, defaults] = await Promise.all([
+            readFile(topoPath, 'utf8').then(JSON.parse),
+            readFile(defaultPath, 'utf8').then(JSON.parse)
+          ]);
+          applyRoadPayload(topology, defaults);
+          await writeFile(topoPath, JSON.stringify(topology, null, 2) + '\n');
+          res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: true }));
+        } catch (error) {
+          server.config.logger.error(`Could not reset road topology to default: ${error.message}`);
+          res.writeHead(500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: error.message }));
+        }
+      });
+    }
+  };
+}
+
 export default defineConfig({
   base: './',
   build: {
@@ -135,5 +213,5 @@ export default defineConfig({
       three: fileURLToPath(new URL('./vendor/three.module.js', import.meta.url))
     }
   },
-  plugins: [copyRuntimeAssets(), saveBuildingConfig(), serveCampusSnapshot()]
+  plugins: [copyRuntimeAssets(), saveBuildingConfig(), saveRoadTopology(), serveCampusSnapshot()]
 });

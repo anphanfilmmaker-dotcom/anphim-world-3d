@@ -560,22 +560,22 @@ a{color:inherit}
 
       <!-- Tab 4: Đường đi, Đường Vàng & Hộp Sân Cam (SimCity Grid + Native Court/Walk Editor) -->
       <div id="tab-content-roads" hidden>
-        <!-- Chế độ con trong Tab Đường -->
-        <div style="display:grid;grid-template-columns:1fr 1.25fr 0.85fr;gap:3px;margin-bottom:6px;background:#e2e8f0;padding:3px;border-radius:5px;">
-          <label style="font-size:9px;font-weight:bold;color:#065f46;background:#fff;padding:4px 3px;border-radius:4px;display:flex;align-items:center;justify-content:center;gap:2px;cursor:pointer;">
-            <input type="radio" name="road-draw-mode" value="grid" checked> 🔲 Grid Road
-          </label>
+        <!-- Chế độ con trong Tab Đường (mặc định mở Sửa Đường Có Sẵn bằng Node) -->
+        <div style="display:grid;grid-template-columns:1.35fr 1fr 0.9fr;gap:3px;margin-bottom:6px;background:#e2e8f0;padding:3px;border-radius:5px;">
           <label style="font-size:9px;font-weight:bold;color:#b45309;background:#fef3c7;padding:4px 3px;border-radius:4px;border:1px solid #f59e0b;display:flex;align-items:center;justify-content:center;gap:2px;cursor:pointer;">
-            <input type="radio" name="road-draw-mode" value="native"> 🟧 Courts & Walkways
+            <input type="radio" name="road-draw-mode" value="native" checked> ✏️ Sửa Đường Có Sẵn
           </label>
-          <label style="font-size:9px;color:#334155;background:#fff;padding:4px 3px;border-radius:4px;display:flex;align-items:center;justify-content:center;gap:2px;cursor:pointer;">
-            <input type="radio" name="road-draw-mode" value="points"> 📍 Spline Curve
+          <label style="font-size:9px;font-weight:bold;color:#334155;background:#fff;padding:4px 3px;border-radius:4px;display:flex;align-items:center;justify-content:center;gap:2px;cursor:pointer;">
+            <input type="radio" name="road-draw-mode" value="points"> 〰️ Vẽ Đường Cong Mới
+          </label>
+          <label style="font-size:9px;font-weight:bold;color:#065f46;background:#fff;padding:4px 3px;border-radius:4px;display:flex;align-items:center;justify-content:center;gap:2px;cursor:pointer;">
+            <input type="radio" name="road-draw-mode" value="grid"> 🔲 Lát Ô Vuông Mới
           </label>
         </div>
 
-        <!-- PANEL A: LÁT ĐƯỜNG THEO Ô LƯỚI / CHẤM CONG -->
-        <div id="road-grid-panel">
-          <div style="font-weight:bold;color:#6ee7b7;font-size:10px;margin-bottom:3px;">🛣️ Road Surface Material:</div>
+        <!-- PANEL A: VẼ ĐƯỜNG MỚI / LÁT SÂN MỚI -->
+        <div id="road-grid-panel" hidden>
+          <div style="font-weight:bold;color:#6ee7b7;font-size:10px;margin-bottom:3px;">🎨 Loại Mặt Đường:</div>
           <div style="display:flex;gap:4px;margin-bottom:6px;">
             <select id="sel-road-type" style="flex:1;font-size:10px;padding:5px;border-radius:4px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-weight:bold;">
               <option value="road_yellow" selected>🟨 Đường đi bộ Campus (Màu vàng cam #dca658 - Viền xanh hòa sắc #808d59)</option>
@@ -587,35 +587,35 @@ a{color:inherit}
           </div>
           <div style="display:flex;gap:4px;margin-bottom:5px;background:#f1f5f9;padding:4px;border-radius:4px;border:1px solid #cbd5e1;font-size:9px;">
             <label style="flex:1;display:flex;align-items:center;gap:3px;cursor:pointer;font-weight:bold;color:#065f46;">
-              <input type="radio" name="grid-road-brush" value="line" checked> ➖ Line Ribbon
+              <input type="radio" name="grid-road-brush" value="line" checked> ➖ Vẽ Dải Đường
             </label>
             <label style="flex:1;display:flex;align-items:center;gap:3px;cursor:pointer;font-weight:bold;color:#0284c7;">
-              <input type="radio" name="grid-road-brush" value="box"> ⬛ Box Area Paving
+              <input type="radio" name="grid-road-brush" value="box"> ⬜ Lát Mảng Sân
             </label>
           </div>
           <div id="road-status-box" style="background:#ecfdf5;border:1px solid #10b981;border-radius:5px;padding:5px;font-size:9px;color:#065f46;margin-bottom:6px;line-height:1.35;">
-            <span id="road-points-count">• <b>Click hoặc Kéo chuột trái</b> qua các ô lưới để lát đường.<br>• <b>Giữ Shift + Click</b> để xóa ô đường, hoặc bấm sang mục <b>🟧 Courts & Walkways</b> ở trên để kéo/chỉnh đường vàng & sân cam có sẵn!</span>
+            <span id="road-points-count">• <b>Click hoặc Kéo chuột trái</b> trên đất để vẽ đường mới.<br>• Muốn kéo nắn đường/sân sẵn có, bấm tab <b>✏️ Sửa Đường Có Sẵn</b> ở trên!</span>
           </div>
           <div id="spline-road-btns" style="display:none;gap:4px;margin-bottom:6px;">
-            <button id="btn-finish-road" style="flex:1;background:#059669;color:#fff;font-size:10px;font-weight:bold;padding:6px;border:none;border-radius:4px;cursor:pointer;">✅ Finish Road [Enter]</button>
-            <button id="btn-undo-road-pt" style="background:#64748b;color:#fff;font-size:9px;padding:6px 8px;border:none;border-radius:4px;cursor:pointer;">↩️ Undo Node</button>
+            <button id="btn-finish-road" style="flex:1;background:#059669;color:#fff;font-size:10px;font-weight:bold;padding:6px;border:none;border-radius:4px;cursor:pointer;">✅ Hoàn Tất [Enter]</button>
+            <button id="btn-undo-road-pt" style="background:#64748b;color:#fff;font-size:9px;padding:6px 8px;border:none;border-radius:4px;cursor:pointer;">↩️ Hoàn Tác</button>
           </div>
           <div style="display:flex;gap:4px;margin-bottom:6px;">
-            <button id="btn-delete-selected-road" style="flex:1.2;background:#dc2626;color:#fff;font-size:9.5px;font-weight:bold;padding:5px;border:none;border-radius:4px;cursor:pointer;">🗑️ Delete Selected Road</button>
-            <button id="btn-clear-roads" style="background:#dc2626;color:#fff;font-size:9.5px;font-weight:bold;padding:5px 8px;border:none;border-radius:4px;cursor:pointer;">🗑️ Clear New Roads</button>
+            <button id="btn-delete-selected-road" style="flex:1.2;background:#dc2626;color:#fff;font-size:9.5px;font-weight:bold;padding:5px;border:none;border-radius:4px;cursor:pointer;">🗑️ Xóa Đường Đang Chọn</button>
+            <button id="btn-clear-roads" style="background:#dc2626;color:#fff;font-size:9.5px;font-weight:bold;padding:5px 8px;border:none;border-radius:4px;cursor:pointer;">🧹 Xóa Đường Mới Vẽ</button>
           </div>
         </div>
 
-        <!-- PANEL B: CHỈNH SỬA ĐƯỜNG MÀU VÀNG & HỘP SÂN MÀU CAM GỐC -->
-        <div id="native-surface-panel" hidden style="background:#fffbeb;border:1.5px solid #f59e0b;border-radius:6px;padding:6px;margin-bottom:6px;">
+        <!-- PANEL B: CHỈNH SỬA NODE ĐƯỜNG NHỰA, ĐƯỜNG TRONG QUẬN, ĐƯỜNG ĐI BỘ & SÂN -->
+        <div id="native-surface-panel" style="background:#fffbeb;border:1.5px solid #f59e0b;border-radius:6px;padding:6px;margin-bottom:6px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
             <div style="font-weight:bold;color:#92400e;font-size:10.5px;">
-              🟧 ORANGE COURTS & 🟨 WALKWAY HANDLES:
+              ✏️ CHỈNH NODE ĐƯỜNG & SÂN CÓ SẴN:
             </div>
-            <button id="btn-court-add-new" style="background:#ea580c;color:#fff;font-size:9.5px;font-weight:bold;padding:4px 8px;border:none;border-radius:4px;cursor:pointer;">+ Add Orange Court</button>
+            <button id="btn-court-add-new" style="background:#ea580c;color:#fff;font-size:9.5px;font-weight:bold;padding:4px 8px;border:none;border-radius:4px;cursor:pointer;">+ Thêm Sân Cam</button>
           </div>
           <div id="native-target-status" style="background:#ffffff;border:1px solid #fcd34d;border-radius:4px;padding:4px 6px;font-size:9.5px;font-weight:bold;color:#b45309;margin-bottom:6px;">
-            👉 Click <b>Orange Box (🟠)</b> or <b>Yellow Node (🟡)</b> on ground to move & resize!
+            👉 Click <b>Nút xanh (🔵 Đường nối)</b>, <b>Nút tím (🟣 Đường trong quận — kéo là nhà tự chạy theo)</b>, <b>Nút vàng (🟡 Đường đi bộ)</b> hoặc <b>Hộp cam (🟠 Sân)</b> để chỉnh!
           </div>
 
           <!-- Bộ chỉnh khi đang chọn HỘP MÀU CAM (Orange Court) -->
@@ -653,21 +653,27 @@ a{color:inherit}
             </div>
             <input type="range" id="rng-walk-w" min="0.8" max="6.0" step="0.2" value="2.0" style="width:100%;margin:0 0 5px 0;">
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:3px;margin-bottom:4px;">
-              <button id="btn-walk-add-pt" title="Thêm 1 điểm nối tiếp để kéo dài đường vàng" style="background:#ca8a04;color:#fff;font-size:8.5px;font-weight:bold;padding:5px 3px;border:none;border-radius:3px;cursor:pointer;">➕ Extend End</button>
-              <button id="btn-walk-split-seg" title="Chèn thêm 1 nút tròn vào chính giữa đoạn đường để uốn cong" style="background:#0284c7;color:#fff;font-size:8.5px;font-weight:bold;padding:5px 3px;border:none;border-radius:3px;cursor:pointer;">🔹 Insert Node</button>
-              <button id="btn-walk-straighten" title="Nắn thẳng nhánh đường màu vàng này" style="background:#059669;color:#fff;font-size:8.5px;font-weight:bold;padding:5px 3px;border:none;border-radius:3px;cursor:pointer;">📏 Làm thẳng nhánh</button>
-              <button id="btn-walk-del-pt" title="Xóa điểm mốc màu vàng đang chọn" style="background:#ea580c;color:#fff;font-size:8.5px;font-weight:bold;padding:5px 3px;border:none;border-radius:3px;cursor:pointer;">✂️ Xóa điểm này</button>
+              <button id="btn-walk-add-pt" title="Thêm 1 mốc nối tiếp để kéo dài đầu đường" style="background:#ca8a04;color:#fff;font-size:8.5px;font-weight:bold;padding:5px 3px;border:none;border-radius:3px;cursor:pointer;">➕ Nối dài đầu</button>
+              <button id="btn-walk-split-seg" title="Chèn thêm 1 mốc vào giữa đoạn đường để uốn cong mượt" style="background:#0284c7;color:#fff;font-size:8.5px;font-weight:bold;padding:5px 3px;border:none;border-radius:3px;cursor:pointer;">🔹 Chèn mốc giữa</button>
+              <button id="btn-walk-straighten" title="Nắn thẳng nhánh đường này" style="background:#059669;color:#fff;font-size:8.5px;font-weight:bold;padding:5px 3px;border:none;border-radius:3px;cursor:pointer;">📏 Làm thẳng nhánh</button>
+              <button id="btn-walk-del-pt" title="Xóa mốc đang chọn" style="background:#ea580c;color:#fff;font-size:8.5px;font-weight:bold;padding:5px 3px;border:none;border-radius:3px;cursor:pointer;">✂️ Xóa điểm này</button>
             </div>
             <div style="display:flex;gap:3px;margin-bottom:2px;">
-              <button id="btn-walk-delete" title="Xóa toàn bộ nhánh đường màu vàng này" style="flex:1;background:#dc2626;color:#fff;font-size:8.5px;font-weight:bold;padding:5px 3px;border:none;border-radius:3px;cursor:pointer;">🗑️ Xóa toàn bộ nhánh đường vàng này</button>
+              <button id="btn-walk-detach" hidden title="Tách đầu đường đang chọn ra khỏi điểm nối để kéo riêng tự do" style="flex:1;background:#7c3aed;color:#fff;font-size:8.5px;font-weight:bold;padding:5px 3px;border:none;border-radius:3px;cursor:pointer;">🔓 Tách điểm nối</button>
+              <button id="btn-walk-delete" title="Khôi phục đường nhựa về gốc hoặc xóa nhánh đường vàng" style="flex:1;background:#dc2626;color:#fff;font-size:8.5px;font-weight:bold;padding:5px 3px;border:none;border-radius:3px;cursor:pointer;">↺ Khôi phục / Xóa nhánh</button>
             </div>
           </div>
 
           <!-- Nút thêm mới / Khôi phục Hộp Cam & Đường Vàng -->
-          <div style="display:flex;gap:3px;">
+          <div style="display:flex;gap:3px;margin-bottom:4px;">
             <button id="btn-add-new-court" style="flex:1;background:#ea580c;color:#fff;font-size:8.5px;font-weight:bold;padding:5px 2px;border:none;border-radius:4px;cursor:pointer;">➕ Thêm Hộp Cam</button>
             <button id="btn-add-new-walk" style="flex:1;background:#ca8a04;color:#fff;font-size:8.5px;font-weight:bold;padding:5px 2px;border:none;border-radius:4px;cursor:pointer;">➕ Thêm Đường Vàng</button>
-            <button id="btn-reset-native-surfaces" title="Khôi phục toàn bộ Hộp Cam & Đường Vàng về trạng thái gốc" style="background:#64748b;color:#fff;font-size:8.5px;font-weight:bold;padding:5px 6px;border:none;border-radius:4px;cursor:pointer;">🔄 Gốc</button>
+            <button id="btn-reset-native-surfaces" title="Khôi phục toàn bộ Hộp Cam & Đường Vàng về trạng thái gốc" style="background:#64748b;color:#fff;font-size:8.5px;font-weight:bold;padding:5px 6px;border:none;border-radius:4px;cursor:pointer;">🔄 Gốc Sân</button>
+          </div>
+          <!-- Nút Hoàn thành & Lưu vĩnh viễn vào physical-topology.json / Về bản mặc định gốc -->
+          <div style="display:flex;gap:4px;">
+            <button id="btn-save-roads-file" title="Ghi cứng toàn bộ đường nhựa (đường nối + đường nội khu quận) vào file physical-topology.json để mọi máy & trình duyệt đều có, rồi đóng chế độ sửa" style="flex:1.5;background:#059669;color:#fff;font-size:9.5px;font-weight:bold;padding:6px 6px;border:none;border-radius:4px;cursor:pointer;">✅ Hoàn thành & Lưu Bản Đồ Gốc</button>
+            <button id="btn-restore-roads-default" title="Khôi phục toàn bộ đường nhựa ngoài & đường các quận về bản mặc định gốc ban đầu (physical-topology.default-roads.json)" style="flex:1;background:#475569;color:#fff;font-size:9px;font-weight:bold;padding:6px 6px;border:none;border-radius:4px;cursor:pointer;">↺ Về Đường Mặc Định</button>
           </div>
         </div>
 

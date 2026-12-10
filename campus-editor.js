@@ -267,18 +267,7 @@ export async function createCampusEditor({
           };
         } else if (selectedNativeWalk) {
           const pt = selectedNativeWalk.path.points[selectedNativeWalk.pointIndex];
-          const connectedNodes = [];
-          if (roads && roads.paths) {
-            for (const p of roads.paths) {
-              if (p.hidden || p.class !== 1 || !p.points) continue;
-              p.points.forEach((pcoord, idx) => {
-                if (p === selectedNativeWalk.path && idx === selectedNativeWalk.pointIndex) return;
-                if (Math.hypot(pcoord[0] - pt[0], pcoord[1] - pt[1]) < 0.25) {
-                  connectedNodes.push({ path: p, pointIndex: idx, origPt: [...pcoord] });
-                }
-              });
-            }
-          }
+          const connectedNodes = findConnectedRoadNodes(selectedNativeWalk.path, selectedNativeWalk.pointIndex, 0.45);
           nativeDragStartSnapshot = {
             kind: 'walk',
             path: selectedNativeWalk.path,
@@ -330,9 +319,10 @@ export async function createCampusEditor({
             ...node, newPt: [...node.path.points[node.pointIndex]]
           }));
           if (nodes.some(({origPt, newPt}) => origPt[0] !== newPt[0] || origPt[1] !== newPt[1])) {
+            const extraPaths = snap.connectedNodes.map(n => n.path);
             const restoreMove = key => {
               for (const node of nodes) node.path.points[node.pointIndex] = [...node[key]];
-              finishNativeWalkEdit(snap.path, snap.connectedNodes.length > 0);
+              finishNativeWalkEdit(snap.path, snap.connectedNodes.length > 0, extraPaths);
             };
             pushUndo({
               type: 'move_native_walk_pt',
@@ -340,7 +330,7 @@ export async function createCampusEditor({
               undo: () => restoreMove('origPt'),
               redo: () => restoreMove('newPt')
             });
-            finishNativeWalkEdit(snap.path, snap.connectedNodes.length > 0);
+            finishNativeWalkEdit(snap.path, snap.connectedNodes.length > 0, extraPaths);
           }
           return;
         }
@@ -656,6 +646,86 @@ export async function createCampusEditor({
     };
   }
 
+  const districtRoadProxyCache = new Map();
+  function getEditableDistrictRoads({syncPoints = false} = {}) {
+    const freshList = window.__ANPHIM_DISTRICTS__?.getDistrictRoads?.() || [];
+    const out = [];
+    for (const fresh of freshList) {
+      let cached = districtRoadProxyCache.get(fresh.id);
+      if (!cached) {
+        cached = fresh;
+        districtRoadProxyCache.set(fresh.id, cached);
+      } else {
+        cached.label = fresh.label;
+        cached.slot = fresh.slot;
+        const isDraggingThis = nativeDragStartSnapshot?.kind === 'walk' && (
+          nativeDragStartSnapshot.path === cached ||
+          nativeDragStartSnapshot.connectedNodes?.some(n => n.path === cached)
+        );
+        if (syncPoints && !isDraggingThis && !_districtRoadRebuildTimer) {
+          cached.points = fresh.points;
+        }
+      }
+      out.push(cached);
+    }
+    return out;
+  }
+
+  function getAllEditableAsphaltRoads({syncPoints = false} = {}) {
+    const accessRoads = window.__ANPHIM_DISTRICTS__?.getAccessRoads?.() || [];
+    for (const r of accessRoads) r.__isAccessRoad = true;
+    const districtRoads = getEditableDistrictRoads({syncPoints});
+    return [...accessRoads, ...districtRoads];
+  }
+
+  function findConnectedRoadNodes(targetPath, pointIndex, radius = 0.45) {
+    const pt = targetPath?.points?.[pointIndex];
+    if (!pt) return [];
+    const connected = [];
+    const isAsphalt = !!(targetPath.__isAccessRoad || targetPath.__isDistrictRoad);
+    if (isAsphalt) {
+      for (const p of getAllEditableAsphaltRoads()) {
+        if (!p.points) continue;
+        p.points.forEach((pcoord, idx) => {
+          if (p === targetPath && idx === pointIndex) return;
+          if (isAccessRoadBridgeNode(p, idx)) return;
+          if (Math.hypot(pcoord[0] - pt[0], pcoord[1] - pt[1]) <= radius) {
+            connected.push({ path: p, pointIndex: idx, origPt: [...pcoord] });
+          }
+        });
+      }
+    } else if (roads && roads.paths) {
+      for (const p of roads.paths) {
+        if (p.hidden || p.class !== 1 || !p.points) continue;
+        p.points.forEach((pcoord, idx) => {
+          if (p === targetPath && idx === pointIndex) return;
+          if (Math.hypot(pcoord[0] - pt[0], pcoord[1] - pt[1]) < 0.25) {
+            connected.push({ path: p, pointIndex: idx, origPt: [...pcoord] });
+          }
+        });
+      }
+    }
+    return connected;
+  }
+
+  function findRoadSnapTarget(draggingPath, nx, nz, excludePaths, snapRadius = 3.5) {
+    if (!draggingPath.__isAccessRoad && !draggingPath.__isDistrictRoad) return null;
+    let best = null;
+    let bestDist = snapRadius;
+    for (const p of getAllEditableAsphaltRoads()) {
+      if (p === draggingPath || excludePaths.has(p) || !p.points) continue;
+      for (let idx = 0; idx < p.points.length; idx++) {
+        const pcoord = p.points[idx];
+        const d = Math.hypot(pcoord[0] - nx, pcoord[1] - nz);
+        if (d < bestDist) {
+          bestDist = d;
+          best = { path: p, pointIndex: idx, x: pcoord[0], z: pcoord[1], y: pcoord[2], label: p.label || p.id };
+        }
+      }
+    }
+    return best;
+  }
+
   let _accessRoadRebuildTimer = null;
   function scheduleAccessRoadRebuild() {
     if (_accessRoadRebuildTimer) return;
@@ -665,22 +735,59 @@ export async function createCampusEditor({
     }, 90);
   }
 
-  function finishNativeWalkEdit(path, rebuildWalks = false) {
-    if (path.__isAccessRoad) {
+  let _districtRoadRebuildTimer = null;
+  const _districtRoadPending = new Set();
+  function scheduleDistrictRoadRebuild(path) {
+    _districtRoadPending.add(path);
+    if (_districtRoadRebuildTimer) return;
+    _districtRoadRebuildTimer = setTimeout(() => {
+      _districtRoadRebuildTimer = null;
+      const list = [..._districtRoadPending];
+      _districtRoadPending.clear();
+      for (const p of list) window.__ANPHIM_DISTRICTS__?.updateDistrictRoad?.(p.id, p.points);
+    }, 130);
+  }
+
+  function finishNativeWalkEdit(path, rebuildWalks = false, extraPaths = []) {
+    const allPaths = [path, ...extraPaths];
+    let touchedDistrict = false;
+    let touchedAccess = false;
+    let touchedWalk = false;
+    const seen = new Set();
+    for (const p of allPaths) {
+      if (!p || seen.has(p)) continue;
+      seen.add(p);
+      if (p.__isDistrictRoad) {
+        touchedDistrict = true;
+        window.__ANPHIM_DISTRICTS__?.updateDistrictRoad?.(p.id, p.points);
+      } else if (p.__isAccessRoad) {
+        touchedAccess = true;
+      } else {
+        touchedWalk = true;
+      }
+    }
+    if (touchedDistrict) {
+      clearTimeout(_districtRoadRebuildTimer);
+      _districtRoadRebuildTimer = null;
+      _districtRoadPending.clear();
+      window.__ANPHIM_DISTRICTS__?.saveDistrictRoads?.();
+    }
+    if (touchedAccess) {
       clearTimeout(_accessRoadRebuildTimer);
       _accessRoadRebuildTimer = null;
       window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
       window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
     }
-    if (!path.__isAccessRoad || rebuildWalks) rebuildTerrainSurfaces();
+    if (touchedWalk || (rebuildWalks && !touchedAccess && !touchedDistrict)) rebuildTerrainSurfaces();
     else rebuildNativeSurfaceHandles();
     syncNativeSurfaceUI();
     saveStudioState();
   }
 
   function nativeWalkProxyHeight(path, pt) {
-    const baseY = path.__isAccessRoad ? pt[2] : null;
-    return (baseY ?? terrain.height(pt[0], pt[1])) + (path.__isAccessRoad ? 0.65 : 0.25);
+    const isRoad = !!(path.__isAccessRoad || path.__isDistrictRoad);
+    const baseY = isRoad ? pt[2] : null;
+    return (baseY ?? terrain.height(pt[0], pt[1])) + (isRoad ? 0.65 : 0.25);
   }
 
   function onTransformChange({preserveHeight = false} = {}) {
@@ -699,18 +806,33 @@ export async function createCampusEditor({
           syncNativeProxyToTarget();
           return;
         }
+        let targetX = nx, targetZ = nz, snappedY = null;
+        const excludePaths = new Set((nativeDragStartSnapshot?.connectedNodes || []).map(n => n.path));
+        const snapTarget = findRoadSnapTarget(path, targetX, targetZ, excludePaths, 3.5);
+        if (snapTarget) {
+          targetX = snapTarget.x;
+          targetZ = snapTarget.z;
+          if (Number.isFinite(snapTarget.y)) snappedY = snapTarget.y;
+          nativeProxyObj.position.x = targetX;
+          nativeProxyObj.position.z = targetZ;
+          selectedNativeWalk._snappedLabel = snapTarget.label;
+        } else {
+          selectedNativeWalk._snappedLabel = null;
+        }
         const prevPt = path.points[pointIndex];
-        if (prevPt &&
-            (nativeProxyObj.position.x !== prevPt[0] || nativeProxyObj.position.z !== prevPt[1]) &&
-            (nx !== prevPt[0] || nz !== prevPt[1])) {
-          path.points[pointIndex] = [nx, nz, ...prevPt.slice(2)];
+        if (prevPt && (targetX !== prevPt[0] || targetZ !== prevPt[1])) {
+          const nextTail = snappedY != null && prevPt.length >= 3 ? [snappedY] : prevPt.slice(2);
+          path.points[pointIndex] = [targetX, targetZ, ...nextTail];
+          if (path.__isDistrictRoad) scheduleDistrictRoadRebuild(path);
+          else if (path.__isAccessRoad) scheduleAccessRoadRebuild();
           for (const node of nativeDragStartSnapshot?.connectedNodes || []) {
             const pt = node.path.points[node.pointIndex];
             if (pt) {
-              node.path.points[node.pointIndex] = [nx, nz, ...pt.slice(2)];
+              node.path.points[node.pointIndex] = [targetX, targetZ, ...pt.slice(2)];
+              if (node.path.__isDistrictRoad) scheduleDistrictRoadRebuild(node.path);
+              else if (node.path.__isAccessRoad) scheduleAccessRoadRebuild();
             }
           }
-          if (path.__isAccessRoad) scheduleAccessRoadRebuild();
         }
         if (prevPt) nativeProxyObj.position.y = nativeWalkProxyHeight(path, path.points[pointIndex]);
       }
@@ -2315,6 +2437,42 @@ export async function createCampusEditor({
         nativeHandlesGroup.add(sp);
       });
     }
+
+    // 4. Build Purple Sphere Handles & guide lines for all District Internal Roads (kéo đường là nhà tự chạy theo!)
+    const districtRoads = getEditableDistrictRoads({syncPoints: true});
+    for (const road of districtRoads) {
+      if (!road.points || road.points.length < 2) continue;
+      const isRoadSel = selectedNativeWalk && selectedNativeWalk.path === road;
+
+      const linePts = road.points.map(pt => {
+        const py = pt.length >= 3 ? pt[2] : terrain.height(pt[0], pt[1]);
+        return new T.Vector3(pt[0], py + 0.35, pt[1]);
+      });
+      const lGeo = new T.BufferGeometry().setFromPoints(linePts);
+      const lMat = new T.LineBasicMaterial({ color: isRoadSel ? 0xffffff : 0xa855f7, depthWrite: false });
+      const guideLine = new T.Line(lGeo, lMat);
+      guideLine.raycast = () => {};
+      nativeHandlesGroup.add(guideLine);
+
+      road.points.forEach((pt, idx) => {
+        const isPtSel = isRoadSel && selectedNativeWalk.pointIndex === idx;
+        const isLinked = findConnectedRoadNodes(road, idx, 0.45).length > 0;
+        const spRadius = isPtSel ? 0.92 : (isLinked ? 0.8 : 0.66);
+        const spGeo = new T.SphereGeometry(spRadius, 16, 16);
+        const spMat = new T.MeshBasicMaterial({
+          color: isPtSel ? 0x10b981 : (isLinked ? 0xf59e0b : 0x8b5cf6),
+          depthTest: false
+        });
+        const sp = new T.Mesh(spGeo, spMat);
+        const baseY = pt.length >= 3 ? pt[2] : terrain.height(pt[0], pt[1]);
+        sp.position.set(pt[0], baseY + 0.68, pt[1]);
+        sp.renderOrder = 9999;
+        sp.userData.isNativeWalkHandle = true;
+        sp.userData.walkRef = road;
+        sp.userData.pointIndex = idx;
+        nativeHandlesGroup.add(sp);
+      });
+    }
   }
 
   function syncNativeSurfaceUI() {
@@ -2356,11 +2514,17 @@ export async function createCampusEditor({
     } else if (selectedNativeWalk) {
       const { path, pointIndex } = selectedNativeWalk;
       const pt = path.points[pointIndex] || [0, 0];
+      const linkedNodes = findConnectedRoadNodes(path, pointIndex, 0.45);
+      const detachBtn = document.querySelector('#btn-walk-detach');
+      if (detachBtn) detachBtn.hidden = linkedNodes.length === 0;
+      const snapTag = selectedNativeWalk._snappedLabel ? ` · 🧲 <b>Đã dính vào ${selectedNativeWalk._snappedLabel}</b>` : (linkedNodes.length ? ` · 🔗 <b>Đang dính nối (${linkedNodes.length})</b>` : '');
       if (statusEl) {
-        if (path.__isAccessRoad) {
-          statusEl.innerHTML = `🛣️ Đang chọn Đường Nhựa: <b>${path.id}</b> (Mốc #${pointIndex + 1}/${path.points.length}: [${pt[0].toFixed(1)}, ${pt[1].toFixed(1)}])`;
+        if (path.__isDistrictRoad) {
+          statusEl.innerHTML = `🟣 Đường Nội Khu Quận <b>${path.label || path.id}</b> (Mốc #${pointIndex + 1}/${path.points.length}: [${pt[0].toFixed(1)}, ${pt[1].toFixed(1)}])${snapTag} — <i>Kéo là nhà tự chạy theo!</i>`;
+        } else if (path.__isAccessRoad) {
+          statusEl.innerHTML = `🔵 Đường Nhựa Nối Quận: <b>${path.id}</b> (Mốc #${pointIndex + 1}/${path.points.length}: [${pt[0].toFixed(1)}, ${pt[1].toFixed(1)}])${snapTag}`;
         } else {
-          statusEl.innerHTML = `🟡 Đang chọn Đường Vàng: <b>${path.id}</b> (Mốc #${pointIndex + 1}: [${pt[0].toFixed(1)}, ${pt[1].toFixed(1)}])`;
+          statusEl.innerHTML = `🟡 Đường Đi Bộ: <b>${path.id}</b> (Mốc #${pointIndex + 1}: [${pt[0].toFixed(1)}, ${pt[1].toFixed(1)}])${snapTag}`;
         }
       }
       if (courtBox) courtBox.hidden = true;
@@ -2373,7 +2537,7 @@ export async function createCampusEditor({
       if (rngW && document.activeElement !== rngW) rngW.value = w;
     } else {
       if (statusEl) {
-        statusEl.innerHTML = '👉 Click vào <b>Hộp cam (🟠)</b>, <b>Nút vàng (🟡 Đường đi bộ)</b> hoặc <b>Nút xanh (🔵 Đường nhựa)</b> để kéo uốn / thêm / xóa mốc!';
+        statusEl.innerHTML = '👉 Click <b>Nút xanh (🔵 Đường nối)</b>, <b>Nút tím (🟣 Đường trong quận — kéo là nhà tự chạy theo)</b>, <b>Nút vàng (🟡 Đường đi bộ)</b> hoặc <b>Hộp cam (🟠 Sân)</b> để chỉnh!';
       }
       if (courtBox) courtBox.hidden = true;
       if (walkBox) walkBox.hidden = true;
@@ -2831,6 +2995,7 @@ export async function createCampusEditor({
         }
         setCreatedPath(false);
         updateHierarchyUI();
+        renderRoadsDynamicList();
         saveStudioState();
       },
       redo: () => {
@@ -2838,6 +3003,7 @@ export async function createCampusEditor({
         if (!customRoadsList.includes(roadRecord)) customRoadsList.push(roadRecord);
         setCreatedPath(true);
         updateHierarchyUI();
+        renderRoadsDynamicList();
         saveStudioState();
       }
     });
@@ -7749,9 +7915,10 @@ export async function createCampusEditor({
     }
     const cur = path.points[pointIndex];
     const newPt = [Number((cur[0] + 3).toFixed(1)), Number((cur[1] + 2).toFixed(1))];
+    if ((path.__isAccessRoad || path.__isDistrictRoad) && cur[2] != null) newPt.push(cur[2]);
     const insertIdx = pointIndex + 1;
     editNativeWalkNode({path, index: insertIdx, point: newPt, insert: true, selectionBefore: pointIndex, selectionAfter: insertIdx, type: 'extend_native_walk_pt'});
-    showToast(path.__isAccessRoad ? '➕ Đã thêm mốc mới vào Đường Nhựa!' : '➕ Đã thêm mốc mới vào Đường vàng — Kéo mũi tên để dẫn tới vị trí mới!', '#0284c7');
+    showToast(path.__isDistrictRoad ? '➕ Đã thêm mốc mới cho Đường Nội Khu (nhà tự xếp theo)!' : (path.__isAccessRoad ? '➕ Đã thêm mốc mới vào Đường Nhựa!' : '➕ Đã thêm mốc mới vào Đường đi bộ!'), '#0284c7');
   });
 
   function finishNativeWalkNodeEdit(path, pointIndex) {
@@ -7794,10 +7961,10 @@ export async function createCampusEditor({
     const pA = path.points[Math.min(pointIndex, nextIdx)];
     const pB = path.points[Math.max(pointIndex, nextIdx)];
     const midPt = [Number(((pA[0] + pB[0]) / 2).toFixed(2)), Number(((pA[1] + pB[1]) / 2).toFixed(2))];
-    if (path.__isAccessRoad && pA[2] != null && pB[2] != null) midPt.push((pA[2] + pB[2]) / 2);
+    if ((path.__isAccessRoad || path.__isDistrictRoad) && pA[2] != null && pB[2] != null) midPt.push((pA[2] + pB[2]) / 2);
     const insertAt = insertAfter + 1;
     editNativeWalkNode({path, index: insertAt, point: midPt, insert: true, selectionBefore: pointIndex, selectionAfter: insertAt});
-    showToast(path.__isAccessRoad ? '🔹 Đã chèn mốc giữa đoạn Đường Nhựa để uốn mượt!' : '🔹 Đã chèn điểm giữa đoạn Đường vàng để uốn cong!', '#0284c7');
+    showToast(path.__isDistrictRoad ? '🔹 Đã chèn mốc giữa Đường Nội Khu để uốn mượt!' : (path.__isAccessRoad ? '🔹 Đã chèn mốc giữa đoạn Đường Nhựa để uốn mượt!' : '🔹 Đã chèn điểm giữa đoạn Đường đi bộ để uốn cong!'), '#0284c7');
   });
 
   document.querySelector('#btn-walk-straighten')?.addEventListener('click', () => {
@@ -7808,7 +7975,10 @@ export async function createCampusEditor({
       return;
     }
     straightenRoadApproaches(path);
-    if (path.__isAccessRoad) {
+    if (path.__isDistrictRoad) {
+      window.__ANPHIM_DISTRICTS__?.updateDistrictRoad?.(path.id, path.points);
+      window.__ANPHIM_DISTRICTS__?.saveDistrictRoads?.();
+    } else if (path.__isAccessRoad) {
       window.__ANPHIM_DISTRICTS__?.rebuildAccessRoads?.();
       window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
     } else {
@@ -7826,8 +7996,12 @@ export async function createCampusEditor({
       showToast('⚠️ Không thể xóa mốc đầu cầu!', '#d97706');
       return;
     }
+    if (path.__isDistrictRoad && pointIndex === 0) {
+      showToast('⚠️ Không thể xóa mốc cổng quận (#1)!', '#d97706');
+      return;
+    }
     if (path.points.length <= 2) {
-      if (path.__isAccessRoad) {
+      if (path.__isAccessRoad || path.__isDistrictRoad) {
         showToast('⚠️ Tuyến Đường Nhựa cần ít nhất 2 mốc!', '#d97706');
         return;
       }
@@ -7851,9 +8025,49 @@ export async function createCampusEditor({
     showToast(path.__isAccessRoad ? '✂️ Đã xóa 1 mốc của Đường Nhựa!' : '✂️ Đã xóa 1 mốc của Đường vàng!', '#ea580c');
   });
 
+  document.querySelector('#btn-walk-detach')?.addEventListener('click', () => {
+    if (!selectedNativeWalk) return;
+    const { path, pointIndex } = selectedNativeWalk;
+    const linked = findConnectedRoadNodes(path, pointIndex, 0.45);
+    if (!linked.length) {
+      showToast('ℹ️ Mốc này hiện không dính nối với đường nào khác.', '#64748b');
+      return;
+    }
+    const cur = path.points[pointIndex];
+    const origPt = [...cur];
+    const neighborIdx = pointIndex > 0 ? pointIndex - 1 : Math.min(path.points.length - 1, pointIndex + 1);
+    const neighbor = path.points[neighborIdx] || [cur[0] + 1, cur[1]];
+    let dx = neighbor[0] - cur[0], dz = neighbor[1] - cur[1];
+    const len = Math.hypot(dx, dz) || 1;
+    dx /= len; dz /= len;
+    const separatedPt = [Number((cur[0] + dx * 2.8).toFixed(2)), Number((cur[1] + dz * 2.8).toFixed(2)), ...cur.slice(2)];
+    const applyPt = pt => {
+      path.points[pointIndex] = [...pt];
+      selectNativeWalkPoint(path, pointIndex);
+      finishNativeWalkEdit(path);
+    };
+    applyPt(separatedPt);
+    pushUndo({
+      type: 'detach_native_walk_pt',
+      paths: [path],
+      undo: () => applyPt(origPt),
+      redo: () => applyPt(separatedPt)
+    });
+    showToast('🔓 Đã tách đầu đường ra khỏi điểm nối — kéo sát lại (≤ 2.6m) sẽ tự dính lại!', '#7c3aed');
+  });
+
   document.querySelector('#btn-walk-delete')?.addEventListener('click', () => {
     if (!selectedNativeWalk) return;
     const p = selectedNativeWalk.path;
+    if (p.__isDistrictRoad) {
+      window.__ANPHIM_DISTRICTS__?.resetDistrictRoad?.(p.id);
+      selectedNativeWalk = null;
+      deselect();
+      rebuildNativeSurfaceHandles();
+      syncNativeSurfaceUI();
+      showToast(`↺ Đã khôi phục Đường Nội Khu (${p.label || p.id}) về nguyên bản!`, '#7c3aed');
+      return;
+    }
     if (p.__isAccessRoad) {
       window.__ANPHIM_DISTRICTS__?.resetAccessRoads?.(p.id);
       selectNativeWalkPoint(p, 0);
@@ -7931,10 +8145,12 @@ export async function createCampusEditor({
 
   document.querySelector('#btn-reset-native-surfaces')?.addEventListener('click', () => {
     if (!confirm('Khôi phục toàn bộ Hộp màu cam & Đường màu vàng về trạng thái mặc định ban đầu?')) return;
+    const customRoadIds = new Set(customRoadsList.map(road => road.id));
+    const resetsWalk = path => path.class === 1 && !path.isCustomRoad && !customRoadIds.has(path.id);
     for (const stack of [undoStack, redoStack]) {
       for (let i = stack.length - 1; i >= 0; i--) {
         const action = stack[i];
-        if (action.court || action.paths?.some(path => path.class === 1)) stack.splice(i, 1);
+        if (action.court || action.paths?.some(resetsWalk)) stack.splice(i, 1);
       }
     }
     if (terrain && terrain.courts) {
@@ -7943,7 +8159,7 @@ export async function createCampusEditor({
     }
     if (roads && roads.paths) {
       for (let i = roads.paths.length - 1; i >= 0; i--) {
-        if (roads.paths[i].class === 1) roads.paths.splice(i, 1);
+        if (resetsWalk(roads.paths[i])) roads.paths.splice(i, 1);
       }
       for (const iw of initialNativeWalks) {
         const pts = iw.points.map(pt => [pt[0], pt[1]]);
@@ -8382,7 +8598,64 @@ export async function createCampusEditor({
     }
   });
   document.querySelector('#dock-btn-undo')?.addEventListener('click', executeUndo);
-  document.querySelector('#dock-btn-save')?.addEventListener('click', () => saveStudioState(true));
+  async function saveRoadsToDisk({closeEditor = false, silentOnStatic = false} = {}) {
+    const payload = window.__ANPHIM_DISTRICTS__?.exportRoadTopology?.();
+    if (!payload) return false;
+    try {
+      const res = await fetch('/api/save-roads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      window.__ANPHIM_DISTRICTS__?.clearRoadStorage?.();
+      showToast('✅ Đã lưu vĩnh viễn toàn bộ đường vào physical-topology.json (dùng chung mọi máy/trình duyệt)!', '#059669');
+      if (closeEditor) {
+        selectedNativeWalk = null;
+        deselect();
+        setEditMode(false);
+      }
+      return true;
+    } catch (err) {
+      window.__ANPHIM_DISTRICTS__?.saveAccessRoads?.();
+      window.__ANPHIM_DISTRICTS__?.saveDistrictRoads?.();
+      if (!silentOnStatic) {
+        showToast('💾 Đã lưu tạm vào trình duyệt (cần chạy bản dev local để ghi thẳng vào physical-topology.json).', '#d97706');
+      }
+      if (closeEditor) {
+        selectedNativeWalk = null;
+        deselect();
+        setEditMode(false);
+      }
+      return false;
+    }
+  }
+
+  document.querySelector('#btn-save-roads-file')?.addEventListener('click', () => {
+    saveRoadsToDisk({ closeEditor: true });
+  });
+
+  document.querySelector('#btn-restore-roads-default')?.addEventListener('click', async () => {
+    if (!confirm('Khôi phục toàn bộ đường nhựa nối quận & đường nội khu các quận về bản mặc định gốc ban đầu?')) return;
+    try {
+      const res = await fetch('/api/reset-roads-default', { method: 'POST' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      window.__ANPHIM_DISTRICTS__?.clearRoadStorage?.();
+      showToast('↺ Đã khôi phục toàn bộ đường về bản mặc định gốc — đang tải lại bản đồ...', '#0284c7');
+      setTimeout(() => location.reload(), 450);
+    } catch {
+      window.__ANPHIM_DISTRICTS__?.resetAccessRoads?.();
+      window.__ANPHIM_DISTRICTS__?.resetDistrictRoad?.();
+      rebuildNativeSurfaceHandles();
+      syncNativeSurfaceUI();
+      showToast('↺ Đã khôi phục các đường đã chỉnh về bản gốc!', '#0284c7');
+    }
+  });
+
+  document.querySelector('#dock-btn-save')?.addEventListener('click', () => {
+    saveStudioState(true);
+    saveRoadsToDisk({ closeEditor: false, silentOnStatic: true });
+  });
   document.querySelector('#dock-btn-close-clean')?.addEventListener('click', () => setEditMode(false));
   document.querySelector('#btn-smart-align-road')?.addEventListener('click', smartAlignSelectedBuildingToRoad);
   document.querySelector('#btn-bulldoze-all-foliage')?.addEventListener('click', () => {
