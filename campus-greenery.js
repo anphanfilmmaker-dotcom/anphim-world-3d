@@ -527,6 +527,7 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
 
   // ---- Dựng InstancedMesh ---------------------------------------------------------------------
   const o = new T.Object3D();
+  const assetSources = new Map();
   for (const [key, b] of batches) {
     const mat = SWAY_KINDS.has(b.kind) ? canopyMaterial : material;
     const mesh = new T.InstancedMesh(G[b.kind], mat, b.items.length);
@@ -544,7 +545,13 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
     mesh.userData.campusGreenery = true;
     if (b.kind === 'gate') mesh.userData.keepInArrivalZone = true;
     mesh.computeBoundingSphere();
-    GROUP_OF[b.kind].add(mesh);
+    const group = GROUP_OF[b.kind];
+    if (group === canopyGroup || group === shrubGroup) {
+      const type = 'greenery:' + b.kind;
+      mesh.userData.studioAssetType = type;
+      assetSources.set(type, mesh);
+    }
+    group.add(mesh);
   }
 
   function tick(t) {
@@ -552,5 +559,5 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
   }
 
   if (report) report.greenery = {parterres: parterres.length, roundTrees: roundCount + treeCounts.round, pines: treeCounts.pine, sakuras: treeCounts.sakura, autumns: autumnCount + treeCounts.autumn, rocks: 0, pathShrubs: shrubCount, pathLamps: lampCount, footingPlants: footingCount, infillProps: 0, gatePillars: gateCount, drawCalls: batches.size, zones, placement: 'layered inner belt, pocket groves and pedestrian avenues'};
-  return {root, parterres, free, tick, canopy: canopyGroup, shrubs: shrubGroup};
+  return {root, parterres, free, tick, canopy: canopyGroup, shrubs: shrubGroup, assetSources};
 }

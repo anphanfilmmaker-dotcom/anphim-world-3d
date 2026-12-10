@@ -52,7 +52,8 @@ export async function createCampusEditor({
   layers = null,
   router = null,
   network = null,
-  onWalkwaysRebuilt = null
+  onWalkwaysRebuilt = null,
+  nativeGreenerySources = new Map()
 }) {
   let editModeActive = false;
   let activeTab = 'buildings'; // 'buildings' | 'props' | 'foliage' | 'roads' | 'terrain' | 'bulldoze'
@@ -3396,16 +3397,28 @@ export async function createCampusEditor({
     return null;
   }
 
+  function createEditableInstance(source) {
+    const material = Array.isArray(source.material) ? source.material.map(m => m.clone()) : source.material.clone();
+    const mesh = new T.Mesh(source.geometry, material);
+    mesh.castShadow = source.userData.studioAssetType ? source.castShadow : true;
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
   function spawnAsset(type, x, z, scale = 1.0, rotationY = null, customId = null, studioRoot = null) {
     const isStudioItem = isCatalogAsset(type);
     if (isStudioItem && !studioRoot) return null;
+    const nativeSource = nativeGreenerySources.get(type);
+    if (!nativeSource && String(type).startsWith('greenery:')) return null;
     const y = terrain.height(x, z);
     const group = new T.Group();
     group.name = customId || `asset_${type}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
     group.position.set(x, y, z);
 
     // 3D GLTF Model Foliage Types & 1-Click Park Presets (SimCity style)
-    if (type === 'park_mini_oasis') {
+    if (nativeSource) {
+      group.add(createEditableInstance(nativeSource));
+    } else if (type === 'park_mini_oasis') {
       // Tiểu cảnh Công viên: Ghế gỗ + Đèn + 3 Bụi cây
       const bench = spawnAsset('bench', 0, 0, 1.0, 0);
       scene.remove(bench); customPlacedObjects.pop(); clickable.pop();
@@ -5930,17 +5943,11 @@ export async function createCampusEditor({
       group.rotation.y = euler.y;
       group.scale.copy(scl);
 
-      const clonedMat = Array.isArray(instMesh.material)
-        ? instMesh.material.map(m => m.clone())
-        : instMesh.material.clone();
-      const singleMesh = new T.Mesh(instMesh.geometry, clonedMat);
-      singleMesh.castShadow = true;
-      singleMesh.receiveShadow = true;
-      group.add(singleMesh);
+      group.add(createEditableInstance(instMesh));
 
       group.userData.isCustomAsset = true;
       group.userData.isFoliage = true;
-      group.userData.assetType = 'tree_round';
+      group.userData.assetType = instMesh.userData.studioAssetType || 'tree_round';
       scene.add(group);
       customPlacedObjects.push(group);
       clickable.push(group);

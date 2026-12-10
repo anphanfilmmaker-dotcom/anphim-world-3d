@@ -1,9 +1,9 @@
 import {createModularRoadSystem} from './modular-roads.js?rev=18';
 import {createHQGardens} from './hq-gardens.js?rev=66';
 import {createGamePostProcessing} from './game-postprocessing.js?rev=2';
-import {createCampusEditor} from './campus-editor.js?rev=138';
+import {createCampusEditor} from './campus-editor.js?rev=139';
 import {createLandscapePolish} from './landscape-polish.js?rev=121';
-import {createCampusGreenery} from './campus-greenery.js?rev=16';
+import {createCampusGreenery} from './campus-greenery.js?rev=17';
 import {createCozyNature} from './cozy-nature.js?rev=2';
 import {createCampusAudio} from './campus-audio.js?rev=1';
 import {createGroundDebug} from './ground-debug.js?rev=20';
@@ -1192,7 +1192,7 @@ async function main() {
   report.pedestrianRoutes = [...opGraph.edges, ...sysGraph.edges].map(e => ({...router.route(e.source, e.target), relationId: e.id, type: e.type}));
   network = createNetwork(scene, P, L, buildingObjects, opGraph, sysGraph, report, sync, router);
   console.log('[STEP 8] network created');
-  const editor = await createCampusEditor({ scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks });
+  const editor = await createCampusEditor({ scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks, nativeGreenerySources: campusGreenery.assetSources });
   window.__campusEditor = editor;
   console.log('[STEP 9] campus editor created');
 
