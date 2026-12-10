@@ -3,7 +3,7 @@ import {createHQGardens} from './hq-gardens.js?rev=66';
 import {createGamePostProcessing} from './game-postprocessing.js?rev=2';
 import {createCampusEditor} from './campus-editor.js?rev=138';
 import {createLandscapePolish} from './landscape-polish.js?rev=121';
-import {createCampusGreenery} from './campus-greenery.js?rev=15';
+import {createCampusGreenery} from './campus-greenery.js?rev=16';
 import {createCozyNature} from './cozy-nature.js?rev=2';
 import {createCampusAudio} from './campus-audio.js?rev=1';
 import {createGroundDebug} from './ground-debug.js?rev=20';
@@ -405,9 +405,6 @@ async function main() {
   layers.parcels.visible = layers.footprints.visible = false;
   layers.canopy.visible = layers.shrubs.visible = layers.groundcover.visible = layers.labels.visible = false;
   layers.biomes.visible = true;
-  document.querySelectorAll('[data-layer]').forEach(el => {
-    el.onchange = () => { if (layers[el.dataset.layer]) layers[el.dataset.layer].visible = el.checked; };
-  });
   const footprintToggle = document.querySelector('#toggle-footprints');
   if (footprintToggle) {
     footprintToggle.onchange = () => {
@@ -1171,8 +1168,13 @@ async function main() {
     createModularRoadSystem(scene, terrain, roads)
   ]);
   console.log('[STEP 6] ecosystem, polish, HQ gardens & modular roads created in parallel');
-  const campusGreenery = createCampusGreenery(scene, L, terrain, roads, landscape, layers, report, circulation);
   const cozyNature = createCozyNature(scene, terrain, L, circulation);
+  const campusGreenery = await createCampusGreenery(scene, L, terrain, roads, landscape, report, circulation, registry);
+  document.querySelectorAll('[data-layer]').forEach(el => {
+    const key = el.dataset.layer;
+    const layer = key === 'canopy' || key === 'shrubs' ? campusGreenery[key] : layers[key];
+    if (layer) el.onchange = () => { layer.visible = el.checked; };
+  });
   console.log('[STEP 6.5] HQ gardens & cozy nature created');
   scene.traverse(o => {
     if (o.name === 'hq-arrival-stair-terrace' || o.parent?.name === 'hq-arrival-stair-terrace') {
@@ -1647,7 +1649,6 @@ async function main() {
   });
 
   // Massing Review toggle implementation
-  // Tắt mặc định toàn bộ canopy, shrubs, groundcover, labels và network theo yêu cầu của Sếp.
   report.massingReview = false;
   layers.footprints.visible = false;
   layers.canopy.visible = layers.shrubs.visible = layers.groundcover.visible = layers.labels.visible = false;

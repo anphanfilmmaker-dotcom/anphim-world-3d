@@ -147,8 +147,6 @@ export async function createLandscapePolish(scene, P, L, terrain, roads, registr
     }
     return true;
   }
-  // Nội khu Campus đã quy hoạch đồng bộ chỉ dùng 2 loại cây tán tròn trong campus-greenery.js (dẹp hết thông đầu nhọn & cây GLB lẫn lộn).
-
   // Đảo trung tâm U-Turn giữ thảm cỏ sạch thoáng (đã gỡ hàng rào cây vuông và các cụm bụi tròn).
 
   // 7. ROOFTOP GREEN GARDENS (Vườn cây trên mái các khối terrace)
