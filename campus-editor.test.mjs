@@ -18,7 +18,7 @@ const hq = 'bld:facility:hq';
 const ids = [...relocated, hq];
 
 // Execute the editor's persistence routines without initializing its DOM or WebGL UI.
-function fixture({getStudioModelById, loadStudioCatalog, storedState = null, landKept = () => true, height = () => 1, nativeGreenerySources = new Map()} = {}) {
+function fixture({getStudioModelById, loadStudioCatalog, storedState = null, landKept = () => true, height = () => 1, nativeGreenerySources = new Map(), foliageSelect} = {}) {
   const scene = new T.Scene();
   const footprints = new T.Group();
   scene.add(footprints);
@@ -57,13 +57,17 @@ function fixture({getStudioModelById, loadStudioCatalog, storedState = null, lan
       nativeWalkwaysGroup: {}, nativeCourtsSmoothGroup: {}, roadsGroup: {}, setTimeout: noop,
       renderRoadsDynamicList: noop, window: {}, syncRoadMarkings: noop, updateHierarchyUI: noop, showToast: noop,
       updateBuildingsQuickList: noop, selectedObject: null,
+      ghostRotationY: 0, switchTab: noop, setEyedropperMode: noop,
+      findBulldozeTarget: () => ({kind: 'customAsset', object: context.selectedObject}),
       deselect: () => { context.selectedObject = null; },
       pushUndo: next => { action = next; },
       getStudioModelById, localStorage, STORAGE_KEY: 'test-campus-state', clearTimeout: noop,
       document: {
+        createElement: () => ({}),
         querySelector: selector => ({
           '#catalog-load-error': alert,
-          '#btn-foliage-duplicate': duplicate
+          '#btn-foliage-duplicate': duplicate,
+          '#sel-foliage-type': foliageSelect
         })[selector] ?? null
       },
       console, landKept, landOf: state => state.land, assetMaterials: {},
@@ -73,10 +77,10 @@ function fixture({getStudioModelById, loadStudioCatalog, storedState = null, lan
   };
   const catalogFunctions = ['restoreStudioState', 'isCatalogAsset', 'loadCatalogAsset', 'showCatalogLoadError',
     'spawnAsset', 'placeSingleAsset', 'doActualSave', 'clearAllCustomAssets', 'clearPlantedFoliage',
-    'createEditableInstance', 'promoteNativeTargetToEditable'];
-  const {serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, spawnAsset, placeSingleAsset, doActualSave, clearPlantedFoliage, promoteNativeTargetToEditable} = runInNewContext(
+    'createEditableInstance', 'promoteNativeTargetToEditable', 'executeEyedropper'];
+  const {serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, spawnAsset, placeSingleAsset, doActualSave, clearPlantedFoliage, promoteNativeTargetToEditable, executeEyedropper} = runInNewContext(
     [...functions, ...catalogFunctions.map(functionSource), duplicateButton].join('\n') +
-    '\n({serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, spawnAsset, placeSingleAsset, doActualSave, clearPlantedFoliage, promoteNativeTargetToEditable})', context
+    '\n({serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, spawnAsset, placeSingleAsset, doActualSave, clearPlantedFoliage, promoteNativeTargetToEditable, executeEyedropper})', context
   );
   return {
     scene,
@@ -84,6 +88,11 @@ function fixture({getStudioModelById, loadStudioCatalog, storedState = null, lan
     load: loadStudioState,
     assets: context.customPlacedObjects,
     promoteNativeTargetToEditable,
+    sampleFoliage(obj) {
+      context.selectCustomObject(obj);
+      return executeEyedropper();
+    },
+    placeSelectedFoliage: () => placeSingleAsset(foliageSelect.value || 'garden1', 40, 50, context.ghostRotationY, noop),
     placeTree: () => spawnAsset('tree_round', 40, 50),
     duplicateTree(obj) {
       context.selectCustomObject(obj);
@@ -169,6 +178,37 @@ test('Studio moves and restores a native campus tree or shrub with its original 
     assert.deepEqual(asset.position.toArray(), [42, 1, 51]);
     assert.equal(asset.rotation.y, .42);
   }
+});
+
+test('Studio eyedropper selects and plants the sampled editable campus foliage', async () => {
+  const type = 'greenery:oak';
+  const scale = [4, 4.2, 4];
+  const source = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshStandardMaterial(), 1);
+  source.userData.studioAssetType = type;
+  source.userData.studioAssetScale = scale;
+  const options = [{value: 'garden1'}];
+  let selected = 'garden1';
+  const foliageSelect = {
+    options,
+    appendChild: option => options.push(option),
+    get value() { return selected; },
+    set value(value) { selected = options.some(option => option.value === value) ? value : ''; }
+  };
+  const editor = fixture({nativeGreenerySources: new Map([[type, source]]), foliageSelect});
+  const worldPos = new T.Vector3(42, 1, 51);
+  const origMatrix = new T.Matrix4().compose(worldPos, new T.Quaternion(), new T.Vector3(...scale));
+  const promoted = editor.promoteNativeTargetToEditable({kind: 'instancedMesh', object: source, instanceId: 0, origMatrix, worldPos});
+  promoted.rotation.y = .42;
+  assert.equal(editor.sampleFoliage(promoted), true);
+  assert.equal(editor.sampleFoliage(promoted), true);
+  assert.equal(foliageSelect.value, type);
+  assert.equal(options.filter(option => option.value === type).length, 1);
+  await editor.placeSelectedFoliage();
+  const planted = editor.assets[1];
+  assert.equal(planted.userData.assetType, type);
+  assert.equal(planted.children[0].geometry, source.geometry);
+  assert.deepEqual(planted.scale.toArray(), scale);
+  assert.equal(planted.rotation.y, .42);
 });
 
 test('Studio restores legacy scalar asset scale uniformly', () => {

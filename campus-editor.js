@@ -3647,6 +3647,8 @@ export async function createCampusEditor({
     group.rotation.y = rotationY !== null ? rotationY : (isStudioItem ? 0 : Math.random() * Math.PI * 2);
     if (Array.isArray(scale)) {
       group.scale.fromArray(scale);
+    } else if (nativeSource?.userData.studioAssetScale) {
+      group.scale.fromArray(nativeSource.userData.studioAssetScale).multiplyScalar(scale);
     } else {
       group.scale.setScalar(isStudioItem ? scale : (0.85 + Math.random() * 0.3) * scale);
     }
@@ -6059,7 +6061,15 @@ export async function createCampusEditor({
       } else {
         switchTab('foliage');
         const sel = document.querySelector('#sel-foliage-type');
-        if (sel) sel.value = aType;
+        if (sel) {
+          if (nativeGreenerySources.has(aType) && !Array.from(sel.options).some(option => option.value === aType)) {
+            const option = document.createElement('option');
+            option.value = aType;
+            option.textContent = `🌿 Cây cảnh quan: ${aType.slice('greenery:'.length)}`;
+            sel.appendChild(option);
+          }
+          sel.value = aType;
+        }
       }
       showToast(`🧪 Đã hút mẫu "${aType}" — Click xuống đất để đặt tiếp!`, '#7c3aed');
       return true;

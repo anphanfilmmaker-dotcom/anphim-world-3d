@@ -592,6 +592,8 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
     if (group === canopyGroup || group === shrubGroup) {
       const type = 'greenery:' + b.kind;
       mesh.userData.studioAssetType = type;
+      const {sx, sy, sz} = b.items[0];
+      mesh.userData.studioAssetScale = [sx, sy, sz];
       assetSources.set(type, mesh);
     }
     group.add(mesh);
