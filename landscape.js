@@ -76,10 +76,8 @@ export async function createLandscape(scene,P,L,terrain,paths,adapter,layers,rep
  }
  instance(rocks,new T.IcosahedronGeometry(1,0),new T.MeshStandardMaterial({color:P.colors.bankRock,roughness:1}),scene,p=>[p.s,p.h,p.s*.8], false);
 
- // Cây cối khu Campus và vành đai đường vòng đã được quy hoạch đồng bộ 100% theo hàng lối đều bước trong campus-greenery.js.
  const trees=[];
 
- // Nội khu Campus chỉ dùng đúng 2 loại cây tán tròn đồng nhất trong campus-greenery.js (không trồng thông đầu nhọn hay GLB lệch style trong Campus).
  const nature='./assets/v23/kenney_nature-kit/';
 
  const familyPoints=[[],[],[],[]];
