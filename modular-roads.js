@@ -4,6 +4,7 @@ import { getStudioModelById } from './asset-pack-extractor.js?rev=147';
 import { analyseRoadNetwork, sideOpenings, isInside, buildMarkingBoxes, createMarkingMesh } from './road-markings.js?rev=10';
 import { junctionReturns, RING_SURFACE_HALF_WIDTH } from './road-surfaces.js?rev=1';
 import { applyStoneGrain } from './paving-pattern.js?rev=11';
+import { batchStaticGroup } from './batch-static.js';
 
 /**
  * AN PHIM HIGH-FIDELITY UNIFIED ROAD NETWORK
@@ -515,6 +516,7 @@ export async function createModularRoadSystem(scene, terrain, roads) {
       // Place bulb just under the luminaire cap so halo & ground pool align cleanly with the overhang
       bulb.position.set(headCenter.x, Math.max(0.5, headCenter.y - 0.14), headCenter.z);
       bulb.castShadow = false;
+      bulb.userData.noBatch = true; // day-night.js cần từng bóng đèn riêng để đặt quầng sáng ban đêm
       proto.add(bulb);
       return proto;
     };
@@ -567,10 +569,14 @@ export async function createModularRoadSystem(scene, terrain, roads) {
           tl.rotation.y = tp.rotY;
           const lens = new T.Mesh(lensGeo, tp.green ? greenLensMat : redLensMat);
           lens.position.set(0, tp.green ? 3.85 : 4.25, 0.28);
+          lens.userData.noBatch = true;
           tl.add(lens);
           glbStreetFurniture.add(tl);
         }
       }
+
+      // Gộp các cột đèn/đèn giao thông tĩnh theo vật liệu: hàng trăm lượt vẽ còn vài lượt (bóng đèn giữ riêng).
+      batchStaticGroup(glbStreetFurniture);
 
       // Hide simple placeholder cylinders once real GLB models are mounted
       poleInst.visible = false;

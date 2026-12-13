@@ -6,6 +6,7 @@
  * none of it, so no district, client or project is named here. The boats on the sea are listed the same way.
  */
 import * as T from 'three';
+import {batchStaticGroup} from './batch-static.js';
 import {SEA_LEVEL} from './world-landscape.js';
 
 /** How far around `at` a landmark keeps the wild trees away. */
@@ -476,6 +477,8 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
       g.name = 'landmark:' + mark.kind;
       group.add(g);
     }
+    // Gộp các mesh tĩnh cùng vật liệu trong cụm landmark (ví dụ chữ Hollywood 56 mesh -> vài mesh).
+    batchStaticGroup(group, {skip: o => o.material?.userData?.nightLamp || (o.material?.emissiveIntensity > 0)});
     return group;
   }
 

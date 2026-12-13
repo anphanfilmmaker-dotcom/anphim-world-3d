@@ -5,7 +5,7 @@ import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
  * Merges static child meshes inside `root` by (material, castShadow, receiveShadow)
  * to collapse hundreds of small draw calls into a handful of batched meshes.
  */
-export function batchStaticGroup(root) {
+export function batchStaticGroup(root, { skip = null, freeze = true } = {}) {
   if (!root) return 0;
   root.updateMatrixWorld(true);
   const rootInv = root.matrixWorld.clone().invert();
@@ -14,6 +14,7 @@ export function batchStaticGroup(root) {
 
   root.traverse(o => {
     if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || o.userData?.noBatch) return;
+    if (skip && skip(o)) return;
     if (!o.geometry?.attributes?.position) return;
     const key = `${o.material.uuid}|${o.castShadow ? 1 : 0}|${o.receiveShadow ? 1 : 0}`;
     if (!buckets.has(key)) {
@@ -44,17 +45,21 @@ export function batchStaticGroup(root) {
       }
       raw.applyMatrix4(rel);
       geos.push(raw);
-      toRemove.push(o);
     }
 
     const merged = mergeGeometries(geos, false);
     for (const g of geos) g.dispose();
     if (!merged) continue;
+    toRemove.push(...bucket.items);
 
     const mesh = new T.Mesh(merged, bucket.mat);
     mesh.castShadow = bucket.cast;
     mesh.receiveShadow = bucket.recv;
     mesh.name = 'batched-static';
+    if (freeze) {
+      mesh.updateMatrix();
+      mesh.matrixAutoUpdate = false;
+    }
     root.add(mesh);
     mergedCount++;
   }
@@ -64,4 +69,23 @@ export function batchStaticGroup(root) {
     o.geometry?.dispose?.();
   }
   return mergedCount;
+}
+
+/**
+ * Locks matrixAutoUpdate = false on static descendant meshes so Three.js skips
+ * recomputing local matrices every frame (parent transforms still propagate cleanly).
+ */
+export function freezeStaticGroup(root, { skip = null } = {}) {
+  if (!root) return 0;
+  let count = 0;
+  root.traverse(o => {
+    if (o === root || !o.isMesh) return;
+    if (skip && skip(o)) return;
+    if (o.matrixAutoUpdate) {
+      o.updateMatrix();
+      o.matrixAutoUpdate = false;
+      count++;
+    }
+  });
+  return count;
 }

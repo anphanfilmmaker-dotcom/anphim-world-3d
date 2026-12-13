@@ -1,6 +1,8 @@
 import {createModularRoadSystem} from './modular-roads.js?rev=18';
 import {createHQGardens} from './hq-gardens.js?rev=66';
-import {createGamePostProcessing} from './game-postprocessing.js?rev=2';
+import {createGamePostProcessing} from './game-postprocessing.js?rev=3';
+import {createCameraModes} from './camera-modes.js?rev=1';
+import {batchStaticGroup, freezeStaticGroup} from './batch-static.js';
 import {createCampusEditor} from './campus-editor.js?rev=138';
 import {createLandscapePolish} from './landscape-polish.js?rev=121';
 import {createCampusGreenery} from './campus-greenery.js?rev=15';
@@ -34,7 +36,7 @@ import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts, restoreAccessRoadNodes} from './client-districts.js?rev=12';
 import {createBuildAnimator} from './build-animator.js?rev=10';
 import {createOverlookExplorer} from './overlook-explorer.js?rev=29';
-import {createPlayerController} from './player-controller.js?rev=7';
+import {createPlayerController, createPlayerGroundHeight} from './player-controller.js?rev=7';
 import {createClientMapLabels} from './client-map-labels.js?rev=2';
 import {createWorldBackdrop} from './world-landscape.js';
 import {accessRoadAlignment} from './access-roads.js';
@@ -347,6 +349,7 @@ async function main() {
   };
 
   let cutawayAnimator = null;
+  let cameraModes = null;
   const director = createCameraDirector({
     camera, controls, domElement: renderer.domElement,
     getSpan: () => span, setSpan,
@@ -354,6 +357,7 @@ async function main() {
     minSpan: () => cutawayAnimator?.isInspecting ? 3.6 : 6,
     keyboardEnabled: () => !(cutawayAnimator && cutawayAnimator.isInspecting),
     leftDragRotates: () => !editor.isEditMode() || !!(cutawayAnimator && cutawayAnimator.isInspecting),
+    leftDragMode: () => (cameraModes && !(cutawayAnimator && cutawayAnimator.isInspecting) ? cameraModes.leftDrag() : 'rotate'),
     onUserMove: mode => { report.camera = mode; }
   });
 
@@ -419,6 +423,15 @@ async function main() {
   }
 
   const clickable = [], allDoors = [], buildingObjects = new Map();
+  const skipBuildingPart = o => {
+    let cur = o;
+    while (cur) {
+      if (cur.userData?.windowPane || cur.userData?.windowPanes || cur.userData?.cutawaySlabFloor || cur.userData?.glazedShell || cur.userData?.skipRearShell || cur.userData?.noBatch) return true;
+      cur = cur.parent;
+    }
+    const m = o.material;
+    return !!(m?.userData?.nightLamp || m?.userData?.cutawayAboveSlab || m?.userData?.cutawaySlabFloor || (m?.emissiveIntensity > 0));
+  };
   let network = null;
 
   // Chuyển sắc kiểu vẽ tay trên mặt nhà: chân tường sẫm và ấm hơn, lên cao sáng dần (vertex color theo cao độ trong tòa).
@@ -779,6 +792,7 @@ async function main() {
     g.userData.buildingId = b.id;
     g.userData.isBuildingRoot = true;
     g.name = 'building_' + b.id;
+    batchStaticGroup(g, {skip: skipBuildingPart});
     g.traverse(c => {
       c.userData.buildingId = b.id;
       c.userData.isBuildingPart = true;
@@ -1149,6 +1163,7 @@ async function main() {
   sg.userData.binding = {...L.schedule, department: 'it'};
   sg.userData.buildingId = L.schedule.id;
   sg.userData.isBuildingRoot = true;
+  batchStaticGroup(sg, {skip: skipBuildingPart});
   sg.traverse(c => {
     c.userData.buildingId = L.schedule.id;
     c.userData.isBuildingPart = true;
@@ -1496,6 +1511,17 @@ async function main() {
     cutawayAnimator
   });
   window.__playerController = playerController;
+  cameraModes = createCameraModes({
+    camera, controls, director, renderer,
+    groundHeight: createPlayerGroundHeight({terrain, clientDistricts, backdropLand: worldBackdrop.getObjectByName('world-land')}),
+    homeView: views.overview,
+    recentre: () => view('overview'),
+    playerController,
+    collidables: () => [...buildingObjects.values()].filter(o => o?.visible),
+    isEditing: () => editor.isEditMode() || !!cutawayAnimator?.isInspecting,
+    onChange: mode => { if (mode === 'walk') { cockpitFrame.setHovered(null); clientDistricts.setHoveredPlot?.(null); } }
+  });
+  window.__cameraModes = cameraModes;
   if (cutawayAnimator) cutawayAnimator.dayNight = dayNight;
   buildingPanels = new BuildingPanels({dataConnector, frame: cockpitFrame});
   cutawayAnimator.getFrameAspect = () => buildingPanels.cameraAspect();
@@ -1619,7 +1645,7 @@ async function main() {
   renderer.domElement.addEventListener('pointermove', e => {
     if (e.buttons || performance.now() - hoverAt < 60) return;
     hoverAt = performance.now();
-    if (editor.isEditMode()) return;
+    if (editor.isEditMode() || cameraModes?.isWalking()) return;
     let hoveredTarget = null;
     if (!cutawayAnimator.isInspecting) {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -1832,24 +1858,37 @@ async function main() {
   // Render on demand: 60fps while user/camera/events move, light 16fps ambient idle for gentle wind/koi/birds.
   // Smart Shadow Caching: chỉ vẽ lại shadow map khi thật sự đổi ánh sáng/nội thất/editor hoặc nhịp chậm lúc cần cẩu quay.
   const IDLE_RENDER_MS = 60, ACTIVE_AFTER_INPUT_MS = 1200, REPORT_MS = 1000, SHADOW_CRANE_MS = 900;
+  let slowReports = 0, fastReports = 0;
   let activeUntil = 0, lastRender = 0, lastReport = 0, lastShadowUpdate = 0, initialSyncDone = false;
   const keepRendering = () => { activeUntil = performance.now() + ACTIVE_AFTER_INPUT_MS; };
   ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'click', 'input', 'change', 'resize']
     .forEach(type => addEventListener(type, keepRendering, {capture: true, passive: true}));
   window.requestRender = keepRendering;
   await renderer.compileAsync?.(scene, camera);
+  for (const name of ['client-district-access', 'anphim-modular-road-network', 'cozy-nature-layer', 'HQ-final-art-pass-gardens-smooth', 'world-land']) {
+    freezeStaticGroup(scene.getObjectByName(name));
+  }
+  for (const bObj of buildingObjects.values()) freezeStaticGroup(bObj);
+  scene.traverse(o => {
+    if (o.name?.startsWith('landmarks:') || o.name?.startsWith('scenery:')) freezeStaticGroup(o);
+  });
   keepRendering();
   markShadowsDirty();
 
   const frameTimes = [];
   let previous = performance.now();
-  const drawCampus = () => (postPipeline && usePostPipeline) ? postPipeline.render() : renderer.render(scene, camera);
+  const drawCampus = () => {
+    const cam = cameraModes ? cameraModes.activeCamera() : camera;
+    if (postPipeline && usePostPipeline) { postPipeline.setCamera(cam); postPipeline.render(); }
+    else renderer.render(scene, cam);
+  };
   // While a building is open the animator draws the frame: the campus as a sketch, the room on top
   const drawFrame = () => { if (!cutawayAnimator?.render(renderer, drawCampus)) drawCampus(); };
   let lastInEdit = null;
   function frame(now) {
     requestAnimationFrame(frame);
-    const cameraMoving = director.update(now);
+    const walking = !!cameraModes?.isWalking();
+    const cameraMoving = walking ? false : director.update(now);
     const inEdit = editor.isEditMode();
     if (inEdit !== lastInEdit) {
       lastInEdit = inEdit;
@@ -1864,8 +1903,9 @@ async function main() {
     campusGreenery?.tick?.(now * 0.001);
     cozyNature?.tick(now * 0.001);
     overlookExplorer?.tick?.(now * 0.001);
+    const viewCam = walking ? cameraModes.walkCamera : camera;
     if (scene.fog) {
-      const dHolly = Math.hypot(camera.position.x - (-42), camera.position.z - (-336));
+      const dHolly = Math.hypot(viewCam.position.x - (-42), viewCam.position.z - (-336));
       if (dHolly > 550) {
         scene.fog.near = dHolly + 150;
         scene.fog.far = scene.fog.near + 850;
@@ -1878,15 +1918,16 @@ async function main() {
     worldBackdrop?.userData?.tick?.(now * 0.001, dayNight.amount);
     const skyMoving = dayNight.tick(now);
     const playerMoving = playerController?.tick?.(Math.min((now - previous) / 1000, 0.05));
+    const walkMoving = cameraModes?.tick?.(Math.min((now - previous) / 1000, 0.05)) === true;
     const insideTransition = !!cutawayAnimator?.isTransitioning?.();
     if (skyMoving || insideTransition || inEdit || (buildMoving && now - lastShadowUpdate >= 120) || (statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
       renderer.shadowMap.needsUpdate = true;
       lastShadowUpdate = now;
     }
-    const active = skyMoving || cameraMoving || networkMoving || biomesMoving || plotHoverMoving || buildMoving || insideMoving || playerMoving || now < activeUntil;
+    const active = skyMoving || cameraMoving || networkMoving || biomesMoving || plotHoverMoving || buildMoving || insideMoving || playerMoving || walkMoving || now < activeUntil;
     if (active || now - lastRender >= IDLE_RENDER_MS) {
       lastRender = now;
-      clientMapLabels.update({span, enabled: !inEdit && !cutawayAnimator.isInspecting});
+      clientMapLabels.update({span, enabled: !inEdit && !cutawayAnimator.isInspecting && !walking});
       drawFrame();
       cockpitFrame?.updateAnchor?.();
     }
@@ -1903,6 +1944,15 @@ async function main() {
       report.frameMedian = f[Math.floor(f.length / 2)];
       report.frameP95 = f[Math.floor(f.length * 0.95)];
       report.rendering = active ? 'active' : 'idle';
+      // Tự hạ/nâng độ phân giải theo tốc độ khung hình thật (học từ GeminIsland): máy yếu vẫn mượt, máy mạnh vẫn nét.
+      if (active && report.frameMedian > 26 && renderer.getPixelRatio() > 1) {
+        slowReports++;
+        if (slowReports >= 2) { renderer.setPixelRatio(1); size(); slowReports = 0; fastReports = 0; console.info('[perf] hạ pixelRatio xuống 1 để giữ mượt'); }
+      } else slowReports = 0;
+      if (active && report.frameMedian < 17.5 && renderer.getPixelRatio() < Math.min(devicePixelRatio, pixelRatioCap)) {
+        fastReports++;
+        if (fastReports >= 8) { renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap)); size(); fastReports = 0; }
+      } else fastReports = 0;
       document.body.dataset.perf = JSON.stringify({
         drawCalls: report.drawCalls,
         triangles: report.triangles,
@@ -1912,6 +1962,7 @@ async function main() {
         geometries: report.textureMemory.geometries,
         rendering: report.rendering
       });
+      if (PERF_PROBE) document.body.dataset.perfProbe = perfProbe(scene);
       // Chỉ serialize cục JSON khổng lồ vào DOM 1 lần sau khi load xong để tránh GC pause định kỳ mỗi 0.5s.
       if (!initialSyncDone) {
         const groupStats = scene.children.map(ch => {
@@ -1937,4 +1988,43 @@ async function main() {
     }
   }
   requestAnimationFrame(frame);
+}
+// ?perfprobe=1: ghi thống kê dựng hình chi tiết vào body[data-perf-probe] để đo tối ưu hiệu năng.
+const PERF_PROBE = new URLSearchParams(location.search).has('perfprobe');
+function perfProbe(scene) {
+  let plain = 0, inst = 0, tris = 0, autoOn = 0, shadow = 0;
+  const geoUse = new Map(), mats = new Set(), groups = new Map();
+  scene.traverseVisible(o => {
+    if (!o.isMesh) return;
+    if (o.isInstancedMesh) inst++; else plain++;
+    if (o.matrixAutoUpdate) autoOn++;
+    if (o.castShadow) shadow++;
+    (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m && mats.add(m.uuid));
+    const g = o.geometry;
+    if (!g) return;
+    const n = (g.index ? g.index.count : (g.attributes.position?.count || 0)) / 3 * (o.isInstancedMesh ? o.count : 1);
+    tris += n;
+    if (!o.isInstancedMesh) geoUse.set(g.uuid, (geoUse.get(g.uuid) || 0) + 1);
+    let top = o;
+    while (top.parent && top.parent !== scene) top = top.parent;
+    const k = top.name || top.type;
+    const e = groups.get(k) || {m: 0, t: 0};
+    e.m++; e.t += n; groups.set(k, e);
+    if (k === 'client-districts' || k === 'state-visuals' || k === 'anphim-modular-road-network') {
+      // Gom theo tên tổ tiên cấp 2 + cấp 3 để biết cụ thể phần nào nhiều mesh.
+      const chain = [];
+      let p = o;
+      while (p.parent && p.parent !== top) { chain.unshift(p.parent.name || p.parent.type); p = p.parent; }
+      const sub = `${k}>${(chain[0] || o.name || '?').replace(/[:\d-]+$/, '')}>${(chain[1] || '').replace(/[:\d-]+$/, '')}`;
+      const s2 = groups.get(sub) || {m: 0, t: 0};
+      s2.m++; s2.t += n; groups.set(sub, s2);
+    }
+  });
+  let sharedGeos = 0, sharedMeshes = 0;
+  for (const c of geoUse.values()) if (c > 1) { sharedGeos++; sharedMeshes += c; }
+  return JSON.stringify({
+    plainMeshes: plain, instancedMeshes: inst, uniqueMaterials: mats.size, trisK: Math.round(tris / 1000),
+    matrixAutoUpdateOn: autoOn, castShadow: shadow, sharedGeos, sharedMeshes,
+    top: [...groups.entries()].sort((a, b) => b[1].m - a[1].m).slice(0, 40).map(([k, v]) => `${k}:${v.m}m/${Math.round(v.t / 1000)}k`)
+  });
 }

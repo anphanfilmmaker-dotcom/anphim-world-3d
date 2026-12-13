@@ -31,6 +31,7 @@ export function createCameraDirector({
   districtPads = [],
   keyboardEnabled = () => true,
   leftDragRotates = () => true,
+  leftDragMode = () => 'rotate', // 'rotate' | 'pan' (thanh Pan/Orbit)
   onUserMove = () => {}
 }) {
   const targetMin = TARGET_MIN.clone(), targetMax = TARGET_MAX.clone();
@@ -189,7 +190,10 @@ export function createCameraDirector({
       setSpan(spanGoal);
     }
 
-    controls.mouseButtons.LEFT = leftDragRotates() ? T.MOUSE.ROTATE : -1;
+    const leftPans = leftDragMode() === 'pan';
+    controls.mouseButtons.LEFT = leftDragRotates() ? (leftPans ? T.MOUSE.PAN : T.MOUSE.ROTATE) : -1;
+    controls.mouseButtons.RIGHT = leftPans ? T.MOUSE.ROTATE : T.MOUSE.PAN;
+    if (controls.touches) controls.touches.ONE = leftPans ? T.TOUCH.PAN : T.TOUCH.ROTATE;
     stepKeys(dt);
     if (tween) stepTween(now); else stepZoom(dt);
 

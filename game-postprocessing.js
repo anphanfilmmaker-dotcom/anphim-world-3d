@@ -77,6 +77,13 @@ export function createGamePostProcessing(renderer, scene, camera) {
   let colorGradingPass = null;
   let vignettePass = null;
   let outputPass = null;
+  let renderPass = null;
+
+  // Walk mode renders through its own PerspectiveCamera.
+  function setCamera(cam) {
+    camera = cam;
+    if (renderPass) renderPass.camera = cam;
+  }
 
   function ensureComposer() {
     if (composer) return;
@@ -91,7 +98,8 @@ export function createGamePostProcessing(renderer, scene, camera) {
     composer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     composer.setSize(w, h);
 
-    composer.addPass(new RenderPass(scene, camera));
+    renderPass = new RenderPass(scene, camera);
+    composer.addPass(renderPass);
 
     bloomPass = new UnrealBloomPass(new T.Vector2(w, h), 0.48, 0.35, 0.78);
     bloomPass.enabled = bloomEnabled;
@@ -265,6 +273,7 @@ export function createGamePostProcessing(renderer, scene, camera) {
     get outputPass() { return outputPass; },
     resize,
     render,
+    setCamera,
     setEnabled,
     setBloom,
     setTiltShift,

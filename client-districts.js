@@ -23,6 +23,7 @@ import {createLandmarks, landmarkClearings} from './district-landmarks.js';
 import {buildDistrictJunctionsSDF} from './walkway-graph.js?rev=9';
 import {applyDistrictJunctionSDFMaterial, applyStoneGrain} from './paving-pattern.js?rev=11';
 import {getStudioModelById} from './asset-pack-extractor.js';
+import {batchStaticGroup} from './batch-static.js';
 
 /** Landscape of the land, keyed by `landscape` on the topology slot. */
 const LAMP_HEAD = new T.BoxGeometry(0.34, 0.12, 0.5);
@@ -1016,12 +1017,14 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
               ctx.fillText('NEW', 164, h / 2 + 3);
             });
             signBoard.material.side = T.FrontSide;
-            signBoard.position.z = 0.04;
-            const signBack = new T.Mesh(signBoard.geometry, signBoard.material);
-            signBack.position.z = -0.04;
-            signBack.rotation.y = Math.PI;
+            // Gộp 2 mặt trước/sau của biển +NEW vào 1 mesh duy nhất (giảm 1 draw call cho mỗi lô trống).
+            const frontGeo = signBoard.geometry.clone().translate(0, 0, 0.04);
+            const backGeo = signBoard.geometry.clone().rotateY(Math.PI).translate(0, 0, -0.04);
+            const dualGeo = mergeGeometries([frontGeo, backGeo], false);
+            frontGeo.dispose(); backGeo.dispose(); signBoard.geometry.dispose();
+            const signFaces = new T.Mesh(dualGeo, signBoard.material);
             const signCore = new T.Mesh(new T.BoxGeometry(3.12, 1.27, 0.06), signPostMat);
-            signGroup.add(signCore, signBoard, signBack);
+            signGroup.add(signCore, signFaces);
             group.add(signGroup);
           }
           const [wx, wz] = frame.toWorld(lot.u, lot.v);
@@ -1688,6 +1691,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const t = i / (piers + 1), x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t, top = a[2] + (b[2] - a[2]) * t - 0.55, foot = Math.min(terrain.height(x, z), 0) - 0.6;
       part(M.curb, 1.1, top - foot, wide - 1.6, (t - 0.5) * len, (top + foot) / 2 - span.position.y, 0);
     }
+    batchStaticGroup(span); // ~34 khối rời của mỗi cây cầu gộp còn 2 lượt vẽ
     access.add(span);
   }
   const segGap = (x, z, [ax, az], [bx, bz]) => {
@@ -1809,6 +1813,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const ny = roadHeight(cx, cz), dy = ny - y;
       g.position.y = dy;
     };
+    batchStaticGroup(g);
     return g;
   }
   function syncJoinedRoadTangents() {
@@ -1908,6 +1913,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         culDeSacs.push({road, cx, cz, radius, inDx: -tEnd.x, inDz: -tEnd.z, roadHalf: road.width / 2, len});
       }
     }
+    const plainDashGeos = [], throughDashGeos = [];
     for (const road of plan.accessRoads || []) {
       // Sidewalks and centre lines also stop where another branch road joins or leaves this one, or inside a cul-de-sac bulb.
       const myCul = culDeSacs.find(c => c.road === road);
@@ -1937,9 +1943,10 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const dashEnd = myCul ? len - myCul.radius - 1.2 : len - 3.5;
       for (let d = 2; d < dashEnd; d += 3.2) {
         const dash = [at(d, 0), at(d + 0.8, 0), at(d + 1.6, 0)];
-        if (dash.every(p => free(p, 0.6))) branchDress.add(throughStreet
-          ? Object.assign(drapedRibbon(dash, 0.16, dashLine, APPROACH_LIFT + 0.055), {renderOrder: 3})
-          : drapedRibbon(dash, 0.16, M.line, APPROACH_LIFT + 0.055));
+        if (dash.every(p => free(p, 0.6))) {
+          const dm = drapedRibbon(dash, 0.16, throughStreet ? dashLine : M.line, APPROACH_LIFT + 0.055);
+          (throughStreet ? throughDashGeos : plainDashGeos).push(dm.geometry);
+        }
       }
       // Street lamps, on alternate sides, behind the sidewalk; on a bridge they stand on its parapet.
       const lampEnd = myCul ? len - myCul.radius - 2.5 : len - 6;
@@ -1951,6 +1958,27 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         posts.box(M.pole, 0.14, tall, 0.14, p[0], foot, p[1]);
         posts.box(M.pole, 1.1, 0.1, 0.1, (p[0] + arm[0]) / 2, foot + tall - 0.1, (p[1] + arm[1]) / 2, turn);
         heads.push([arm[0], foot + tall - 0.14, arm[1], turn + Math.PI / 2]);
+      }
+    }
+    if (plainDashGeos.length) {
+      const merged = mergeGeometries(plainDashGeos, false);
+      plainDashGeos.forEach(g => g.dispose());
+      if (merged) {
+        const m = new T.Mesh(merged, M.line);
+        m.name = 'access-road-dashes';
+        m.receiveShadow = true;
+        branchDress.add(m);
+      }
+    }
+    if (throughDashGeos.length) {
+      const merged = mergeGeometries(throughDashGeos, false);
+      throughDashGeos.forEach(g => g.dispose());
+      if (merged) {
+        const m = new T.Mesh(merged, dashLine);
+        m.name = 'access-road-dashes-through';
+        m.receiveShadow = true;
+        m.renderOrder = 3;
+        branchDress.add(m);
       }
     }
     for (const c of culDeSacs) branchDress.add(buildCulDeSac(c.cx, c.cz, c.inDx, c.inDz, {radius: c.radius, roadHalf: c.roadHalf}));
