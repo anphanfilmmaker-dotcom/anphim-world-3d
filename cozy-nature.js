@@ -160,8 +160,8 @@ export function createCozyNature(scene, terrain, L, circulation) {
     parts.push(colorPart(b2, 0x6c4c36));
 
     const palette = type === 'willow' ? [0x5da550, 0x74bc61, 0x4c8d43]
-      : type === 'blossom' ? [0xf59ec4, 0xfbc4de, 0xe87ea9]
-      : type === 'golden' ? [0xf2b84b, 0xf7cf74, 0xdc9a32]
+      : type === 'blossom' ? [0x619b45, 0x75ad50, 0x51873b]
+      : type === 'golden' ? [0x519743, 0x67ae50, 0x3c833c]
       : [0x6bb84f, 0x82c75c, 0x549e43];
     const puffs = type === 'willow'
       ? [[0, 3.35, 0, 1.45, 1.0], [1.15, 2.9, 0.4, 1.08, 1.15], [-1.1, 2.85, -0.35, 1.08, 1.15],
@@ -232,7 +232,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
   queueCozyTree(POND.x + 9.8, POND.z + 5.8, 'willow', 1.18, 1.4, true);
   queueCozyTree(POND.x - 9.6, POND.z + 5.8, 'lush', 1.14, 3.8, true);
 
-  // ---- 5-ZONE CAMPUS GREENERY MASTERPLAN (Option B: Lush Green + Blossom & Golden Accents) ----
+  // ---- 5-ZONE CAMPUS GREENERY MASTERPLAN ----
   // Zone 1: Perimeter Avenue inside the Campus Ring (West, North, East-North)
   [
     // West Perimeter (behind Admin, BANK, Reserve)
@@ -257,10 +257,10 @@ export function createCozyNature(scene, terrain, L, circulation) {
     [18.2, 29.8, 'lush', 0.92], [29.2, 30.2, 'lush', 0.90]
   ].forEach(([tx, tz, type, sc], i) => queueCozyTree(tx, tz, type, sc, i * 0.9));
 
-  // Zone 3: Northwest Pocket Park (with Signature Blossom + Golden Accent Trees) & West Finance Buffer
+  // Zone 3: Northwest Pocket Park & West Finance Buffer
   [
-    [-36.5, -39.0, 'blossom', 1.16], // Signature Pink Blossom Hero Tree (NW Park)
-    [-43.2, -34.5, 'golden', 1.06],  // Signature Warm Golden Hero Tree (NW Park)
+    [-36.5, -39.0, 'blossom', 1.16],
+    [-43.2, -34.5, 'golden', 1.06],
     [-43.5, -42.8, 'pine', 1.08],
     [-30.5, -41.5, 'lush', 1.02],
     [-37.5, -44.8, 'lush', 0.96],
@@ -272,10 +272,10 @@ export function createCozyNature(scene, terrain, L, circulation) {
     [-17.5, 14.5, 'bush', 0.74], [-17.0, 4.5, 'bush', 0.72]
   ].forEach(([tx, tz, type, sc], i) => queueCozyTree(tx, tz, type, sc, i * 1.35));
 
-  // Zone 4: Koi Pond Expansion & Northeast Buffer (with Signature Blossom + Golden Accent Trees)
+  // Zone 4: Koi Pond Expansion & Northeast Buffer
   [
-    [11.2, -41.8, 'blossom', 1.12],  // Signature Pink Blossom Accent (Koi Pond NE)
-    [45.8, -36.5, 'golden', 1.08],   // Signature Warm Golden Accent (NE Park)
+    [11.2, -41.8, 'blossom', 1.12],
+    [45.8, -36.5, 'golden', 1.08],
     [22.5, -42.5, 'lush', 1.00],
     [32.5, -42.0, 'lush', 0.96],
     [44.5, -24.5, 'lush', 0.98],
