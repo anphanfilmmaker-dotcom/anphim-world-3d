@@ -511,14 +511,16 @@ export async function createModularRoadSystem(scene, terrain, roads) {
       const headCenter = topBox.isEmpty()
         ? new T.Vector3(0, scaledBox.max.y - 0.22, 0)
         : topBox.getCenter(new T.Vector3());
+      const wrapper = new T.Group();
+      wrapper.add(proto);
       const bulb = new T.Mesh(bulbGeo, nightBulbMat);
       bulb.name = 'street-lamp-head';
-      // Place bulb just under the luminaire cap so halo & ground pool align cleanly with the overhang
+      // Place bulb in unscaled wrapper space so it sits right under the luminaire cap (never multiplied by proto.scale!)
       bulb.position.set(headCenter.x, Math.max(0.5, headCenter.y - 0.14), headCenter.z);
       bulb.castShadow = false;
       bulb.userData.noBatch = true; // day-night.js cần từng bóng đèn riêng để đặt quầng sáng ban đêm
-      proto.add(bulb);
-      return proto;
+      wrapper.add(bulb);
+      return wrapper;
     };
 
     Promise.all([

@@ -16,6 +16,7 @@ import {districtPlan, slotFrame} from './district-layout.js';
 import {accessRoadAlignment, roadSegmentIndex} from './access-roads.js';
 import {createSculptedLandforms} from './sculpted-landforms.js';
 import {buildBackdropGrid} from './backdrop-grid.js';
+import {createGhibliTreeParts, getGhibliBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial, getGhibliSnowPineMaterial} from './ghibli-foliage.js';
 
 const smooth = t => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 const hash = (i, j) => {
@@ -595,6 +596,19 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
          p3 += dot(p3, p3.yzx + 33.33);
          return fract((p3.xx + p3.yz) * p3.zy);
        }
+       // Fast 2D cloud-reflection value noise for Ghibli sky-cloud water reflections (matches skyDome!)
+       float wHash1(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+       float wNoise(vec2 p){
+         vec2 i = floor(p), f = fract(p);
+         f = f * f * (3.0 - 2.0 * f);
+         return mix(mix(wHash1(i), wHash1(i + vec2(1.0, 0.0)), f.x), mix(wHash1(i + vec2(0.0, 1.0)), wHash1(i + vec2(1.0, 1.0)), f.x), f.y);
+       }
+       float wCloudFbm(vec2 p){
+         float a = 0.52, v = 0.0;
+         mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+         for(int i = 0; i < 4; i++){ v += a * wNoise(p); p = rot * p * 2.08 + vec2(7.3, 13.1); a *= 0.48; }
+         return v;
+       }
        // Animated Voronoi cellular caustics (CK42BB noise-algorithms recipe) for living sunlit water webs.
        float waterCaustic(vec2 p, float t){
          vec2 ip = floor(p), fp = fract(p);
@@ -616,20 +630,31 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
           `#include <color_fragment>
            {
              vec2 wp = vWaterWPos.xz;
-             float w1 = sin(wp.x * 0.19 + wp.y * 0.13 + uTime * 1.15);
-             float w2 = cos(wp.x * 0.11 - wp.y * 0.24 + uTime * 0.85);
-             float w3 = sin((wp.x + wp.y) * 0.37 - uTime * 1.55);
+             float w1 = sin(wp.x * 0.21 + wp.y * 0.14 + uTime * 1.15);
+             float w2 = cos(wp.x * 0.13 - wp.y * 0.25 + uTime * 0.85);
+             float w3 = sin((wp.x + wp.y) * 0.39 - uTime * 1.55);
              float ripple = (w1 + w2 * 0.8 + w3 * 0.45) * 0.44;
              float shimmer = smoothstep(0.62, 0.96, ripple * 0.5 + 0.5);
-             float cCell = waterCaustic(wp * 0.14 + vec2(uTime * 0.06, -uTime * 0.04), uTime);
-             float causticWeb = smoothstep(0.54, 0.86, cCell) * (1.0 - smoothstep(260.0, 620.0, length(vViewPosition)));
-             float fres = pow(max(0.0001, 1.0 - saturate(dot(normalize(vNormal + vec3(1e-5)), normalize(vViewPosition + vec3(1e-5))))), 2.8);
-             vec3 skyCol = mix(uSkyTint, vec3(0.10, 0.18, 0.36), uNight);
-             vec3 deepCol = mix(uDeepTint, vec3(0.05, 0.12, 0.26), uNight);
-             diffuseColor.rgb = mix(diffuseColor.rgb, deepCol, 0.22 - ripple * 0.08);
-             diffuseColor.rgb = mix(diffuseColor.rgb, skyCol, clamp(fres * 0.52, 0.0, 0.58));
-             diffuseColor.rgb += mix(vec3(0.22, 0.42, 0.48), vec3(0.08, 0.14, 0.24), uNight) * causticWeb * 0.24;
-             diffuseColor.rgb += mix(vec3(0.28, 0.40, 0.44), vec3(0.10, 0.16, 0.26), uNight) * shimmer * 0.22;
+             // Crisp sunlit aqua caustics webs dancing beneath the surface
+             float cCell = waterCaustic(wp * 0.16 + vec2(uTime * 0.06, -uTime * 0.045), uTime);
+             float causticWeb = smoothstep(0.50, 0.88, cCell) * (1.0 - smoothstep(240.0, 560.0, length(vViewPosition)));
+             // Reflected Ghibli sky & rippling cumulus clouds along the view reflection vector
+             vec3 viewDirW = normalize(cameraPosition - vWaterWPos);
+             vec3 waveN = normalize(vec3(w1 * 0.075 + w3 * 0.04, 1.0, w2 * 0.075 - w3 * 0.04));
+             vec3 reflDir = reflect(-viewDirW, waveN);
+             float fres = pow(max(0.0001, 1.0 - clamp(dot(waveN, viewDirW), 0.0, 1.0)), 2.2);
+             vec2 cloudUV = reflDir.xz / (max(0.14, abs(reflDir.y)) + 0.24) * 1.15 + vec2(uTime * 0.008, ripple * 0.08);
+             float cShape = wCloudFbm(cloudUV);
+             float cloudRefl = smoothstep(0.47, 0.60, cShape) * (1.0 - uNight * 0.72);
+             vec3 azureRefl = mix(vec3(0.20, 0.66, 0.92), vec3(0.08, 0.16, 0.32), uNight);
+             vec3 cloudReflCol = mix(vec3(0.95, 0.98, 1.0), vec3(0.24, 0.30, 0.44), uNight);
+             vec3 skyReflCol = mix(azureRefl, cloudReflCol, cloudRefl * 0.88);
+             vec3 turquoiseBase = mix(vec3(0.14, 0.64, 0.78), vec3(0.05, 0.14, 0.26), uNight);
+             vec3 deepCol = mix(uDeepTint, vec3(0.04, 0.10, 0.22), uNight);
+             diffuseColor.rgb = mix(turquoiseBase, deepCol, clamp(0.28 - ripple * 0.09, 0.0, 0.65));
+             diffuseColor.rgb = mix(diffuseColor.rgb, skyReflCol, clamp(0.22 + fres * 0.62, 0.0, 0.82));
+             diffuseColor.rgb += mix(vec3(0.32, 0.58, 0.62), vec3(0.08, 0.14, 0.24), uNight) * causticWeb * 0.34;
+             diffuseColor.rgb += mix(vec3(0.34, 0.46, 0.48), vec3(0.10, 0.16, 0.26), uNight) * shimmer * 0.20;
            }`
         )
         .replace(
@@ -662,7 +687,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     conifer: mergeGeometries([trunk(1.2), tint(cone(1.4, 2.4, 0.9), 0xffffff), tint(cone(1.0, 2.0, 2.3), 0xffffff), tint(cone(0.6, 1.5, 3.5), 0xffffff)]),
     round: mergeGeometries([trunk(1.7), tint(new T.IcosahedronGeometry(1.5, 1).translate(0, 2.9, 0), 0xffffff), tint(new T.IcosahedronGeometry(1.0, 0).translate(0.8, 2.3, 0.3), 0xffffff)])
   };
-  const spots = {conifer: [], round: []}, ground = (x, z) => within(x, z, 0) ? terrain.height(x, z) : terrain.designHeight(x, z);
+  const spots = {conifer: [], snowconifer: [], round: []}, ground = (x, z) => within(x, z, 0) ? terrain.height(x, z) : terrain.designHeight(x, z);
   const plant = (lo, hi, step, skip) => {
     for (let x = -hi; x <= hi; x += step) for (let z = -hi; z <= hi; z += step) {
       if (Math.max(Math.abs(x), Math.abs(z)) < lo) continue;
@@ -678,9 +703,11 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       const radius = 1.5 * scale;
       if (world.onBeach(px, pz, y) || [[radius, 0], [-radius, 0], [0, radius], [0, -radius]].some(([dx, dz]) =>
         world.onBeach(px + dx, pz + dz, ground(px + dx, pz + dz)))) continue;
-      // Here and there a tree in blossom among the green ones.
+      // Here and there a tree in blossom among the green ones; conifers in snow-mountain get heavy snow blanket!
       const pink = hash(i + 77, j + 19) < g.blossom;
-      spots[pink ? 'round' : g.kind].push({x: px, y, z: pz, s: scale, r: hash(i + 7, j + 5), color: pink ? BLOSSOM[Math.floor(hash(i + 41, j + 2) * BLOSSOM.length)] : g.colors[Math.floor(hash(i + 41, j + 2) * g.colors.length)]});
+      const isSnowZone = g.biome === 'snow-mountain';
+      const bucket = pink ? 'round' : (isSnowZone && g.kind === 'conifer') ? 'snowconifer' : g.kind;
+      spots[bucket].push({x: px, y, z: pz, s: scale, r: hash(i + 7, j + 5), color: pink ? BLOSSOM[Math.floor(hash(i + 41, j + 2) * BLOSSOM.length)] : g.colors[Math.floor(hash(i + 41, j + 2) * g.colors.length)]});
     }
   };
   // Boulders: along the sea shore, the lagoon and the river, out in the shallows, and loose on the mountains.
@@ -723,19 +750,49 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       );
   };
   windLeaf.customProgramCacheKey = () => 'anphim-forest-wind';
+  const barkMat = getGhibliBarkMaterial();
+  const ghibliLeafMat = getGhibliCanopyMaterial();
+  const ghibliPineMat = getGhibliPineMaterial();
+  const ghibliSnowPineMat = getGhibliSnowPineMaterial();
+  const whiteCol = new T.Color(0xffffff);
   for (const [kind, list] of Object.entries(spots)) {
     if (!list.length) continue;
-    const mesh = new T.InstancedMesh(shapes[kind], windLeaf, list.length);
+    const isSnowConifer = kind === 'snowconifer';
+    const isPine = kind === 'conifer';
+    // Use ultra-light distant forest LOD (~90 tris vs ~780 tris) + skip shadow pass on distant background woods (>70m)
+    const {trunk, canopy} = createGhibliTreeParts(isSnowConifer ? 'snowpine' : isPine ? 'pine' : 'lush', {distant: true});
+    if (trunk) {
+      const tm = new T.InstancedMesh(trunk, barkMat, list.length);
+      list.forEach((s, i) => {
+        dummy.position.set(s.x, s.y - 0.1, s.z);
+        dummy.rotation.y = s.r * Math.PI * 2;
+        dummy.scale.setScalar(s.s);
+        dummy.updateMatrix();
+        tm.setMatrixAt(i, dummy.matrix);
+      });
+      tm.name = 'world-forest-' + kind + '-trunks';
+      tm.castShadow = false;
+      tm.receiveShadow = true;
+      group.add(tm);
+    }
+    const cMat = isSnowConifer ? ghibliSnowPineMat : isPine ? ghibliPineMat : ghibliLeafMat;
+    const mesh = new T.InstancedMesh(canopy, cMat, list.length);
     list.forEach((s, i) => {
       dummy.position.set(s.x, s.y - 0.1, s.z);
       dummy.rotation.y = s.r * Math.PI * 2;
       dummy.scale.setScalar(s.s);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
-      mesh.setColorAt(i, c.setHex(s.color));
+      c.setHex(s.color);
+      // Keep pink blossoms & snowy alpine pines bright; lift green conifers so they stay fresh emerald
+      const isPink = c.r > c.g * 1.15;
+      if (isSnowConifer) c.copy(whiteCol);
+      else if (isPink) c.lerp(whiteCol, 0.25);
+      else c.lerp(whiteCol, isPine ? 0.84 : 0.72);
+      mesh.setColorAt(i, c);
     });
     mesh.name = 'world-forest-' + kind;
-    mesh.castShadow = true;
+    mesh.castShadow = false;
     mesh.receiveShadow = true;
     group.add(mesh);
   }
@@ -754,7 +811,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     mesh.name = 'world-rocks';
     // Boulders stand in the shallows, where client-districts.js clears the trees away.
     mesh.userData.shoreline = true;
-    mesh.castShadow = true;
+    mesh.castShadow = false;
     mesh.receiveShadow = true;
     group.add(mesh);
   }
@@ -771,6 +828,8 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   }
   const clouds = new T.Mesh(mergeGeometries(puffs), new T.MeshStandardMaterial({color: 0xffffff, roughness: 1, flatShading: true, fog: false, transparent: true}));
   clouds.name = 'world-clouds';
+  // Replaced by crisp Ghibli cumulus sky dome shader in main.js (avoid flat low-poly cloud blocks)
+  clouds.visible = false;
   // Seen from low down a cloud would hang in front of the land behind it, so the clouds fade out as the camera drops below about 30 degrees.
   const look = new T.Vector3();
   // Drawn after the water, and with no depth once faded out, so that a faded cloud leaves no hole in what lies behind it.

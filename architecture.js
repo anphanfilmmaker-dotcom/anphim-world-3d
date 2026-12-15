@@ -1,27 +1,255 @@
 import * as T from 'three';
 
+/**
+ * World-space tri-planar procedural architectural surface shader (ZERO extra draw calls,
+ * ZERO external network textures, works seamlessly on BoxGeometry, ExtrudeGeometry & batched meshes).
+ * Kinds: 'plaster' | 'stone' | 'wood' | 'terracotta' | 'roof' | 'glass'
+ */
+export function applyArchSurface(material, kind = 'plaster') {
+  if (!material || material.userData?.archSurfaceApplied === kind) return material;
+  material.userData = {...(material.userData || {}), archSurfaceApplied: kind};
+  if (kind === 'glass') {
+    material.roughness = Math.min(material.roughness ?? 0.24, 0.14);
+    material.metalness = Math.max(material.metalness ?? 0.12, 0.22);
+  }
+  const prevCompile = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    if (typeof prevCompile === 'function') prevCompile(shader, renderer);
+    shader.vertexShader = 'varying vec3 vArchWPos;\nvarying vec3 vArchWNorm;\n' + shader.vertexShader.replace(
+      '#include <worldpos_vertex>',
+      `#include <worldpos_vertex>
+       {
+         vec4 awp = vec4(transformed, 1.0);
+         vec3 awn = objectNormal;
+         #ifdef USE_INSTANCING
+           awp = instanceMatrix * awp;
+           awn = mat3(instanceMatrix) * awn;
+         #endif
+         vArchWPos = (modelMatrix * awp).xyz;
+         vArchWNorm = normalize(mat3(modelMatrix) * awn);
+       }`
+    );
+
+    const commonHelpers = `
+      varying vec3 vArchWPos;
+      varying vec3 vArchWNorm;
+      float archHash(vec2 p){ p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
+      float archNoise(vec2 p){
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(archHash(i), archHash(i + vec2(1.0, 0.0)), f.x),
+                   mix(archHash(i + vec2(0.0, 1.0)), archHash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float archFbm(vec2 p){
+        float v = 0.0, a = 0.5;
+        mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
+        for(int i = 0; i < 3; i++){ v += a * archNoise(p); p = m * p * 2.04 + vec2(3.7, 7.1); a *= 0.5; }
+        return v;
+      }
+      vec2 archTriUV(vec3 p, vec3 n){
+        vec3 an = abs(n);
+        if (an.y > 0.72) return p.xz;
+        return (an.x > an.z) ? vec2(p.z, p.y) : vec2(p.x, p.y);
+      }
+    `;
+
+    let colorSnippet = '';
+    let roughSnippet = '';
+    let glassReflSnippet = '';
+
+    if (kind === 'plaster') {
+      colorSnippet = `
+        {
+          float camD = length(vViewPosition);
+          float fade = 1.0 - smoothstep(55.0, 175.0, camD);
+          vec2 uv = archTriUV(vArchWPos, vArchWNorm);
+          float fw = fwidth(uv.x) + fwidth(uv.y);
+          float aaFade = clamp(1.0 - fw * 1.4, 0.0, 1.0) * fade;
+          // Architectural travertine / limestone cladding panels on walls (1.65m x 0.85m staggered courses)
+          float isWall = 1.0 - step(0.72, abs(vArchWNorm.y));
+          float pRow = floor(uv.y / 0.85);
+          vec2 pCell = vec2(uv.x / 1.65 + mod(pRow, 2.0) * 0.5, uv.y / 0.85);
+          vec2 pId = floor(pCell);
+          vec2 pF = fract(pCell);
+          float jX = smoothstep(0.0, 0.018, pF.x) * smoothstep(0.0, 0.018, 1.0 - pF.x);
+          float jY = smoothstep(0.0, 0.032, pF.y) * smoothstep(0.0, 0.032, 1.0 - pF.y);
+          float joint = isWall * (1.0 - jX * jY) * 0.16 * aaFade;
+          float panelTone = isWall * (archHash(pId) - 0.5) * 0.11 * fade;
+          // Tactile hand-troweled stucco plaster grain & subtle mineral variation
+          float broad = archFbm(uv * 0.38) - 0.5;
+          float fine  = archNoise(uv * 6.5) - 0.5;
+          float micro = archNoise(uv * 22.0) - 0.5;
+          // Warm architectural grounding near building base
+          float groundAO = mix(0.86, 1.0, smoothstep(0.0, 1.8, vArchWPos.y));
+          float modAmt = (broad * 0.18 + fine * 0.12 + micro * 0.07 + panelTone - joint) * fade;
+          diffuseColor.rgb *= groundAO * (1.0 + modAmt);
+          diffuseColor.rgb *= mix(vec3(0.97, 0.98, 1.02), vec3(1.04, 0.99, 0.92), clamp(broad + 0.5, 0.0, 1.0) * 0.45 * fade);
+        }
+      `;
+      roughSnippet = `
+        {
+          vec2 uv = archTriUV(vArchWPos, vArchWNorm);
+          roughnessFactor = clamp(roughnessFactor + (archNoise(uv * 4.5) - 0.5) * 0.24, 0.58, 0.96);
+        }
+      `;
+    } else if (kind === 'stone') {
+      colorSnippet = `
+        {
+          float camD = length(vViewPosition);
+          float fade = 1.0 - smoothstep(50.0, 165.0, camD);
+          vec2 uv = archTriUV(vArchWPos, vArchWNorm);
+          float fw = fwidth(uv.x) + fwidth(uv.y);
+          float aaFade = clamp(1.0 - fw * 1.6, 0.0, 1.0) * fade;
+          // Bold coursed carved ashlar stone blocks (0.48m course height x 1.15m staggered length)
+          float row = floor(uv.y / 0.48);
+          float stagger = mod(row, 2.0) * 0.5;
+          vec2 cell = vec2(uv.x / 1.15 + stagger, uv.y / 0.48);
+          vec2 cid = floor(cell);
+          vec2 cf = fract(cell);
+          float mortarX = smoothstep(0.0, 0.032, cf.x) * smoothstep(0.0, 0.032, 1.0 - cf.x);
+          float mortarY = smoothstep(0.0, 0.062, cf.y) * smoothstep(0.0, 0.062, 1.0 - cf.y);
+          float mortar = (1.0 - mortarX * mortarY) * aaFade;
+          float blockTone = (archHash(cid) - 0.5) * 0.18;
+          float grit = (archFbm(uv * 3.8) - 0.5) * 0.15 + (archNoise(uv * 18.0) - 0.5) * 0.09;
+          diffuseColor.rgb *= (1.0 + (blockTone + grit) * fade - mortar * 0.26);
+        }
+      `;
+      roughSnippet = `
+        {
+          vec2 uv = archTriUV(vArchWPos, vArchWNorm);
+          roughnessFactor = clamp(roughnessFactor + (archNoise(uv * 5.5) - 0.5) * 0.24, 0.62, 0.98);
+        }
+      `;
+    } else if (kind === 'wood') {
+      colorSnippet = `
+        {
+          float camD = length(vViewPosition);
+          float fade = 1.0 - smoothstep(48.0, 150.0, camD);
+          vec2 uv = archTriUV(vArchWPos, vArchWNorm);
+          float plankIdx = floor(uv.x / 0.22);
+          float plankF = fract(uv.x / 0.22);
+          float seam = 1.0 - smoothstep(0.0, 0.065, plankF) * smoothstep(0.0, 0.065, 1.0 - plankF);
+          float plankTone = (archHash(vec2(plankIdx, floor(uv.y / 2.2))) - 0.5) * 0.18;
+          float grain = (archNoise(vec2(uv.x * 18.0, uv.y * 1.6 + plankIdx * 3.7)) - 0.5) * 0.18;
+          diffuseColor.rgb *= (1.0 + (plankTone + grain - seam * 0.26) * fade);
+        }
+      `;
+      roughSnippet = `
+        {
+          vec2 uv = archTriUV(vArchWPos, vArchWNorm);
+          roughnessFactor = clamp(roughnessFactor + (archNoise(vec2(uv.x * 14.0, uv.y * 1.5)) - 0.5) * 0.24, 0.48, 0.90);
+        }
+      `;
+    } else if (kind === 'terracotta') {
+      colorSnippet = `
+        {
+          float camD = length(vViewPosition);
+          float fade = 1.0 - smoothstep(55.0, 170.0, camD);
+          vec2 uv = archTriUV(vArchWPos, vArchWNorm);
+          // Warm kiln-fired clay barrel-tile flutes & horizontal overlapping courses
+          float rib = sin(uv.x * 19.0) * 0.5 + 0.5;
+          float courseF = fract(uv.y * 2.5);
+          float overlap = 1.0 - smoothstep(0.0, 0.12, courseF);
+          float mottle = (archFbm(uv * 1.5) - 0.5) * 0.20;
+          diffuseColor.rgb *= (1.0 + ((rib - 0.5) * 0.20 - overlap * 0.17 + mottle) * fade);
+        }
+      `;
+    } else if (kind === 'roof') {
+      colorSnippet = `
+        {
+          float camD = length(vViewPosition);
+          float fade = 1.0 - smoothstep(55.0, 170.0, camD);
+          vec2 uv = archTriUV(vArchWPos, vArchWNorm);
+          float seamF = fract(uv.x / 0.85);
+          float seam = 1.0 - smoothstep(0.0, 0.048, seamF) * smoothstep(0.0, 0.048, 1.0 - seamF);
+          float panelTone = (archHash(vec2(floor(uv.x / 0.85), floor(uv.y / 2.2))) - 0.5) * 0.14;
+          float grain = (archNoise(uv * 7.5) - 0.5) * 0.09;
+          diffuseColor.rgb *= (1.0 + (panelTone + grain - seam * 0.22) * fade);
+        }
+      `;
+    } else if (kind === 'glass') {
+      colorSnippet = `
+        {
+          // Rich architectural interior floor slabs, horizontal blinds & warm sunlit office depth behind glass
+          float fY = fract(vArchWPos.y / 3.1);
+          float slabDark = smoothstep(0.0, 0.16, fY) * smoothstep(0.0, 0.08, 1.0 - fY);
+          float blind = 0.92 + 0.08 * sin(vArchWPos.y * 26.0);
+          float warmRoom = archNoise(vec2(floor((vArchWPos.x + vArchWPos.z) / 2.4), floor(vArchWPos.y / 3.1)));
+          vec3 interiorTint = mix(vec3(0.74, 0.92, 0.95), vec3(1.25, 1.08, 0.84), smoothstep(0.45, 0.78, warmRoom) * 0.60);
+          diffuseColor.rgb *= mix(0.58, 1.12, slabDark) * blind * interiorTint;
+        }
+      `;
+      glassReflSnippet = `
+        {
+          vec3 gView = normalize(cameraPosition - vArchWPos);
+          vec3 gNorm = normalize(vArchWNorm);
+          vec3 gRefl = reflect(-gView, gNorm);
+          float gFres = pow(max(0.0001, 1.0 - clamp(dot(gNorm, gView), 0.0, 1.0)), 1.75);
+          float skyUp = smoothstep(-0.22, 0.62, gRefl.y);
+          vec2 cUV = gRefl.xz / (abs(gRefl.y) + 0.36) * 0.90 + vArchWPos.xz * 0.015;
+          float clouds = smoothstep(0.44, 0.62, archFbm(cUV)) * skyUp;
+          // Crisp architectural diagonal sun glint sweeping across curtain wall
+          float diagGlint = pow(smoothstep(0.60, 0.98, sin((vArchWPos.x + vArchWPos.z) * 0.24 + vArchWPos.y * 0.42)), 2.5);
+          vec3 skyCol = mix(vec3(0.38, 0.72, 0.90), vec3(0.14, 0.56, 0.92), skyUp);
+          skyCol = mix(skyCol, vec3(0.99, 0.995, 1.0), clouds * 0.92);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, skyCol, clamp(0.22 + gFres * 0.54, 0.0, 0.74));
+          gl_FragColor.rgb += vec3(0.75, 0.92, 1.0) * diagGlint * 0.16;
+        }
+      `;
+    }
+
+    shader.fragmentShader = commonHelpers + shader.fragmentShader;
+    if (colorSnippet) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>\n${colorSnippet}`
+      );
+    }
+    if (roughSnippet) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>\n${roughSnippet}`
+      );
+    }
+    if (glassReflSnippet) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `${glassReflSnippet}\n#include <dithering_fragment>`
+      );
+    }
+  };
+  material.customProgramCacheKey = () => `anphim-arch-surface-${kind}`;
+  return material;
+}
+
 export function createArchitecture(P) {
   const mat = (key, rough = 0.8) => new T.MeshStandardMaterial({
     color: P.colors[key] || '#ffffff',
     roughness: rough,
     metalness: key === 'glass' ? 0.12 : 0
   });
+  const cloneArch = (source, extraUserData = null) => {
+    const c = source.clone();
+    const surfaceKind = source.userData?.archSurfaceApplied;
+    c.userData = {...(extraUserData || {})};
+    if (surfaceKind) applyArchSurface(c, surfaceKind);
+    return c;
+  };
 
   const M = {
-    cream: mat('plaster'),
-    stone: mat('stone'),
-    glass: mat('glass', 0.24),
+    cream: applyArchSurface(mat('plaster'), 'plaster'),
+    stone: applyArchSurface(mat('stone'), 'stone'),
+    glass: applyArchSurface(mat('glass', 0.16), 'glass'),
     moss: mat('brandMoss'),
-    orange: mat('brandOrange', 0.6),
-    dark: mat('frame'),
-    metal: mat('asphalt'),
-    white: mat('roadMarking'),
-    walk: new T.MeshStandardMaterial({ color: P.colors.walk || '#dca658', roughness: 0.90 }),
-    terracotta: new T.MeshStandardMaterial({ color: P.colors.terracotta || '#b76e4b', roughness: 0.90 }),
-    roofDark: new T.MeshStandardMaterial({ color: '#1e293b', roughness: 0.35, metalness: 0.20 }),
+    orange: applyArchSurface(mat('brandOrange', 0.6), 'terracotta'),
+    dark: applyArchSurface(mat('frame'), 'roof'),
+    metal: applyArchSurface(mat('asphalt'), 'roof'),
+    white: applyArchSurface(mat('roadMarking'), 'plaster'),
+    walk: applyArchSurface(new T.MeshStandardMaterial({ color: P.colors.walk || '#dca658', roughness: 0.82 }), 'wood'),
+    terracotta: applyArchSurface(new T.MeshStandardMaterial({ color: P.colors.terracotta || '#b76e4b', roughness: 0.86 }), 'terracotta'),
+    roofDark: applyArchSurface(new T.MeshStandardMaterial({ color: '#1e293b', roughness: 0.38, metalness: 0.20 }), 'roof'),
     solarFrame: new T.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.35, metalness: 0.60 }),
     solarCell: new T.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.15, metalness: 0.85 }),
-    bankGreen: new T.MeshStandardMaterial({ color: 0x1b5e20, roughness: 0.45 }),
+    bankGreen: applyArchSurface(new T.MeshStandardMaterial({ color: 0x1b5e20, roughness: 0.45 }), 'plaster'),
     supabaseGreen: new T.MeshStandardMaterial({ color: '#3ECF8E', roughness: 0.20, metalness: 0.20, emissive: '#166534', emissiveIntensity: 0.25 }),
     supabaseDark: new T.MeshStandardMaterial({ color: '#249361', roughness: 0.25, metalness: 0.20, emissive: '#0f3f20', emissiveIntensity: 0.15 }),
     metaBlue: new T.MeshStandardMaterial({ color: '#0081FB', roughness: 0.25, metalness: 0.35 }),
@@ -1279,9 +1507,8 @@ export function createArchitecture(P) {
   function HQ() {
     const g = new T.Group();
     g.name = 'approved-slanted-HQ';
-    const podium = M.cream.clone();
-    podium.userData.cutawaySlabFloor = 1;
-    const towerMaterial = source => Object.assign(source.clone(), {userData: {cutawayAboveSlab: true}});
+    const podium = cloneArch(M.cream, {cutawaySlabFloor: 1});
+    const towerMaterial = source => cloneArch(source, {cutawayAboveSlab: true});
     const towerGlass = towerMaterial(M.glass), towerMoss = towerMaterial(M.moss);
     const towerCream = towerMaterial(M.cream), towerOrange = towerMaterial(M.orange);
 
@@ -2850,7 +3077,7 @@ export function createArchitecture(P) {
     }
   }
 
-  const terraceMaterial = source => Object.assign(source.clone(), {userData: {cutawayReceiveShadow: false}});
+  const terraceMaterial = source => cloneArch(source, {cutawayReceiveShadow: false});
   const projectTerracePaving = terraceMaterial(M.walk), projectTerraceParapet = terraceMaterial(M.cream);
 
   // Gờ mái + lan can + mặt mái (hoặc tấm mái cam nhô ra khi deck); trả về cao độ mặt mái

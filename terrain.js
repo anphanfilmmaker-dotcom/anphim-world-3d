@@ -44,6 +44,8 @@ export function createTerrain(scene,P,L){
  // Sunken stairwell trench for Kho Dự Trữ (bld:facility:reserve): drops cleanly deep below stairs/escalators (-2.75m) so zero terrain clips into steps, keeping forecourt flat (lz > 2.2)
  {const res=L.buildings.find(b=>b.id==='bld:facility:reserve');if(res){const rx=res.position[0],rz=res.position[2],ry=res.position[1],rot=res.rotationY||0,c=Math.cos(rot),s=Math.sin(rot);const dxw=x-rx,dzw=z-rz,lx=Math.abs(dxw*c-dzw*s),lz=dxw*s+dzw*c;if(lx<3.45&&lz>-2.1&&lz<2.35){const tAlong=smooth((2.15-lz)/1.65);const wx=1-smooth((lx-2.75)/.65);const wz=smooth((lz+2.1)/.45)*(1-smooth((lz-2.05)/.3));y=T.MathUtils.lerp(y,ry-2.75*tAlong,wx*wz);}}}
  for(const s of stairDefs){const a=s.axis==='x'?x:z,c=s.axis==='x'?z:x;const dAcross=Math.abs(c-s.cross)-s.width/2,dAlong=Math.max(s.start-.5-a,a-s.end-.5),d=Math.max(dAcross,dAlong);if(d<1.5){const t=T.MathUtils.clamp((a-s.start)/(s.end-s.start),0,1);const stepIdx=Math.min(s.count-1,Math.floor(t*s.count));const treadTop=s.high-stepIdx*((s.high-s.low)/s.count);const target=Math.min(treadTop-.11,T.MathUtils.lerp(s.high,s.low,t)-.12);y=T.MathUtils.lerp(y,target,1-smooth(Math.max(0,d)/1.5));}}
+ // Natural sunken HQ backyard Koi Pond basin (x=0, z=-38): gently levels the 360° grassy shoreline rim then carves a smooth 0.95m sunken bowl so water sits naturally recessed in the earth!
+ {const px=x,pz=z+38;if(Math.abs(px)<18&&Math.abs(pz)<12){const pa=Math.atan2(pz,px),pPinch=1-0.16*Math.cos(2*pa-0.35)+0.08*Math.sin(3*pa),pR=Math.hypot(px/(8.4*pPinch),pz/(4.8*pPinch));if(pR<1.95){const rimY=4.22,rimW=1-smooth((pR-1.02)/0.93);y=T.MathUtils.lerp(y,rimY,rimW);if(pR<1.08){const bowl=1-smooth((pR-0.52)/0.56);y-=0.95*bowl;}}}}
  const dist=Math.abs(z-riverZ(x)),rr=riverR(x);if(dist<rr+5)y=Math.min(y,T.MathUtils.lerp(-.25,y,smooth((dist-rr)/5)));return y;}
  function designHeight(x,z){
   const y=unroundedHeight(x,z);
@@ -172,17 +174,21 @@ export function createTerrain(scene,P,L){
          float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
          float snowMask = smoothstep(0.58, 0.78, lum) * smoothstep(-0.02, 0.08, diffuseColor.b - diffuseColor.g * 0.86);
          float sandMask = smoothstep(0.45, 0.72, lum) * smoothstep(0.04, 0.16, diffuseColor.r - diffuseColor.b) * (1.0 - snowMask);
-         // Tactile grass weave + sunlit meadow dapple
-         float grassGrain = ((nMid - 0.5) * 0.095 + (nFine - 0.5) * 0.055) * detailFade;
-         vec3 warmTint = mix(vec3(0.95, 1.02, 0.96), vec3(1.05, 1.02, 0.92), nMacro);
-         diffuseColor.rgb *= mix(vec3(1.0), warmTint, 0.48 * detailFade * (1.0 - snowMask));
+         // Deep natural Ghibli olive-moss meadow palette & lush earthy micro-texture (matches Sunwind Photos 1 & 2!)
+         float grassMask = smoothstep(0.015, 0.11, diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * (1.0 - snowMask) * (1.0 - sandMask);
+         float nUltra = terrNoise(wp * 3.8 + vec2(nFine * 1.3));
+         float grassGrain = ((nMid - 0.5) * 0.21 + (nFine - 0.5) * 0.14 + (nUltra - 0.5) * 0.09) * detailFade;
+         vec3 meadowOlive = mix(vec3(0.18, 0.30, 0.11), vec3(0.36, 0.45, 0.16), smoothstep(0.22, 0.80, nMacro));
+         diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * vec3(0.68, 0.72, 0.54), meadowOlive, 0.56), grassMask);
+         vec3 warmTint = mix(vec3(0.88, 0.98, 0.90), vec3(1.14, 1.06, 0.82), nMacro);
+         diffuseColor.rgb *= mix(vec3(1.0), warmTint, 0.58 * detailFade * (1.0 - snowMask));
          diffuseColor.rgb *= (1.0 + grassGrain * (1.0 - 0.55 * snowMask));
-         // Organic geological strata & mineral grain on steeper slopes (no artificial polygonal tile web!)
+         // Organic geological strata & mineral grain on steeper slopes (rich rocky earth texture)
          float rockSlope = smoothstep(0.14, 0.44, slopeAmt) * detailFade * (1.0 - snowMask);
          if (rockSlope > 0.01) {
-           float strata = sin(vTerrWPos.y * 1.35 + nMacro * 3.6 + nMid * 1.1) * 0.5 + 0.5;
-           float mineral = (terrNoise(vec2(wp.x * 0.45, vTerrWPos.y * 0.95) + vec2(nMacro * 1.8)) - 0.5) * 0.085;
-           float slopeGrain = (strata - 0.5) * 0.08 + mineral + (nFine - 0.5) * 0.045;
+           float strata = sin(vTerrWPos.y * 1.45 + nMacro * 4.2 + nMid * 1.4) * 0.5 + 0.5;
+           float mineral = (terrNoise(vec2(wp.x * 0.55, vTerrWPos.y * 1.05) + vec2(nMacro * 1.8)) - 0.5) * 0.16;
+           float slopeGrain = (strata - 0.5) * 0.16 + mineral + (nFine - 0.5) * 0.09;
            diffuseColor.rgb *= (1.0 + slopeGrain * rockSlope);
          }
          // Crisp alpine wind-ripples & sunlit snow crystal micro-variation

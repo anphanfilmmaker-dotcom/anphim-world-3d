@@ -3,6 +3,7 @@ import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {SEA_LEVEL} from './world-landscape.js';
 import {slotFrame, slotLots} from './district-layout.js';
 import {accessRoadAlignment, roadSegmentIndex} from './access-roads.js';
+import {createGhibliTreeParts, getGhibliBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial} from './ghibli-foliage.js';
 
 /**
  * cozy-nature.js (GPU-Batched High-FPS Edition)
@@ -17,6 +18,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
   const root = new T.Group();
   root.name = 'cozy-nature-layer';
   scene.add(root);
+  const windUniforms = {uTime: {value: 0}};
 
   const hash = (n) => {
     let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
@@ -87,11 +89,9 @@ export function createCozyNature(scene, terrain, L, circulation) {
     const dz = (z - POND.z) / (POND.rz + pad);
     return dx * dx + dz * dz < 1.0;
   };
-  const pondY = Math.max(
-    terrain.height(POND.x, POND.z),
-    terrain.height(POND.x, POND.z + POND.rz * 0.85),
-    terrain.height(POND.x, POND.z - POND.rz * 0.85)
-  ) + 0.04;
+  // Water surface sits naturally recessed ~14cm BELOW the level grassy rim carved in terrain.js (no raised bathtub!)
+  const pondRimY = terrain.height(POND.x + POND.rx * 1.12, POND.z);
+  const pondY = pondRimY - 0.16;
 
   // Clear any pre-existing scattered instanced trees inside the Koi Pond basin
   {
@@ -213,7 +213,8 @@ export function createCozyNature(scene, terrain, L, circulation) {
     }
     dummy.position.set(x, y - 0.06, z);
     dummy.rotation.set(0, yaw, 0);
-    dummy.scale.setScalar(sc);
+    // Real-world architectural proportion (~5.5–6.5m tall shade trees relative to 1.66m person & 25m HQ)
+    dummy.scale.setScalar(sc * (isBush ? 0.80 : 1.06));
     dummy.updateMatrix();
     const bucket = type === 'willow' ? willowTransforms
       : type === 'blossom' ? blossomTransforms
@@ -227,10 +228,10 @@ export function createCozyNature(scene, terrain, L, circulation) {
   }
 
   // Hero lush green & weeping willow trees framing the outer rim of the HQ Backyard Koi Pond
-  queueCozyTree(POND.x - 11.4, POND.z - 1.2, 'lush', 1.24, 0.6, true);
-  queueCozyTree(POND.x + 11.4, POND.z - 1.8, 'willow', 1.20, 2.2, true);
-  queueCozyTree(POND.x + 9.8, POND.z + 5.8, 'willow', 1.18, 1.4, true);
-  queueCozyTree(POND.x - 9.6, POND.z + 5.8, 'lush', 1.14, 3.8, true);
+  queueCozyTree(POND.x - 11.4, POND.z - 1.2, 'lush', 1.08, 0.6, true);
+  queueCozyTree(POND.x + 11.4, POND.z - 1.8, 'willow', 1.06, 2.2, true);
+  queueCozyTree(POND.x + 9.8, POND.z + 5.8, 'willow', 1.04, 1.4, true);
+  queueCozyTree(POND.x - 9.6, POND.z + 5.8, 'lush', 1.02, 3.8, true);
 
   // ---- 5-ZONE CAMPUS GREENERY MASTERPLAN ----
   // Zone 1: Perimeter Avenue inside the Campus Ring (West, North, East-North)
@@ -304,22 +305,36 @@ export function createCozyNature(scene, terrain, L, circulation) {
     queueCozyTree(tx, rz + side * (rr + 2.4), idx % 2 === 0 ? 'willow' : 'lush', 1.05 + (idx % 3) * 0.18, idx * 1.3);
   });
 
-  for (const [name, geo, list] of [
-    ['cozy-hero-lush-trees', lushTreeGeo, lushTransforms],
-    ['cozy-hero-willow-trees', willowTreeGeo, willowTransforms],
-    ['cozy-hero-blossom-trees', blossomTreeGeo, blossomTransforms],
-    ['cozy-hero-golden-trees', goldenTreeGeo, goldenTransforms],
-    ['cozy-hero-pine-trees', pineTreeGeo, pineTransforms],
-    ['cozy-campus-shrubs', campusBushGeo, campusBushTransforms]
+  // Mount 100% botanical Ghibli leaf-cluster trees (woody branching trunks + layered alpha foliage, ZERO plastic balls!)
+  const barkMat = getGhibliBarkMaterial();
+  const leafMat = getGhibliCanopyMaterial();
+  const pineMat = getGhibliPineMaterial();
+  for (const [name, list, kind] of [
+    ['cozy-hero-lush-trees', lushTransforms, 'lush'],
+    ['cozy-hero-willow-trees', willowTransforms, 'willow'],
+    ['cozy-hero-blossom-trees', blossomTransforms, 'blossom'],
+    ['cozy-hero-golden-trees', goldenTransforms, 'golden'],
+    ['cozy-hero-pine-trees', pineTransforms, 'poplar'],
+    ['cozy-campus-shrubs', campusBushTransforms, 'bush']
   ]) {
     if (!list.length) continue;
-    const im = new T.InstancedMesh(geo, heroTreeMat, list.length);
-    im.name = name;
-    im.castShadow = name !== 'cozy-campus-shrubs';
-    im.receiveShadow = true;
-    list.forEach((m, i) => im.setMatrixAt(i, m));
-    im.instanceMatrix.needsUpdate = true;
-    root.add(im);
+    const {trunk, canopy, isPine} = createGhibliTreeParts(kind);
+    if (trunk) {
+      const tm = new T.InstancedMesh(trunk, barkMat, list.length);
+      tm.name = 'cozy-trunks-' + kind;
+      tm.castShadow = true;
+      tm.receiveShadow = true;
+      list.forEach((m, i) => tm.setMatrixAt(i, m));
+      tm.instanceMatrix.needsUpdate = true;
+      root.add(tm);
+    }
+    const cim = new T.InstancedMesh(canopy, isPine ? pineMat : leafMat, list.length);
+    cim.name = name;
+    cim.castShadow = kind !== 'bush';
+    cim.receiveShadow = true;
+    list.forEach((m, i) => cim.setMatrixAt(i, m));
+    cim.instanceMatrix.needsUpdate = true;
+    root.add(cim);
   }
 
   // ---- 2. FOREGROUND COZY KOI POND & PARK (Merged into ~6 Draw Calls Total!) ----
@@ -341,51 +356,115 @@ export function createCozyNature(scene, terrain, L, circulation) {
     return shape;
   };
 
-  // Solid garden stone terrace basin beneath the pond rim so it seats cleanly into HQ's sloping backyard lawn
-  const pondPlinthGeo = new T.ExtrudeGeometry(makePondShape(POND.rx + 1.05, POND.rz + 0.90), {
-    depth: 1.05, bevelEnabled: false, curveSegments: 24
-  });
-  pondPlinthGeo.rotateX(-Math.PI / 2);
-  const pondPlinth = new T.Mesh(pondPlinthGeo, new T.MeshStandardMaterial({color: 0xcabca0, roughness: 0.92}));
-  pondPlinth.position.y = -0.99;
-  pondPlinth.receiveShadow = true;
-  pondGroup.add(pondPlinth);
-
-  const sandRimGeo = new T.ShapeGeometry(makePondShape(POND.rx + 0.85, POND.rz + 0.72), 24);
-  sandRimGeo.rotateX(-Math.PI / 2);
-  const sandRim = new T.Mesh(sandRimGeo, new T.MeshStandardMaterial({color: 0xe6d9b3, roughness: 0.92}));
-  sandRim.position.y = 0.05;
-  sandRim.receiveShadow = true;
-  pondGroup.add(sandRim);
-
-  const waterGeo = new T.ShapeGeometry(makePondShape(POND.rx, POND.rz), 24);
+  // Natural sunken pond basin is carved directly into terrain.js (ZERO raised bathtub plinth or artificial sand rim!)
+  // Water surface tucks seamlessly into the gently sloping grassy earthen bank around all 360°.
+  const waterGeo = new T.ShapeGeometry(makePondShape(POND.rx * 1.06, POND.rz * 1.06), 36);
   waterGeo.rotateX(-Math.PI / 2);
-  const pondWater = new T.Mesh(waterGeo, new T.MeshStandardMaterial({
-    color: 0x48b9cf, emissive: 0x134a5c, emissiveIntensity: 0.16, roughness: 0.12, metalness: 0.22, transparent: true, opacity: 0.90
-  }));
-  pondWater.position.y = 0.095;
+  const pondWaterMat = new T.MeshStandardMaterial({
+    color: 0x1e8fa6, emissive: 0x083847, emissiveIntensity: 0.10, roughness: 0.05, metalness: 0.22, transparent: true, opacity: 0.82, depthWrite: false
+  });
+  pondWaterMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = windUniforms.uTime;
+    shader.vertexShader = 'varying vec3 vPondPos;\nvarying vec3 vPondWPos;\n' + shader.vertexShader.replace(
+      '#include <worldpos_vertex>',
+      '#include <worldpos_vertex>\n vPondPos = position;\n vPondWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+    );
+    shader.fragmentShader = `uniform float uTime;
+      varying vec3 vPondPos;
+      varying vec3 vPondWPos;
+      float pHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      vec2 pHash2(vec2 p){
+        vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.xx + p3.yz) * p3.zy);
+      }
+      float pNoise(vec2 p){
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(pHash(i), pHash(i + vec2(1.0, 0.0)), f.x), mix(pHash(i + vec2(0.0, 1.0)), pHash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float pFbm(vec2 p){
+        float a = 0.52, v = 0.0; mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+        for(int i = 0; i < 3; i++){ v += a * pNoise(p); p = rot * p * 2.1 + vec2(5.1, 9.7); a *= 0.5; }
+        return v;
+      }
+      // True thin Voronoi edge caustic web (Sunwind lakeside ribbons — ZERO polka dots!)
+      float pVoronoiCaustic(vec2 p, float t){
+        vec2 ip = floor(p), fp = fract(p);
+        float d1 = 8.0, d2 = 8.0;
+        for(int j = -1; j <= 1; j++){
+          for(int i = -1; i <= 1; i++){
+            vec2 g = vec2(float(i), float(j));
+            vec2 o = pHash2(ip + g);
+            o = 0.5 + 0.42 * sin(t * 0.95 + 6.2831 * o);
+            vec2 r = g + o - fp;
+            float d = dot(r, r);
+            if(d < d1){ d2 = d1; d1 = d; }
+            else if(d < d2){ d2 = d; }
+          }
+        }
+        float edge = sqrt(d2) - sqrt(d1);
+        return pow(1.0 - smoothstep(0.0, 0.15, edge), 2.5);
+      }\n` + shader.fragmentShader.replace(
+      '#include <dithering_fragment>',
+      `float ang = atan(vPondPos.z, vPondPos.x);
+       float pinch = 1.0 - 0.16 * cos(2.0 * ang - 0.35) + 0.08 * sin(3.0 * ang);
+       float edgeDist = length(vec2(vPondPos.x / (8.4 * pinch), vPondPos.z / (4.8 * pinch)));
+       float r1 = sin(vPondPos.x * 2.2 + uTime * 1.45 + pNoise(vPondPos.xz * 0.85) * 3.0);
+       float r2 = cos(vPondPos.z * 2.5 - uTime * 1.25 + vPondPos.x * 0.9);
+       float wave = (r1 + r2) * 0.5;
+       // Deep emerald-lagoon center transitioning smoothly into clear translucent shallows
+       vec3 deepCol = vec3(0.05, 0.36, 0.48);
+       vec3 midCol  = vec3(0.13, 0.60, 0.72);
+       vec3 shallowCol = vec3(0.32, 0.78, 0.78);
+       vec3 waterBase = mix(deepCol, midCol, smoothstep(0.18, 0.72, edgeDist));
+       waterBase = mix(waterBase, shallowCol, smoothstep(0.68, 0.98, edgeDist) * 0.65);
+       // Crisp sky & painted cumulus cloud reflection
+       vec3 vDirW = normalize(cameraPosition - vPondWPos);
+       vec3 wNorm = normalize(vec3(r1 * 0.045, 1.0, r2 * 0.045));
+       vec3 rDir = reflect(-vDirW, wNorm);
+       float fres = pow(max(0.0001, 1.0 - clamp(dot(wNorm, vDirW), 0.0, 1.0)), 2.2);
+       vec2 cUV = rDir.xz / (max(0.22, abs(rDir.y)) + 0.30) * 1.15 + vec2(uTime * 0.008, wave * 0.04);
+       float cloudRefl = smoothstep(0.45, 0.60, pFbm(cUV));
+       vec3 skyRefl = mix(vec3(0.17, 0.62, 0.88), vec3(0.95, 0.98, 1.0), cloudRefl * 0.88);
+       // Delicate thin Voronoi caustic filament webs visible through the clear shallows
+       vec2 cPos = vPondPos.xz * 0.62 + vec2(wave * 0.08, -wave * 0.06);
+       float caustic = pVoronoiCaustic(cPos, uTime) * 0.72 + pVoronoiCaustic(cPos * 1.45 + vec2(4.2, -2.7), uTime * 1.15) * 0.38;
+       caustic *= (0.40 + 0.55 * smoothstep(0.22, 0.88, edgeDist));
+       // Subtle shimmering white shoreline ripple right where water meets the carved grassy bank
+       float foam = smoothstep(0.91, 0.985, edgeDist + wave * 0.015) * (1.0 - smoothstep(0.985, 1.03, edgeDist));
+       gl_FragColor.rgb = mix(waterBase, skyRefl, clamp(0.26 + fres * 0.50, 0.0, 0.74));
+       gl_FragColor.rgb += vec3(0.55, 0.92, 0.96) * caustic * 0.28;
+       gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.94, 0.98, 0.99), foam * 0.52);
+       // Clear enough to see Koi fish swimming underneath, softly feathering to zero at the bank
+       gl_FragColor.a = mix(0.78, 0.25, smoothstep(0.76, 1.02, edgeDist));
+       #include <dithering_fragment>`
+    );
+  };
+  const pondWater = new T.Mesh(waterGeo, pondWaterMat);
+  pondWater.position.y = 0.0;
+  pondWater.renderOrder = 2;
   pondWater.receiveShadow = true;
   pondGroup.add(pondWater);
 
-  const deepGeo = new T.ShapeGeometry(makePondShape(POND.rx * 0.64, POND.rz * 0.60), 20);
-  deepGeo.rotateX(-Math.PI / 2);
-  const deepWater = new T.Mesh(deepGeo, new T.MeshStandardMaterial({color: 0x2a86a1, roughness: 0.25, transparent: true, opacity: 0.65}));
-  deepWater.position.y = 0.075;
-  pondGroup.add(deepWater);
-
-  // Smooth shoreline stones around Koi Pond (1 InstancedMesh, receiveShadow only for fast shadow passes)
-  const stoneGeo = new T.DodecahedronGeometry(0.5, 1);
-  const stoneMat = new T.MeshStandardMaterial({color: 0xffffff, roughness: 0.85, flatShading: true});
-  const stonePalette = [0xa8a192, 0x908c81, 0xbdb7a8, 0x7e8777, 0x9d988c].map(c => new T.Color(c));
-  const pondStones = new T.InstancedMesh(stoneGeo, stoneMat, 42);
-  for (let i = 0; i < 42; i++) {
-    const a = (i / 42) * Math.PI * 2 + (hash(i * 13) - 0.5) * 0.12;
+  // Natural half-submerged dark river rocks & mossy pebbles seated directly onto the sloping terrain shoreline
+  const stoneGeo = new T.IcosahedronGeometry(0.42, 2);
+  const stoneMat = new T.MeshStandardMaterial({color: 0xffffff, roughness: 0.78, metalness: 0.04});
+  const stonePalette = [0x5d6558, 0x4f5950, 0x707566, 0x626b5c, 0x828172].map(c => new T.Color(c));
+  const pondStones = new T.InstancedMesh(stoneGeo, stoneMat, 30);
+  const rockClusterAngles = [0.22, 0.78, 1.92, 2.55, 3.45, 4.35, 5.55];
+  for (let i = 0; i < 30; i++) {
+    const baseA = rockClusterAngles[i % rockClusterAngles.length];
+    const subIdx = Math.floor(i / rockClusterAngles.length);
+    const a = baseA + (subIdx - 1.5) * 0.14 + (hash(i * 13) - 0.5) * 0.09;
     const pinch = 1 - 0.16 * Math.cos(2 * a - 0.35) + 0.08 * Math.sin(3 * a);
-    const rr = 0.96 + hash(i * 17) * 0.16;
-    const sc = 0.65 + hash(i * 19) * 1.15;
-    dummy.position.set(Math.cos(a) * POND.rx * pinch * rr, 0.14 + sc * 0.12, Math.sin(a) * POND.rz * pinch * rr);
-    dummy.rotation.set(hash(i * 23) * 0.5, hash(i * 29) * Math.PI * 2, hash(i * 31) * 0.5);
-    dummy.scale.set(sc * 1.1, sc * 0.52, sc * 0.95);
+    const rr = 0.95 + hash(i * 17) * 0.12;
+    const sc = (subIdx === 0 ? 0.62 : 0.36) + hash(i * 19) * 0.42;
+    const sx = Math.cos(a) * POND.rx * pinch * rr;
+    const sz = Math.sin(a) * POND.rz * pinch * rr;
+    const sy = terrain.height(POND.x + sx, POND.z + sz) - pondY;
+    dummy.position.set(sx, sy + sc * 0.05, sz);
+    dummy.rotation.set(hash(i * 23) * 0.35, hash(i * 29) * Math.PI * 2, hash(i * 31) * 0.35);
+    dummy.scale.set(sc * 1.18, sc * 0.42, sc * 0.92);
     dummy.updateMatrix();
     pondStones.setMatrixAt(i, dummy.matrix);
     pondStones.setColorAt(i, stonePalette[i % stonePalette.length]);
@@ -395,6 +474,65 @@ export function createCozyNature(scene, terrain, L, circulation) {
   pondStones.instanceMatrix.needsUpdate = true;
   if (pondStones.instanceColor) pondStones.instanceColor.needsUpdate = true;
   pondGroup.add(pondStones);
+
+  // Slender swaying lakeside reeds & velvet cattails rooted naturally along the sunken shoreline (1 InstancedMesh Draw Call!)
+  const reedParts = [];
+  for (let b = 0; b < 5; b++) {
+    const ra = (b / 5) * Math.PI * 2 + 0.3;
+    const rh = 0.85 + (b % 3) * 0.28;
+    const blade = new T.CylinderGeometry(0.008, 0.026, rh, 4);
+    blade.translate(0, rh / 2, 0);
+    blade.rotateZ((b % 2 ? 1 : -1) * 0.16);
+    blade.rotateY(ra);
+    blade.translate(Math.cos(ra) * 0.12, 0, Math.sin(ra) * 0.12);
+    reedParts.push(colorPart(blade, b % 2 ? 0x4f7832 : 0x678f3c));
+    if (b === 1 || b === 3) {
+      const cat = new T.CylinderGeometry(0.036, 0.036, 0.22, 5);
+      cat.translate(Math.cos(ra) * 0.20, rh * 0.82, Math.sin(ra) * 0.20);
+      reedParts.push(colorPart(cat, 0x5c361d));
+    }
+  }
+  const reedGeo = mergeGeometries(reedParts, false);
+  reedParts.forEach(p => p.dispose());
+  const reedMat = new T.MeshStandardMaterial({vertexColors: true, roughness: 0.84});
+  reedMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = windUniforms.uTime;
+    shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+       #ifdef USE_INSTANCING
+         float ph = instanceMatrix[3].x * 0.35 + instanceMatrix[3].z * 0.28;
+       #else
+         float ph = 0.0;
+       #endif
+       float bend = position.y * position.y * 0.12;
+       transformed.x += sin(uTime * 1.85 + ph) * bend;
+       transformed.z += cos(uTime * 1.45 + ph * 1.2) * bend * 0.7;`
+    );
+  };
+  const pondReeds = new T.InstancedMesh(reedGeo, reedMat, 48);
+  pondReeds.name = 'cozy-pond-reeds';
+  let reedIdx = 0;
+  for (let i = 0; i < 60 && reedIdx < 48; i++) {
+    const a = (i / 60) * Math.PI * 2 + (hash(i * 41) - 0.5) * 0.09;
+    if (Math.abs(Math.cos(a)) < 0.22) continue;
+    const pinch = 1 - 0.16 * Math.cos(2 * a - 0.35) + 0.08 * Math.sin(3 * a);
+    const rr = 0.94 + hash(i * 43) * 0.14;
+    const sc = 0.78 + hash(i * 47) * 0.55;
+    const rx = Math.cos(a) * POND.rx * pinch * rr;
+    const rz = Math.sin(a) * POND.rz * pinch * rr;
+    const ry = terrain.height(POND.x + rx, POND.z + rz) - pondY;
+    dummy.position.set(rx, ry - 0.06, rz);
+    dummy.rotation.set(0, hash(i * 53) * Math.PI * 2, 0);
+    dummy.scale.set(sc * 0.9, sc, sc * 0.9);
+    dummy.updateMatrix();
+    pondReeds.setMatrixAt(reedIdx++, dummy.matrix);
+  }
+  pondReeds.count = reedIdx;
+  pondReeds.castShadow = false;
+  pondReeds.receiveShadow = true;
+  pondReeds.instanceMatrix.needsUpdate = true;
+  pondGroup.add(pondReeds);
 
   // Merge ALL static pond props (curved wooden bridge, benches, stone lantern frames, lily pads, lotus) into 1 vertex-colored Mesh!
   const pondPropParts = [];
@@ -436,12 +574,12 @@ export function createCozyNature(scene, terrain, L, circulation) {
     [3.8, -1.9, 0.60], [4.9, -1.2, 0.50], [5.4, 0.9, 0.58], [4.1, 1.8, 0.46], [2.9, -2.5, 0.44],
     [-6.1, -0.4, 0.48], [6.0, -0.2, 0.46]
   ].forEach(([lx, lz, lr], idx) => {
-    const pad = new T.CylinderGeometry(lr, lr, 0.04, 9, 1, false, 0.25, Math.PI * 1.85);
-    pad.rotateY(idx * 1.4); pad.translate(lx, 0.13, lz);
+    const pad = new T.CylinderGeometry(lr, lr, 0.035, 9, 1, false, 0.25, Math.PI * 1.85);
+    pad.rotateY(idx * 1.4); pad.translate(lx, 0.015, lz);
     pondPropParts.push(colorPart(pad, 0x4ca24c));
     if (idx % 2 === 0) {
       const lotus = new T.IcosahedronGeometry(0.22, 0);
-      lotus.scale(1.15, 0.72, 1.15); lotus.translate(lx, 0.24, lz);
+      lotus.scale(1.15, 0.72, 1.15); lotus.translate(lx, 0.115, lz);
       pondPropParts.push(colorPart(lotus, 0xf9b7d2));
     }
   });
@@ -499,7 +637,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
   const tuftGeo = mergeGeometries(bladeGeos, false);
   bladeGeos.forEach(g => g.dispose());
 
-  const windUniforms = {uTime: {value: 0}};
+  // Uses shared windUniforms declared at top of createCozyNature
   const grassMat = new T.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 0.86,
@@ -579,6 +717,8 @@ export function createCozyNature(scene, terrain, L, circulation) {
   }
   grassMesh.instanceMatrix.needsUpdate = true;
   if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
+  // Disabled old chunky bright-green cone grass spikes: ghibli-meadow.js now renders fine color-matched swaying blades!
+  grassMesh.visible = false;
   root.add(grassMesh);
 
   // ---- 4. VIBRANT WILDFLOWER CARPETS (1 InstancedMesh Draw Call) ----
@@ -626,6 +766,8 @@ export function createCozyNature(scene, terrain, L, circulation) {
   }
   wfMesh.instanceMatrix.needsUpdate = true;
   if (wfMesh.instanceColor) wfMesh.instanceColor.needsUpdate = true;
+  // Disabled old scattered poly-flowers: curated decorative flower beds are now managed cleanly in ghibli-meadow.js
+  wfMesh.visible = false;
   root.add(wfMesh);
 
   // ---- 5. SMOOTH RIVER PEBBLES (South River, 1 InstancedMesh Draw Call) ----
@@ -667,25 +809,166 @@ export function createCozyNature(scene, terrain, L, circulation) {
   if (pebbleMesh.instanceColor) pebbleMesh.instanceColor.needsUpdate = true;
   root.add(pebbleMesh);
 
-  // ---- 6. SWIMMING KOI FISH (9 in Campus Koi Pond + 22 in South River, 1 InstancedMesh Draw Call) ----
-  const pondKoiCount = 9;
-  const riverKoiCount = 22;
+  // ---- 6. DETAILED SCULPTED 3D JAPANESE KOI FISH (11 in Koi Pond + 20 in South River, GPU S-wave swimming!) ----
+  function buildSculptedKoiGeo() {
+    const parts = [];
+    // 1. Streamlined multi-ring fusiform carp body along +Z (snout at +0.46 -> tail peduncle at -0.38)
+    const rings = [
+      // [z, halfWidth, halfHeight, yOffset]
+      [ 0.46, 0.025, 0.024,  0.000],
+      [ 0.38, 0.082, 0.064,  0.005],
+      [ 0.24, 0.128, 0.098,  0.010],
+      [ 0.08, 0.132, 0.104,  0.010],
+      [-0.08, 0.104, 0.088,  0.006],
+      [-0.22, 0.064, 0.062,  0.002],
+      [-0.36, 0.028, 0.036,  0.000]
+    ];
+    const segs = 12;
+    const pos = [], col = [], idx = [];
+    const cWhite = new T.Color(0xfffaf2);
+    const cOrange = new T.Color(0xff5a1f);
+    const cDeepRed = new T.Color(0xe63214);
+    const cBlack = new T.Color(0x1e2026);
+    const tmp = new T.Color();
+
+    for (let r = 0; r < rings.length; r++) {
+      const [z, hw, hh, yo] = rings[r];
+      for (let s = 0; s <= segs; s++) {
+        const a = (s / segs) * Math.PI * 2;
+        const px = Math.cos(a) * hw;
+        const py = Math.sin(a) * hh + yo;
+        pos.push(px, py, z);
+        // Authentic Japanese Kohaku / Sanke dorsal markings (vivid orange-red crown & saddle patches on pearl white!)
+        const isTop = Math.sin(a) > -0.15;
+        if (isTop && ((z > 0.25 && z < 0.43) || (z > -0.06 && z < 0.16) || (z > -0.28 && z < -0.16))) {
+          tmp.copy(z > 0.25 ? cDeepRed : cOrange);
+        } else if (isTop && Math.cos(a) > 0.45 && z > -0.18 && z < 0.02) {
+          tmp.copy(cBlack); // subtle Sanke sumi ink spot
+        } else {
+          tmp.copy(cWhite);
+        }
+        col.push(tmp.r, tmp.g, tmp.b);
+      }
+    }
+    const stride = segs + 1;
+    for (let r = 0; r < rings.length - 1; r++) {
+      for (let s = 0; s < segs; s++) {
+        const a = r * stride + s, b = a + stride, c = b + 1, d = a + 1;
+        idx.push(a, b, d, b, c, d);
+      }
+    }
+    const bodyG = new T.BufferGeometry();
+    bodyG.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    bodyG.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+    bodyG.setIndex(idx);
+    const bodyNG = bodyG.toNonIndexed();
+    bodyG.dispose();
+    bodyNG.computeVertexNormals();
+    parts.push(bodyNG);
+
+    // 2. Flowing forked caudal (tail) fin sweeping gracefully behind peduncle
+    const tailShape = new T.Shape();
+    tailShape.moveTo(0, 0.02);
+    tailShape.quadraticCurveTo(-0.14, 0.14, -0.26, 0.15);
+    tailShape.quadraticCurveTo(-0.18, 0.04, -0.16, 0.0);
+    tailShape.quadraticCurveTo(-0.18, -0.04, -0.26, -0.15);
+    tailShape.quadraticCurveTo(-0.14, -0.14, 0, -0.02);
+    tailShape.closePath();
+    const tailG = new T.ExtrudeGeometry(tailShape, {depth: 0.012, bevelEnabled: false, curveSegments: 6});
+    tailG.translate(0, 0, -0.006);
+    tailG.rotateY(Math.PI / 2); // vertical tail fin aligned along Z, fanning out in Y
+    tailG.translate(0, 0.005, -0.35);
+    // Rotate slightly horizontal-fan too so forked tail reads cleanly from BOTH top-down & low angles!
+    const tailFlat = new T.ExtrudeGeometry(tailShape, {depth: 0.010, bevelEnabled: false, curveSegments: 6});
+    tailFlat.translate(0, 0, -0.005);
+    tailFlat.rotateX(Math.PI / 2);
+    tailFlat.rotateY(-Math.PI / 2);
+    tailFlat.scale(0.85, 1.0, 0.92);
+    tailFlat.translate(0, 0.004, -0.35);
+    parts.push(colorPart(tailG, 0xfff5e6));
+    parts.push(colorPart(tailFlat, 0xffe4cc));
+
+    // 3. Paired fanned pectoral fins (left & right graceful wing-like koi fins!)
+    const pecShape = new T.Shape();
+    pecShape.moveTo(0, 0);
+    pecShape.quadraticCurveTo(0.11, 0.06, 0.19, -0.04);
+    pecShape.quadraticCurveTo(0.12, -0.13, 0.01, -0.09);
+    pecShape.closePath();
+    for (const side of [-1, 1]) {
+      const fg = new T.ExtrudeGeometry(pecShape, {depth: 0.008, bevelEnabled: false, curveSegments: 5});
+      fg.rotateX(Math.PI / 2);
+      if (side < 0) fg.scale(-1, 1, 1);
+      fg.rotateZ(side * -0.18);
+      fg.translate(side * 0.10, -0.02, 0.20);
+      parts.push(colorPart(fg, 0xfff4e6));
+    }
+
+    // 4. Dorsal fin crest along top of back
+    const dorsalShape = new T.Shape();
+    dorsalShape.moveTo(0.14, 0);
+    dorsalShape.quadraticCurveTo(0.02, 0.12, -0.14, 0.09);
+    dorsalShape.lineTo(-0.10, 0);
+    dorsalShape.closePath();
+    const dorsalG = new T.ExtrudeGeometry(dorsalShape, {depth: 0.010, bevelEnabled: false, curveSegments: 5});
+    dorsalG.translate(0, 0, -0.005);
+    dorsalG.rotateY(Math.PI / 2);
+    dorsalG.translate(0, 0.088, 0.02);
+    parts.push(colorPart(dorsalG, 0xffd6b3));
+
+    // 5. Crisp dark glossy eyes on each side of snout
+    for (const side of [-1, 1]) {
+      const eye = new T.SphereGeometry(0.020, 6, 5);
+      eye.translate(side * 0.072, 0.028, 0.35);
+      parts.push(colorPart(eye, 0x111318));
+    }
+
+    const merged = mergeGeometries(parts, false);
+    parts.forEach(p => p.dispose());
+    return merged;
+  }
+
+  const pondKoiCount = 11;
+  const riverKoiCount = 20;
   const totalKoi = pondKoiCount + riverKoiCount;
-  const koiGeo = new T.ConeGeometry(0.18, 0.72, 5);
-  koiGeo.rotateX(Math.PI / 2);
-  const koiMat = new T.MeshStandardMaterial({color: 0xffffff, emissive: 0x331405, emissiveIntensity: 0.22, roughness: 0.3});
+  const koiGeo = buildSculptedKoiGeo();
+  const koiMat = new T.MeshStandardMaterial({
+    vertexColors: true,
+    color: 0xffffff,
+    emissive: 0x261005,
+    emissiveIntensity: 0.16,
+    roughness: 0.24,
+    metalness: 0.08
+  });
+  // Living S-curve spine & forked-tail undulation shader so every Koi swims organically!
+  koiMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = windUniforms.uTime;
+    shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+       #ifdef USE_INSTANCING
+         float kPhase = instanceMatrix[3].x * 1.3 + instanceMatrix[3].z * 1.1;
+       #else
+         float kPhase = 0.0;
+       #endif
+       float tailWeight = smoothstep(0.32, -0.58, position.z);
+       float waveX = sin(uTime * 7.2 + kPhase - position.z * 7.5) * (0.018 + tailWeight * tailWeight * 0.14);
+       transformed.x += waveX;`
+    );
+  };
   const koiMesh = new T.InstancedMesh(koiGeo, koiMat, totalKoi);
   koiMesh.name = 'cozy-koi-fish';
   koiMesh.frustumCulled = false;
-  const koiColors = [0xff6b2b, 0xffaa38, 0xfff4e6, 0xef492e].map(c => new T.Color(c));
+  // Subtle per-fish variety tints: Kohaku (white/red), Yamabuki Ogon (gold), Sanke (bright calico), Showa (warm vermilion)
+  const koiColors = [0xffffff, 0xffe4a3, 0xfff5eb, 0xffd0a8, 0xfff0d4].map(c => new T.Color(c));
   const pondKoiData = [];
   for (let i = 0; i < pondKoiCount; i++) {
     pondKoiData.push({
       phase: (i / pondKoiCount) * Math.PI * 2,
-      speed: 0.28 + hash(i * 11 + 5) * 0.22,
-      rx: 2.2 + hash(i * 13 + 7) * 3.8,
-      rz: 1.4 + hash(i * 17 + 3) * 1.9,
-      fig8: i % 2 === 0
+      speed: 0.22 + hash(i * 11 + 5) * 0.18,
+      rx: 2.0 + hash(i * 13 + 7) * 3.8,
+      rz: 1.3 + hash(i * 17 + 3) * 1.9,
+      fig8: i % 2 === 0,
+      scale: 0.95 + hash(i * 31 + 2) * 0.42
     });
     koiMesh.setColorAt(i, koiColors[i % koiColors.length]);
   }
@@ -808,17 +1091,41 @@ export function createCozyNature(scene, terrain, L, circulation) {
     };
     hillWindMat.customProgramCacheKey = () => 'anphim-hill-foliage-wind';
 
-    for (const [name, geo, list, shadow, windy] of [
-      ['cozy-film-hill-rocks', hillRockGeo, rockM, false, false],
-      ['cozy-film-hill-bushes', hillBushGeo, bushM, false, true],
-      ['cozy-film-hill-pines', hillPineGeo, pineM, true, true]
-    ]) {
-      if (!list.length) continue;
-      const im = new T.InstancedMesh(geo, windy ? hillWindMat : hillMat, list.length);
-      im.name = name;
-      im.castShadow = shadow;
+    if (rockM.length) {
+      const im = new T.InstancedMesh(hillRockGeo, hillMat, rockM.length);
+      im.name = 'cozy-film-hill-rocks';
+      im.castShadow = false;
       im.receiveShadow = true;
-      list.forEach((m, i) => im.setMatrixAt(i, m));
+      rockM.forEach((m, i) => im.setMatrixAt(i, m));
+      im.instanceMatrix.needsUpdate = true;
+      root.add(im);
+    }
+    if (bushM.length) {
+      const {canopy} = createGhibliTreeParts('bush');
+      const im = new T.InstancedMesh(canopy, leafMat, bushM.length);
+      im.name = 'cozy-film-hill-bushes';
+      im.castShadow = false;
+      im.receiveShadow = true;
+      bushM.forEach((m, i) => im.setMatrixAt(i, m));
+      im.instanceMatrix.needsUpdate = true;
+      root.add(im);
+    }
+    if (pineM.length) {
+      const {trunk, canopy} = createGhibliTreeParts('pine');
+      if (trunk) {
+        const tm = new T.InstancedMesh(trunk, barkMat, pineM.length);
+        tm.name = 'cozy-film-hill-pine-trunks';
+        tm.castShadow = true;
+        tm.receiveShadow = true;
+        pineM.forEach((m, i) => tm.setMatrixAt(i, m));
+        tm.instanceMatrix.needsUpdate = true;
+        root.add(tm);
+      }
+      const im = new T.InstancedMesh(canopy, pineMat, pineM.length);
+      im.name = 'cozy-film-hill-pines';
+      im.castShadow = true;
+      im.receiveShadow = true;
+      pineM.forEach((m, i) => im.setMatrixAt(i, m));
       im.instanceMatrix.needsUpdate = true;
       root.add(im);
     }
@@ -897,6 +1204,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
       im.receiveShadow = true;
       tuftM.forEach((m, i) => im.setMatrixAt(i, m));
       im.instanceMatrix.needsUpdate = true;
+      im.visible = false; // Replaced by fine ghibli-meadow.js grass blades
       root.add(im);
     }
     if (flwM.length) {
@@ -912,12 +1220,13 @@ export function createCozyNature(scene, terrain, L, circulation) {
       });
       im.instanceMatrix.needsUpdate = true;
       im.instanceColor.needsUpdate = true;
+      im.visible = false; // Replaced by curated ghibli-meadow.js flower gardens
       root.add(im);
     }
   }
 
-  // ---- 7. 3 GENTLE SOARING WHITE BIRDS (Tapered gull wings so they never read like rectangular shards) ----
-  const birdCount = 3;
+  // ---- 7. Restored graceful white soaring campus birds ----
+  const birdCount = 4;
   const birdMat = new T.MeshStandardMaterial({color: 0xffffff, roughness: 0.55, side: T.DoubleSide});
   const makeWing = (sign) => {
     const s = new T.Shape();
@@ -955,6 +1264,8 @@ export function createCozyNature(scene, terrain, L, circulation) {
     });
   }
 
+  // ---- 8. Ducks removed per user request (clean Koi Pond with sculpted swimming Japanese Koi!) ----
+
   function tick(t) {
     windUniforms.uTime.value = t;
 
@@ -965,10 +1276,12 @@ export function createCozyNature(scene, terrain, L, circulation) {
       const lz = (k.fig8 ? Math.sin(a * 2) * 0.55 : Math.sin(a)) * k.rz;
       const dx = -Math.sin(a) * k.rx * k.speed;
       const dz = (k.fig8 ? Math.cos(a * 2) * 1.1 : Math.cos(a)) * k.rz * k.speed;
-      const yaw = Math.atan2(dx, dz) + Math.sin(t * 6.0 + k.phase) * 0.16;
-      dummy.position.set(POND.x + lx, pondY + 0.085, POND.z + lz);
+      const yaw = Math.atan2(dx, dz);
+      // Swim gracefully just beneath the translucent pond surface so dorsal markings & fins read vividly
+      dummy.position.set(POND.x + lx, pondY - 0.08 + Math.sin(t * 1.8 + k.phase) * 0.03, POND.z + lz);
       dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(1.15, 0.72, 1.15);
+      const ks = k.scale || 1.08;
+      dummy.scale.set(ks, ks, ks);
       dummy.updateMatrix();
       koiMesh.setMatrixAt(i, dummy.matrix);
     }

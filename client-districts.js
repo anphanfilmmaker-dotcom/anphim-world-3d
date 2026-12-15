@@ -24,6 +24,8 @@ import {buildDistrictJunctionsSDF} from './walkway-graph.js?rev=9';
 import {applyDistrictJunctionSDFMaterial, applyStoneGrain} from './paving-pattern.js?rev=11';
 import {getStudioModelById} from './asset-pack-extractor.js';
 import {batchStaticGroup} from './batch-static.js';
+import {createGhibliTreeParts, getGhibliBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial, getGhibliSnowPineMaterial, getGhibliPalmMaterial} from './ghibli-foliage.js';
+import {applyArchSurface} from './architecture.js';
 
 /** Landscape of the land, keyed by `landscape` on the topology slot. */
 const LAMP_HEAD = new T.BoxGeometry(0.34, 0.12, 0.5);
@@ -205,12 +207,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   const M = {
     asphalt: applyStoneGrain(mat(terrain.materials?.[1]?.color?.getHex?.() ?? 0x383f44, {roughness: 0.86}), 0.75),
     walk: mat(terrain.materials?.[2]?.color?.getHex?.() ?? 0xdca658),
-    plaza: mat(0xe9c9a0),
-    curb: mat(0xb9bec4),
+    plaza: applyArchSurface(mat(0xe9c9a0), 'stone'),
+    curb: applyArchSurface(mat(0xb9bec4), 'stone'),
     line: mat(0xf8fafc, {roughness: 0.7}),
-    glass: mat(0x2c4a66, {roughness: 0.25, metalness: 0.35}),
-    roof: Object.assign(mat(0x5d646c), {userData: {cutawayShadowSide: T.FrontSide}}),
-    terraceRoof: Object.assign(mat(0x5d646c).clone(), {userData: {cutawayShadowSide: T.BackSide}}),
+    glass: applyArchSurface(mat(0x2c4a66, {roughness: 0.16, metalness: 0.30}), 'glass'),
+    roof: Object.assign(applyArchSurface(mat(0x5d646c), 'roof'), {userData: {cutawayShadowSide: T.FrontSide}}),
+    terraceRoof: Object.assign(applyArchSurface(mat(0x5d646c).clone(), 'roof'), {userData: {cutawayShadowSide: T.BackSide}}),
     trunk: mat(0x7a5a3c),
     rock: mat(0x8d949b, {flatShading: true}),
     pole: mat(0x39424e, {roughness: 0.5, metalness: 0.5}),
@@ -492,45 +494,76 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const cyl = (r0, r1, h, y, seg = 6) => new T.CylinderGeometry(r0, r1, h, seg).translate(0, y + h / 2, 0);
     const cone = (r, h, y, seg = 7) => new T.ConeGeometry(r, h, seg).translate(0, y + h / 2, 0);
     let parts;
-    if (kind === 'pine' || kind === 'snowpine') {
+    if (kind === 'snowpine') {
+      const g = createGhibliTreeParts('snowpine');
       parts = [
-        {m: 'trunk', g: cyl(0.16, 0.22, 1.2, 0)},
-        {m: 'canopy', g: mergeGeometries([cone(1.35, 2.2, 0.9), cone(1.0, 1.9, 2.2), cone(0.62, 1.5, 3.4)].map(g => g.toNonIndexed()))}
+        {m: 'ghibliTrunk', g: g.trunk},
+        {m: 'ghibliSnowPine', g: g.canopy}
       ];
-      if (kind === 'snowpine') parts.push({m: 'snow', g: mergeGeometries([cone(0.66, 0.75, 4.15), cone(1.02, 0.35, 3.75), cone(1.37, 0.3, 2.8)].map(g => g.toNonIndexed()))});
+    } else if (kind === 'pine') {
+      const g = createGhibliTreeParts('pine');
+      parts = [
+        {m: 'ghibliTrunk', g: g.trunk},
+        {m: 'ghibliPine', g: g.canopy}
+      ];
     } else if (kind === 'palm') {
-      const leaves = [];
-      for (let i = 0; i < 7; i++) {
-        const leaf = new T.ConeGeometry(0.34, 2.3, 4).rotateZ(-Math.PI / 2 - 0.42).translate(1.05, 4.15, 0).rotateY(i * Math.PI * 2 / 7);
-        leaves.push(leaf.toNonIndexed());
-      }
-      parts = [{m: 'trunk', g: cyl(0.13, 0.2, 4.3, 0)}, {m: 'canopy', g: mergeGeometries(leaves)}];
+      const g = createGhibliTreeParts('palm');
+      parts = [
+        {m: 'ghibliTrunk', g: g.trunk},
+        {m: 'ghibliPalm', g: g.canopy}
+      ];
     } else if (kind === 'cactus') {
       const body = [new T.CapsuleGeometry(0.34, 1.9, 3, 8).translate(0, 1.3, 0), new T.CapsuleGeometry(0.2, 0.7, 3, 8).translate(0.62, 1.75, 0), new T.CapsuleGeometry(0.18, 0.5, 3, 8).rotateZ(Math.PI / 2).translate(0.38, 1.3, 0), new T.CapsuleGeometry(0.2, 0.6, 3, 8).translate(-0.6, 1.35, 0), new T.CapsuleGeometry(0.18, 0.45, 3, 8).rotateZ(Math.PI / 2).translate(-0.36, 1.0, 0)];
       parts = [{m: 'canopy', g: mergeGeometries(body.map(g => g.toNonIndexed()))}];
     } else {
+      const g = createGhibliTreeParts('lush');
       parts = [
-        {m: 'trunk', g: cyl(0.17, 0.24, 1.7, 0)},
-        {m: 'canopy', g: mergeGeometries([new T.IcosahedronGeometry(1.45, 1).translate(0, 2.9, 0), new T.IcosahedronGeometry(1.0, 1).translate(0.75, 2.3, 0.3), new T.IcosahedronGeometry(0.95, 1).translate(-0.65, 2.45, -0.35)])}
+        {m: 'ghibliTrunk', g: g.trunk},
+        {m: 'ghibliLeaf', g: g.canopy}
       ];
     }
     return (treeParts[kind] = parts);
   }
   function plantTrees(parent, kind, colors, spots) {
     if (!spots.length) return;
-    const dummy = new T.Object3D(), tint = new T.Color();
+    const dummy = new T.Object3D(), tint = new T.Color(), whiteCol = new T.Color(0xffffff);
     for (const part of treeGeometry(kind)) {
-      const material = part.m === 'trunk' ? M.trunk : part.m === 'snow' ? M.snow : mat(0xffffff, {flatShading: true});
+      const material = part.m === 'trunk' ? M.trunk
+        : part.m === 'ghibliTrunk' ? getGhibliBarkMaterial()
+        : part.m === 'ghibliSnowPine' ? getGhibliSnowPineMaterial()
+        : part.m === 'ghibliPine' ? getGhibliPineMaterial()
+        : part.m === 'ghibliPalm' ? getGhibliPalmMaterial()
+        : part.m === 'ghibliLeaf' ? getGhibliCanopyMaterial()
+        : part.m === 'snow' ? M.snow
+        : mat(0xffffff, {flatShading: true});
       const mesh = new T.InstancedMesh(part.g, material, spots.length);
       spots.forEach((s, i) => {
         dummy.position.set(s.u, parent.userData.groundLift?.(s.u,s.v)||0, s.v);
         dummy.rotation.y = s.r * Math.PI * 2;
-        dummy.scale.setScalar(s.s);
+        const gScale = (part.m === 'ghibliPalm') ? 1.08
+          : (part.m === 'ghibliSnowPine') ? 1.02
+          : (part.m === 'ghibliTrunk' || part.m === 'ghibliLeaf' || part.m === 'ghibliPine') ? (kind === 'palm' ? 1.08 : kind === 'snowpine' ? 1.02 : 1.02)
+          : 1.0;
+        dummy.scale.setScalar(s.s * gScale);
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
-        if (part.m === 'canopy') mesh.setColorAt(i, tint.setHex(colors[Math.floor(s.r * 97) % colors.length]));
+        if (part.m === 'canopy') {
+          mesh.setColorAt(i, tint.setHex(colors[Math.floor(s.r * 97) % colors.length]));
+        } else if (part.m === 'ghibliSnowPine') {
+          // Keep crisp white alpine snow blanket bright and pure
+          mesh.setColorAt(i, whiteCol);
+        } else if (part.m === 'ghibliPalm') {
+          tint.setHex(0xeefae2).lerp(whiteCol, 0.55);
+          mesh.setColorAt(i, tint);
+        } else if (part.m === 'ghibliLeaf' || part.m === 'ghibliPine') {
+          tint.setHex(colors[Math.floor(s.r * 97) % colors.length]);
+          if (tint.r > tint.g * 1.15) tint.setRGB(1.45, 0.92, 1.15); // vibrant sakura blossoms
+          else tint.lerp(whiteCol, 0.80);
+          mesh.setColorAt(i, tint);
+        }
       });
-      mesh.castShadow = true;
+      // Opaque trunks cast crisp grounded shadows without expensive alpha-test fragment discard on distant district canopies
+      mesh.castShadow = (part.m === 'ghibliTrunk' || part.m === 'trunk' || part.m === 'canopy');
       mesh.receiveShadow = true;
       parent.add(mesh);
     }
@@ -1395,7 +1428,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const bLower = batch(), bUpper = batch(), bRoof = batch();
     g.userData.storeyBlocks = [];
     const floors = T.MathUtils.clamp(Math.round((Number(project.budget) || 0) / 35e6), 2, 6), fh = 1.45;
-    const wall = mat(land.walls[Math.floor(rand() * land.walls.length)]), accent = mat(land.accent);
+    const wall = applyArchSurface(mat(land.walls[Math.floor(rand() * land.walls.length)]), 'plaster');
+    const accent = applyArchSurface(mat(land.accent), 'terracotta');
     const style = Math.floor(rand() * 4);
     const bands = (targetBatch, w, d, x, y0, z, n) => {
       for (let i = 0; i < n; i++) {

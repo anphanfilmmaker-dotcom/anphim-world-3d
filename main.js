@@ -7,6 +7,8 @@ import {createCampusEditor} from './campus-editor.js?rev=140';
 import {createLandscapePolish} from './landscape-polish.js?rev=121';
 import {createCampusGreenery} from './campus-greenery.js?rev=19';
 import {createCozyNature} from './cozy-nature.js?rev=3';
+import {createGhibliMeadow} from './ghibli-meadow.js?rev=1';
+import {ghibliWind} from './ghibli-foliage.js?rev=1';
 import {createCampusAudio} from './campus-audio.js?rev=1';
 import {createGroundDebug} from './ground-debug.js?rev=20';
 import {createPedestrianRouter} from './pedestrian-router.js?rev=20';
@@ -18,7 +20,7 @@ import {createNetwork} from './network.js?rev=21';
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {createCameraDirector} from './camera-director.js?rev=5';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
-import {createArchitecture} from './architecture.js?rev=v57';
+import {createArchitecture, applyArchSurface} from './architecture.js?rev=v57';
 import {createAdapter, nightWindowGlow} from './materials.js?rev=10';
 import {createAssetRegistry} from './asset-registry.js?rev=8';
 import {createTerrain} from './terrain.js?rev=hq34';
@@ -169,14 +171,15 @@ async function main() {
 
   // Atmospheric Gradient Sky Dome (1 draw call, synced with day-night.js for Day / Dusk / Night transitions).
   const skyDomeUniforms = {
-    uTop: {value: new T.Color(0x5fa6dc)},
-    uHorizon: {value: new T.Color(P.colors.sky)},
-    uSunColor: {value: new T.Color(0xfff1cc)},
+    uTop: {value: new T.Color(0x1672cf)},
+    uHorizon: {value: new T.Color(0xa6daf7)},
+    uSunColor: {value: new T.Color(0xfff4d6)},
     uSunDir: {value: new T.Vector3(...P.lighting.sunPosition).normalize()},
-    uSunStrength: {value: 0.28}
+    uSunStrength: {value: 0.28},
+    uTime: {value: 0}
   };
   const skyDome = new T.Mesh(
-    new T.SphereGeometry(1800, 32, 16),
+    new T.SphereGeometry(1800, 48, 28),
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
@@ -186,16 +189,131 @@ async function main() {
         void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: `varying vec3 vDir;
         uniform vec3 uTop, uHorizon, uSunColor, uSunDir;
-        uniform float uSunStrength;
+        uniform float uSunStrength, uTime;
+        float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float vnoise(vec2 p){
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+            mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+            f.y
+          );
+        }
+        float fbm(vec2 p){
+          float a = 0.5, v = 0.0;
+          mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+          for(int i = 0; i < 5; i++){ v += a * vnoise(p); p = rot * p * 2.06 + vec2(13.7, 9.2); a *= 0.5; }
+          return v;
+        }
+        // Billowing cauliflower lobe noise (1.0 - |2*n - 1| inverted -> round cumulus puffs)
+        float billow(vec2 p){
+          float a = 0.52, v = 0.0;
+          mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+          for(int i = 0; i < 4; i++){
+            float n = vnoise(p);
+            v += a * (1.0 - abs(n * 2.0 - 1.0) * 0.72);
+            p = rot * p * 2.12 + vec2(7.3, 19.1);
+            a *= 0.48;
+          }
+          return v;
+        }
         void main(){
-          float h = clamp(vDir.y * 0.85 + 0.15, 0.0, 1.0);
-          vec3 col = mix(uHorizon, uTop, pow(max(0.0001, h), 0.62));
-          float d = clamp(dot(normalize(vDir + vec3(1e-5)), normalize(uSunDir + vec3(1e-5))), 0.0, 1.0);
-          col += uSunColor * (pow(max(0.0001, d), 420.0) * 0.9 + pow(max(0.0001, d), 7.0) * uSunStrength);
+          vec3 dir = normalize(vDir + vec3(1e-5));
+          float dayFactor = smoothstep(0.09, 0.24, uSunStrength);
+          // Vivid Ghibli azure-cobalt sky gradient (matches Sunwind deep blue zenith -> luminous pale horizon)
+          vec3 ghibliTop = mix(uTop, vec3(0.075, 0.44, 0.84), dayFactor * 0.82);
+          vec3 ghibliMid = mix(uHorizon, vec3(0.24, 0.63, 0.94), dayFactor * 0.75);
+          vec3 ghibliHor = mix(uHorizon, vec3(0.74, 0.90, 0.98), dayFactor * 0.68);
+          float h = clamp(dir.y, 0.0, 1.0);
+          vec3 col = mix(ghibliHor, ghibliMid, smoothstep(0.0, 0.28, h));
+          col = mix(col, ghibliTop, smoothstep(0.22, 0.82, h));
+
+          vec3 sunD = normalize(uSunDir + vec3(1e-5));
+          float d = clamp(dot(dir, sunD), 0.0, 1.0);
+          col += uSunColor * (pow(max(0.0001, d), 460.0) * 1.15 + pow(max(0.0001, d), 8.0) * uSunStrength * 0.95);
+
+          // Wrap-free 2D horizontal unit vector (ZERO atan +-PI seam anywhere on the 360° sky!)
+          vec2 hDir = normalize(dir.xz + vec2(1e-5, 0.0));
+          float drift = uTime * 0.0025;
+          float cd = cos(drift), sd = sin(drift);
+          vec2 hRot = vec2(hDir.x * cd - hDir.y * sd, hDir.x * sd + hDir.y * cd);
+
+          // 1. Diagonal painterly cirrus brush streaks across the deep cobalt upper sky
+          if (dir.y > 0.08 && dayFactor > 0.15) {
+            vec2 domeUV = dir.xz / (dir.y + 0.32);
+            vec2 cuv = vec2(domeUV.x * 1.4 + domeUV.y * 0.7 + uTime * 0.006, domeUV.y * 2.8 - domeUV.x * 0.6);
+            float streak = fbm(cuv * vec2(0.55, 1.35));
+            float cirrus = smoothstep(0.57, 0.76, streak) * smoothstep(0.08, 0.28, dir.y) * smoothstep(0.85, 0.35, dir.y);
+            col = mix(col, mix(vec3(0.86, 0.95, 1.0), vec3(1.0), 0.55), cirrus * 0.26 * dayFactor);
+          }
+
+          // 2. Sculpted Ghibli Cumulus Cloud Banks (wrap-free 360° towering cauliflower silhouettes!)
+          if (dir.y > -0.02) {
+            float towerHeight = 0.07 + 0.24 * pow(vnoise(hRot * 3.1 + vec2(2.7, 1.4)), 1.65)
+                              + 0.10 * vnoise(hRot * 7.8 + vec2(4.1, 6.3));
+            vec2 puffUV = hRot * 5.2 + vec2(dir.y * 3.2, dir.y * 7.4);
+            float puffs = billow(puffUV + vec2(fbm(puffUV * 0.8) * 0.45, 0.0));
+            float edgeProfile = (towerHeight - dir.y) * 3.8 + (puffs - 0.64) * 0.95;
+            float cloudMask = smoothstep(-0.02, 0.055, edgeProfile) * smoothstep(-0.01, 0.035, dir.y);
+
+            // Detached high puffy cumulus islands floating seamlessly overhead
+            vec2 domeHi = dir.xz / (dir.y + 0.45) * 1.75 + vec2(-drift * 2.4, drift * 1.1);
+            float hiBillow = billow(domeHi * 1.25) - abs(dir.y - 0.46) * 3.8 - 0.46;
+            float hiMask = smoothstep(0.0, 0.055, hiBillow) * smoothstep(0.24, 0.34, dir.y) * smoothstep(0.68, 0.48, dir.y);
+
+            float totalCloud = max(cloudMask, hiMask);
+            if (totalCloud > 0.005) {
+              vec2 sunOff = normalize(vec2(sunD.x - dir.x * 0.2, 0.85)) * 0.14;
+              float puffsLit = billow(puffUV + sunOff);
+              float heightGrad = clamp((dir.y - 0.03) / max(0.12, towerHeight), 0.0, 1.0);
+              float relief = clamp(0.45 + (puffs - puffsLit) * 2.6 + heightGrad * 0.52, 0.0, 1.0);
+              float crispLit = smoothstep(0.24, 0.78, relief);
+
+              vec3 shadowBelly = mix(vec3(0.12, 0.17, 0.28), vec3(0.56, 0.69, 0.84), dayFactor);
+              vec3 midBody     = mix(vec3(0.20, 0.26, 0.38), vec3(0.84, 0.90, 0.96), dayFactor);
+              vec3 brightCrown = mix(vec3(0.32, 0.38, 0.50), vec3(1.00, 0.995, 0.975), dayFactor);
+              vec3 cCol = mix(shadowBelly, midBody, smoothstep(0.0, 0.48, crispLit));
+              cCol = mix(cCol, brightCrown, smoothstep(0.42, 0.92, crispLit));
+              cCol += uSunColor * pow(d, 5.0) * 0.18 * dayFactor;
+              col = mix(col, cCol, totalCloud * mix(0.42, 0.97, dayFactor));
+            }
+          }
+
+          // 3. Distant sunlit snow-capped alpine mountain range right along the horizon (100% wrap-free 360°!)
+          if (dir.y > -0.02 && dir.y < 0.13) {
+            float ridge = 0.028 + 0.048 * pow(1.0 - abs(vnoise(hDir * 4.8 + vec2(1.3, 2.9)) * 2.0 - 1.0), 1.6)
+                        + 0.022 * (1.0 - abs(vnoise(hDir * 12.2 + vec2(3.1, 4.9)) * 2.0 - 1.0));
+            float mMask = smoothstep(ridge + 0.004, ridge - 0.003, dir.y) * smoothstep(-0.015, 0.005, dir.y);
+            if (mMask > 0.005) {
+              vec2 hTan = vec2(-hDir.y, hDir.x);
+              float slopeShade = clamp(0.5 + (vnoise((hDir + hTan * 0.025) * 12.2 + vec2(3.1, 4.9)) - vnoise(hDir * 12.2 + vec2(3.1, 4.9))) * 4.0, 0.0, 1.0);
+              vec3 mShadow = mix(vec3(0.10, 0.14, 0.24), vec3(0.68, 0.80, 0.90), dayFactor);
+              vec3 mSnow   = mix(vec3(0.22, 0.28, 0.38), vec3(0.96, 0.98, 1.00), dayFactor);
+              vec3 mCol = mix(mShadow, mSnow, smoothstep(0.25, 0.72, slopeShade + smoothstep(0.03, 0.08, dir.y) * 0.35));
+              // Soft atmospheric mist blending mountain base into horizon
+              mCol = mix(ghibliHor, mCol, smoothstep(0.0, 0.04, dir.y) * 0.72 + 0.28);
+              col = mix(col, mCol, mMask * 0.92);
+            }
+          }
+
+          // 4. Twinkling night stars
+          if (dayFactor < 0.38 && dir.y > 0.12) {
+            vec2 sp = floor(dir.xz / (dir.y + 0.1) * 145.0);
+            float st = step(0.9962, hash21(sp)) * smoothstep(0.12, 0.45, dir.y) * (1.0 - dayFactor * 2.6);
+            col += vec3(0.88, 0.94, 1.0) * st * 0.9;
+          }
           gl_FragColor = vec4(col, 1.0);
         }`
     })
   );
+  // Subtle zero-GPU-cost cinematic sunlit film wash & edge vignette (hidden in Editor/Cutaway)
+  if (!document.getElementById('ap-film-wash')) {
+    const fw = document.createElement('div');
+    fw.id = 'ap-film-wash';
+    fw.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2;background:linear-gradient(115deg,rgba(255,223,138,0.085),transparent 42%),radial-gradient(ellipse at 50% 46%,transparent 64%,rgba(16,28,34,0.13) 100%);transition:opacity .35s ease;';
+    document.body.append(fw);
+  }
   skyDome.name = 'sky-dome';
   skyDome.frustumCulled = false;
   skyDome.raycast = () => {};
@@ -236,6 +354,7 @@ async function main() {
   const urlTone = new URLSearchParams(window.location.search).get('tone') || 'B';
   setToneMappingMode(urlTone);
   sun.position.set(...LR.sunPosition);
+  ghibliWind.uSunDir.value.set(...LR.sunPosition).normalize();
   sun.castShadow = true;
   const shadowRes = isMobileOrTablet ? Math.min(LR.shadowMapSize, 1024) : LR.shadowMapSize;
   sun.shadow.mapSize.set(shadowRes, shadowRes);
@@ -440,7 +559,12 @@ async function main() {
     if (!gradientMaterials.has(mat)) {
       const m = mat.clone();
       m.vertexColors = true;
-      paintedWash(m, mat.metalness > 0.05); // chỉ vật liệu kính có metalness
+      // Preserve procedural architectural surface shader (plaster/stone/wood/terracotta/roof/glass) lost on .clone()!
+      if (mat.userData?.archSurfaceApplied) {
+        m.userData = {...m.userData, archSurfaceApplied: null};
+        applyArchSurface(m, mat.userData.archSurfaceApplied);
+      }
+      paintedWash(m, mat.metalness > 0.05 || mat.userData?.archSurfaceApplied === 'glass');
       gradientMaterials.set(mat, m);
     }
     return gradientMaterials.get(mat);
@@ -489,7 +613,8 @@ async function main() {
             diffuseColor.rgb += ${f(WASH.glassSheen)} * side * (smoothstep(0.72, 0.95, streak) + 0.5 * smoothstep(0.9, 0.99, sin((vWashPos.x + vWashPos.z) * 0.55 + vWashPos.y * 1.15 + 1.1)));` : ''}
           }`);
     };
-    material.customProgramCacheKey = () => 'painted-wash-' + glass + '-' + JSON.stringify(WASH);
+    const prevKey = typeof material.customProgramCacheKey === 'function' ? material.customProgramCacheKey() : '';
+    material.customProgramCacheKey = () => prevKey + '|painted-wash-' + glass + '-' + JSON.stringify(WASH);
     material.needsUpdate = true;
   }
   function paintFaceGradient(geo, y0, height) {
@@ -1524,6 +1649,12 @@ async function main() {
     onChange: mode => { if (mode === 'walk') { cockpitFrame.setHovered(null); clientDistricts.setHoveredPlot?.(null); } }
   });
   window.__cameraModes = cameraModes;
+  const ghibliMeadow = createGhibliMeadow({
+    scene, terrain, L, circulation, clientDistricts,
+    backdropLand: worldBackdrop.getObjectByName('world-land'),
+    getGroundHeight: createPlayerGroundHeight({terrain, clientDistricts, backdropLand: worldBackdrop.getObjectByName('world-land')})
+  });
+  window.__ghibliMeadow = ghibliMeadow;
   if (cutawayAnimator) cutawayAnimator.dayNight = dayNight;
   buildingPanels = new BuildingPanels({dataConnector, frame: cockpitFrame});
   cutawayAnimator.getFrameAspect = () => buildingPanels.cameraAspect();
@@ -1647,7 +1778,7 @@ async function main() {
   renderer.domElement.addEventListener('pointermove', e => {
     if (e.buttons || performance.now() - hoverAt < 60) return;
     hoverAt = performance.now();
-    if (editor.isEditMode() || cameraModes?.isWalking()) return;
+    if (editor.isEditMode() || cameraModes?.isWalking() || playerController?.activeCamera?.()) return;
     let hoveredTarget = null;
     if (!cutawayAnimator.isInspecting) {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -1857,8 +1988,8 @@ async function main() {
   window.controls = controls;
 
   // Render on demand: 60fps while user/camera/events move, light 16fps ambient idle for gentle wind/koi/birds.
-  // Smart Shadow Caching: chỉ vẽ lại shadow map khi thật sự đổi ánh sáng/nội thất/editor hoặc nhịp chậm lúc cần cẩu quay.
-  const IDLE_RENDER_MS = 60, ACTIVE_AFTER_INPUT_MS = 1200, REPORT_MS = 1000, SHADOW_CRANE_MS = 900;
+  // Smart Shadow Caching: chỉ vẽ lại shadow map khi thật sự đổi ánh sáng/nội thất/editor (không xả shadow pass liên tục khi đang đi bộ/chạy xe).
+  const IDLE_RENDER_MS = 60, ACTIVE_AFTER_INPUT_MS = 1200, REPORT_MS = 1000, SHADOW_CRANE_MS = 4500;
   let slowReports = 0, fastReports = 0;
   let activeUntil = 0, lastRender = 0, lastReport = 0, lastShadowUpdate = 0, initialSyncDone = false;
   const keepRendering = () => { activeUntil = performance.now() + ACTIVE_AFTER_INPUT_MS; };
@@ -1879,7 +2010,7 @@ async function main() {
   const frameTimes = [];
   let previous = performance.now();
   const drawCampus = () => {
-    const cam = cameraModes ? cameraModes.activeCamera() : camera;
+    const cam = playerController?.activeCamera?.() || (cameraModes ? cameraModes.activeCamera() : camera);
     if (postPipeline && usePostPipeline) { postPipeline.setCamera(cam); postPipeline.render(); }
     else renderer.render(scene, cam);
   };
@@ -1889,7 +2020,8 @@ async function main() {
   function frame(now) {
     requestAnimationFrame(frame);
     const walking = !!cameraModes?.isWalking();
-    const cameraMoving = walking ? false : director.update(now);
+    const chaseCam = playerController?.activeCamera?.();
+    const cameraMoving = (walking || chaseCam) ? false : director.update(now);
     const inEdit = editor.isEditMode();
     if (inEdit !== lastInEdit) {
       lastInEdit = inEdit;
@@ -1904,10 +2036,15 @@ async function main() {
     campusGreenery?.tick?.(now * 0.001);
     cozyNature?.tick(now * 0.001);
     overlookExplorer?.tick?.(now * 0.001);
-    const viewCam = walking ? cameraModes.walkCamera : camera;
+    const viewCam = chaseCam || (walking ? cameraModes.walkCamera : camera);
+    ghibliMeadow?.tick(now * 0.001, viewCam, !!(walking || chaseCam), !!cutawayAnimator?.isInspecting);
     if (scene.fog) {
       const dHolly = Math.hypot(viewCam.position.x - (-42), viewCam.position.z - (-336));
-      if (dHolly > 550) {
+      if (walking || chaseCam) {
+        // Atmospheric Ghibli distance haze in Walk / Character perspective views (soft blue-white depth like Sunwind!)
+        scene.fog.near = 95;
+        scene.fog.far = 490;
+      } else if (dHolly > 550) {
         scene.fog.near = dHolly + 150;
         scene.fog.far = scene.fog.near + 850;
       } else {
@@ -1918,17 +2055,19 @@ async function main() {
     terrain?.tick?.(now * 0.001);
     worldBackdrop?.userData?.tick?.(now * 0.001, dayNight.amount);
     const skyMoving = dayNight.tick(now);
+    skyDomeUniforms.uTime.value = now * 0.001;
+    const fwEl = document.getElementById('ap-film-wash'); if (fwEl) fwEl.style.opacity = (inEdit || cutawayAnimator?.isInspecting || dayNight.amount > 0.5) ? '0' : '1';
     const playerMoving = playerController?.tick?.(Math.min((now - previous) / 1000, 0.05));
     const walkMoving = cameraModes?.tick?.(Math.min((now - previous) / 1000, 0.05)) === true;
     const insideTransition = !!cutawayAnimator?.isTransitioning?.();
-    if (skyMoving || insideTransition || inEdit || (buildMoving && now - lastShadowUpdate >= 120) || (statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
+    if (skyMoving || insideTransition || inEdit || (buildMoving && now - lastShadowUpdate >= 180) || (!walking && !chaseCam && statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
       renderer.shadowMap.needsUpdate = true;
       lastShadowUpdate = now;
     }
     const active = skyMoving || cameraMoving || networkMoving || biomesMoving || plotHoverMoving || buildMoving || insideMoving || playerMoving || walkMoving || now < activeUntil;
     if (active || now - lastRender >= IDLE_RENDER_MS) {
       lastRender = now;
-      clientMapLabels.update({span, enabled: !inEdit && !cutawayAnimator.isInspecting && !walking});
+      clientMapLabels.update({span, enabled: !inEdit && !cutawayAnimator.isInspecting && !walking && !chaseCam});
       drawFrame();
       cockpitFrame?.updateAnchor?.();
     }
@@ -1945,8 +2084,8 @@ async function main() {
       report.frameMedian = f[Math.floor(f.length / 2)];
       report.frameP95 = f[Math.floor(f.length * 0.95)];
       report.rendering = active ? 'active' : 'idle';
-      // Tự hạ/nâng độ phân giải theo tốc độ khung hình thật (học từ GeminIsland): máy yếu vẫn mượt, máy mạnh vẫn nét.
-      if (active && report.frameMedian > 26 && renderer.getPixelRatio() > 1) {
+      // Tự hạ/nâng độ phân giải theo tốc độ khung hình thật (học từ GeminIsland): giữ khung hình luôn mượt 50–60fps.
+      if (active && report.frameMedian > 22 && renderer.getPixelRatio() > 1) {
         slowReports++;
         if (slowReports >= 2) { renderer.setPixelRatio(1); size(); slowReports = 0; fastReports = 0; console.info('[perf] hạ pixelRatio xuống 1 để giữ mượt'); }
       } else slowReports = 0;

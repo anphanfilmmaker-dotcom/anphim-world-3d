@@ -3,6 +3,7 @@ import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js';
 import {districtPlan, districtGroundPads} from './district-layout.js';
 import {accessRoadAlignment} from './access-roads.js';
+import {createGhibliTreeParts, getGhibliBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial} from './ghibli-foliage.js';
 
 const NATURE_KIT = './assets/v23/kenney_nature-kit/';
 const GROVES = [
@@ -571,7 +572,59 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
   // ---- Dựng InstancedMesh ---------------------------------------------------------------------
   const o = new T.Object3D();
   const assetSources = new Map();
+  const GHIBLI_TREE_MAP = {round: 'lush', oak: 'lush', sakura: 'blossom', autumn: 'golden', bloom: 'lush', pine: 'pine', conifer: 'pine', bush: 'bush'};
+  const ghibliBarkMat = getGhibliBarkMaterial();
+  const ghibliLeafMat = getGhibliCanopyMaterial();
+  const ghibliPineMat = getGhibliPineMaterial();
   for (const [key, b] of batches) {
+    const group = GROUP_OF[b.kind];
+    const ghibliKind = typeof document !== 'undefined' ? GHIBLI_TREE_MAP[b.kind] : null;
+    if (ghibliKind) {
+      const {trunk, canopy, isPine} = createGhibliTreeParts(ghibliKind);
+      // Real-world architectural shade-tree proportion (~5.5–6.8m tall: comfortably 3.5–4x a 1.66m person, ~half HQ height):
+      // 'oak' & 'conifer' pass target meters in it.sx (~4.0–4.5) while Ghibli tree parts are ~5.0m tall.
+      const isMeterScaled = b.kind === 'oak' || b.kind === 'conifer';
+      const kScale = ghibliKind === 'bush' ? 0.78 : (isMeterScaled ? 0.295 : 1.12);
+      if (trunk) {
+        const tm = new T.InstancedMesh(trunk, ghibliBarkMat, b.items.length);
+        tm.name = 'greenery:' + key + ':trunks';
+        b.items.forEach((it, i) => {
+          o.position.set(it.x, it.y, it.z);
+          o.rotation.set(0, it.yaw, 0);
+          o.scale.set(it.sx * kScale, it.sy * kScale, it.sz * kScale);
+          o.updateMatrix();
+          tm.setMatrixAt(i, o.matrix);
+        });
+        tm.castShadow = b.shadow;
+        tm.receiveShadow = true;
+        tm.userData.campusGreenery = true;
+        tm.computeBoundingSphere();
+        group.add(tm);
+      }
+      const mesh = new T.InstancedMesh(canopy, isPine ? ghibliPineMat : ghibliLeafMat, b.items.length);
+      mesh.name = 'greenery:' + key;
+      b.items.forEach((it, i) => {
+        o.position.set(it.x, it.y, it.z);
+        o.rotation.set(0, it.yaw, 0);
+        o.scale.set(it.sx * kScale, it.sy * kScale, it.sz * kScale);
+        o.updateMatrix();
+        mesh.setMatrixAt(i, o.matrix);
+        if (it.color) mesh.setColorAt(i, it.color);
+      });
+      mesh.castShadow = b.shadow;
+      mesh.receiveShadow = true;
+      mesh.userData.campusGreenery = true;
+      mesh.computeBoundingSphere();
+      if (group === canopyGroup || group === shrubGroup) {
+        const type = 'greenery:' + b.kind;
+        mesh.userData.studioAssetType = type;
+        const {sx, sy, sz} = b.items[0];
+        mesh.userData.studioAssetScale = [sx * kScale, sy * kScale, sz * kScale];
+        assetSources.set(type, mesh);
+      }
+      group.add(mesh);
+      continue;
+    }
     const mat = SWAY_KINDS.has(b.kind) ? canopyMaterial : material;
     const mesh = new T.InstancedMesh(G[b.kind], mat, b.items.length);
     mesh.name = 'greenery:' + key;
@@ -588,7 +641,6 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
     mesh.userData.campusGreenery = true;
     if (b.kind === 'gate') mesh.userData.keepInArrivalZone = true;
     mesh.computeBoundingSphere();
-    const group = GROUP_OF[b.kind];
     if (group === canopyGroup || group === shrubGroup) {
       const type = 'greenery:' + b.kind;
       mesh.userData.studioAssetType = type;
