@@ -653,6 +653,10 @@ export function buildShell(host, layer, open = true) {
   group.layers.set(layer);
   const made = new Map();
   const windows = [];
+  const holes = {
+    uHoles: { value: Array.from({length: MAX_HOLES}, () => new T.Matrix4()) },
+    uHoleN: { value: 0 }
+  };
   // Openings cut through the shell's slabs (the stair coming up, a double-height void) using TSL maskNode
   const cut = source => {
     if (!made.has(source)) {
@@ -667,9 +671,12 @@ export function buildShell(host, layer, open = true) {
         m.clipShadows = true;
         bucket[slotKey] = m;
       }
-      // Bind active shell's clipping plane array & reset hole count cleanly
+      // Bind active shell's clipping plane array & reset hole/clip state cleanly
       m.clippingPlanes = source.userData.cutawayAboveSlab ? aboveSlabClip : clip;
+      m.userData._isAboveSlabCut = !!source.userData.cutawayAboveSlab;
       m.userData._sharedHoles.uHoleN.value = 0;
+      m.userData._sharedHoles.uClipY.value = 1e6;
+      m.userData._sharedHoles.uClipMinY.value = -1e6;
       made.set(source, m);
     }
     return made.get(source);
@@ -700,9 +707,20 @@ export function buildShell(host, layer, open = true) {
     [{color: 0xe2dbcb, roughness: 0.85},
       {color: 0x2d8781, roughness: 0.24, transparent: true, opacity: 0.72, depthWrite: false, forceSinglePass: true},
       {color: 0x929f96, roughness: 0.46, metalness: 0.22}]
-      .forEach(style => _wallShellMatPool.push(new T.MeshStandardMaterial({...style, side: T.DoubleSide, clippingPlanes: wallClip})));
+      .forEach(style => {
+        const wm = applyFloorHolesTSL(new T.MeshStandardNodeMaterial({...style, side: T.DoubleSide}), 1);
+        wm.clippingPlanes = wallClip;
+        _wallShellMatPool.push(wm);
+      });
   }
-  const wallMats = open ? _wallShellMatPool.map(m => { m.clippingPlanes = wallClip; return m; }) : [];
+  const wallMats = open ? _wallShellMatPool.map(m => {
+    m.clippingPlanes = wallClip;
+    if (m.userData?._sharedHoles) {
+      m.userData._sharedHoles.uClipY.value = 1e6;
+      m.userData._sharedHoles.uClipMinY.value = -1e6;
+    }
+    return m;
+  }) : [];
   const wall = open ? new T.Mesh(new T.BufferGeometry(), wallMats) : null;
   if (wall) {
     wall.name = 'cutaway-perimeter';
@@ -775,9 +793,24 @@ export function buildShell(host, layer, open = true) {
       sh.uHoleN.value = list4.length;
     }
   };
-  const setStub = (height, aboveSlabHeight = height) => {
+  const setStub = (height, aboveSlabHeight = height, cutY = null) => {
     planes.stub.constant = height;
     if (open) aboveSlabClip[0].constant = aboveSlabHeight;
+    for (const m of made.values()) {
+      const sh = m.userData?._sharedHoles;
+      if (!sh?.uClipY) continue;
+      sh.uClipY.value = open ? (m.userData._isAboveSlabCut ? aboveSlabHeight : height) : 1e6;
+    }
+    if (open && wallMats.length) {
+      const maxY = cutY !== null ? cutY : planes.cut.constant;
+      const minY = -reveal.constant;
+      for (const wm of wallMats) {
+        const sh = wm.userData?._sharedHoles;
+        if (!sh?.uClipY) continue;
+        sh.uClipY.value = maxY;
+        sh.uClipMinY.value = minY;
+      }
+    }
   };
   return {group, planes, windows, setHoles, setStub, showPerimeter, dispose() {
     group.removeFromParent();

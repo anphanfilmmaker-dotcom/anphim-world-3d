@@ -311,6 +311,7 @@ async function main() {
   const urlShadow = new URLSearchParams(window.location.search).get('shadow') || 'pcf';
   renderer.shadowMap.type = urlShadow === 'vsm' ? T.VSMShadowMap : (urlShadow === 'soft' ? T.PCFSoftShadowMap : T.PCFShadowMap);
   renderer.outputColorSpace = T.SRGBColorSpace;
+  renderer.localClippingEnabled = true;
   document.querySelector('#scene').append(renderer.domElement);
 
   bootLoader.setProgress(22, 'Khởi tạo WebGPU & tải dữ liệu Supabase song song...');
@@ -351,8 +352,8 @@ async function main() {
   document.body.dataset.backend = report.backend;
   document.body.dataset.initMs = String(report.initMs);
   document.body.dataset.liveDb = String(report.liveDatabaseConnections || 0);
-  if (isWebGPU) {
-    // Forward+ Clustered Shading: unlocks 160+ real streetlamp PointLights at 60 FPS on WebGPU!
+  if (isWebGPU && new URLSearchParams(window.location.search).get('clustered') === '1') {
+    // Forward+ Clustered Shading (opt-in via ?clustered=1 so daytime boot doesn't compile clustered loops into all 189 shaders!)
     renderer.lighting = new ClusteredLighting(256, 32, 16, 32);
   }
   console.log(`[STEP 2] ${report.backend.toUpperCase()} + topology + graphs + live data ready in ${Math.round(performance.now() - tBoot0)}ms`);
@@ -481,7 +482,9 @@ async function main() {
   ghibliWind.uSunDir.value.set(...LR.sunPosition).normalize();
   sun.castShadow = true;
   const shadowRes = isMobileOrTablet ? Math.min(LR.shadowMapSize, 1024) : LR.shadowMapSize;
-  const useCSM = new URLSearchParams(window.location.search).get('csm') !== '0';
+  // Default 1-tier Dynamic Shadow Frustum (follows controls.target smoothly at ANY zoom distance — zero shadow loss on close/far zoom,
+  // 50% fewer shadow passes & lighter DXC shader compiles; opt-in 2-cascade CSM via ?csm=1)
+  const useCSM = new URLSearchParams(window.location.search).get('csm') === '1';
   const csmMapRes = useCSM ? Math.min(shadowRes, 1536) : shadowRes;
   sun.shadow.mapSize.set(csmMapRes, csmMapRes);
   sun.shadow.autoUpdate = false;

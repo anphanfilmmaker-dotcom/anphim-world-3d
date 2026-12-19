@@ -559,8 +559,8 @@ export class CutawayAnimator {
       this.aboveSlabLevel += (aboveSlabCutAt(section, floor) - this.aboveSlabLevel) * (dt ? k : 1);
       this.ceiling += (cutAt(section, floor) - this.ceiling) * (dt ? k : 1);
       const stubAt = level => this.roof + (Math.min(level, this.ceiling) - this.roof) * open;
-      this.shell.setStub(stubAt(this.level + STUB_H), stubAt(this.aboveSlabLevel));
       planes.cut.constant = this.roof + (this.ceiling - this.roof) * open;
+      this.shell.setStub(stubAt(this.level + STUB_H), stubAt(this.aboveSlabLevel), planes.cut.constant);
 
       this.forward.copy(this.controls.target).sub(this.camera.position);
       this.shell.showPerimeter(section, floor, this.forward);

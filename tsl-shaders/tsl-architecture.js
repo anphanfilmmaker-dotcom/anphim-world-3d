@@ -401,9 +401,14 @@ export function applyFloorHolesTSL(mat, maxHoles = 8) {
   const holeMats = Array.from({ length: maxHoles }, () => new T.Matrix4());
   const uHoles = uniformArray(holeMats, 'mat4');
   const uHoleN = uniform(0, 'int');
+  const uClipY = uniform(1e6);
+  const uClipMinY = uniform(-1e6);
 
   const keepPixel = Fn(() => {
     const keep = float(1.0).toVar();
+    If(positionWorld.y.greaterThan(uClipY).or(positionWorld.y.lessThan(uClipMinY)), () => {
+      keep.assign(0.0);
+    });
     Loop({ start: 0, end: maxHoles, type: 'int', name: 'hi' }, ({ hi }) => {
       If(hi.lessThan(uHoleN), () => {
         const local = uHoles.element(hi).mul(vec4(positionWorld, 1.0)).xyz;
@@ -420,10 +425,12 @@ export function applyFloorHolesTSL(mat, maxHoles = 8) {
 
   composeMaskNode(nm, keepPixel);
 
-  // Expose legacy `.userData._sharedHoles` shape so building-section.js updates work verbatim!
+  // Expose `.userData._sharedHoles` shape (including WebGPU-native TSL horizontal clip planes uClipY / uClipMinY!)
   nm.userData._sharedHoles = {
     uHoles: { value: holeMats },
-    uHoleN
+    uHoleN,
+    uClipY,
+    uClipMinY
   };
   return nm;
 }
