@@ -119,9 +119,10 @@ function createBootLoader(tMainStart) {
     wrap.id = 'ap-load-timer-wrap';
     wrap.style.cssText = 'position:fixed;left:14px;bottom:70px;z-index:55;font-family:system-ui,-apple-system,sans-serif;user-select:none;';
 
-    const displayMs = profile.appLoadMs ?? profile.totalFromNavMs;
+    const displayMs = profile.totalFromNavMs;
     const totalSec = (displayMs / 1000).toFixed(2);
-    const tone = displayMs >= 9000 ? '#f87171' : (displayMs >= 4500 ? '#fbbf24' : '#34d399');
+    const appSec = ((profile.appLoadMs ?? displayMs) / 1000).toFixed(2);
+    const tone = displayMs >= 10000 ? '#f87171' : (displayMs >= 5000 ? '#fbbf24' : '#34d399');
     const pill = document.createElement('button');
     pill.id = 'ap-load-timer-pill';
     pill.type = 'button';
@@ -157,8 +158,8 @@ function createBootLoader(tMainStart) {
         <button id="ap-load-copy" type="button" style="background:#1e293b;color:#38bdf8;border:1px solid rgba(56,189,248,0.35);border-radius:6px;padding:2px 7px;font-size:10px;cursor:pointer;">Copy JSON</button>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:9px;padding:6px 8px;background:rgba(30,41,59,0.7);border-radius:8px;font-size:11px;">
-        <div>Tải App thực: <b style="color:${tone}">${totalSec} s</b>${profile.cacheHit ? ' <span style="color:#34d399;font-size:10px;">⚡Cache</span>' : ''}${profile.tabTeardownMs > 350 ? `<div style="color:#94a3b8;font-size:10px;">(+${(profile.tabTeardownMs / 1000).toFixed(1)}s dọn GPU tab cũ)</div>` : ''}</div>
-        <div>GPU Frame đầu: <b style="color:${colorForMs(profile.firstFrameMs)}">${profile.firstFrameMs} ms</b></div>
+        <div>Tổng thực tế: <b style="color:${tone}">${totalSec} s</b>${profile.cacheHit ? ' <span style="color:#34d399;font-size:10px;">⚡Cache</span>' : ''}<div style="color:#94a3b8;font-size:10px;">App: ${appSec}s${profile.tabTeardownMs > 350 ? ` · Dọn tab cũ: +${(profile.tabTeardownMs / 1000).toFixed(1)}s` : ''}</div></div>
+        <div>GPU Present F1: <b style="color:${colorForMs(profile.firstFrameMs)}">${profile.firstFrameMs} ms</b></div>
         <div>Vật liệu / Pipelines: <b>${profile.uniqueMaterials} / ${profile.compiledPipelines ?? '—'}</b></div>
         <div>Meshes / Geos: <b>${profile.totalMeshes} / ${profile.uniqueGeometries}</b></div>
       </div>
@@ -1659,8 +1660,20 @@ async function main() {
   window.__urbanEngine = urbanEngine;
 
   let overlookExplorerRef = null;
-  // Client districts around the ring road: land from the topology, clients and projects from the data (đã nạp song song).
-  const clientDistricts = createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, initialAccessRoads, circulation, cacheBundle: campusCache});
+  let syncDistrictRoadsRef = null;
+  // Client districts around the ring road: deferred right after Frame 1 so boot stays O(1) even with 20+ districts / 200+ DB projects!
+  const clientDistricts = createClientDistricts({
+    scene, terrain, L, dataConnector, buildingObjects, clickable, initialAccessRoads, circulation, cacheBundle: campusCache,
+    deferBuild: true,
+    onDistrictsReady: () => {
+      optimizeSceneMaterialsAndPipelines(clientDistricts.root);
+      syncDistrictRoadsRef?.();
+      urbanEngine.enforceUrbanSpatialClearance(scene);
+      freezeStaticGroup(scene.getObjectByName('client-district-access'));
+      markShadowsDirty();
+      window.requestRender?.();
+    }
+  });
   const worldBackdrop = createWorldBackdrop({
     scene, terrain, camera, controls, circulation,
     cacheBundle: campusCache,
@@ -1673,9 +1686,8 @@ async function main() {
       window.requestRender?.();
     }
   });
-  clientDistricts.clearLand();
   urbanEngine.enforceUrbanSpatialClearance(scene);
-  bootLoader.mark('8. Quận khách hàng & Núi biển xa', 88, 'Đang tối ưu vật liệu, Pipeline & HUD...');
+  bootLoader.mark('8. Núi biển xa & Chuẩn bị Quận (Stream)', 88, 'Đang tối ưu vật liệu, Pipeline & HUD...');
   markShadowsDirty();
   window.__clientDistricts = clientDistricts;
   const clientMapLabels = createClientMapLabels({
@@ -1722,6 +1734,7 @@ async function main() {
     );
     roads.syncRoadNetwork?.();
   };
+  syncDistrictRoadsRef = syncDistrictRoads;
   clientDistricts.onAccessRoadsRebuilt = () => {
     syncDistrictRoads();
     markShadowsDirty();
@@ -2879,39 +2892,51 @@ async function main() {
       drawFrame();
       if (!firstFrameCaptured) {
         firstFrameCaptured = true;
-        const firstFrameMs = performance.now() - tFirst;
-        const matSet = new Set(), geoSet = new Set();
-        let meshTotal = 0;
-        scene.traverse(o => {
-          if (!o.isMesh) return;
-          meshTotal++;
-          if (o.geometry) geoSet.add(o.geometry.uuid);
-          const ms = Array.isArray(o.material) ? o.material : [o.material];
-          for (const m of ms) if (m) matSet.add(m.uuid);
-        });
-        bootLoader.finishFirstFrame({
-          backend: report.backend,
-          cacheHit: !!(campusCache?.terrain),
-          firstFrameMs,
-          uniqueMaterials: matSet.size,
-          compiledPipelines: renderer._nodes?.nodeBuilderCache?.size ?? 0,
-          uniqueGeometries: geoSet.size,
-          totalMeshes: meshTotal
-        });
-        // Stream distant forests & boulders + GLB streetlamps right after Frame 1 paints, lazy-load Tailwind for building interior HUD, then BVH + lint
-        worldBackdrop?.userData?.startScatterStream?.();
-        modularRoadRoot?.userData?.startGlbUpgrade?.();
-        scheduleBuildingBVH();
-        if (!document.querySelector('script[data-anphim-tailwind]')) {
-          const tw = document.createElement('script');
-          tw.async = true;
-          tw.dataset.anphimTailwind = '1';
-          tw.src = 'https://cdn.tailwindcss.com';
-          document.head.appendChild(tw);
+        const finishTelemetry = () => {
+          const firstFrameMs = performance.now() - tFirst;
+          const matSet = new Set(), geoSet = new Set();
+          let meshTotal = 0;
+          scene.traverse(o => {
+            if (!o.isMesh) return;
+            meshTotal++;
+            if (o.geometry) geoSet.add(o.geometry.uuid);
+            const ms = Array.isArray(o.material) ? o.material : [o.material];
+            for (const m of ms) if (m) matSet.add(m.uuid);
+          });
+          bootLoader.finishFirstFrame({
+            backend: report.backend,
+            cacheHit: !!(campusCache?.terrain),
+            firstFrameMs,
+            uniqueMaterials: matSet.size,
+            compiledPipelines: renderer._nodes?.nodeBuilderCache?.size ?? 0,
+            uniqueGeometries: geoSet.size,
+            totalMeshes: meshTotal
+          });
+          // Stream distant client districts, distant forests & boulders + GLB streetlamps right after Frame 1 paints!
+          clientDistricts.startDistrictStream?.();
+          worldBackdrop?.userData?.startScatterStream?.();
+          modularRoadRoot?.userData?.startGlbUpgrade?.();
+          scheduleBuildingBVH();
+          if (!document.querySelector('script[data-anphim-tailwind]')) {
+            const tw = document.createElement('script');
+            tw.async = true;
+            tw.dataset.anphimTailwind = '1';
+            tw.src = 'https://cdn.tailwindcss.com';
+            document.head.appendChild(tw);
+          }
+          setTimeout(() => {
+            report.spatialLint = runSpatialLint(report.buildings, roads, terrain, buildingObjects, scene);
+          }, 900);
+        };
+        // Wait for real GPU queue completion + next visual paint frame so the timer matches a real stopwatch 1:1!
+        const gpuQueue = renderer.backend?.device?.queue;
+        if (gpuQueue && typeof gpuQueue.onSubmittedWorkDone === 'function') {
+          gpuQueue.onSubmittedWorkDone()
+            .catch(() => {})
+            .finally(() => requestAnimationFrame(finishTelemetry));
+        } else {
+          requestAnimationFrame(finishTelemetry);
         }
-        setTimeout(() => {
-          report.spatialLint = runSpatialLint(report.buildings, roads, terrain, buildingObjects, scene);
-        }, 450);
       }
       cockpitFrame?.updateAnchor?.();
     }

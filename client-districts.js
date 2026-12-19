@@ -271,7 +271,7 @@ export function restoreAccessRoadNodes(L, storage) {
   return baseline;
 }
 
-export function createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, initialAccessRoads = restoreAccessRoadNodes(L), circulation = createCampusCirculation({paths: []}, L), cacheBundle = null}) {
+export function createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, initialAccessRoads = restoreAccessRoadNodes(L), circulation = createCampusCirculation({paths: []}, L), cacheBundle = null, deferBuild = false, onDistrictsReady = null}) {
   const plan = districtPlan(L);
   const root = new T.Group();
   root.name = 'client-districts';
@@ -2552,17 +2552,51 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     return moving;
   };
   api.getDistrictBuildTarget = slotId => {
+    if (!hydrated) hydrateDistrictsNow();
     const d = districts.get(slotId) || [...districts.values()].find(x => x.client?.id === slotId);
     if (!d) return null;
     return {group: d.group, road: d.road, marks: d.marks, frame: slotFrame(d.slot, tpl), roadEnd: d.roadEnd, slot: d.slot, client: d.client};
   };
   api.getProjectBuildTarget = projectId => {
+    if (!hydrated) hydrateDistrictsNow();
     const num = projectNumber(projectId);
     const e = byProject.get(num);
     if (!e) return null;
     return {group: e.group, sign: e.sign, post: e.post, binding: e.binding, lot: e.lot, slotId: e.slotId};
   };
+  let hydrated = !deferBuild;
+  let streamScheduled = false;
+  function populateLightweightDistrictMeta() {
+    const clients = dataConnector.getClients(), held = assignSlots(clients);
+    const fixed = new Set((L.buildings || []).filter(x => x.kind === 'project').map(x => projectNumber(x.projectId ?? x.id)));
+    api.districts = plan.slots.map(slot => {
+      const client = held.get(slot.id) || null;
+      const projects = client ? dataConnector.getClientProjects(client.id).filter(p => !fixed.has(projectNumber(p.id))) : [];
+      const f = slotFrame(slot, tpl);
+      return {id: slot.id, label: slot.label, client, landscape: client ? (LANDSCAPES[slot.landscape] || LANDSCAPES.meadow).label : null, lots: slot.lots, depth: slot.depth, open: 0, projects, center: [f.center[0], f.y, f.center[1]], gate: [slot.gateXZ[0], f.y, slot.gateXZ[1]]};
+    });
+  }
+  function hydrateDistrictsNow() {
+    if (hydrated) return;
+    hydrated = true;
+    const t0 = performance.now();
+    refresh();
+    dressBranches();
+    clearLand();
+    const ms = Math.round(performance.now() - t0);
+    console.log(`[client-districts] Progressive stream hydrated ${districts.size} districts in ${ms}ms`);
+    onDistrictsReady?.(ms);
+  }
+  api.ensureHydrated = hydrateDistrictsNow;
+  api.startDistrictStream = () => {
+    if (hydrated || streamScheduled) return;
+    streamScheduled = true;
+    const kick = () => requestAnimationFrame(() => setTimeout(hydrateDistrictsNow, 24));
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(kick, { timeout: 220 });
+    else kick();
+  };
   api.refresh = () => {
+    if (!hydrated) { hydrateDistrictsNow(); return; }
     const before = [...districts.values()].map(d => d.key).join();
     refresh();
     if (before === [...districts.values()].map(d => d.key).join()) return;
@@ -2754,8 +2788,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   api.tickBoats = (t, dt) => { seaBoatsGroup?.userData?.tick?.(t, dt); };
   if (typeof window !== 'undefined') window.__ANPHIM_DISTRICTS__ = api;
   syncJoinedRoadTangents();
-  refresh();
-  dressBranches();
+  if (deferBuild) {
+    populateLightweightDistrictMeta();
+  } else {
+    refresh();
+    dressBranches();
+  }
   function syncDistrictStreetHeights(brush) {
     const radius = brush && brush.radius + Math.hypot(terrain.grid.stepX, terrain.grid.stepZ);
     for (const {group, slot} of districts.values()) {
