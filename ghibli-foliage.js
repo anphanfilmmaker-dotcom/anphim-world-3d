@@ -785,22 +785,22 @@ function buildGhibliTreePartsUncached(kind, distant, variant) {
     tParts.forEach(p => p.dispose());
   }
 
-  // ---- 2. Sunwind-Style 3D Solid Individual-Leaf Botanical Geometry (Deep Interior Shadow -> Sunlit Crown Depth!) ----
+  // ---- 2. Sunwind-Style 3D Solid Individual-Leaf Botanical Geometry (Harmonized 1:1 with Campus ez-tree luminous palette!) ----
   const pal = isSakura
-    ? [0x9e3f66, 0xd8769f, 0xf6b2d0, 0xffe8f2]
+    ? [0x824c94, 0xba78c6, 0xecb8f0, 0xfff2fc]
     : isGolden
-    ? [0x74420e, 0xb8761c, 0xe8b240, 0xffe686]
+    ? [0x7e8a2e, 0xb8ba3c, 0xecde64, 0xfffad0]
     : isSnowPine
-    ? [0x9ec0d4, 0xd8ebf7, 0xf2f8fd, 0xffffff]
+    ? [0xb8d4e8, 0xdff0fb, 0xf4faff, 0xffffff]
     : isPine
-    ? [0x4a944a, 0x62b358, 0x7fcd68, 0xa4e680]
+    ? [0x2f7636, 0x4b9940, 0x82c852, 0xc8eb7e]
     : isPalm
-    ? [0x5ea844, 0x7bc250, 0x9cd85f, 0xc2ec76]
+    ? [0x4c963c, 0x72bc4c, 0xa2dc5e, 0xdcf492]
     : isWillow
-    ? [0x264c1a, 0x4b802a, 0x7db33f, 0xc0de62]
+    ? [0x327c38, 0x54a446, 0x9cd85c, 0xeaf8ce]
     : isBush
-    ? [0x244a18, 0x497d28, 0x78af3c, 0xb8da5c]
-    : [0x254b19, 0x4d842c, 0x80b741, 0xc4e264];
+    ? [0x347c32, 0x58a63c, 0xa2d854, 0xedf9cf]
+    : [0x347c32, 0x58a63c, 0xa4da56, 0xf0fad4];
 
   const cShadow = new T.Color(pal[0]);
   const cMid = new T.Color(pal[1]);
@@ -1072,12 +1072,13 @@ function buildGhibliTreePartsUncached(kind, distant, variant) {
       buildArchedFrond(a, 1.95 + hash(i * 31) * 0.25, 0.96, 1.05, 0.55, i + 20);
     }
   } else if (isPine) {
-    // True 3D SOLID VOLUMETRIC ALPINE SPRUCE & SNOW PINE (densely overlapping drooping 3D bough whorls — lush full silhouette, ZERO bare pole gaps & ZERO fishbone cones!)
-    const pineDark = new T.Color(isSnowPine ? 0x1e4437 : 0x153e23);
-    const pineMid  = new T.Color(isSnowPine ? 0x356854 : 0x296832);
-    const pineLit  = new T.Color(isSnowPine ? 0x569274 : 0x4e963f);
-    const pineTip  = new T.Color(isSnowPine ? 0x86bea0 : 0x80c254);
-    const snowColA = new T.Color(0xcde2f2);
+    // Unified 3D SOLID VOLUMETRIC ALPINE SPRUCE & SNOW PINE (exact same lush green spruce species & lifted luminous lighting as ez-tree;
+    // snowpine adds a soft frosted snow blanket cleanly on top of each bough!)
+    const pineDark = new T.Color(0x2d7236);
+    const pineMid  = new T.Color(0x4b9940);
+    const pineLit  = new T.Color(0x82c852);
+    const pineTip  = new T.Color(0xd2f08a);
+    const snowColA = new T.Color(0xdcecf8);
     const snowColB = new T.Color(0xffffff);
 
     // Sculpted 3D drooping spruce bough frond (deeply arched volume with shaded underside + flared feathery silhouette)
@@ -1123,14 +1124,14 @@ function buildGhibliTreePartsUncached(kind, distant, variant) {
       };
 
       // Top left & right arched sunlit bough faces (4 tris)
-      pushP(v0, nL, 0.78); pushP(v2, nL, 0.96); pushP(v1, nTop, 1.04);
-      pushP(v1, nTop, 1.04); pushP(v2, nL, 0.96); pushP(v4, nL, 1.10);
-      pushP(v0, nR, 0.76); pushP(v1, nTop, 1.04); pushP(v3, nR, 0.92);
-      pushP(v1, nTop, 1.04); pushP(v4, nR, 1.08); pushP(v3, nR, 0.92);
-      // Shaded lower bough underside belly (2 tris -> solid closed 3D bough volume from below!)
+      pushP(v0, nL, 0.88); pushP(v2, nL, 1.00); pushP(v1, nTop, 1.08);
+      pushP(v1, nTop, 1.08); pushP(v2, nL, 1.00); pushP(v4, nL, 1.14);
+      pushP(v0, nR, 0.86); pushP(v1, nTop, 1.08); pushP(v3, nR, 0.98);
+      pushP(v1, nTop, 1.08); pushP(v4, nR, 1.12); pushP(v3, nR, 0.98);
+      // Soft luminous lower bough underside (never pitch black!)
       if (!isSnowCap) {
-        pushP(v0, nUnder, 0.54); pushP(vBot, nUnder, 0.48); pushP(v2, nUnder, 0.68);
-        pushP(v0, nUnder, 0.54); pushP(v3, nUnder, 0.66); pushP(vBot, nUnder, 0.48);
+        pushP(v0, nUnder, 0.80); pushP(vBot, nUnder, 0.76); pushP(v2, nUnder, 0.86);
+        pushP(v0, nUnder, 0.80); pushP(v3, nUnder, 0.84); pushP(vBot, nUnder, 0.76);
       }
     };
 
@@ -1170,16 +1171,16 @@ function buildGhibliTreePartsUncached(kind, distant, variant) {
         const wJ = wid * (0.90 + hash(s + 3) * 0.20);
         emitPinePad3D(0, yJ, 0, a, lenJ, wJ, thick, droop, hFrac, s, false);
         if (isSnowPine) {
-          // Generous thick 3D alpine snow blanket resting seamlessly on top of each overlapping bough!
-          emitPinePad3D(0, yJ + thick * 0.26, 0, a, lenJ * 0.90, wJ * 0.86, thick * 0.68, droop * 0.88, hFrac, s + 500, true);
+          // Soft frosted snow blanket resting cleanly ABOVE each overlapping bough!
+          emitPinePad3D(0, yJ + thick * 0.42, 0, a, lenJ * 0.86, wJ * 0.84, thick * 0.62, droop * 0.84, hFrac, s + 500, true);
         }
       }
     });
-    // Seamless conical evergreen crown spire blending color-matched right into the upper spruce whorl
-    const spireTop = [0, 5.32, 0];
-    const spireBaseY = 4.62, spireR = 0.28;
-    const spireC = isSnowPine ? snowColB : pineLit;
-    const spireC2 = isSnowPine ? snowColA : pineMid;
+    // Soft tucked evergreen crown tuft (blends seamlessly into upper whorl — no bare pole gap or sharp pyramid!)
+    const spireTop = [0, 5.12, 0];
+    const spireBaseY = 4.34, spireR = 0.34;
+    const spireC = isSnowPine ? snowColB : pineTip;
+    const spireC2 = isSnowPine ? snowColA : pineLit;
     for (let k = 0; k < 5; k++) {
       const a0 = (k / 5) * Math.PI * 2 + 0.2;
       const a1 = ((k + 1) / 5) * Math.PI * 2 + 0.2;

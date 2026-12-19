@@ -92,17 +92,17 @@ export function attachGhibliLeafTSL(material, {
       .mul(cos(positionWorld.y.mul(8.1).sub(positionWorld.x.mul(4.3))));
     const wN = unflippedCrownNormals ? normalize(normalWorldGeometry) : normalize(normalWorld);
     const sunFace = clamp(dot(wN, normalize(uSunDir)).mul(0.5).add(0.5), 0.0, 1.0);
-    const aoLow = unflippedCrownNormals ? 0.82 : 0.56;
-    const aoHigh = unflippedCrownNormals ? 1.16 : 1.12;
+    const aoLow = unflippedCrownNormals ? 0.82 : 0.78;
+    const aoHigh = unflippedCrownNormals ? 1.16 : 1.14;
     const aoDepth = mix(aoLow, aoHigh, smoothstep(0.06, 0.90, vCanopyGrad));
-    const lobeLow = unflippedCrownNormals ? 0.84 : 0.76;
+    const lobeLow = unflippedCrownNormals ? 0.84 : 0.84;
     const lobeHigh = unflippedCrownNormals ? (1.20 * sunSculptBoost) : 1.18;
     const lobeSculpt = mix(lobeLow, lobeHigh, smoothstep(0.14, 0.86, sunFace));
     const dapple = unflippedCrownNormals
       ? float(0.95).add(tslNoise2(positionWorld.xz.mul(0.72).add(vec2(positionWorld.y.mul(0.45), positionWorld.y.mul(-0.35)))).mul(0.16))
       : float(1.0);
-    const coolTint = unflippedCrownNormals ? vec3(0.86, 0.96, 1.04) : vec3(0.80, 0.94, 1.08);
-    const warmTint = unflippedCrownNormals ? vec3(1.14, 1.14, 0.98) : vec3(1.10, 1.04, 0.86);
+    const coolTint = unflippedCrownNormals ? vec3(0.86, 0.96, 1.04) : vec3(0.86, 0.96, 1.04);
+    const warmTint = unflippedCrownNormals ? vec3(1.14, 1.14, 0.98) : vec3(1.14, 1.12, 0.96);
     const tempShift = mix(coolTint, warmTint, smoothstep(0.15, 0.88, sunFace.mul(float(0.52).add(vCanopyGrad.mul(0.48)))));
     return baseCol.mul(aoDepth).mul(lobeSculpt).mul(tempShift).mul(dapple).mul(float(1.0).add(pGrain.mul(0.055)));
   })());
@@ -119,8 +119,8 @@ export function attachGhibliLeafTSL(material, {
       const topSun = pow(clamp(dot(wN, sDir), 0.0, 1.0), 1.65).mul(smoothstep(0.22, 0.92, vCanopyGrad));
       const rimSun = float(0.32).add(vCanopyGrad.mul(0.68)).mul(float(0.22).add(backLit.mul(0.78))).add(topSun.mul(unflippedCrownNormals ? 0.92 : 0.82));
       const sssAdd = diffuseColor.rgb.mul(tintV).mul(rimSun).mul(sssStrength);
-      // Soft sky-bounce lift on ez-tree shaded undersides so shadows stay vibrant green/lilac and never crush to black
-      const skyFill = unflippedCrownNormals ? diffuseColor.rgb.mul(0.15) : vec3(0.0);
+      // Soft sky-bounce lift on all foliage shaded undersides so ez-tree, Ghibli broadleaf, bushes & pines match seamlessly!
+      const skyFill = diffuseColor.rgb.mul(unflippedCrownNormals ? 0.15 : 0.12);
       return vec4(output.rgb.add(sssAdd).add(skyFill), output.a);
     })();
     _ghibliOutputCache.set(outKey, outNode);
