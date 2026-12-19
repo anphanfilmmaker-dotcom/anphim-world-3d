@@ -157,7 +157,7 @@ const LAND = {
   'red-canyon': {pad: 0xd8ad82, wild: 0xc27d52, rise: (x, z, distant) => {
     const t = (5 + 30 * domainWarpFbm(x / 68, z / 68, 0.35, 3)) / 7;
     return T.MathUtils.lerp(2 + 3 * fbm(x / 68, z / 68), 7 * Math.max(0, t - 0.65), distant);
-  }, trees: ['round', 0.03, [0x8a9a4c]]},
+  }, trees: ['cactus', 0.036, [0x4c9442, 0x5aa34c, 0x3e843c]]},
   'tropical-beach': {pad: 0xf0deb0, wild: 0x8ccb62, rise: (x, z) => 0.4 + 1.2 * fbm(x / 30, z / 30), trees: ['round', 0.16, [0x3fa05a, 0x4fb267]]},
   // Inigo Quilez eroded foothills rising into sharp dendritic alpine spines towards the horizon.
   highland: {wild: 0x5aa052, rise: (x, z) => {
@@ -1069,8 +1069,53 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     const ghibliSnowPineMat = getGhibliSnowPineMaterial();
     const whiteCol = new T.Color(0xffffff);
 
+    // Stylized 3D Saguaro Cactus builder for Red Canyon desert mesas (1 ultra-light InstancedMesh draw call!)
+    const buildCactusGeo = () => {
+      const parts = [];
+      const addSeg = (g, hex) => parts.push(tint(g, hex));
+      // Main ribbed trunk + rounded dome cap
+      addSeg(new T.CylinderGeometry(0.24, 0.30, 3.1, 8).translate(0, 1.55, 0), 0x529b46);
+      addSeg(new T.SphereGeometry(0.24, 8, 6).translate(0, 3.1, 0), 0x76be58);
+      // Left bent arm (horizontal elbow + vertical rise + dome tip)
+      addSeg(new T.CylinderGeometry(0.16, 0.18, 0.72, 7).rotateZ(Math.PI / 2).translate(-0.46, 1.38, 0), 0x488e3f);
+      addSeg(new T.SphereGeometry(0.17, 7, 5).translate(-0.80, 1.38, 0), 0x488e3f);
+      addSeg(new T.CylinderGeometry(0.15, 0.17, 1.15, 7).translate(-0.80, 1.96, 0), 0x58a34b);
+      addSeg(new T.SphereGeometry(0.15, 7, 5).translate(-0.80, 2.54, 0), 0x82c960);
+      // Right higher bent arm
+      addSeg(new T.CylinderGeometry(0.15, 0.17, 0.64, 7).rotateZ(-Math.PI / 2).translate(0.42, 1.82, 0.08), 0x4c9442);
+      addSeg(new T.SphereGeometry(0.16, 7, 5).translate(0.72, 1.82, 0.08), 0x4c9442);
+      addSeg(new T.CylinderGeometry(0.14, 0.16, 0.96, 7).translate(0.72, 2.30, 0.08), 0x5ea950);
+      addSeg(new T.SphereGeometry(0.14, 7, 5).translate(0.72, 2.78, 0.08), 0x8ad066);
+      const merged = mergeGeometries(parts, false);
+      parts.forEach(p => p.dispose());
+      return merged;
+    };
+
     for (const [kind, fullList] of Object.entries(spots)) {
       if (!fullList.length) continue;
+      if (kind === 'cactus') {
+        const cactusGeo = buildCactusGeo();
+        const cactusMat = new T.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.0 });
+        const mesh = new T.InstancedMesh(cactusGeo, cactusMat, fullList.length);
+        for (let i = 0; i < fullList.length; i++) {
+          const s = fullList[i];
+          dummy.position.set(s.x, s.y - 0.12, s.z);
+          dummy.rotation.set(0, s.r * Math.PI * 2, 0);
+          const sc = s.s * 0.92;
+          dummy.scale.set(sc, sc * (0.85 + (s.r * 5.31 % 1) * 0.42), sc);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+          c.setHex(s.color).lerp(whiteCol, 0.55);
+          mesh.setColorAt(i, c);
+        }
+        mesh.name = 'world-forest-cactus';
+        mesh.userData.worldShadowCaster = true;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.raycast = () => {};
+        group.add(mesh);
+        continue;
+      }
       const isSnowConifer = kind === 'snowconifer';
       const isPine = kind === 'conifer';
       const nVar = isPine || isSnowConifer ? 1 : 4;
@@ -1182,13 +1227,14 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     if (scatterStarted) return;
     scatterStarted = true;
     const cachedS = cacheBundle?.scatter;
-    if (cachedS?.conifer && cachedS?.snowconifer && cachedS?.round && cachedS?.rocks) {
+    if (cachedS?.conifer && cachedS?.snowconifer && cachedS?.round && cachedS?.cactus && cachedS?.rocks) {
       const mountCached = () => {
         const t0 = performance.now();
         mountForestAndRocks({
           conifer: unpackSpots(cachedS.conifer),
           snowconifer: unpackSpots(cachedS.snowconifer),
-          round: unpackSpots(cachedS.round)
+          round: unpackSpots(cachedS.round),
+          cactus: unpackSpots(cachedS.cactus)
         }, unpackRocks(cachedS.rocks));
         console.log(`[WorldBackdrop] Restored cached forests & boulders in ${Math.round(performance.now() - t0)}ms`);
       };
@@ -1197,7 +1243,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       return;
     }
 
-    const spots = {conifer: [], snowconifer: [], round: []};
+    const spots = {conifer: [], snowconifer: [], round: [], cactus: []};
     const rocks = [];
     const tScatter0 = performance.now();
 
@@ -1255,6 +1301,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
           conifer: packSpots(spots.conifer),
           snowconifer: packSpots(spots.snowconifer),
           round: packSpots(spots.round),
+          cactus: packSpots(spots.cactus),
           rocks: packRocks(rocks)
         };
         setTimeout(() => idbPutBlob(`scatter:${cacheBundle.fingerprint}`, packed), 200);
