@@ -175,6 +175,10 @@ export function createArchetypeBatchedMesh(archetypes, placements, material, {
   }
   batched.computeBoundingBox();
   batched.computeBoundingSphere();
+  if (!batched.boundingSphere || !Number.isFinite(batched.boundingSphere.radius) || batched.boundingSphere.radius <= 0) {
+    batched.frustumCulled = false;
+    batched.perObjectFrustumCulled = false;
+  }
   batched.updateMatrix();
   batched.matrixAutoUpdate = false;
   return batched;

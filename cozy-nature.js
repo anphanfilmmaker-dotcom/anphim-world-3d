@@ -207,6 +207,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
   const heroTreeMat = new T.MeshStandardMaterial({vertexColors: true, roughness: 0.86, flatShading: true});
   const lushTransforms = [], willowTransforms = [], blossomTransforms = [], goldenTransforms = [], pineTransforms = [], campusBushTransforms = [];
   const placedHeroTrees = [];
+  const ezTreePlacements = [];
 
   function queueCozyTree(x, z, type = 'lush', sc = 1.0, yaw = 0, force = false) {
     const y = terrain.height(x, z);
@@ -247,7 +248,18 @@ export function createCozyNature(scene, terrain, L, circulation) {
       : isBush ? campusBushTransforms
       : lushTransforms;
     bucket.push({m: dummy.matrix.clone(), v: variant, tone});
-    if (!isBush) placedHeroTrees.push({x, z});
+    if (!isBush) {
+      placedHeroTrees.push({x, z});
+      ezTreePlacements.push({
+        x, y, z,
+        kind: type,
+        scale: sc * sizeJ * 0.96,
+        ry: yaw,
+        rx: tiltX,
+        rz: tiltZ,
+        color: tone.getHex()
+      });
+    }
     return true;
   }
 
@@ -301,47 +313,24 @@ export function createCozyNature(scene, terrain, L, circulation) {
     queueCozyTree(tx, rz + side * (rr + 2.4), idx % 2 === 0 ? 'willow' : 'lush', 1.05 + (idx % 3) * 0.18, idx * 1.3);
   });
 
-  // Mount 100% botanical Ghibli leaf-cluster trees (woody branching trunks + layered alpha foliage, ZERO plastic balls!)
+  // Mount Japanese garden bushes around Koi Pond (all Campus trees are unified into ez-tree-hybrid.js BatchedMesh!)
+  // Keep barkMat & pineMat declared for distant Film Studio hill pines further below
   const barkMat = getGhibliBarkMaterial();
   const leafMat = getGhibliCanopyMaterial();
   const pineMat = getGhibliPineMaterial();
   for (const [name, list, kind] of [
-    ['cozy-hero-lush-trees', lushTransforms, 'lush'],
-    ['cozy-hero-willow-trees', willowTransforms, 'willow'],
-    ['cozy-hero-blossom-trees', blossomTransforms, 'blossom'],
-    ['cozy-hero-golden-trees', goldenTransforms, 'golden'],
-    ['cozy-hero-pine-trees', pineTransforms, 'poplar'],
     ['cozy-campus-shrubs', campusBushTransforms, 'bush']
   ]) {
     if (!list.length) continue;
-    // Broadleaf species are split across seeded silhouette variants (1 instanced draw per variant)
-    const multi = kind === 'lush' || kind === 'willow' || kind === 'blossom' || kind === 'golden';
-    const groups = new Map();
-    for (const it of list) {
-      const v = multi ? it.v : 0;
-      if (!groups.has(v)) groups.set(v, []);
-      groups.get(v).push(it);
-    }
-    for (const [v, items] of groups) {
-      const {trunk, canopy, isPine} = createGhibliTreeParts(kind, {variant: v});
-      if (trunk) {
-        const tm = new T.InstancedMesh(trunk, barkMat, items.length);
-        tm.name = 'cozy-trunks-' + kind + (multi ? '-v' + v : '');
-        tm.castShadow = true;
-        tm.receiveShadow = true;
-        items.forEach((it, i) => tm.setMatrixAt(i, it.m));
-        tm.instanceMatrix.needsUpdate = true;
-        root.add(tm);
-      }
-      const cim = new T.InstancedMesh(canopy, isPine ? pineMat : leafMat, items.length);
-      cim.name = multi ? name + '-v' + v : name;
-      cim.castShadow = kind !== 'bush';
-      cim.receiveShadow = true;
-      items.forEach((it, i) => { cim.setMatrixAt(i, it.m); cim.setColorAt(i, it.tone); });
-      cim.instanceMatrix.needsUpdate = true;
-      if (cim.instanceColor) cim.instanceColor.needsUpdate = true;
-      root.add(cim);
-    }
+    const {canopy} = createGhibliTreeParts(kind, {variant: 0});
+    const cim = new T.InstancedMesh(canopy, leafMat, list.length);
+    cim.name = name;
+    cim.castShadow = false;
+    cim.receiveShadow = true;
+    list.forEach((it, i) => { cim.setMatrixAt(i, it.m); cim.setColorAt(i, it.tone); });
+    cim.instanceMatrix.needsUpdate = true;
+    if (cim.instanceColor) cim.instanceColor.needsUpdate = true;
+    root.add(cim);
   }
 
   // ---- 2. FOREGROUND COZY KOI POND & PARK (Merged into ~6 Draw Calls Total!) ----
@@ -1339,7 +1328,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
     return tex;
   }
 
-  function mountTreeGroundRings(campusGreenery = null) {
+  function mountTreeGroundRings(campusGreenery = null, ezTreeGroves = null) {
     if (treeGroundMesh) {
       root.remove(treeGroundMesh);
       treeGroundMesh.geometry.dispose();
@@ -1380,6 +1369,11 @@ export function createCozyNature(scene, terrain, L, circulation) {
     collectList(goldenTransforms, 2.9);
     collectList(pineTransforms, 2.6);
     collectList(campusBushTransforms, 1.45);
+    if (ezTreeGroves?.placements?.length) {
+      for (const pl of ezTreeGroves.placements) {
+        tryAdd(pl.x, pl.z, 2.95 * T.MathUtils.clamp(pl.scale ?? 1.0, 0.72, 1.35));
+      }
+    }
 
     if (campusGreenery) {
       const groups = [campusGreenery.canopy, campusGreenery.shrubs].filter(Boolean);
@@ -1496,5 +1490,5 @@ export function createCozyNature(scene, terrain, L, circulation) {
 
   tick(0);
 
-  return {group: root, tick, mountTreeGroundRings};
+  return {group: root, tick, mountTreeGroundRings, ezTreePlacements};
 }

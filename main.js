@@ -1617,10 +1617,13 @@ async function main() {
   console.log('[STEP 6] ecosystem, polish, HQ gardens & modular roads created in parallel');
   const cozyNature = createCozyNature(scene, terrain, L, circulation);
   const campusGreenery = await createCampusGreenery(scene, L, terrain, roads, landscape, report, circulation, registry);
-  const ezTreeGroves = createEzTreeHeroGroves(scene, terrain, L, roads, circulation, buildingObjects);
+  const ezTreeGroves = createEzTreeHeroGroves(scene, terrain, L, roads, circulation, buildingObjects, [
+    ...(cozyNature.ezTreePlacements || []),
+    ...(campusGreenery.ezTreePlacements || [])
+  ]);
   bootLoader.mark('6. Hồ Koi, Cây xanh & ez-tree', 70, 'Đang dựng mạng lưới & trình biên tập...');
   report.ezTree = ezTreeGroves.stats;
-  cozyNature.mountTreeGroundRings?.(campusGreenery);
+  cozyNature.mountTreeGroundRings?.(campusGreenery, ezTreeGroves);
   document.querySelectorAll('[data-layer]').forEach(el => {
     const key = el.dataset.layer;
     const layer = key === 'canopy' || key === 'shrubs' ? campusGreenery[key] : layers[key];

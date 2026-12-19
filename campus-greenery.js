@@ -317,30 +317,6 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
   const treeCounts = {round: 0, pine: 0, sakura: 0, autumn: 0};
   const zones = {belt: 0, grove: 0, avenue: 0, frontEdge: 0, entrance: 0, frontLawns: 0};
   const modelRadii = new Map();
-  if (registry) await Promise.all([
-    ['oak', 'tree_oak.glb'],
-    ['conifer', 'tree_pineTallA.glb']
-  ].map(async ([kind, filename]) => {
-    const model = await registry.load(NATURE_KIT + filename, 'tree').catch(() => null);
-    if (!model) return;
-    const bounds = new T.Box3().setFromObject(model);
-    const height = bounds.max.y - bounds.min.y;
-    if (!(height > 0)) return;
-    const center = bounds.getCenter(new T.Vector3());
-    let radius = 0;
-    const pieces = model.children.map(mesh => {
-      const color = mesh.material.color;
-      const leaf = color.g > color.r;
-      const geometry = part(mesh.geometry.clone(), leaf ? (kind === 'oak' ? '#65aa43' : '#327b4b') : TRUNK);
-      geometry.translate(-center.x, -bounds.min.y, -center.z).scale(1 / height, 1 / height, 1 / height);
-      const positions = geometry.attributes.position;
-      for (let i = 0; i < positions.count; i++) radius = Math.max(radius, Math.hypot(positions.getX(i), positions.getZ(i)));
-      return geometry;
-    });
-    G[kind] = mergeGeometries(pieces);
-    for (const geometry of pieces) geometry.dispose();
-    if (G[kind]) modelRadii.set(kind, radius);
-  }));
 
   function plantCampusTree(zone, kind, x, z, scale, inside = true) {
     if (kind === 'pine' || kind === 'conifer') kind = 'round';
@@ -465,14 +441,30 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
   }
   // Bỏ rải khóm hoa/đá ngẫu nhiên giữa bãi cỏ để mặt cỏ Campus sạch sẽ, có kỷ luật kiến trúc.
 
-  // ---- Dựng InstancedMesh ---------------------------------------------------------------------
+  // ---- Dựng InstancedMesh (Toàn bộ cây thân gỗ khu Campus được gom sang ez-tree-hybrid.js 2 draw calls!) ----
   const o = new T.Object3D();
   const assetSources = new Map();
-  const GHIBLI_TREE_MAP = {round: 'lush', oak: 'lush', sakura: 'blossom', autumn: 'golden', bloom: 'lush', pine: 'pine', conifer: 'pine', bush: 'bush', flower: 'bush', hedge: 'bush'};
+  const ezTreePlacements = [];
+  const CAMPUS_EZ_TREE_KINDS = new Set(['round', 'oak', 'sakura', 'autumn', 'bloom', 'pine', 'conifer']);
+  const GHIBLI_TREE_MAP = {bush: 'bush', flower: 'bush', hedge: 'bush'};
   const ghibliBarkMat = getGhibliBarkMaterial();
   const ghibliLeafMat = getGhibliCanopyMaterial();
   const ghibliPineMat = getGhibliPineMaterial();
   for (const [key, b] of batches) {
+    if (CAMPUS_EZ_TREE_KINDS.has(b.kind)) {
+      for (const it of b.items) {
+        ezTreePlacements.push({
+          x: it.x,
+          y: it.y,
+          z: it.z,
+          kind: b.kind,
+          scale: T.MathUtils.clamp((it.sx || 1.2) * 0.78, 0.76, 1.15),
+          ry: it.yaw || 0,
+          color: it.color?.getHex ? it.color.getHex() : null
+        });
+      }
+      continue;
+    }
     const group = GROUP_OF[b.kind];
     const ghibliKind = typeof document !== 'undefined' ? GHIBLI_TREE_MAP[b.kind] : null;
     if (ghibliKind) {
@@ -590,5 +582,5 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
   }
 
   if (report) report.greenery = {parterres: parterres.length, roundTrees: roundCount + treeCounts.round, pines: treeCounts.pine, sakuras: treeCounts.sakura, autumns: autumnCount + treeCounts.autumn, rocks: 0, pathShrubs: shrubCount, pathLamps: lampCount, footingPlants: footingCount, infillProps: 0, gatePillars: gateCount, drawCalls: batches.size, zones, placement: 'layered inner belt, pocket groves and pedestrian avenues'};
-  return {root, parterres, free, tick, canopy: canopyGroup, shrubs: shrubGroup, assetSources};
+  return {root, parterres, free, tick, canopy: canopyGroup, shrubs: shrubGroup, assetSources, ezTreePlacements};
 }

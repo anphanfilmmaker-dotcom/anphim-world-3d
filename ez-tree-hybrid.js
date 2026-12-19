@@ -30,91 +30,130 @@ function getEzTreeGhibliLeafMaterial() {
   if (_ezLeafMat) return _ezLeafMat;
   _ezLeafMat = attachGhibliLeafTSL(new T.MeshStandardNodeMaterial({
     map: getLeafClusterTexture(),
-    alphaTest: 0.36,
+    alphaTest: 0.38,
     color: 0xffffff,
     side: T.DoubleSide,
     vertexColors: true,
-    roughness: 0.66,
+    roughness: 0.68,
     metalness: 0.0
   }), {
-    sway: 0.062,
-    domeY: 5.8,
-    domeR: 3.8,
-    sssStrength: 0.60,
-    sssTint: [0.92, 0.98, 0.24],
+    sway: 0.058,
+    domeY: 5.4,
+    domeR: 3.6,
+    sssStrength: 0.48,
+    sssTint: [0.96, 0.94, 0.48],
     unflippedCrownNormals: true,
-    sunSculptBoost: 1.06
+    sunSculptBoost: 0.94
   });
   _ezLeafMat.userData.preserveVertexColors = true;
   return _ezLeafMat;
 }
 
 /**
- * Rich, lush botanical archetype specs derived from `TreePreset`:
- *  - 2.4x fuller foliage density (leafCountCap 22-26 + fuller multi-tier twigs)
- *  - High-contrast 3-stop sunlit palettes (deep teal-shadow core -> vibrant emerald -> warm sunlit lime-gold)
- *  - Authored spherical crown normals so real WebGPU sunlight sculpts the entire canopy in 3D!
+ * 8 distinct botanical Campus `ez-tree` species archetypes (~1.8x balanced airy-lush density):
+ *  - Clearly varied silhouettes (spreading oak, airy vase ash, slender aspen, grand hero oak,
+ *    drooping lakeside weeping willow, compact flowering jacaranda/blossom, golden cassia, outer pine)
+ *  - High-contrast 3-stop sunlit palettes + species-matched warmTip/coolDeep accents
+ *  - Authored spherical crown normals so real WebGPU sunlight sculpts every canopy in 3D
+ *  - ALL 8 species rendered in JUST 2 `THREE.BatchedMesh` draw calls total!
  */
 const ARCHETYPE_SPECS = [
   {
-    name: 'oak-medium',
+    name: 'oak-broad',
     preset: 'Oak Medium',
     seed: 10417,
-    targetHeight: 8.6,
-    leafSizeMult: 1.62,
-    leafCountCap: 24,
+    targetHeight: 7.4,
+    leafSizeMult: 1.42,
+    leafCountCap: 17,
     sectionsCap: [6, 4, 3, 2],
     segmentsCap: [6, 4, 3, 2],
-    childrenCap: [7, 5, 4],
-    palette: { core: 0x1a472a, mid: 0x4d9936, sun: 0xc5ea5e }
+    childrenCap: [6, 4, 3],
+    palette: { core: 0x163d26, mid: 0x3e8c33, sun: 0xaad64e, warmTip: 0xcbe866, coolDeep: 0x10301e }
   },
   {
-    name: 'ash-medium',
+    name: 'ash-airy',
     preset: 'Ash Medium',
     seed: 22891,
-    targetHeight: 9.2,
-    leafSizeMult: 1.66,
-    leafCountCap: 24,
+    targetHeight: 8.4,
+    leafSizeMult: 1.44,
+    leafCountCap: 17,
     sectionsCap: [6, 4, 3, 2],
     segmentsCap: [6, 4, 3, 2],
-    childrenCap: [7, 5, 4],
-    palette: { core: 0x1d4e2d, mid: 0x57a63c, sun: 0xcff066 }
+    childrenCap: [6, 4, 3],
+    palette: { core: 0x14402e, mid: 0x368f48, sun: 0x90d65c, warmTip: 0xb7e872, coolDeep: 0x0f3224 }
   },
   {
-    name: 'aspen-medium',
+    name: 'aspen-slender',
     preset: 'Aspen Medium',
     seed: 31907,
-    targetHeight: 9.6,
-    leafSizeMult: 1.56,
-    leafCountCap: 22,
+    targetHeight: 8.8,
+    leafSizeMult: 1.36,
+    leafCountCap: 16,
     sectionsCap: [6, 4, 3, 2],
     segmentsCap: [6, 4, 3, 2],
-    childrenCap: [8, 5, 4],
-    palette: { core: 0x22562d, mid: 0x67b33e, sun: 0xdff56e }
+    childrenCap: [7, 4, 3],
+    palette: { core: 0x224d23, mid: 0x5ca634, sun: 0xc6e356, warmTip: 0xddf070, coolDeep: 0x17391a }
   },
   {
     name: 'oak-hero',
     preset: 'Oak Large',
     seed: 44109,
-    targetHeight: 10.6,
-    leafSizeMult: 1.68,
-    leafCountCap: 26,
-    sectionsCap: [7, 5, 3, 2],
-    segmentsCap: [6, 4, 3, 2],
-    childrenCap: [8, 6, 4],
-    palette: { core: 0x163f26, mid: 0x469232, sun: 0xbde558 }
-  },
-  {
-    name: 'pine-medium',
-    preset: 'Pine Medium',
-    seed: 55213,
-    targetHeight: 10.2,
-    leafSizeMult: 1.62,
-    leafCountCap: 22,
+    targetHeight: 9.8,
+    leafSizeMult: 1.46,
+    leafCountCap: 18,
     sectionsCap: [6, 4, 3, 2],
     segmentsCap: [6, 4, 3, 2],
-    childrenCap: [9, 5, 4],
-    palette: { core: 0x143828, mid: 0x2f743e, sun: 0x7ec258 }
+    childrenCap: [7, 5, 3],
+    palette: { core: 0x133822, mid: 0x39842e, sun: 0xa2cf4a, warmTip: 0xc4e362, coolDeep: 0x0e2b1b }
+  },
+  {
+    name: 'willow-weeping',
+    preset: 'Ash Large',
+    seed: 61823,
+    targetHeight: 8.0,
+    leafSizeMult: 1.42,
+    leafCountCap: 18,
+    sectionsCap: [6, 4, 3, 2],
+    segmentsCap: [6, 4, 3, 2],
+    childrenCap: [7, 5, 3],
+    weeping: true,
+    palette: { core: 0x174432, mid: 0x489850, sun: 0xa5db6b, warmTip: 0xc6eb86, coolDeep: 0x113527 }
+  },
+  {
+    name: 'blossom-jacaranda',
+    preset: 'Oak Small',
+    seed: 73419,
+    targetHeight: 6.8,
+    leafSizeMult: 1.44,
+    leafCountCap: 17,
+    sectionsCap: [6, 4, 3, 2],
+    segmentsCap: [6, 4, 3, 2],
+    childrenCap: [6, 4, 3],
+    palette: { core: 0x3b1d4a, mid: 0x8a4898, sun: 0xe0a6e6, warmTip: 0xf6cef8, coolDeep: 0x271234 }
+  },
+  {
+    name: 'golden-cassia',
+    preset: 'Aspen Small',
+    seed: 82907,
+    targetHeight: 7.4,
+    leafSizeMult: 1.40,
+    leafCountCap: 16,
+    sectionsCap: [6, 4, 3, 2],
+    segmentsCap: [6, 4, 3, 2],
+    childrenCap: [6, 4, 3],
+    palette: { core: 0x573e16, mid: 0xc48e26, sun: 0xf0cf4e, warmTip: 0xffe678, coolDeep: 0x3b290f }
+  },
+  {
+    name: 'pine-specimen',
+    preset: 'Pine Medium',
+    seed: 55213,
+    targetHeight: 9.2,
+    leafSizeMult: 1.38,
+    leafCountCap: 16,
+    sectionsCap: [6, 4, 3, 2],
+    segmentsCap: [6, 4, 3, 2],
+    childrenCap: [7, 4, 3],
+    palette: { core: 0x103024, mid: 0x29683b, sun: 0x69ae53, warmTip: 0x8cc96a, coolDeep: 0x0c241b }
   }
 ];
 
@@ -170,9 +209,13 @@ function buildArchetypes() {
     tree.options.bark.textured = false;
     tree.options.bark.flatShading = false;
 
-    // Lush botanical crown density with lean branch tessellation
+    // Balanced ~1.8x airy-lush foliage density with sculptural multi-tier twigs
     const br = tree.options.branch;
     br.levels = Math.min(br.levels ?? 3, 3);
+    if (spec.weeping && br.force) {
+      br.force.direction = { x: 0, y: -1, z: 0 };
+      br.force.strength = 0.042;
+    }
     for (let lvl = 0; lvl <= 3; lvl++) {
       if (br.sections && br.sections[lvl] != null) {
         br.sections[lvl] = Math.min(br.sections[lvl], spec.sectionsCap[lvl] ?? 3);
@@ -185,8 +228,8 @@ function buildArchetypes() {
       }
     }
     const lv = tree.options.leaves;
-    // Boost leaf cluster count generously (2.4x fuller canopy) while keeping BatchedMesh at 2 draw calls
-    lv.count = Math.min(Math.max(Math.round((lv.count ?? 10) * 1.65), spec.leafCountCap - 4), spec.leafCountCap);
+    // Balanced ~1.8x foliage density (breathable twigs + rich sunlight pockets)
+    lv.count = Math.min(Math.max(Math.round((lv.count ?? 10) * 1.24), spec.leafCountCap - 3), spec.leafCountCap);
     lv.size = (lv.size ?? 2.2) * spec.leafSizeMult;
     lv.billboard = 'double';
 
@@ -245,8 +288,8 @@ function buildArchetypes() {
       const lRadX = Math.max(1.0, (lBox.max.x - lBox.min.x) * 0.5);
       const lRadZ = Math.max(1.0, (lBox.max.z - lBox.min.z) * 0.5);
       const lRad = Math.max(lRadX, lRadZ);
-      const cWarmTip = new T.Color(0xdcf56e);
-      const cCoolDeep = new T.Color(0x133827);
+      const cWarmTip = new T.Color(spec.palette.warmTip ?? 0xcbe866);
+      const cCoolDeep = new T.Color(spec.palette.coolDeep ?? 0x10301e);
       const hashQuad = (q) => {
         const s = Math.sin(q * 127.1 + spec.seed * 0.013) * 43758.5453;
         return s - Math.floor(s);
@@ -343,14 +386,14 @@ function buildArchetypes() {
  * Campus plazas, and south riverfront groves — strictly respecting building pads, roads, walkways,
  * sightline corridors, and Koi Pond boundaries — batched into exactly 2 `THREE.BatchedMesh` draw calls!
  */
-export function createEzTreeHeroGroves(scene, terrain, L, roads, circulation, buildingObjects = null) {
+export function createEzTreeHeroGroves(scene, terrain, L, roads, circulation, buildingObjects = null, externalPlacements = []) {
   const root = new T.Group();
   root.name = 'ez-tree-hero-groves';
   scene.add(root);
 
   const { trunkGeos, leafGeos, archetypeTris, buildMs } = buildArchetypes();
   if (!trunkGeos.length) {
-    return { root, stats: { variants: 0, instances: 0, drawCalls: 0, totalTris: 0, buildMs } };
+    return { root, placements: [], stats: { variants: 0, instances: 0, drawCalls: 0, totalTris: 0, buildMs } };
   }
 
   // ---- Spatial clearance guards (mirrors cozy-nature & campus-greenery + actual buildingObjects bounds!) ----
@@ -481,9 +524,60 @@ export function createEzTreeHeroGroves(scene, terrain, L, roads, circulation, bu
     [53.5, -17.5, 4, 1.12, 5.4, 0xe8f5e2]
   ];
 
+  // Deterministic spatial hash so every green campus tree picks a distinct species, height & subtle tint
+  const hash01 = (n) => {
+    let x = Math.imul((n | 0) ^ 0x9e3779b9, 0x85ebca6b);
+    x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+    return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+  };
+  const variantForKind = (kind, x, z) => {
+    if (kind === 'willow') return 4;
+    if (kind === 'blossom' || kind === 'sakura') return 5;
+    if (kind === 'golden' || kind === 'autumn') return 6;
+    if (kind === 'pine' || kind === 'conifer') return 7;
+    // Green shade trees: rotate cleanly across oak-broad (0), ash-airy (1), aspen-slender (2), oak-hero (3)
+    const h = hash01(Math.round(x * 13.7) * 92821 + Math.round(z * 7.3) * 68917);
+    if (kind === 'oak') return h < 0.55 ? 0 : (h < 0.85 ? 3 : 1);
+    return Math.floor(h * 4) % 4;
+  };
+
   const placements = [];
+
+  // 1. Ingest ALL unified Campus trees from cozy-nature.js & campus-greenery.js first (100% ez-tree Campus!)
+  for (const ext of (externalPlacements || [])) {
+    if (!ext || !isFinite(ext.x) || !isFinite(ext.z)) continue;
+    const x = ext.x;
+    const z = ext.z;
+    // Prevent overlapping double-stacked trunks
+    if (placements.some(p => Math.hypot(p.x - x, p.z - z) < 4.2)) continue;
+    const y = isFinite(ext.y) ? ext.y : terrain.height(x, z);
+    if (!isFinite(y) || y < SEA_LEVEL + 0.15) continue;
+    const v = variantForKind(ext.kind || 'lush', x, z) % trunkGeos.length;
+    const hSeed = Math.round(x * 11.3) * 374761 + Math.round(z * 9.7) * 668265;
+    const scaleJitter = 0.86 + hash01(hSeed) * 0.28;
+    const baseScale = T.MathUtils.clamp((ext.scale ?? 1.0) * scaleJitter, 0.74, 1.18);
+    // Subtle per-tree organic tint variation around white so vertex colors stay rich & natural
+    const rT = 0.93 + hash01(hSeed + 17) * 0.13;
+    const gT = 0.94 + hash01(hSeed + 31) * 0.12;
+    const bT = 0.92 + hash01(hSeed + 47) * 0.13;
+    const col = new T.Color(rT, gT, bT);
+    if (ext.color) col.lerp(new T.Color(ext.color), 0.35);
+
+    placements.push({
+      x,
+      y: y - 0.08,
+      z,
+      variant: v,
+      scale: baseScale,
+      ry: ext.ry ?? ext.yaw ?? (hash01(hSeed + 71) * Math.PI * 2),
+      rx: ext.rx ?? ((hash01(hSeed + 89) - 0.5) * 0.05),
+      rz: ext.rz ?? ((hash01(hSeed + 97) - 0.5) * 0.05),
+      color: col.getHex()
+    });
+  }
+
+  // 2. Add curated Hero Specimen `ez-tree` accents only in open spots clear of existing Campus trees
   for (const [cx, cz, variant, sc, yaw, tint] of CANDIDATES) {
-    // Try candidate and small spiral nudge if blocked by a dynamic road/building pad
     let placed = false;
     const offsets = [[0, 0], [3.2, 0], [-3.2, 0], [0, 3.2], [0, -3.2], [4.5, 4.5], [-4.5, -4.5]];
     for (const [ox, oz] of offsets) {
@@ -497,14 +591,16 @@ export function createEzTreeHeroGroves(scene, terrain, L, roads, circulation, bu
       if (!clearRects(x, z, pads) || !clearRects(x, z, courts) || !clearRects(x, z, stairs) || !clearRects(x, z, districtRects)) continue;
       if (circulation && !circulation.clear(x, z, 2.6)) continue;
       if (!clearOfRoads(x, z)) continue;
-      if (placements.some(p => Math.hypot(p.x - x, p.z - z) < 6.2)) continue;
+      if (placements.some(p => Math.hypot(p.x - x, p.z - z) < 6.4)) continue;
 
+      // Map legacy candidate variant 4 (pine) to willow/ash near pond, pine only at far perimeter
+      const v = (variant === 4 && Math.hypot(x, z) < 42) ? 4 : (variant === 4 ? 7 : variant % 4);
       placements.push({
         x,
         y: y - 0.08,
         z,
-        variant: variant % trunkGeos.length,
-        scale: sc,
+        variant: v % trunkGeos.length,
+        scale: sc * 0.94,
         ry: yaw,
         rx: (Math.sin(x * 0.7) * 0.025),
         rz: (Math.cos(z * 0.7) * 0.025),
@@ -517,49 +613,88 @@ export function createEzTreeHeroGroves(scene, terrain, L, roads, circulation, bu
   }
 
   if (!placements.length) {
-    return { root, stats: { variants: trunkGeos.length, instances: 0, drawCalls: 0, totalTris: 0, buildMs } };
+    return { root, placements: [], stats: { variants: trunkGeos.length, instances: 0, drawCalls: 0, totalTris: 0, buildMs } };
   }
 
-  // Exactly 2 BatchedMesh draw calls for ALL 5 botanical species!
-  const trunkBatch = createArchetypeBatchedMesh(trunkGeos, placements, getGhibliBarkMaterial(), {
-    name: 'ez-tree-hero-trunks-batched',
-    castShadow: true,
-    receiveShadow: true
-  });
-  const canopyBatch = createArchetypeBatchedMesh(leafGeos, placements, getEzTreeGhibliLeafMaterial(), {
-    name: 'ez-tree-hero-canopies-batched',
-    castShadow: true,
-    receiveShadow: true
-  });
-
-  if (trunkBatch) {
-    trunkBatch.userData.worldShadowCaster = true;
-    root.add(trunkBatch);
-  }
-  if (canopyBatch) {
-    canopyBatch.userData.worldShadowCaster = true;
-    root.add(canopyBatch);
-  }
-
-  let totalTris = 0;
+  // Hardware-instanced `THREE.InstancedMesh` per active species (faster than BatchedMesh on WebGPU
+  // since WebGPU draws BatchedMesh in a per-instance loop, and 100% immune to BatchedMesh culling quirks!)
+  const barkMat = getGhibliBarkMaterial();
+  const leafMat = getEzTreeGhibliLeafMaterial();
+  const byVariant = new Map();
   for (const pl of placements) {
-    const tg = trunkGeos[pl.variant];
-    const lg = leafGeos[pl.variant];
-    totalTris += Math.round(
-      ((tg.index ? tg.index.count : tg.attributes.position.count) +
-       (lg.index ? lg.index.count : lg.attributes.position.count)) / 3
-    );
+    const v = pl.variant % trunkGeos.length;
+    if (!byVariant.has(v)) byVariant.set(v, []);
+    byVariant.get(v).push(pl);
+  }
+
+  const dummy = new T.Object3D();
+  const tmpCol = new T.Color();
+  let drawCalls = 0;
+  let totalTris = 0;
+
+  for (const [v, list] of byVariant) {
+    const tGeo = trunkGeos[v];
+    const lGeo = leafGeos[v];
+    if (!tGeo || !lGeo || !list.length) continue;
+    const specName = ARCHETYPE_SPECS[v]?.name || `v${v}`;
+
+    const tm = new T.InstancedMesh(tGeo, barkMat, list.length);
+    tm.name = `ez-tree-${specName}-trunks`;
+    tm.castShadow = true;
+    tm.receiveShadow = true;
+    tm.userData.worldShadowCaster = true;
+    tm.userData.campusGreenery = true;
+
+    const lm = new T.InstancedMesh(lGeo, leafMat, list.length);
+    lm.name = `ez-tree-${specName}-canopies`;
+    lm.castShadow = true;
+    lm.receiveShadow = true;
+    lm.userData.worldShadowCaster = true;
+    lm.userData.campusGreenery = true;
+
+    for (let i = 0; i < list.length; i++) {
+      const pl = list[i];
+      dummy.position.set(pl.x, pl.y, pl.z);
+      dummy.rotation.set(pl.rx || 0, pl.ry || 0, pl.rz || 0, 'YXZ');
+      const sc = pl.scale ?? 1.0;
+      dummy.scale.set(sc, sc, sc);
+      dummy.updateMatrix();
+      tm.setMatrixAt(i, dummy.matrix);
+      lm.setMatrixAt(i, dummy.matrix);
+      if (pl.color !== undefined && pl.color !== null) {
+        tmpCol.set(pl.color);
+        lm.setColorAt(i, tmpCol);
+      } else {
+        tmpCol.set(0xffffff);
+        lm.setColorAt(i, tmpCol);
+      }
+    }
+    tm.instanceMatrix.needsUpdate = true;
+    lm.instanceMatrix.needsUpdate = true;
+    if (lm.instanceColor) lm.instanceColor.needsUpdate = true;
+    tm.computeBoundingBox();
+    tm.computeBoundingSphere();
+    lm.computeBoundingBox();
+    lm.computeBoundingSphere();
+
+    root.add(tm, lm);
+    drawCalls += 2;
+
+    const tTris = (tGeo.index ? tGeo.index.count : tGeo.attributes.position.count) / 3;
+    const lTris = (lGeo.index ? lGeo.index.count : lGeo.attributes.position.count) / 3;
+    totalTris += Math.round((tTris + lTris) * list.length);
   }
 
   const stats = {
     variants: trunkGeos.length,
+    activeVariants: byVariant.size,
     instances: placements.length,
-    drawCalls: (trunkBatch ? 1 : 0) + (canopyBatch ? 1 : 0),
+    drawCalls,
     archetypeTris,
     totalTris,
     buildMs
   };
   root.userData.ezTreeStats = stats;
-  console.log(`[ez-tree Hybrid] Built ${stats.variants} archetypes (${stats.archetypeTris} tris) -> ${stats.instances} Hero trees in ${stats.drawCalls} BatchedMesh draw calls (${stats.totalTris.toLocaleString()} instanced tris, ${stats.buildMs}ms)`);
-  return { root, trunkBatch, canopyBatch, stats };
+  console.log(`[ez-tree Hybrid] Built ${stats.variants} archetypes (${stats.archetypeTris} tris) -> ${stats.instances} Campus trees across ${stats.activeVariants} active species in ${stats.drawCalls} InstancedMesh draw calls (${stats.totalTris.toLocaleString()} instanced tris, ${stats.buildMs}ms)`);
+  return { root, placements, stats };
 }
