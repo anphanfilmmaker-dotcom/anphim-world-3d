@@ -157,7 +157,7 @@ const LAND = {
   'red-canyon': {pad: 0xd8ad82, wild: 0xc27d52, rise: (x, z, distant) => {
     const t = (5 + 30 * domainWarpFbm(x / 68, z / 68, 0.35, 3)) / 7;
     return T.MathUtils.lerp(2 + 3 * fbm(x / 68, z / 68), 7 * Math.max(0, t - 0.65), distant);
-  }, trees: ['cactus', 0.036, [0x4c9442, 0x5aa34c, 0x3e843c]]},
+  }, trees: ['cactus', 0.044, [0x668646, 0x769450, 0x5a7840]]},
   'tropical-beach': {pad: 0xf0deb0, wild: 0x8ccb62, rise: (x, z) => 0.4 + 1.2 * fbm(x / 30, z / 30), trees: ['round', 0.16, [0x3fa05a, 0x4fb267]]},
   // Inigo Quilez eroded foothills rising into sharp dendritic alpine spines towards the horizon.
   highland: {wild: 0x5aa052, rise: (x, z) => {
@@ -1069,23 +1069,62 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     const ghibliSnowPineMat = getGhibliSnowPineMaterial();
     const whiteCol = new T.Color(0xffffff);
 
-    // Stylized 3D Saguaro Cactus builder for Red Canyon desert mesas (1 ultra-light InstancedMesh draw call!)
+    // Stylized Sonoran Desert flora for Red Canyon mesas (3 ultra-light InstancedMesh draw calls: Saguaro + Dry Grass + Desert Scrub!)
     const buildCactusGeo = () => {
       const parts = [];
       const addSeg = (g, hex) => parts.push(tint(g, hex));
-      // Main ribbed trunk + rounded dome cap
-      addSeg(new T.CylinderGeometry(0.24, 0.30, 3.1, 8).translate(0, 1.55, 0), 0x529b46);
-      addSeg(new T.SphereGeometry(0.24, 8, 6).translate(0, 3.1, 0), 0x76be58);
-      // Left bent arm (horizontal elbow + vertical rise + dome tip)
-      addSeg(new T.CylinderGeometry(0.16, 0.18, 0.72, 7).rotateZ(Math.PI / 2).translate(-0.46, 1.38, 0), 0x488e3f);
-      addSeg(new T.SphereGeometry(0.17, 7, 5).translate(-0.80, 1.38, 0), 0x488e3f);
-      addSeg(new T.CylinderGeometry(0.15, 0.17, 1.15, 7).translate(-0.80, 1.96, 0), 0x58a34b);
-      addSeg(new T.SphereGeometry(0.15, 7, 5).translate(-0.80, 2.54, 0), 0x82c960);
-      // Right higher bent arm
-      addSeg(new T.CylinderGeometry(0.15, 0.17, 0.64, 7).rotateZ(-Math.PI / 2).translate(0.42, 1.82, 0.08), 0x4c9442);
-      addSeg(new T.SphereGeometry(0.16, 7, 5).translate(0.72, 1.82, 0.08), 0x4c9442);
-      addSeg(new T.CylinderGeometry(0.14, 0.16, 0.96, 7).translate(0.72, 2.30, 0.08), 0x5ea950);
-      addSeg(new T.SphereGeometry(0.14, 7, 5).translate(0.72, 2.78, 0.08), 0x8ad066);
+      // Tall slender ribbed Saguaro trunk + rounded dome cap (dusty desert olive-sage like Sonoran reference!)
+      addSeg(new T.CylinderGeometry(0.20, 0.27, 4.1, 8).translate(0, 2.05, 0), 0x628244);
+      addSeg(new T.SphereGeometry(0.20, 8, 6).translate(0, 4.1, 0), 0x7e9e56);
+      // Left graceful curved arm
+      addSeg(new T.CylinderGeometry(0.14, 0.16, 0.68, 7).rotateZ(Math.PI / 2).translate(-0.42, 1.85, 0), 0x58783e);
+      addSeg(new T.SphereGeometry(0.15, 7, 5).translate(-0.74, 1.85, 0), 0x58783e);
+      addSeg(new T.CylinderGeometry(0.13, 0.15, 1.45, 7).translate(-0.74, 2.58, 0), 0x6b8c4a);
+      addSeg(new T.SphereGeometry(0.13, 7, 5).translate(-0.74, 3.30, 0), 0x86a85c);
+      // Right higher curved arm
+      addSeg(new T.CylinderGeometry(0.13, 0.15, 0.60, 7).rotateZ(-Math.PI / 2).translate(0.38, 2.38, 0.06), 0x5d7d41);
+      addSeg(new T.SphereGeometry(0.14, 7, 5).translate(0.66, 2.38, 0.06), 0x5d7d41);
+      addSeg(new T.CylinderGeometry(0.12, 0.14, 1.18, 7).translate(0.66, 2.97, 0.06), 0x70924e);
+      addSeg(new T.SphereGeometry(0.12, 7, 5).translate(0.66, 3.56, 0.06), 0x8cae60);
+      const merged = mergeGeometries(parts, false);
+      parts.forEach(p => p.dispose());
+      return merged;
+    };
+
+    const buildDryGrassGeo = () => {
+      const parts = [];
+      const shades = [0xb68a44, 0xc99f54, 0x9e773a, 0xd4ae62];
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * Math.PI * 2 + (k % 2) * 0.25;
+        const h = 0.72 + (k % 3) * 0.22;
+        const tilt = 0.34 + (k % 2) * 0.18;
+        const blade = new T.ConeGeometry(0.13, h, 4);
+        blade.translate(0, h * 0.45, 0);
+        blade.rotateZ(tilt);
+        blade.rotateY(a);
+        blade.translate(Math.cos(a) * 0.16, 0, Math.sin(a) * 0.16);
+        parts.push(tint(blade, shades[k % shades.length]));
+      }
+      const merged = mergeGeometries(parts, false);
+      parts.forEach(p => p.dispose());
+      return merged;
+    };
+
+    const buildDesertScrubGeo = () => {
+      const parts = [];
+      const blobs = [
+        [0, 0.36, 0, 0.78, 0.56, 0.76, 0x7c864e],
+        [0.52, 0.28, 0.24, 0.56, 0.44, 0.52, 0x948d54],
+        [-0.48, 0.26, -0.22, 0.54, 0.42, 0.54, 0x6b7745],
+        [0.16, 0.54, -0.28, 0.44, 0.36, 0.44, 0xa8985c],
+        [-0.22, 0.48, 0.36, 0.42, 0.34, 0.42, 0x898c52]
+      ];
+      for (const [bx, by, bz, sx, sy, sz, hex] of blobs) {
+        const g = new T.IcosahedronGeometry(1, 1);
+        g.scale(sx, sy, sz);
+        g.translate(bx, by, bz);
+        parts.push(tint(g, hex));
+      }
       const merged = mergeGeometries(parts, false);
       parts.forEach(p => p.dispose());
       return merged;
@@ -1095,22 +1134,45 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       if (!fullList.length) continue;
       if (kind === 'cactus') {
         const cactusGeo = buildCactusGeo();
-        const cactusMat = new T.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.0 });
+        const cactusMat = new T.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.80, metalness: 0.0 });
         const mesh = new T.InstancedMesh(cactusGeo, cactusMat, fullList.length);
         for (let i = 0; i < fullList.length; i++) {
           const s = fullList[i];
           dummy.position.set(s.x, s.y - 0.12, s.z);
           dummy.rotation.set(0, s.r * Math.PI * 2, 0);
-          const sc = s.s * 0.92;
-          dummy.scale.set(sc, sc * (0.85 + (s.r * 5.31 % 1) * 0.42), sc);
+          const sc = s.s * 0.88;
+          dummy.scale.set(sc, sc * (0.82 + (s.r * 5.31 % 1) * 0.48), sc);
           dummy.updateMatrix();
           mesh.setMatrixAt(i, dummy.matrix);
-          c.setHex(s.color).lerp(whiteCol, 0.55);
+          c.setHex(s.color).lerp(whiteCol, 0.58);
           mesh.setColorAt(i, c);
         }
         mesh.name = 'world-forest-cactus';
         mesh.userData.worldShadowCaster = true;
         mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.raycast = () => {};
+        group.add(mesh);
+        continue;
+      }
+      if (kind === 'desertgrass' || kind === 'desertscrub') {
+        const isScrub = kind === 'desertscrub';
+        const dGeo = isScrub ? buildDesertScrubGeo() : buildDryGrassGeo();
+        const dMat = new T.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.90, metalness: 0.0 });
+        const mesh = new T.InstancedMesh(dGeo, dMat, fullList.length);
+        for (let i = 0; i < fullList.length; i++) {
+          const s = fullList[i];
+          dummy.position.set(s.x, s.y - 0.06, s.z);
+          dummy.rotation.set(0, s.r * Math.PI * 2, 0);
+          const sc = s.s;
+          dummy.scale.set(sc, sc * (0.82 + (s.r * 4.17 % 1) * 0.36), sc);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+          c.setHex(s.color).lerp(whiteCol, 0.60);
+          mesh.setColorAt(i, c);
+        }
+        mesh.name = 'world-forest-' + kind;
+        mesh.castShadow = isScrub;
         mesh.receiveShadow = true;
         mesh.raycast = () => {};
         group.add(mesh);
@@ -1227,14 +1289,16 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     if (scatterStarted) return;
     scatterStarted = true;
     const cachedS = cacheBundle?.scatter;
-    if (cachedS?.conifer && cachedS?.snowconifer && cachedS?.round && cachedS?.cactus && cachedS?.rocks) {
+    if (cachedS?.conifer && cachedS?.snowconifer && cachedS?.round && cachedS?.cactus && cachedS?.desertgrass && cachedS?.desertscrub && cachedS?.rocks) {
       const mountCached = () => {
         const t0 = performance.now();
         mountForestAndRocks({
           conifer: unpackSpots(cachedS.conifer),
           snowconifer: unpackSpots(cachedS.snowconifer),
           round: unpackSpots(cachedS.round),
-          cactus: unpackSpots(cachedS.cactus)
+          cactus: unpackSpots(cachedS.cactus),
+          desertgrass: unpackSpots(cachedS.desertgrass),
+          desertscrub: unpackSpots(cachedS.desertscrub)
         }, unpackRocks(cachedS.rocks));
         console.log(`[WorldBackdrop] Restored cached forests & boulders in ${Math.round(performance.now() - t0)}ms`);
       };
@@ -1243,7 +1307,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       return;
     }
 
-    const spots = {conifer: [], snowconifer: [], round: [], cactus: []};
+    const spots = {conifer: [], snowconifer: [], round: [], cactus: [], desertgrass: [], desertscrub: []};
     const rocks = [];
     const tScatter0 = performance.now();
 
@@ -1267,6 +1331,29 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
         const isSnowZone = g.biome === 'snow-mountain';
         const bucket = pink ? 'round' : (isSnowZone && g.kind === 'conifer') ? 'snowconifer' : g.kind;
         spots[bucket].push({x: px, y, z: pz, s: scale, r: hash(i + 7, j + 5), color: pink ? BLOSSOM[Math.floor(hash(i + 41, j + 2) * BLOSSOM.length)] : g.colors[Math.floor(hash(i + 41, j + 2) * g.colors.length)]});
+        // Add Sonoran dry grass tufts & sagebrush scrub bushes around every Red Canyon cactus!
+        if (bucket === 'cactus') {
+          const grassColors = [0xc49a4e, 0xd4ad5e, 0xb08642];
+          const scrubColors = [0x828c52, 0x999056, 0x717d48];
+          const nGrass = 3 + Math.floor(hash(i + 101, j + 17) * 3);
+          for (let k = 0; k < nGrass; k++) {
+            const ang = hash(i * 13 + k, j * 7 + 3) * Math.PI * 2;
+            const dist = 1.4 + hash(i * 5 + k, j * 11 + 9) * 5.2;
+            const gx = px + Math.cos(ang) * dist, gz = pz + Math.sin(ang) * dist;
+            const gy = ground(gx, gz);
+            if (gy < 1.2 || world.onRoad(gx, gz, 3.0) || world.onPad(gx, gz, 2.0, true)) continue;
+            spots.desertgrass.push({x: gx, y: gy, z: gz, s: 0.75 + hash(i + k * 7, j + 31) * 0.75, r: hash(i + k, j + 53), color: grassColors[(i + j + k) % grassColors.length]});
+          }
+          const nScrub = 1 + Math.floor(hash(i + 211, j + 43) * 2);
+          for (let k = 0; k < nScrub; k++) {
+            const ang = hash(i * 19 + k, j * 3 + 17) * Math.PI * 2;
+            const dist = 2.0 + hash(i * 7 + k, j * 13 + 23) * 5.8;
+            const sx = px + Math.cos(ang) * dist, sz = pz + Math.sin(ang) * dist;
+            const sy = ground(sx, sz);
+            if (sy < 1.2 || world.onRoad(sx, sz, 3.2) || world.onPad(sx, sz, 2.2, true)) continue;
+            spots.desertscrub.push({x: sx, y: sy, z: sz, s: 0.70 + hash(i + k * 11, j + 67) * 0.70, r: hash(i + k * 3, j + 89), color: scrubColors[(i + j + k) % scrubColors.length]});
+          }
+        }
       }
     };
 
@@ -1302,6 +1389,8 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
           snowconifer: packSpots(spots.snowconifer),
           round: packSpots(spots.round),
           cactus: packSpots(spots.cactus),
+          desertgrass: packSpots(spots.desertgrass),
+          desertscrub: packSpots(spots.desertscrub),
           rocks: packRocks(rocks)
         };
         setTimeout(() => idbPutBlob(`scatter:${cacheBundle.fingerprint}`, packed), 200);

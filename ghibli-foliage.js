@@ -1176,11 +1176,11 @@ function buildGhibliTreePartsUncached(kind, distant, variant) {
         }
       }
     });
-    // Soft tucked evergreen crown tuft (blends seamlessly into upper whorl — no bare pole gap or sharp pyramid!)
-    const spireTop = [0, 5.12, 0];
-    const spireBaseY = 4.34, spireR = 0.34;
-    const spireC = isSnowPine ? snowColB : pineTip;
-    const spireC2 = isSnowPine ? snowColA : pineLit;
+    // Soft tucked evergreen crown tuft (color-matched to upper whorl — no bright neon cap!)
+    const spireTop = [0, 5.10, 0];
+    const spireBaseY = 4.34, spireR = 0.32;
+    const spireC = isSnowPine ? snowColB : pineMid;
+    const spireC2 = isSnowPine ? snowColA : pineDark;
     for (let k = 0; k < 5; k++) {
       const a0 = (k / 5) * Math.PI * 2 + 0.2;
       const a1 = ((k + 1) / 5) * Math.PI * 2 + 0.2;
