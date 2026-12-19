@@ -70,11 +70,13 @@ export function ensureNodeMaterial(mat, { basic = false } = {}) {
 }
 
 /**
- * Chains a RGB transform onto `material.colorNode` without losing `materialColor` or prior TSL color modifiers.
+ * Chains a RGB transform onto `material.colorNode` while PRESERVING alpha (`materialColor.a` / map alpha)
+ * so alpha-cutout materials (ez-tree leaves, palm fronds, wildflowers) NEVER lose `alphaTest` transparency!
  */
 export function composeColorNode(mat, transformFn) {
-  const prev = mat.colorNode ? vec3(mat.colorNode) : materialColor.rgb;
-  mat.colorNode = transformFn(prev);
+  const prev = mat.colorNode ? vec4(mat.colorNode) : materialColor;
+  const nextRgb = transformFn(prev.rgb);
+  mat.colorNode = vec4(nextRgb, prev.a);
   mat.needsUpdate = true;
   return mat;
 }

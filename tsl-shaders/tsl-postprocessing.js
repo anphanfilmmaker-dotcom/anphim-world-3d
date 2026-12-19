@@ -14,12 +14,13 @@ import {
   Fn, If, Loop, float, int, vec2, vec3, vec4, uniform, texture,
   pass, mrt, output, normalView, velocity, screenUV,
   cos, sin, sqrt, pow, dot, abs, min, max, clamp, mix, smoothstep,
-  select, convertToTexture
+  select, convertToTexture, renderOutput
 } from 'three/tsl';
 import { ao } from '../vendor/tsl/display/GTAONode.js';
 import { denoise } from '../vendor/tsl/display/DenoiseNode.js';
 import { traa } from '../vendor/tsl/display/TRAANode.js';
 import { smaa } from '../vendor/tsl/display/SMAANode.js';
+import { fxaa } from '../vendor/tsl/display/FXAANode.js';
 import { bloom } from '../vendor/tsl/display/BloomNode.js';
 
 export function createGamePostProcessing(renderer, scene, camera, options = {}) {
@@ -32,9 +33,9 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   let vignetteEnabled = false;
   let colorGradeEnabled = false;
   let gtaoEnabled = options.gtaoDefault !== false; // Default ON: crisp architectural Contact AO!
-  let aaMode = options.aaDefault || 'traa';        // 'traa' | 'smaa' | 'off'
+  let aaMode = options.aaDefault || 'fxaa';        // 'fxaa' | 'smaa' | 'traa' | 'msaa' | 'off'
   let nightQuality = options.nightQualityDefault || 'high';
-  let distanceBlurEnabled = options.distanceBlurDefault !== false;
+  let distanceBlurEnabled = options.distanceBlurDefault === true;
   let distanceBlurStrength = typeof options.distanceBlurStrength === 'number' ? options.distanceBlurStrength : 1.0;
   let shadowsEnabled = options.shadowsDefault !== false;
   let focusDistance = 135.0;
@@ -45,6 +46,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   let h = window.innerHeight;
 
   let pipeline = null;
+  let pipelineKey = '';
   let scenePass = null;
   let aoPass = null;
   let aoDenoisePass = null;
@@ -72,7 +74,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   const uFocusDist = uniform(focusDistance);
   const uDofEnabled = uniform(distanceBlurEnabled ? 1.0 : 0.0);
   const uBlurStrength = uniform(distanceBlurStrength);
-  const uGtaoStrength = uniform(gtaoEnabled ? 0.58 : 0.0);
+  const uGtaoStrength = uniform(gtaoEnabled ? 0.80 : 0.0);
   const uBloomMix = uniform(0.0);
   const uTiltMix = uniform(0.0);
   const uColorGradeMix = uniform(0.0);
@@ -85,10 +87,16 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   const uBrightness = uniform(0.015);
   const uWarmth = uniform(0.025);
 
+  function computePipelineKey() {
+    const needBloom = masterEnabled && bloomEnabled;
+    const needTilt = masterEnabled && tiltShiftEnabled;
+    return `${gtaoEnabled ? 1 : 0}|${aaMode}|${distanceBlurEnabled ? 1 : 0}|${needBloom ? 1 : 0}|${needTilt ? 1 : 0}`;
+  }
+
   function syncUniformFlags() {
     uDofEnabled.value = distanceBlurEnabled ? 1.0 : 0.0;
     uBlurStrength.value = distanceBlurStrength;
-    uGtaoStrength.value = gtaoEnabled ? 0.58 : 0.0;
+    uGtaoStrength.value = gtaoEnabled ? 0.80 : 0.0;
     uBloomMix.value = (masterEnabled && bloomEnabled) ? 1.0 : 0.0;
     uTiltMix.value = (masterEnabled && tiltShiftEnabled) ? 1.0 : 0.0;
     uColorGradeMix.value = (masterEnabled && colorGradeEnabled) ? 1.0 : 0.0;
@@ -97,85 +105,114 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   }
 
   function buildPipeline() {
-    if (pipeline) return;
+    const nextKey = computePipelineKey();
+    if (pipeline && pipelineKey === nextKey) return;
+    if (pipeline) {
+      pipeline.dispose?.();
+      pipeline = null;
+      scenePass = aoPass = aoDenoisePass = traaPass = smaaPass = bloomNode = null;
+    }
+    pipelineKey = nextKey;
+
     const pr = Math.min(renderer.getPixelRatio ? renderer.getPixelRatio() : window.devicePixelRatio, 1.25);
     const rw = Math.max(1, Math.floor(w * pr));
     const rh = Math.max(1, Math.floor(h * pr));
     uResolution.value.set(rw, rh);
     uStrokePx.value = 2.6 * pr;
 
-    outlineRT = new T.RenderTarget(rw, rh, {
-      type: T.UnsignedByteType,
-      format: T.RGBAFormat,
-      minFilter: T.LinearFilter,
-      magFilter: T.LinearFilter,
-      depthBuffer: true,
-      stencilBuffer: false
-    });
-    outlineTexNode = texture(outlineRT.texture);
+    if (!outlineRT) {
+      outlineRT = new T.RenderTarget(rw, rh, {
+        type: T.UnsignedByteType,
+        format: T.RGBAFormat,
+        minFilter: T.LinearFilter,
+        magFilter: T.LinearFilter,
+        depthBuffer: true,
+        stencilBuffer: false
+      });
+      outlineTexNode = texture(outlineRT.texture);
+    }
+
+    const needGtao = gtaoEnabled;
+    const needVelocity = aaMode === 'traa';
+    const needDof = distanceBlurEnabled;
+    const needBloom = masterEnabled && bloomEnabled;
+    const needTilt = masterEnabled && tiltShiftEnabled;
 
     pipeline = new T.RenderPipeline(renderer);
 
-    // 1. Single-pass MRT scene capture: linear HDR output + view-space normals + velocity
-    scenePass = pass(scene, camera);
-    scenePass.setMRT(mrt({
-      output,
-      normal: normalView,
-      velocity
-    }));
-
-    const scenePassColor = scenePass.getTextureNode('output');
-    const scenePassNormal = scenePass.getTextureNode('normal');
-    const scenePassDepth = scenePass.getTextureNode('depth');
-    const scenePassVelocity = scenePass.getTextureNode('velocity');
-
-    // 2. Ground-Truth Ambient Occlusion (half-resolution + bilateral denoise for crisp 60 FPS contact AO!)
-    aoPass = ao(scenePassDepth, scenePassNormal, camera);
-    aoPass.resolutionScale = 0.5;
-    aoPass.radius.value = 0.85;
-    aoPass.distanceExponent.value = 1.6;
-    aoPass.thickness.value = 1.0;
-    aoPass.scale.value = 1.15;
-    aoPass.samples.value = 12;
-
-    aoDenoisePass = denoise(aoPass.getTextureNode(), scenePassDepth, scenePassNormal, camera);
-    aoDenoisePass.radius.value = 4;
-
-    // Combine linear beauty color with subtle GTAO darkening in crevices (sky depth >= 0.9994 untouched)
-    const beautyWithAO = Fn(() => {
-      const col = scenePassColor.sample(screenUV);
-      const rawD = scenePassDepth.sample(screenUV).r;
-      const aoSample = aoDenoisePass.r;
-      const isSky = smoothstep(0.9985, 0.9996, rawD);
-      const aoFactor = mix(mix(float(1.0), clamp(aoSample, 0.25, 1.0), uGtaoStrength), float(1.0), isSky);
-      return vec4(col.rgb.mul(aoFactor), col.a);
-    })();
-
-    // 3. Anti-Aliasing stage: TRAA (eliminates Ghibli grass/leaf temporal shimmer!) or SMAA
-    let aaTexNode;
-    if (aaMode === 'traa') {
-      traaPass = traa(beautyWithAO, scenePassDepth, scenePassVelocity, camera);
-      aaTexNode = traaPass.getTextureNode();
-    } else if (aaMode === 'smaa') {
-      smaaPass = smaa(beautyWithAO);
-      aaTexNode = smaaPass.getTextureNode();
-    } else {
-      aaTexNode = convertToTexture(beautyWithAO);
+    // 1. Zero-Waste MRT: only allocate `normal` if GTAO is enabled and `velocity` if TRAA is selected!
+    // CRITICAL WebGPU rule: WGSL `textureGather` in GTAO requires single-sampled `texture_depth_2d` (samples: 0).
+    // Hardware MSAA 4x is only safe when neither GTAO nor depth-sampled DoF reads the pass depth buffer!
+    const useHardwareMSAA = (aaMode === 'msaa') && !needGtao && !needDof;
+    scenePass = pass(scene, camera, { samples: useHardwareMSAA ? 4 : 0 });
+    if (needGtao || needVelocity) {
+      const mrtMap = { output };
+      if (needGtao) mrtMap.normal = normalView;
+      if (needVelocity) mrtMap.velocity = velocity;
+      scenePass.setMRT(mrt(mrtMap));
     }
 
-    // 4. Camera-Distance Golden-Angle Spiral Bokeh DoF (foreground-protected, zero halo bleed!)
-    const linearizeDepth = Fn(([d]) => {
-      const orthoZ = mix(uCameraNear, uCameraFar, d);
-      const zNdc = d.mul(2.0).sub(1.0);
-      const perspZ = uCameraNear.mul(uCameraFar).mul(2.0)
-        .div(max(uCameraFar.add(uCameraNear).sub(zNdc.mul(uCameraFar.sub(uCameraNear))), 1e-4));
-      return select(uIsOrtho.greaterThan(0.5), orthoZ, perspZ);
-    });
+    const scenePassColor = scenePass.getTextureNode('output');
+    const scenePassDepth = scenePass.getTextureNode('depth');
 
-    const dofStage = Fn(() => {
-      const base = aaTexNode.sample(screenUV);
-      const outCol = base.toVar();
-      If(uDofEnabled.greaterThan(0.5), () => {
+    // 2. Ground-Truth Ambient Occlusion (ONLY executed when GTAO is ON: half-res 6 samples + crisp architectural contact depth!)
+    let colorAfterAO;
+    if (needGtao) {
+      const scenePassNormal = scenePass.getTextureNode('normal');
+      aoPass = ao(scenePassDepth, scenePassNormal, camera);
+      aoPass.resolutionScale = 0.5;
+      aoPass.radius.value = 2.4;
+      aoPass.distanceExponent.value = 1.45;
+      aoPass.thickness.value = 1.15;
+      aoPass.scale.value = 1.48;
+      aoPass.samples.value = 6;
+
+      aoDenoisePass = denoise(aoPass.getTextureNode(), scenePassDepth, scenePassNormal, camera);
+      aoDenoisePass.radius.value = 3;
+
+      colorAfterAO = Fn(() => {
+        const col = scenePassColor.sample(screenUV);
+        const rawD = scenePassDepth.sample(screenUV).r;
+        const aoSample = aoDenoisePass.r;
+        const isSky = smoothstep(0.9985, 0.9996, rawD);
+        const aoFactor = mix(mix(float(1.0), clamp(aoSample, 0.22, 1.0), uGtaoStrength), float(1.0), isSky);
+        return vec4(col.rgb.mul(aoFactor), col.a);
+      })();
+    } else {
+      colorAfterAO = scenePassColor;
+    }
+
+    // 3. Anti-Aliasing stage: MSAA native hardware (0 extra passes!) or optional SMAA / TRAA
+    let aaNode = colorAfterAO;
+    let aaTexNode = null;
+    if (aaMode === 'traa') {
+      const scenePassVelocity = scenePass.getTextureNode('velocity');
+      traaPass = traa(colorAfterAO, scenePassDepth, scenePassVelocity, camera);
+      aaTexNode = traaPass.getTextureNode();
+      aaNode = aaTexNode;
+    } else if (aaMode === 'smaa') {
+      smaaPass = smaa(colorAfterAO);
+      aaTexNode = smaaPass.getTextureNode();
+      aaNode = aaTexNode;
+    } else if (needDof || needTilt) {
+      aaTexNode = (colorAfterAO === scenePassColor) ? scenePassColor : convertToTexture(colorAfterAO);
+      aaNode = aaTexNode;
+    }
+
+    // 4. Optional Camera-Distance Golden-Angle Spiral Bokeh DoF (0 GPU passes when OFF!)
+    let stageNode = aaNode;
+    if (needDof) {
+      const linearizeDepth = Fn(([d]) => {
+        const orthoZ = mix(uCameraNear, uCameraFar, d);
+        const zNdc = d.mul(2.0).sub(1.0);
+        const perspZ = uCameraNear.mul(uCameraFar).mul(2.0)
+          .div(max(uCameraFar.add(uCameraNear).sub(zNdc.mul(uCameraFar.sub(uCameraNear))), 1e-4));
+        return select(uIsOrtho.greaterThan(0.5), orthoZ, perspZ);
+      });
+
+      const dofStage = Fn(() => {
+        const base = aaTexNode.sample(screenUV);
+        const outCol = base.toVar();
         const texel = vec2(1.0).div(max(uResolution, vec2(1.0)));
         const rawD = scenePassDepth.sample(screenUV).r;
         const viewZ = linearizeDepth(rawD);
@@ -212,22 +249,30 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
           const blurred = acc.div(max(wSum, 1e-4));
           outCol.assign(vec4(mix(base.rgb, blurred, smoothstep(0.03, 0.22, coc)), base.a));
         });
-      });
-      return outCol;
-    })();
+        return outCol;
+      })();
 
-    // Render DoF stage once into a texture node so Bloom & Final Composite share the result without duplicating 12-tap work
-    const dofTexNode = convertToTexture(dofStage);
+      stageNode = needBloom ? convertToTexture(dofStage) : dofStage;
+    }
 
-    // 5. HDR Bloom (driven cleanly by uBloomMix)
-    bloomNode = bloom(dofTexNode, 0.42, 0.35, 0.82);
+    // 5. Optional HDR Bloom (ONLY allocated & run when Bloom is actually enabled -> saves 10 mip passes per frame!)
+    if (needBloom) {
+      const bloomInput = (stageNode === scenePassColor || stageNode === aaTexNode) ? stageNode : convertToTexture(stageNode);
+      bloomNode = bloom(bloomInput, 0.42, 0.35, 0.82);
+      stageNode = bloomInput;
+    }
 
-    // 6. Final Composite: Bloom + Tilt-Shift + Stylized Color Grading + Vignette + Anno-1800 Hover Outline!
+    // 6. Final Composite: subtle zero-cost clarity boost + optional Bloom/Tilt/Grading/Vignette + Anno-1800 Hover Outline!
     const finalComposite = Fn(() => {
-      const col = dofTexNode.sample(screenUV).rgb.add(bloomNode.rgb.mul(uBloomMix)).toVar();
+      const baseRgb = stageNode.rgb;
+      const col = (needBloom ? baseRgb.add(bloomNode.rgb.mul(uBloomMix)) : baseRgb).toVar();
+
+      // Subtle zero-cost architectural clarity & vibrance (makes Ghibli colors & GTAO pop crisply without extra passes!)
+      const cLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col.assign(max(mix(vec3(cLum), col, float(1.07)).sub(0.5).mul(1.035).add(0.5), vec3(0.0)));
 
       // Optional diorama miniature Tilt-Shift blur band (top/bottom edges)
-      If(uTiltMix.greaterThan(0.5), () => {
+      if (needTilt && aaTexNode) {
         const band = smoothstep(0.14, 0.48, abs(screenUV.y.sub(0.50)));
         const dy = float(2.2).div(max(uResolution.y, 1.0)).mul(band);
         const s1 = aaTexNode.sample(clamp(screenUV.add(vec2(0.0, dy)), vec2(0.001), vec2(0.999))).rgb;
@@ -235,7 +280,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
         const s3 = aaTexNode.sample(clamp(screenUV.add(vec2(dy, 0.0)), vec2(0.001), vec2(0.999))).rgb;
         const s4 = aaTexNode.sample(clamp(screenUV.sub(vec2(dy, 0.0)), vec2(0.001), vec2(0.999))).rgb;
         col.assign(mix(col, col.mul(0.28).add(s1.add(s2).add(s3).add(s4).mul(0.18)), band.mul(0.75)));
-      });
+      }
 
       // Stylized Color Grading & Vibrance
       If(uColorGradeMix.greaterThan(0.5), () => {
@@ -283,13 +328,21 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
       return vec4(col, float(1.0));
     })();
 
-    // RenderPipeline automatically applies ACES Filmic tone mapping + sRGB output color space once via outputColorTransform = true.
-    pipeline.outputColorTransform = true;
-    pipeline.outputNode = finalComposite;
+    // Apply ACES Filmic tone mapping + sRGB conversion once; if FXAA is active (or MSAA requested with GTAO active),
+    // run ultra-fast single-pass FXAA in sRGB space (~0.15ms, 0 velocity MRT, 0 orbit ghosting!).
+    const useFxaa = (aaMode === 'fxaa') || (aaMode === 'msaa' && !useHardwareMSAA);
+    if (useFxaa) {
+      pipeline.outputColorTransform = false;
+      pipeline.outputNode = fxaa(renderOutput(finalComposite));
+    } else {
+      pipeline.outputColorTransform = true;
+      pipeline.outputNode = finalComposite;
+    }
     syncUniformFlags();
   }
 
   function rebuildPipeline() {
+    pipelineKey = '';
     if (pipeline) {
       pipeline.dispose?.();
       pipeline = null;
@@ -392,17 +445,17 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   function setEnabled(val) {
     masterEnabled = Boolean(val);
     syncUniformFlags();
-    window.requestRender?.();
+    rebuildPipeline();
   }
 
   function setGTAO(val) {
     gtaoEnabled = Boolean(val);
     syncUniformFlags();
-    window.requestRender?.();
+    rebuildPipeline();
   }
 
   function setAAMode(mode) {
-    if (!['traa', 'smaa', 'off'].includes(mode) || mode === aaMode) return;
+    if (!['fxaa', 'msaa', 'traa', 'smaa', 'off'].includes(mode) || mode === aaMode) return;
     aaMode = mode;
     rebuildPipeline();
   }
@@ -414,12 +467,14 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   }
 
   function setDistanceBlur(val, strength) {
+    const changed = distanceBlurEnabled !== Boolean(val);
     distanceBlurEnabled = Boolean(val);
     if (typeof strength === 'number' && Number.isFinite(strength)) {
       distanceBlurStrength = Math.max(0.2, Math.min(2.2, strength));
     }
     syncUniformFlags();
-    window.requestRender?.();
+    if (changed) rebuildPipeline();
+    else window.requestRender?.();
   }
 
   function setShadows(val) {
@@ -431,13 +486,15 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   function setBloom(val) {
     bloomEnabled = Boolean(val);
     syncUniformFlags();
-    window.requestRender?.();
+    if (masterEnabled) rebuildPipeline();
+    else window.requestRender?.();
   }
 
   function setTiltShift(val) {
     tiltShiftEnabled = Boolean(val);
     syncUniformFlags();
-    window.requestRender?.();
+    if (masterEnabled) rebuildPipeline();
+    else window.requestRender?.();
   }
 
   function setVignette(val) {
@@ -497,9 +554,11 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
         <input type="checkbox" id="chk-shader-gtao" ${gtaoEnabled ? 'checked' : ''} style="accent-color:#10b981;cursor:pointer;">
         🧱 GTAO
       </label>
-      <select id="sel-shader-aa" style="background:#1e293b;color:#e2e8f0;border:1px solid rgba(56,189,248,0.35);border-radius:8px;padding:1px 5px;font-size:10px;cursor:pointer;" title="Chế độ khử răng cưa (TRAA chống shimmer cỏ/lá)">
-        <option value="traa" ${aaMode === 'traa' ? 'selected' : ''}>AA: TRAA</option>
+      <select id="sel-shader-aa" style="background:#1e293b;color:#e2e8f0;border:1px solid rgba(56,189,248,0.35);border-radius:8px;padding:1px 5px;font-size:10px;cursor:pointer;" title="Chế độ khử răng cưa (FXAA mượt nhất 60fps; SMAA/TRAA lọc nâng cao)">
+        <option value="fxaa" ${aaMode === 'fxaa' ? 'selected' : ''}>AA: FXAA</option>
         <option value="smaa" ${aaMode === 'smaa' ? 'selected' : ''}>AA: SMAA</option>
+        <option value="traa" ${aaMode === 'traa' ? 'selected' : ''}>AA: TRAA</option>
+        <option value="msaa" ${aaMode === 'msaa' ? 'selected' : ''}>AA: MSAA</option>
         <option value="off" ${aaMode === 'off' ? 'selected' : ''}>AA: Off</option>
       </select>
       <select id="sel-night-quality" style="background:#1e293b;color:#fde68a;border:1px solid rgba(250,204,21,0.35);border-radius:8px;padding:1px 5px;font-size:10px;cursor:pointer;" title="Chất lượng đèn đêm (High: Clustered PointLights thật trên WebGPU; Medium: nhẹ máy)">

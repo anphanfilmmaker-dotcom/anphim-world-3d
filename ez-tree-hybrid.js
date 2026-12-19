@@ -30,11 +30,11 @@ function getEzTreeGhibliLeafMaterial() {
   if (_ezLeafMat) return _ezLeafMat;
   _ezLeafMat = attachGhibliLeafTSL(new T.MeshStandardNodeMaterial({
     map: getLeafClusterTexture(),
-    alphaTest: 0.34,
+    alphaTest: 0.42,
     color: 0xffffff,
     side: T.DoubleSide,
     vertexColors: true,
-    roughness: 0.78,
+    roughness: 0.76,
     metalness: 0.0
   }), {
     sway: 0.062,
@@ -286,7 +286,7 @@ function buildArchetypes() {
  * Campus plazas, and south riverfront groves — strictly respecting building pads, roads, walkways,
  * sightline corridors, and Koi Pond boundaries — batched into exactly 2 `THREE.BatchedMesh` draw calls!
  */
-export function createEzTreeHeroGroves(scene, terrain, L, roads, circulation) {
+export function createEzTreeHeroGroves(scene, terrain, L, roads, circulation, buildingObjects = null) {
   const root = new T.Group();
   root.name = 'ez-tree-hero-groves';
   scene.add(root);
@@ -296,11 +296,29 @@ export function createEzTreeHeroGroves(scene, terrain, L, roads, circulation) {
     return { root, stats: { variants: 0, instances: 0, drawCalls: 0, totalTris: 0, buildMs } };
   }
 
-  // ---- Spatial clearance guards (mirrors cozy-nature & campus-greenery) ----
+  // ---- Spatial clearance guards (mirrors cozy-nature & campus-greenery + actual buildingObjects bounds!) ----
   const pads = (L.buildings || []).map(b => {
     const g = L.grades?.[b.grade] || [12, 8, 12];
-    return { x: b.position[0], z: b.position[2], hx: g[0] / 2 + 3.4, hz: g[2] / 2 + 3.4 };
+    return { x: b.position[0], z: b.position[2], hx: g[0] / 2 + 4.2, hz: g[2] / 2 + 4.2 };
   });
+  if (L.schedule?.position) {
+    pads.push({ x: L.schedule.position[0], z: L.schedule.position[2], hx: 9.5, hz: 9.5 });
+  }
+  if (buildingObjects) {
+    const bBox = new T.Box3();
+    for (const bObj of buildingObjects.values()) {
+      if (!bObj) continue;
+      bObj.updateMatrixWorld(true);
+      bBox.setFromObject(bObj);
+      if (!isFinite(bBox.min.x)) continue;
+      pads.push({
+        x: (bBox.min.x + bBox.max.x) * 0.5,
+        z: (bBox.min.z + bBox.max.z) * 0.5,
+        hx: (bBox.max.x - bBox.min.x) * 0.5 + 4.0,
+        hz: (bBox.max.z - bBox.min.z) * 0.5 + 4.0
+      });
+    }
+  }
   for (const lot of Object.values(L.builtLots || {})) {
     pads.push({
       x: (lot.minX + lot.maxX) / 2,

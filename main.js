@@ -149,7 +149,7 @@ async function main() {
   const forceWebGL = new URLSearchParams(window.location.search).get('forceWebGL') === '1';
 
   const renderer = new T.WebGPURenderer({
-    antialias: isMobileOrTablet,
+    antialias: true,
     powerPreference: 'high-performance',
     forceWebGL
   });
@@ -343,17 +343,16 @@ async function main() {
   sun.shadow.radius = 2.6;
   sun.shadow.blurSamples = LR.shadowBlurSamples;
   sunRefForDirty = sun;
-  // 3-Cascade Shadow Maps (CSMShadowNode): Cascade 0 (~38m) ultra-crisp 2-3cm/texel for Walk/Cutaway,
-  // Cascade 1 (~143m) core Campus, Cascade 2 (~420m) outer districts & hills!
+  // 2-Cascade Smart Shadow Maps (CSMShadowNode): Cascade 0 (~76m) ultra-crisp for HQ/Koi/Walk,
+  // Cascade 1 (~380m) full Campus & outer districts — 33% lighter than 3-cascade and debounced during orbit!
   if (useCSM) {
     csmShadowNode = new CSMShadowNode(sun, {
-      cascades: isMobileOrTablet ? 2 : 3,
-      maxFar: 420,
-      lightMargin: 160,
+      cascades: 2,
+      maxFar: 380,
+      lightMargin: 150,
       mode: 'custom',
       customSplitsCallback: (amount, near, far, target) => {
-        if (amount === 2) { target.push(0.24, 1.0); }
-        else { target.push(0.09, 0.34, 1.0); }
+        target.push(0.20, 1.0);
       }
     });
     csmShadowNode.fade = true;
@@ -576,9 +575,9 @@ async function main() {
   postPipeline = createGamePostProcessing(renderer, scene, camera, {
     shadowsDefault: cinematicShadowsOn,
     gtaoDefault: !isMobileOrTablet,
-    aaDefault: isMobileOrTablet ? 'off' : 'traa',
+    aaDefault: 'fxaa',
     nightQualityDefault: isWebGPU ? 'high' : 'medium',
-    distanceBlurDefault: !isMobileOrTablet,
+    distanceBlurDefault: false,
     distanceBlurStrength: 1.05,
     onShadowsChange: (on) => setCinematicShadows(on),
     onNightQualityChange: (q) => dayNightRef?.setQualityMode?.(q)
@@ -1443,7 +1442,7 @@ async function main() {
   console.log('[STEP 6] ecosystem, polish, HQ gardens & modular roads created in parallel');
   const cozyNature = createCozyNature(scene, terrain, L, circulation);
   const campusGreenery = await createCampusGreenery(scene, L, terrain, roads, landscape, report, circulation, registry);
-  const ezTreeGroves = createEzTreeHeroGroves(scene, terrain, L, roads, circulation);
+  const ezTreeGroves = createEzTreeHeroGroves(scene, terrain, L, roads, circulation, buildingObjects);
   report.ezTree = ezTreeGroves.stats;
   cozyNature.mountTreeGroundRings?.(campusGreenery);
   document.querySelectorAll('[data-layer]').forEach(el => {
@@ -2524,7 +2523,12 @@ async function main() {
   const _csmPrevPos = new T.Vector3(1e9, 1e9, 1e9);
   const _csmPrevQuat = new T.Quaternion();
   let _csmPrevZoom = -1;
-  let _csmLastDirtyAt = 0;
+  let _csmPendingRefresh = false;
+  let _csmLastMoveAt = 0;
+  let _pointerDragging = false;
+  addEventListener('pointerdown', () => { _pointerDragging = true; }, { passive: true });
+  addEventListener('pointerup', () => { _pointerDragging = false; }, { passive: true });
+  addEventListener('pointercancel', () => { _pointerDragging = false; }, { passive: true });
   function frame(now) {
     requestAnimationFrame(frame);
     const walking = !!cameraModes?.isWalking();
@@ -2616,26 +2620,40 @@ async function main() {
     archGlassUniforms.uGlassSunDir.value.copy(skyDomeUniforms.uSunDir.value);
     // Keep CSMShadowNode camera synchronized across Diorama / Ortho / Walk / Character modes
     // ONLY AFTER CSMShadowNode._init(builder) has initialized mainFrustum & cascade shadow nodes!
-    // Smart Shadow Caching: only re-render the 3 cascade maps when the camera moves meaningfully or shadows are dirtied!
+    // Zero-Lag Debounced Shadow Caching: NEVER stall orbiting/panning with multi-cascade shadow passes while dragging;
+    // update shadows once cleanly 180ms after camera settles (or every >10m walked in first-person Walk Mode)!
     if (csmShadowNode && csmShadowNode.mainFrustum) {
-      let csmMoved = false;
+      const zoomVal = viewCam.isOrthographicCamera ? (viewCam.right - viewCam.left) : viewCam.fov;
       if (csmShadowNode.camera !== viewCam) {
         csmShadowNode.camera = viewCam;
         csmShadowNode.updateFrustums();
-        csmMoved = true;
-      } else {
-        const posMoved = _csmPrevPos.distanceToSquared(viewCam.position) > 0.06;
-        const rotMoved = (1 - Math.abs(_csmPrevQuat.dot(viewCam.quaternion))) > 0.00015;
-        const zoomVal = viewCam.isOrthographicCamera ? (viewCam.right - viewCam.left) : viewCam.fov;
-        const zoomMoved = Math.abs(zoomVal - _csmPrevZoom) > 0.08;
-        if (posMoved || rotMoved || zoomMoved) csmMoved = true;
-      }
-      if (csmMoved && (now - _csmLastDirtyAt > 40)) {
         _csmPrevPos.copy(viewCam.position);
         _csmPrevQuat.copy(viewCam.quaternion);
-        _csmPrevZoom = viewCam.isOrthographicCamera ? (viewCam.right - viewCam.left) : viewCam.fov;
-        _csmLastDirtyAt = now;
+        _csmPrevZoom = zoomVal;
+        _csmPendingRefresh = false;
         markShadowsDirty();
+      } else {
+        const distSq = _csmPrevPos.distanceToSquared(viewCam.position);
+        const rotDelta = 1 - Math.abs(_csmPrevQuat.dot(viewCam.quaternion));
+        const zoomDelta = Math.abs(zoomVal - _csmPrevZoom);
+        if (distSq > 0.25 || rotDelta > 0.0005 || zoomDelta > 0.25) {
+          _csmLastMoveAt = now;
+          _csmPendingRefresh = true;
+          // In Walk/Character mode, refresh immediately if player moved > 8m
+          if ((walking || chaseCam) && distSq > 64) {
+            _csmPrevPos.copy(viewCam.position);
+            _csmPrevQuat.copy(viewCam.quaternion);
+            _csmPrevZoom = zoomVal;
+            _csmPendingRefresh = false;
+            markShadowsDirty();
+          }
+        } else if (_csmPendingRefresh && !_pointerDragging && (now - _csmLastMoveAt > 180)) {
+          _csmPrevPos.copy(viewCam.position);
+          _csmPrevQuat.copy(viewCam.quaternion);
+          _csmPrevZoom = zoomVal;
+          _csmPendingRefresh = false;
+          markShadowsDirty();
+        }
       }
     }
     const outlineMoving = tickBuildingHoverOutline(viewCam, Math.min((now - previous) / 1000, 0.05), inEdit || walking || !!chaseCam || !!cutawayAnimator?.isInspecting);

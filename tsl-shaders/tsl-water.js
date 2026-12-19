@@ -52,27 +52,27 @@ export function createKoiPondWaterTSL(uTime) {
 
     // True optical screen-space refraction of the underwater scene (Koi fish, stones, pond bed!)
     const refractOffset = vec2(
-      r1.mul(0.0045).add(nSlow.sub(0.5).mul(0.004)),
-      r2.mul(0.0045).sub(nSlow.sub(0.5).mul(0.003))
+      r1.mul(0.0085).add(nSlow.sub(0.5).mul(0.006)),
+      r2.mul(0.0085).sub(nSlow.sub(0.5).mul(0.005))
     );
     const refrUV = clamp(screenUV.add(refractOffset), vec2(0.002), vec2(0.998));
     const underwaterCol = viewportSharedTexture(refrUV).rgb;
     const bgDepth = linearDepth(viewportDepthTexture(refrUV));
     const waterDepthView = max(float(0.0), bgDepth.sub(linearDepth()));
 
-    // Deep authentic Japanese Koi pond palette: Beer-Lambert depth absorption!
-    const deepJade = vec3(0.018, 0.115, 0.095);
-    const midJade = vec3(0.042, 0.215, 0.175);
-    const edgeJade = vec3(0.068, 0.260, 0.200);
-    const waterBase0 = mix(deepJade, midJade, smoothstep(0.28, 0.82, edgeDist));
-    const waterBase = mix(waterBase0, edgeJade, smoothstep(0.74, 0.94, edgeDist).mul(0.55));
+    // Crystal-clear Japanese Koi pond palette: Beer-Lambert depth absorption (turquoise shallow -> deep emerald center)
+    const deepJade = vec3(0.022, 0.145, 0.135);
+    const midJade = vec3(0.055, 0.275, 0.235);
+    const edgeJade = vec3(0.115, 0.365, 0.305);
+    const waterBase0 = mix(deepJade, midJade, smoothstep(0.24, 0.80, edgeDist));
+    const waterBase = mix(waterBase0, edgeJade, smoothstep(0.70, 0.94, edgeDist).mul(0.62));
 
-    // Blend refracted Koi/bed cleanly through Beer-Lambert absorption so Koi pop vividly underwater!
-    const opticalClarity = exp(waterDepthView.mul(-0.68)).clamp(0.18, 0.78);
-    const absorbedUnder = mix(waterBase, underwaterCol.mul(vec3(0.72, 0.96, 0.86)), opticalClarity);
+    // Blend refracted Koi/bed crisply through Beer-Lambert absorption so Koi fish & pebbles glow through ripples!
+    const opticalClarity = exp(waterDepthView.mul(-0.46)).clamp(0.32, 0.88);
+    const absorbedUnder = mix(waterBase, underwaterCol.mul(vec3(0.78, 1.02, 0.94)), opticalClarity);
 
-    // Subtle sunlit underwater caustics dancing on shallow edges & Koi backs
-    const cWeb = smoothstep(0.52, 0.88, tslWaterCaustic(lp.xz.mul(0.62).add(vec2(uTime.mul(0.09), uTime.mul(-0.07))), uTime.mul(1.1)));
+    // Vivid sunlit underwater caustics dancing on shallow edges & Koi backs
+    const cWeb = smoothstep(0.46, 0.86, tslWaterCaustic(lp.xz.mul(0.68).add(vec2(uTime.mul(0.11), uTime.mul(-0.08))), uTime.mul(1.25)));
     const bankAO = float(1.0).sub(smoothstep(0.84, 0.995, edgeDist).mul(0.62));
     const brLx = lp.x.mul(0.9759).sub(lp.z.mul(0.2182));
     const brLz = lp.x.mul(0.2182).add(lp.z.mul(0.9759));
@@ -95,12 +95,12 @@ export function createKoiPondWaterTSL(uTime) {
       .mul(float(1.0).sub(bridgeShadow))
       .mul(float(1.0).sub(smoothstep(0.86, 0.98, edgeDist)));
 
-    const reflAmt = clamp(float(0.14).add(fres.mul(0.54)), 0.0, 0.66).mul(float(0.55).add(bankAO.mul(0.45)));
+    const reflAmt = clamp(float(0.16).add(fres.mul(0.56)), 0.0, 0.68).mul(float(0.58).add(bankAO.mul(0.42)));
     const waterBody = absorbedUnder.mul(bankAO).mul(underBridgeAO)
-      .add(vec3(0.26, 0.62, 0.52).mul(cWeb).mul(0.16).mul(float(1.0).sub(bridgeShadow)));
+      .add(vec3(0.32, 0.76, 0.66).mul(cWeb).mul(0.30).mul(float(1.0).sub(bridgeShadow)));
 
-    const finalRgb = mix(waterBody, reflSky, reflAmt).add(vec3(0.65, 0.88, 0.82).mul(glint).mul(0.16));
-    return vec4(finalRgb, float(0.96));
+    const finalRgb = mix(waterBody, reflSky, reflAmt).add(vec3(0.78, 0.96, 0.92).mul(glint).mul(0.28));
+    return vec4(finalRgb, float(0.95));
   });
 
   mat.outputNode = pondRefractAndShade();
