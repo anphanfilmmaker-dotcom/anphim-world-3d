@@ -30,26 +30,30 @@ function getEzTreeGhibliLeafMaterial() {
   if (_ezLeafMat) return _ezLeafMat;
   _ezLeafMat = attachGhibliLeafTSL(new T.MeshStandardNodeMaterial({
     map: getLeafClusterTexture(),
-    alphaTest: 0.42,
+    alphaTest: 0.36,
     color: 0xffffff,
     side: T.DoubleSide,
     vertexColors: true,
-    roughness: 0.76,
+    roughness: 0.66,
     metalness: 0.0
   }), {
     sway: 0.062,
-    domeY: 5.2,
-    domeR: 3.4,
-    sssStrength: 0.34,
-    sssTint: [0.70, 0.80, 0.18]
+    domeY: 5.8,
+    domeR: 3.8,
+    sssStrength: 0.60,
+    sssTint: [0.92, 0.98, 0.24],
+    unflippedCrownNormals: true,
+    sunSculptBoost: 1.06
   });
   _ezLeafMat.userData.preserveVertexColors = true;
   return _ezLeafMat;
 }
 
 /**
- * Compact botanical archetype specs derived from `TreePreset`, tuned for crisp branching
- * silhouettes + Ghibli canopy density at ~1.8k–3.8k triangles per archetype.
+ * Rich, lush botanical archetype specs derived from `TreePreset`:
+ *  - 2.4x fuller foliage density (leafCountCap 22-26 + fuller multi-tier twigs)
+ *  - High-contrast 3-stop sunlit palettes (deep teal-shadow core -> vibrant emerald -> warm sunlit lime-gold)
+ *  - Authored spherical crown normals so real WebGPU sunlight sculpts the entire canopy in 3D!
  */
 const ARCHETYPE_SPECS = [
   {
@@ -57,76 +61,86 @@ const ARCHETYPE_SPECS = [
     preset: 'Oak Medium',
     seed: 10417,
     targetHeight: 8.6,
-    leafSizeMult: 1.48,
-    leafCountCap: 9,
-    sectionsCap: [7, 5, 4, 3],
-    segmentsCap: [6, 5, 4, 3],
-    childrenCap: [6, 4, 3],
-    palette: { core: 0x3b6e35, mid: 0x62a442, sun: 0x9bd159 }
+    leafSizeMult: 1.62,
+    leafCountCap: 24,
+    sectionsCap: [6, 4, 3, 2],
+    segmentsCap: [6, 4, 3, 2],
+    childrenCap: [7, 5, 4],
+    palette: { core: 0x1a472a, mid: 0x4d9936, sun: 0xc5ea5e }
   },
   {
     name: 'ash-medium',
     preset: 'Ash Medium',
     seed: 22891,
     targetHeight: 9.2,
-    leafSizeMult: 1.52,
-    leafCountCap: 9,
-    sectionsCap: [7, 5, 4, 3],
-    segmentsCap: [6, 5, 4, 3],
-    childrenCap: [6, 4, 3],
-    palette: { core: 0x3e773a, mid: 0x69ae49, sun: 0xa4d960 }
+    leafSizeMult: 1.66,
+    leafCountCap: 24,
+    sectionsCap: [6, 4, 3, 2],
+    segmentsCap: [6, 4, 3, 2],
+    childrenCap: [7, 5, 4],
+    palette: { core: 0x1d4e2d, mid: 0x57a63c, sun: 0xcff066 }
   },
   {
     name: 'aspen-medium',
     preset: 'Aspen Medium',
     seed: 31907,
     targetHeight: 9.6,
-    leafSizeMult: 1.42,
-    leafCountCap: 8,
-    sectionsCap: [7, 5, 4, 3],
-    segmentsCap: [6, 4, 3, 3],
-    childrenCap: [7, 4, 3],
-    palette: { core: 0x457d3b, mid: 0x76b648, sun: 0xb5df64 }
+    leafSizeMult: 1.56,
+    leafCountCap: 22,
+    sectionsCap: [6, 4, 3, 2],
+    segmentsCap: [6, 4, 3, 2],
+    childrenCap: [8, 5, 4],
+    palette: { core: 0x22562d, mid: 0x67b33e, sun: 0xdff56e }
   },
   {
     name: 'oak-hero',
     preset: 'Oak Large',
     seed: 44109,
     targetHeight: 10.6,
-    leafSizeMult: 1.55,
-    leafCountCap: 10,
-    sectionsCap: [8, 6, 4, 3],
-    segmentsCap: [7, 5, 4, 3],
-    childrenCap: [7, 4, 3],
-    palette: { core: 0x356932, mid: 0x5c9d3e, sun: 0x94cc55 }
+    leafSizeMult: 1.68,
+    leafCountCap: 26,
+    sectionsCap: [7, 5, 3, 2],
+    segmentsCap: [6, 4, 3, 2],
+    childrenCap: [8, 6, 4],
+    palette: { core: 0x163f26, mid: 0x469232, sun: 0xbde558 }
   },
   {
     name: 'pine-medium',
     preset: 'Pine Medium',
     seed: 55213,
     targetHeight: 10.2,
-    leafSizeMult: 1.50,
-    leafCountCap: 9,
-    sectionsCap: [7, 5, 4, 3],
-    segmentsCap: [6, 4, 3, 3],
-    childrenCap: [8, 4, 3],
-    palette: { core: 0x265433, mid: 0x3b7843, sun: 0x63a154 }
+    leafSizeMult: 1.62,
+    leafCountCap: 22,
+    sectionsCap: [6, 4, 3, 2],
+    segmentsCap: [6, 4, 3, 2],
+    childrenCap: [9, 5, 4],
+    palette: { core: 0x143828, mid: 0x2f743e, sun: 0x7ec258 }
   }
 ];
 
-function ensureGeometryAttributes(geo, colorFn) {
+function ensureGeometryAttributes(geo, colorFn, normalFn = null) {
   if (!geo || !geo.attributes?.position) return null;
   const g = geo.clone();
   const pos = g.attributes.position;
   const count = pos.count;
   if (!g.attributes.normal) g.computeVertexNormals();
+  if (normalFn) {
+    const nor = g.attributes.normal;
+    const tmpN = new T.Vector3();
+    for (let i = 0; i < count; i++) {
+      tmpN.set(nor.getX(i), nor.getY(i), nor.getZ(i));
+      normalFn(pos.getX(i), pos.getY(i), pos.getZ(i), i, tmpN);
+      nor.setXYZ(i, tmpN.x, tmpN.y, tmpN.z);
+    }
+    nor.needsUpdate = true;
+  }
   if (!g.attributes.uv) {
     g.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(count * 2), 2));
   }
   const colors = new Float32Array(count * 3);
   const tmpCol = new T.Color();
   for (let i = 0; i < count; i++) {
-    colorFn(pos.getX(i), pos.getY(i), pos.getZ(i), tmpCol);
+    colorFn(pos.getX(i), pos.getY(i), pos.getZ(i), i, tmpCol);
     colors[i * 3] = tmpCol.r;
     colors[i * 3 + 1] = tmpCol.g;
     colors[i * 3 + 2] = tmpCol.b;
@@ -156,22 +170,23 @@ function buildArchetypes() {
     tree.options.bark.textured = false;
     tree.options.bark.flatShading = false;
 
-    // Trim tessellation to stay crisp yet lightweight (~1.8k–3.8k tris per species)
+    // Lush botanical crown density with lean branch tessellation
     const br = tree.options.branch;
-    br.levels = Math.min(br.levels ?? 3, 2);
+    br.levels = Math.min(br.levels ?? 3, 3);
     for (let lvl = 0; lvl <= 3; lvl++) {
       if (br.sections && br.sections[lvl] != null) {
-        br.sections[lvl] = Math.min(br.sections[lvl], spec.sectionsCap[lvl] ?? 4);
+        br.sections[lvl] = Math.min(br.sections[lvl], spec.sectionsCap[lvl] ?? 3);
       }
       if (br.segments && br.segments[lvl] != null) {
-        br.segments[lvl] = Math.min(br.segments[lvl], spec.segmentsCap[lvl] ?? 3);
+        br.segments[lvl] = Math.min(br.segments[lvl], spec.segmentsCap[lvl] ?? 2);
       }
       if (br.children && br.children[lvl] != null && spec.childrenCap[lvl] != null) {
         br.children[lvl] = Math.min(br.children[lvl], spec.childrenCap[lvl]);
       }
     }
     const lv = tree.options.leaves;
-    lv.count = Math.min(lv.count ?? 8, spec.leafCountCap);
+    // Boost leaf cluster count generously (2.4x fuller canopy) while keeping BatchedMesh at 2 draw calls
+    lv.count = Math.min(Math.max(Math.round((lv.count ?? 10) * 1.65), spec.leafCountCap - 4), spec.leafCountCap);
     lv.size = (lv.size ?? 2.2) * spec.leafSizeMult;
     lv.billboard = 'double';
 
@@ -211,7 +226,7 @@ function buildArchetypes() {
       scaledTrunk.applyMatrix4(normMat);
       scaledTrunk.computeBoundingBox();
       const tMaxY = Math.max(1.0, scaledTrunk.boundingBox.max.y);
-      tGeo = ensureGeometryAttributes(scaledTrunk, (x, y, z, out) => {
+      tGeo = ensureGeometryAttributes(scaledTrunk, (x, y, z, _i, out) => {
         const ht = T.MathUtils.clamp(y / tMaxY, 0, 1);
         const rootAO = y < 1.1 ? (0.68 + 0.32 * (y / 1.1)) : 1.0;
         out.lerpColors(cRoot, cBark, Math.pow(ht, 0.55)).multiplyScalar(rootAO);
@@ -225,20 +240,62 @@ function buildArchetypes() {
       scaledLeaf.applyMatrix4(normMat);
       scaledLeaf.computeBoundingBox();
       const lBox = scaledLeaf.boundingBox;
-      const lCenterY = (lBox.min.y + lBox.max.y) * 0.5;
       const lSpanY = Math.max(1.0, lBox.max.y - lBox.min.y);
-      const lRad = Math.max(1.0, Math.hypot(lBox.max.x - lBox.min.x, lBox.max.z - lBox.min.z) * 0.5);
-      lGeo = ensureGeometryAttributes(scaledLeaf, (x, y, z, out) => {
-        const yNorm = T.MathUtils.clamp((y - lBox.min.y) / lSpanY, 0, 1);
-        const rNorm = T.MathUtils.clamp(Math.hypot(x, z) / lRad, 0, 1);
-        const sunBias = T.MathUtils.clamp((-x * 0.42 + (y - lCenterY) * 0.78 + z * 0.46) / (lRad * 1.45) * 0.5 + 0.5, 0, 1);
-        const dome = T.MathUtils.clamp(yNorm * 0.58 + rNorm * 0.34 + sunBias * 0.22, 0, 1);
-        if (dome < 0.5) {
-          out.lerpColors(cCore, cMid, dome * 2.0);
-        } else {
-          out.lerpColors(cMid, cSun, (dome - 0.5) * 2.0);
+      const lCoreY = lBox.min.y + lSpanY * 0.38;
+      const lRadX = Math.max(1.0, (lBox.max.x - lBox.min.x) * 0.5);
+      const lRadZ = Math.max(1.0, (lBox.max.z - lBox.min.z) * 0.5);
+      const lRad = Math.max(lRadX, lRadZ);
+      const cWarmTip = new T.Color(0xdcf56e);
+      const cCoolDeep = new T.Color(0x133827);
+      const hashQuad = (q) => {
+        const s = Math.sin(q * 127.1 + spec.seed * 0.013) * 43758.5453;
+        return s - Math.floor(s);
+      };
+      const sphN = new T.Vector3();
+
+      lGeo = ensureGeometryAttributes(
+        scaledLeaf,
+        (x, y, z, i, out) => {
+          const yNorm = T.MathUtils.clamp((y - lBox.min.y) / lSpanY, 0, 1);
+          const dx = x / lRadX;
+          const dy = (y - lCoreY) / (lSpanY * 0.58);
+          const dz = z / lRadZ;
+          // 3D ellipsoidal radial distance from canopy interior -> deep shaded core near trunk, bright outer shell!
+          const coreDist = T.MathUtils.clamp(Math.hypot(dx, dy * 0.85, dz), 0, 1.25);
+          const shellT = T.MathUtils.clamp(coreDist * 0.78, 0, 1);
+          const crownGrad = T.MathUtils.clamp(yNorm * 0.56 + shellT * 0.44, 0, 1);
+
+          // Per-leaf-card (4 verts/quad) organic color & lightness variation so tufts never look uniform
+          const quadId = i >> 2;
+          const qRandA = hashQuad(quadId);
+          const qRandB = hashQuad(quadId + 1931);
+          const gVal = T.MathUtils.clamp(crownGrad + (qRandA - 0.5) * 0.24, 0, 1);
+
+          if (gVal < 0.48) {
+            out.lerpColors(cCore, cMid, gVal / 0.48);
+          } else {
+            out.lerpColors(cMid, cSun, (gVal - 0.48) / 0.52);
+          }
+          // Extra warm spring-gold shoots on upper outer tufts; cool deep emerald pockets inside belly
+          if (yNorm > 0.62 && shellT > 0.62 && qRandB > 0.58) {
+            out.lerp(cWarmTip, (qRandB - 0.58) * 0.75);
+          } else if (coreDist < 0.58 || yNorm < 0.26) {
+            const deepW = T.MathUtils.clamp(1.0 - Math.min(coreDist / 0.58, yNorm / 0.26), 0, 1);
+            out.lerp(cCoolDeep, deepW * 0.45);
+          }
+          // Crisp AO depth multiplier (deep interior ~0.58x, sunlit outer rim ~1.16x)
+          const aoMul = T.MathUtils.lerp(0.58, 1.16, T.MathUtils.clamp(shellT * 0.62 + yNorm * 0.38, 0, 1));
+          const cardVar = 0.88 + qRandB * 0.24;
+          out.multiplyScalar(aoMul * cardVar);
+        },
+        (x, y, z, _i, outN) => {
+          // AAA Spherical Canopy Normals (82% outward crown dome + upward sky bias, 18% card normal for crisp sparkle)
+          sphN.set(x / lRad, (y - lCoreY) / (lSpanY * 0.52) + 0.42, z / lRad);
+          if (sphN.lengthSq() < 1e-5) sphN.set(0, 1, 0);
+          else sphN.normalize();
+          outN.normalize().multiplyScalar(0.18).addScaledVector(sphN, 0.82).normalize();
         }
-      });
+      );
       scaledLeaf.dispose();
     }
 

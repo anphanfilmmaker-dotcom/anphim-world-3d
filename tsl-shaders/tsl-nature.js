@@ -10,7 +10,7 @@
 import * as T from 'three';
 import {
   Fn, float, vec2, vec3, vec4, uniform, attribute, varying, frameGroup, renderGroup,
-  positionGeometry, positionLocal, positionWorld, normalGeometry, normalLocal, normalWorld,
+  positionGeometry, positionLocal, positionWorld, normalGeometry, normalLocal, normalWorld, normalWorldGeometry, normalViewGeometry,
   cameraPosition, modelViewMatrix, cameraProjectionMatrix, cameraViewMatrix,
   sin, cos, pow, dot, length, normalize, clamp, mix, smoothstep, max, select,
   materialColor, materialRoughness, diffuseColor, output
@@ -42,9 +42,15 @@ export function attachGhibliLeafTSL(material, {
   domeY = 3.2,
   domeR = 2.4,
   sssStrength = 0.34,
-  sssTint = [0.68, 0.76, 0.18]
+  sssTint = [0.68, 0.76, 0.18],
+  unflippedCrownNormals = false,
+  sunSculptBoost = 1.0
 } = {}) {
   const mat = ensureNodeMaterial(material);
+  if (unflippedCrownNormals) {
+    // Prevent DoubleSide backfaces on crossed leaf quads from flipping authored spherical crown normals!
+    mat.normalNode = normalViewGeometry;
+  }
   const uTime = ghibliWindTSL.uTime;
   const uSunDir = ghibliWindTSL.uSunDir;
   const invDomeR = 1.0 / Math.max(domeR, 0.5);
@@ -80,27 +86,38 @@ export function attachGhibliLeafTSL(material, {
     _ghibliGradCache.set(gradKey, vCanopyGrad);
   }
 
-  composeColorNodeCached(mat, `ghibliCol:${gradKey}`, (baseCol) => Fn(() => {
+  const colKey = `ghibliCol:${gradKey}|${unflippedCrownNormals ? 1 : 0}|${sunSculptBoost.toFixed(2)}`;
+  composeColorNodeCached(mat, colKey, (baseCol) => Fn(() => {
     const pGrain = sin(positionWorld.x.mul(7.3).add(positionWorld.z.mul(5.9)))
       .mul(cos(positionWorld.y.mul(8.1).sub(positionWorld.x.mul(4.3))));
-    const sunFace = clamp(dot(normalize(normalWorld), normalize(uSunDir)).mul(0.5).add(0.5), 0.0, 1.0);
-    const aoDepth = mix(0.56, 1.12, smoothstep(0.06, 0.90, vCanopyGrad));
-    const lobeSculpt = mix(0.76, 1.18, smoothstep(0.18, 0.88, sunFace));
-    const tempShift = mix(vec3(0.80, 0.94, 1.08), vec3(1.10, 1.04, 0.86), sunFace.mul(float(0.45).add(vCanopyGrad.mul(0.55))));
-    return baseCol.mul(aoDepth).mul(lobeSculpt).mul(tempShift).mul(float(1.0).add(pGrain.mul(0.045)));
+    const wN = unflippedCrownNormals ? normalize(normalWorldGeometry) : normalize(normalWorld);
+    const sunFace = clamp(dot(wN, normalize(uSunDir)).mul(0.5).add(0.5), 0.0, 1.0);
+    const aoLow = unflippedCrownNormals ? 0.48 : 0.56;
+    const aoHigh = unflippedCrownNormals ? 1.18 : 1.12;
+    const aoDepth = mix(aoLow, aoHigh, smoothstep(0.06, 0.90, vCanopyGrad));
+    const lobeLow = unflippedCrownNormals ? 0.62 : 0.76;
+    const lobeHigh = unflippedCrownNormals ? (1.28 * sunSculptBoost) : 1.18;
+    const lobeSculpt = mix(lobeLow, lobeHigh, smoothstep(0.14, 0.86, sunFace));
+    const dapple = unflippedCrownNormals
+      ? float(0.92).add(tslNoise2(positionWorld.xz.mul(0.72).add(vec2(positionWorld.y.mul(0.45), positionWorld.y.mul(-0.35)))).mul(0.22))
+      : float(1.0);
+    const coolTint = unflippedCrownNormals ? vec3(0.66, 0.86, 1.06) : vec3(0.80, 0.94, 1.08);
+    const warmTint = unflippedCrownNormals ? vec3(1.24, 1.14, 0.78) : vec3(1.10, 1.04, 0.86);
+    const tempShift = mix(coolTint, warmTint, smoothstep(0.15, 0.88, sunFace.mul(float(0.52).add(vCanopyGrad.mul(0.48)))));
+    return baseCol.mul(aoDepth).mul(lobeSculpt).mul(tempShift).mul(dapple).mul(float(1.0).add(pGrain.mul(0.055)));
   })());
 
-  const outKey = `${gradKey}|${sssStrength.toFixed(3)}|${sssTint[0].toFixed(3)},${sssTint[1].toFixed(3)},${sssTint[2].toFixed(3)}`;
+  const outKey = `${gradKey}|${sssStrength.toFixed(3)}|${sssTint[0].toFixed(3)},${sssTint[1].toFixed(3)},${sssTint[2].toFixed(3)}|${unflippedCrownNormals ? 1 : 0}`;
   let outNode = _ghibliOutputCache.get(outKey);
   if (!outNode) {
     const tintV = vec3(sssTint[0], sssTint[1], sssTint[2]);
     outNode = Fn(() => {
       const vDir = normalize(cameraPosition.sub(positionWorld));
       const sDir = normalize(uSunDir);
-      const wN = normalize(normalWorld);
-      const backLit = pow(clamp(dot(vDir.negate(), sDir), 0.0, 1.0), 2.3);
-      const topSun = pow(clamp(dot(wN, sDir), 0.0, 1.0), 1.9).mul(smoothstep(0.32, 0.95, vCanopyGrad));
-      const rimSun = float(0.35).add(vCanopyGrad.mul(0.65)).mul(float(0.22).add(backLit.mul(0.78))).add(topSun.mul(0.82));
+      const wN = unflippedCrownNormals ? normalize(normalWorldGeometry) : normalize(normalWorld);
+      const backLit = pow(clamp(dot(vDir.negate(), sDir), 0.0, 1.0), 2.2);
+      const topSun = pow(clamp(dot(wN, sDir), 0.0, 1.0), 1.65).mul(smoothstep(0.22, 0.92, vCanopyGrad));
+      const rimSun = float(0.32).add(vCanopyGrad.mul(0.68)).mul(float(0.22).add(backLit.mul(0.78))).add(topSun.mul(unflippedCrownNormals ? 1.15 : 0.82));
       const sssAdd = diffuseColor.rgb.mul(tintV).mul(rimSun).mul(sssStrength);
       return vec4(output.rgb.add(sssAdd), output.a);
     })();
