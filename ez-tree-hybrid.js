@@ -368,10 +368,10 @@ export function createEzTreeHeroGroves(scene, terrain, L, roads, circulation, bu
   // ---- Spatial clearance guards (mirrors cozy-nature & campus-greenery + actual buildingObjects bounds!) ----
   const pads = (L.buildings || []).map(b => {
     const g = L.grades?.[b.grade] || [12, 8, 12];
-    return { x: b.position[0], z: b.position[2], hx: g[0] / 2 + 4.2, hz: g[2] / 2 + 4.2 };
+    return { x: b.position[0], z: b.position[2], hx: g[0] / 2 + 4.8, hz: g[2] / 2 + 4.8 };
   });
   if (L.schedule?.position) {
-    pads.push({ x: L.schedule.position[0], z: L.schedule.position[2], hx: 9.5, hz: 9.5 });
+    pads.push({ x: L.schedule.position[0], z: L.schedule.position[2], hx: 9.8, hz: 9.8 });
   }
   if (buildingObjects) {
     const bBox = new T.Box3();
@@ -383,8 +383,8 @@ export function createEzTreeHeroGroves(scene, terrain, L, roads, circulation, bu
       pads.push({
         x: (bBox.min.x + bBox.max.x) * 0.5,
         z: (bBox.min.z + bBox.max.z) * 0.5,
-        hx: (bBox.max.x - bBox.min.x) * 0.5 + 4.0,
-        hz: (bBox.max.z - bBox.min.z) * 0.5 + 4.0
+        hx: (bBox.max.x - bBox.min.x) * 0.5 + 4.8,
+        hz: (bBox.max.z - bBox.min.z) * 0.5 + 4.8
       });
     }
   }
@@ -509,15 +509,29 @@ export function createEzTreeHeroGroves(scene, terrain, L, roads, circulation, bu
 
   const placements = [];
 
-  // 1. Ingest ALL unified Campus trees from cozy-nature.js & campus-greenery.js first (100% ez-tree Campus!)
+  // 1. Ingest ALL unified Campus trees from cozy-nature.js & campus-greenery.js with strict building wall clearance (+4.8m)!
+  const extOffsets = [[0, 0], [2.6, 0], [-2.6, 0], [0, 2.6], [0, -2.6], [3.8, 3.8], [-3.8, 3.8], [3.8, -3.8], [-3.8, -3.8]];
   for (const ext of (externalPlacements || [])) {
     if (!ext || !isFinite(ext.x) || !isFinite(ext.z)) continue;
-    const x = ext.x;
-    const z = ext.z;
-    // Prevent overlapping double-stacked trunks
-    if (placements.some(p => Math.hypot(p.x - x, p.z - z) < 4.2)) continue;
-    const y = isFinite(ext.y) ? ext.y : terrain.height(x, z);
-    if (!isFinite(y) || y < SEA_LEVEL + 0.15) continue;
+    let chosenX = null, chosenZ = null, chosenY = null;
+    for (const [ox, oz] of extOffsets) {
+      const tx = ext.x + ox;
+      const tz = ext.z + oz;
+      if (insidePond(tx, tz)) continue;
+      if (!clearRects(tx, tz, pads)) continue;
+      if ((ox !== 0 || oz !== 0) && (!clearOfRoads(tx, tz) || (circulation && !circulation.clear(tx, tz, 2.2)))) continue;
+      if (placements.some(p => Math.hypot(p.x - tx, p.z - tz) < 4.6)) continue;
+      const ty = (ox === 0 && oz === 0 && isFinite(ext.y)) ? ext.y : terrain.height(tx, tz);
+      if (!isFinite(ty) || ty < SEA_LEVEL + 0.15) continue;
+      chosenX = tx;
+      chosenZ = tz;
+      chosenY = ty;
+      break;
+    }
+    if (chosenX === null) continue;
+    const x = chosenX;
+    const z = chosenZ;
+    const y = chosenY;
     const v = variantForKind(ext.kind || 'lush', x, z) % trunkGeos.length;
     const hSeed = Math.round(x * 11.3) * 374761 + Math.round(z * 9.7) * 668265;
     const scaleJitter = 0.86 + hash01(hSeed) * 0.28;
