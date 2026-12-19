@@ -11,22 +11,29 @@
  */
 import * as T from 'three';
 import {
-  Fn, float, vec2, vec3, vec4, uniform, texture, attribute,
+  Fn, float, vec2, vec3, vec4, uniform, texture, attribute, materialReference,
   positionWorld, uv, fwidth, floor, fract, mod, sin, atan, exp, pow,
   dot, abs, min, max, clamp, mix, smoothstep, step, select
 } from 'three/tsl';
 import {
   tslHash21Sin, tslNoise2, hexToLinearVec3,
-  ensureNodeMaterial, composeColorNode, composeRoughnessNode, composeMaskNode
+  ensureNodeMaterial, composeColorNode, composeColorNodeCached,
+  composeRoughnessNode, composeRoughnessNodeCached, composeMaskNode
 } from './tsl-utils.js';
+
+const _refPaveTile = materialReference('userData.tslPaveTile', 'float');
+const _refPaveStrength = materialReference('userData.tslPaveStrength', 'float');
+const _refGrainStrength = materialReference('userData.tslGrainStrength', 'float');
 
 export function applyPavingTilesTSL(material, tile = 1.5, strength = 0.2) {
   if (!material || material.userData?.pavingTiles || !(strength > 0) || !(tile > 0)) return material;
   const mat = ensureNodeMaterial(material);
   mat.userData.pavingTiles = true;
+  mat.userData.tslPaveTile = tile;
+  mat.userData.tslPaveStrength = strength;
 
-  composeColorNode(mat, (baseCol) => Fn(() => {
-    const pv = positionWorld.xz.div(tile);
+  composeColorNodeCached(mat, 'paving:tiles', (baseCol) => Fn(() => {
+    const pv = positionWorld.xz.div(max(_refPaveTile, 0.01));
     const edge = abs(fract(pv).sub(0.5));
     const aa = fwidth(pv.x).add(fwidth(pv.y));
     const joint = smoothstep(float(0.46).sub(aa), float(0.46).add(aa), max(edge.x, edge.y))
@@ -34,7 +41,7 @@ export function applyPavingTilesTSL(material, tile = 1.5, strength = 0.2) {
     const id = floor(pv);
     const shade = fract(sin(dot(id, vec2(12.9898, 78.233))).mul(43758.5453));
     return baseCol
-      .mul(float(1.0).sub(joint.mul(strength)))
+      .mul(float(1.0).sub(joint.mul(_refPaveStrength)))
       .mul(float(0.965).add(shade.mul(0.07)));
   })());
   return mat;
@@ -97,8 +104,9 @@ export function applyStoneGrainTSL(material, strength = 1.0) {
   if (!material || material.userData?.stoneGrain) return material;
   const mat = ensureNodeMaterial(material);
   mat.userData.stoneGrain = true;
+  mat.userData.tslGrainStrength = strength;
 
-  composeColorNode(mat, (baseCol) => Fn(() => {
+  composeColorNodeCached(mat, 'paving:stoneGrain', (baseCol) => Fn(() => {
     const wp = positionWorld.xz.add(positionWorld.y.mul(0.37));
     const fw = fwidth(wp.x).add(fwidth(wp.y));
     const fade = clamp(float(1.0).sub(fw.mul(1.8)), 0.20, 1.0);
@@ -115,7 +123,7 @@ export function applyStoneGrainTSL(material, strength = 1.0) {
         .add(med.sub(0.5).mul(0.22).mul(clamp(float(0.45).add(fade.mul(0.55)), 0.0, 1.0)))
         .add(fine.sub(0.5).mul(0.26).mul(fade))
         .add(micro.sub(0.5).mul(float(0.20).add(isDark.mul(0.14))).mul(fade))
-        .mul(strength)
+        .mul(_refGrainStrength)
     );
     const tintShift = mix(vec3(0.95, 0.97, 1.02), vec3(1.05, 1.01, 0.93), macroWear);
     const col = baseCol.mul(grain).mul(mix(vec3(1.0), tintShift, 0.50));
@@ -131,7 +139,7 @@ export function applyStoneGrainTSL(material, strength = 1.0) {
     return select(isDark.lessThan(0.5), lightCol, col);
   })());
 
-  composeRoughnessNode(mat, (baseR) => Fn(() => {
+  composeRoughnessNodeCached(mat, 'paving:stoneGrainRough', (baseR) => Fn(() => {
     const rWear = tslNoise2(positionWorld.xz.mul(0.32));
     const rFine = tslNoise2(positionWorld.xz.mul(8.5));
     return clamp(baseR.add(rWear.sub(0.5).mul(0.22)).add(rFine.sub(0.5).mul(0.12)), 0.52, 0.98);

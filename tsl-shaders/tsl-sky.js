@@ -6,7 +6,7 @@
  */
 import * as T from 'three';
 import {
-  Fn, If, float, vec2, vec3, vec4, uniform, texture,
+  Fn, If, float, vec2, vec3, vec4, uniform, texture, frameGroup, renderGroup,
   uv, positionLocal, normalize, dot, clamp, mix, smoothstep,
   sin, acos, exp, floor, fract
 } from 'three/tsl';
@@ -26,14 +26,14 @@ export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
   const fallbackDayTex = makeFallbackSkyTex();
   const fallbackNightTex = makeFallbackSkyTex();
 
-  const uTop = uniform(new T.Color(0x1672cf));
-  const uHorizon = uniform(new T.Color(0xa6daf7));
-  const uSunColor = uniform(new T.Color(0xfff4d6));
-  const uSunDir = uniform(new T.Vector3(...sunPosition).normalize());
-  const uSunStrength = uniform(0.28);
-  const uTime = uniform(0.0);
-  const uSkyLoaded = uniform(0.0);
-  const uNightLoaded = uniform(0.0);
+  const uTop = uniform(new T.Color(0x1672cf)).setGroup(renderGroup);
+  const uHorizon = uniform(new T.Color(0xa6daf7)).setGroup(renderGroup);
+  const uSunColor = uniform(new T.Color(0xfff4d6)).setGroup(renderGroup);
+  const uSunDir = uniform(new T.Vector3(...sunPosition).normalize()).setGroup(renderGroup);
+  const uSunStrength = uniform(0.28).setGroup(renderGroup);
+  const uTime = uniform(0.0).setGroup(frameGroup);
+  const uSkyLoaded = uniform(0.0).setGroup(renderGroup);
+  const uNightLoaded = uniform(0.0).setGroup(renderGroup);
 
   const dayTexNode = texture(fallbackDayTex);
   const nightTexNode = texture(fallbackNightTex);

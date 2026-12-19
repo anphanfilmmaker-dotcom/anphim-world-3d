@@ -81,12 +81,53 @@ export function composeColorNode(mat, transformFn) {
   return mat;
 }
 
+const _cachedColorNodes = new Map();
+const _cachedRoughnessNodes = new Map();
+const _cachedPositionNodes = new Map();
+
+/**
+ * Cached variant of `composeColorNode`: shares ONE singleton TSL node instance across every material
+ * with the same `(previousNodeId, cacheKey)` so `NodeMaterial.customProgramCacheKey()` hits WebGPU's
+ * `nodeBuilderCache` instead of compiling duplicate WGSL pipelines per material!
+ */
+export function composeColorNodeCached(mat, cacheKey, transformFn) {
+  const prevNode = mat.colorNode;
+  const fullKey = `${prevNode ? prevNode.id : 'base'}|${cacheKey}`;
+  let out = _cachedColorNodes.get(fullKey);
+  if (!out) {
+    const prev = prevNode ? vec4(prevNode) : materialColor;
+    const nextRgb = transformFn(prev.rgb);
+    out = vec4(nextRgb, prev.a);
+    _cachedColorNodes.set(fullKey, out);
+  }
+  mat.colorNode = out;
+  mat.needsUpdate = true;
+  return mat;
+}
+
 /**
  * Chains a roughness transform onto `material.roughnessNode`.
  */
 export function composeRoughnessNode(mat, transformFn) {
   const prev = mat.roughnessNode ? float(mat.roughnessNode) : materialRoughness;
   mat.roughnessNode = transformFn(prev);
+  mat.needsUpdate = true;
+  return mat;
+}
+
+/**
+ * Cached variant of `composeRoughnessNode` for 100% WebGPU `nodeBuilderCache` reuse.
+ */
+export function composeRoughnessNodeCached(mat, cacheKey, transformFn) {
+  const prevNode = mat.roughnessNode;
+  const fullKey = `${prevNode ? prevNode.id : 'base'}|${cacheKey}`;
+  let out = _cachedRoughnessNodes.get(fullKey);
+  if (!out) {
+    const prev = prevNode ? float(prevNode) : materialRoughness;
+    out = transformFn(prev);
+    _cachedRoughnessNodes.set(fullKey, out);
+  }
+  mat.roughnessNode = out;
   mat.needsUpdate = true;
   return mat;
 }
@@ -107,6 +148,23 @@ export function composeEmissiveNode(mat, addNode) {
 export function composePositionNode(mat, transformFn) {
   const prev = mat.positionNode ? vec3(mat.positionNode) : positionLocal;
   mat.positionNode = transformFn(prev);
+  mat.needsUpdate = true;
+  return mat;
+}
+
+/**
+ * Cached variant of `composePositionNode` for 100% WebGPU `nodeBuilderCache` reuse.
+ */
+export function composePositionNodeCached(mat, cacheKey, transformFn) {
+  const prevNode = mat.positionNode;
+  const fullKey = `${prevNode ? prevNode.id : 'base'}|${cacheKey}`;
+  let out = _cachedPositionNodes.get(fullKey);
+  if (!out) {
+    const prev = prevNode ? vec3(prevNode) : positionLocal;
+    out = transformFn(prev);
+    _cachedPositionNodes.set(fullKey, out);
+  }
+  mat.positionNode = out;
   mat.needsUpdate = true;
   return mat;
 }
@@ -135,36 +193,53 @@ export function hexToLinearVec3(hexOrStr, fallback = 0xffffff) {
 }
 
 // ============================================================================
-// REUSABLE TSL NOISE & MATH PRIMITIVES (WGSL + GLSL2 SAFE)
+// REUSABLE TSL NOISE & MATH PRIMITIVES (WGSL + GLSL2 SAFE, TYPED LAYOUT Fn)
+// Per official https://threejs.org/tsl/ Function Caching guidance:
+// Explicit `.setLayout(...)` emits ONE native WGSL/GLSL function per helper
+// instead of inlining huge expression copies into every shader!
 // ============================================================================
 
 export const tslHash21 = /*@__PURE__*/ Fn(([p_in]) => {
-  const p = fract(vec2(p_in).mul(vec2(127.1, 311.7))).toVar();
+  const p = fract(p_in.mul(vec2(127.1, 311.7))).toVar();
   p.addAssign(dot(p, p.add(34.23)));
   return fract(p.x.mul(p.y));
+}).setLayout({
+  name: 'tslHash21',
+  type: 'float',
+  inputs: [{ name: 'p_in', type: 'vec2' }]
 });
 
 export const tslHash21Sin = /*@__PURE__*/ Fn(([p_in]) => {
-  return fract(sin(dot(vec2(p_in), vec2(127.1, 311.7))).mul(43758.5453123));
+  return fract(sin(dot(p_in, vec2(127.1, 311.7))).mul(43758.5453123));
+}).setLayout({
+  name: 'tslHash21Sin',
+  type: 'float',
+  inputs: [{ name: 'p_in', type: 'vec2' }]
 });
 
 export const tslHash22 = /*@__PURE__*/ Fn(([p_in]) => {
-  const p = vec2(p_in);
-  const p3 = fract(vec3(p.x, p.y, p.x).mul(vec3(0.1031, 0.1030, 0.0973))).toVar();
+  const p3 = fract(vec3(p_in.x, p_in.y, p_in.x).mul(vec3(0.1031, 0.1030, 0.0973))).toVar();
   p3.addAssign(dot(p3, vec3(p3.y, p3.z, p3.x).add(33.33)));
   return fract(vec2(p3.x.add(p3.y), p3.x.add(p3.z)).mul(vec2(p3.z, p3.y)));
+}).setLayout({
+  name: 'tslHash22',
+  type: 'vec2',
+  inputs: [{ name: 'p_in', type: 'vec2' }]
 });
 
 export const tslNoise2 = /*@__PURE__*/ Fn(([p_in]) => {
-  const p = vec2(p_in);
-  const i = floor(p);
-  const f = fract(p);
+  const i = floor(p_in);
+  const f = fract(p_in);
   const u = f.mul(f).mul(float(3.0).sub(f.mul(2.0)));
   return mix(
     mix(tslHash21(i), tslHash21(i.add(vec2(1.0, 0.0))), u.x),
     mix(tslHash21(i.add(vec2(0.0, 1.0))), tslHash21(i.add(vec2(1.0, 1.0))), u.x),
     u.y
   );
+}).setLayout({
+  name: 'tslNoise2',
+  type: 'float',
+  inputs: [{ name: 'p_in', type: 'vec2' }]
 });
 
 export const tslFbm3 = /*@__PURE__*/ Fn(([p_in]) => {
@@ -178,6 +253,10 @@ export const tslFbm3 = /*@__PURE__*/ Fn(([p_in]) => {
     a.mulAssign(0.5);
   });
   return v;
+}).setLayout({
+  name: 'tslFbm3',
+  type: 'float',
+  inputs: [{ name: 'p_in', type: 'vec2' }]
 });
 
 export const tslFbm4 = /*@__PURE__*/ Fn(([p_in]) => {
@@ -191,16 +270,23 @@ export const tslFbm4 = /*@__PURE__*/ Fn(([p_in]) => {
     a.mulAssign(0.49);
   });
   return v;
+}).setLayout({
+  name: 'tslFbm4',
+  type: 'float',
+  inputs: [{ name: 'p_in', type: 'vec2' }]
 });
 
 export const tslHash31 = /*@__PURE__*/ Fn(([p_in]) => {
-  return fract(sin(dot(vec3(p_in), vec3(127.1, 311.7, 74.7))).mul(43758.5453));
+  return fract(sin(dot(p_in, vec3(127.1, 311.7, 74.7))).mul(43758.5453));
+}).setLayout({
+  name: 'tslHash31',
+  type: 'float',
+  inputs: [{ name: 'p_in', type: 'vec3' }]
 });
 
 export const tslNoise3 = /*@__PURE__*/ Fn(([p_in]) => {
-  const p = vec3(p_in);
-  const i = floor(p);
-  const f = fract(p);
+  const i = floor(p_in);
+  const f = fract(p_in);
   const u = f.mul(f).mul(float(3.0).sub(f.mul(2.0)));
   const n000 = tslHash31(i);
   const n100 = tslHash31(i.add(vec3(1, 0, 0)));
@@ -215,47 +301,62 @@ export const tslNoise3 = /*@__PURE__*/ Fn(([p_in]) => {
     mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y),
     u.z
   );
+}).setLayout({
+  name: 'tslNoise3',
+  type: 'float',
+  inputs: [{ name: 'p_in', type: 'vec3' }]
 });
 
 export const tslTriUV = /*@__PURE__*/ Fn(([p_in, n_in]) => {
-  const p = vec3(p_in);
-  const an = abs(vec3(n_in));
-  const wallUV = an.x.greaterThan(an.z).select(vec2(p.z, p.y), vec2(p.x, p.y));
-  return an.y.greaterThan(0.72).select(vec2(p.x, p.z), wallUV);
+  const an = abs(n_in);
+  const wallUV = an.x.greaterThan(an.z).select(vec2(p_in.z, p_in.y), vec2(p_in.x, p_in.y));
+  return an.y.greaterThan(0.72).select(vec2(p_in.x, p_in.z), wallUV);
+}).setLayout({
+  name: 'tslTriUV',
+  type: 'vec2',
+  inputs: [{ name: 'p_in', type: 'vec3' }, { name: 'n_in', type: 'vec3' }]
 });
 
 export const tslRiverZ = /*@__PURE__*/ Fn(([x_in]) => {
-  const x = float(x_in);
-  const t = clamp(x.add(72.0).div(52.0), 0.0, 1.0);
+  const t = clamp(x_in.add(72.0).div(52.0), 0.0, 1.0);
   const s = t.mul(t).mul(float(3.0).sub(t.mul(2.0)));
   return float(126.0)
     .add(s.mul(22.0))
-    .add(sin(x.mul(0.041).add(0.4)).mul(6.0))
-    .add(sin(x.mul(0.093).add(1.1)).mul(2.6))
-    .add(sin(x.mul(0.19)).mul(1.1));
+    .add(sin(x_in.mul(0.041).add(0.4)).mul(6.0))
+    .add(sin(x_in.mul(0.093).add(1.1)).mul(2.6))
+    .add(sin(x_in.mul(0.19)).mul(1.1));
+}).setLayout({
+  name: 'tslRiverZ',
+  type: 'float',
+  inputs: [{ name: 'x_in', type: 'float' }]
 });
 
 export const tslRiverR = /*@__PURE__*/ Fn(([x_in]) => {
-  const x = float(x_in);
   return float(3.2)
-    .add(sin(x.mul(0.035)).mul(0.55))
-    .add(cos(x.mul(0.083)).mul(0.35));
+    .add(sin(x_in.mul(0.035)).mul(0.55))
+    .add(cos(x_in.mul(0.083)).mul(0.35));
+}).setLayout({
+  name: 'tslRiverR',
+  type: 'float',
+  inputs: [{ name: 'x_in', type: 'float' }]
 });
 
 export const tslWaterCaustic = /*@__PURE__*/ Fn(([p_in, t_in]) => {
-  const p = vec2(p_in);
-  const t = float(t_in);
-  const ip = floor(p);
-  const fp = fract(p);
+  const ip = floor(p_in);
+  const fp = fract(p_in);
   const md = float(8.0).toVar();
   Loop({ start: -1, end: 2, type: 'int', name: 'j' }, ({ j }) => {
     Loop({ start: -1, end: 2, type: 'int', name: 'i' }, ({ i }) => {
       const g = vec2(float(i), float(j));
       const o0 = tslHash22(ip.add(g));
-      const o = vec2(0.5).add(sin(t.mul(0.9).add(o0.mul(6.2831))).mul(0.42));
+      const o = vec2(0.5).add(sin(t_in.mul(0.9).add(o0.mul(6.2831))).mul(0.42));
       const r = g.add(o).sub(fp);
       md.assign(min(md, dot(r, r)));
     });
   });
   return sqrt(md);
+}).setLayout({
+  name: 'tslWaterCaustic',
+  type: 'float',
+  inputs: [{ name: 'p_in', type: 'vec2' }, { name: 't_in', type: 'float' }]
 });

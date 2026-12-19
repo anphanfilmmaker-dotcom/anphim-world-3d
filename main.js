@@ -58,28 +58,168 @@ import {ClusteredLighting} from './vendor/lighting/ClusteredLighting.js';
 
 window.THREE = T;
 
-function createBootLoader() {
-  if (typeof document === 'undefined') return { setProgress() {}, done() {} };
+function createBootLoader(tMainStart) {
+  if (typeof document === 'undefined') {
+    return { setProgress() {}, mark() {}, finishFirstFrame() {}, done() {} };
+  }
+  const tPageOrigin = 0; // performance.now() is already relative to page navigation start!
+  const tStart = tMainStart ?? performance.now();
+  let lastMark = tStart;
+  const steps = [];
+  const preMainMs = Math.round(tStart - tPageOrigin);
+  if (preMainMs > 5) steps.push({ label: '0. Tải HTML/JS & Module Parse', ms: preMainMs });
+
   const el = document.createElement('div');
   el.id = 'ap-boot-loader';
-  el.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(circle at 50% 40%, #163042 0%, #0b1622 100%);color:#f1f5f9;font-family:system-ui,-apple-system,sans-serif;transition:opacity 0.28s ease;pointer-events:auto;';
+  el.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:radial-gradient(circle at 50% 40%, #163042 0%, #0b1622 100%);color:#f1f5f9;font-family:system-ui,-apple-system,sans-serif;transition:opacity 0.28s ease;pointer-events:auto;padding:16px;';
   el.innerHTML = `
-    <div style="font-size:13px;letter-spacing:0.22em;text-transform:uppercase;color:#38bdf8;font-weight:700;">AN PHIM WORLD 3D · WEBGPU / TSL v3.0</div>
+    <div style="font-size:12px;letter-spacing:0.22em;text-transform:uppercase;color:#38bdf8;font-weight:700;">AN PHIM WORLD 3D · WEBGPU / TSL v3.0</div>
+    <div id="ap-boot-timer" style="font-size:32px;font-weight:800;font-variant-numeric:tabular-nums;color:#f8fafc;letter-spacing:0.02em;line-height:1;">0.00 s</div>
     <div id="ap-boot-step" style="font-size:13px;color:#cbd5e1;">Đang khởi tạo GPU & nạp dữ liệu trực tuyến...</div>
-    <div style="width:min(320px,76vw);height:6px;background:rgba(255,255,255,0.12);border-radius:999px;overflow:hidden;">
-      <div id="ap-boot-bar" style="width:12%;height:100%;background:linear-gradient(90deg,#38bdf8,#34d399);border-radius:999px;transition:width 0.22s ease;"></div>
+    <div style="width:min(380px,84vw);height:7px;background:rgba(255,255,255,0.12);border-radius:999px;overflow:hidden;">
+      <div id="ap-boot-bar" style="width:8%;height:100%;background:linear-gradient(90deg,#38bdf8,#34d399);border-radius:999px;transition:width 0.18s ease;"></div>
     </div>
+    <div id="ap-boot-log" style="width:min(380px,84vw);max-height:220px;overflow:auto;background:rgba(15,23,42,0.72);border:1px solid rgba(56,189,248,0.22);border-radius:10px;padding:8px 10px;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.55;color:#94a3b8;"></div>
   `;
   document.body.appendChild(el);
+  const timerEl = el.querySelector('#ap-boot-timer');
   const stepEl = el.querySelector('#ap-boot-step');
   const barEl = el.querySelector('#ap-boot-bar');
+  const logEl = el.querySelector('#ap-boot-log');
+
+  const colorForMs = ms => ms >= 1500 ? '#f87171' : (ms >= 400 ? '#fbbf24' : '#34d399');
+  const renderLog = () => {
+    if (!logEl) return;
+    logEl.innerHTML = steps.map(s =>
+      `<div style="display:flex;justify-content:space-between;gap:8px;"><span>✓ ${s.label}</span><b style="color:${colorForMs(s.ms)}">${s.ms} ms</b></div>`
+    ).join('');
+    logEl.scrollTop = logEl.scrollHeight;
+  };
+  renderLog();
+
+  const tickTimer = setInterval(() => {
+    if (timerEl) timerEl.textContent = `${(performance.now() / 1000).toFixed(2)} s`;
+  }, 50);
+
+  let finished = false;
+  let pillMounted = false;
+
+  function mountResultPill(profile) {
+    if (pillMounted) return;
+    pillMounted = true;
+    document.getElementById('ap-load-timer-wrap')?.remove();
+
+    const wrap = document.createElement('div');
+    wrap.id = 'ap-load-timer-wrap';
+    wrap.style.cssText = 'position:fixed;left:14px;bottom:70px;z-index:55;font-family:system-ui,-apple-system,sans-serif;user-select:none;';
+
+    const totalSec = (profile.totalFromNavMs / 1000).toFixed(2);
+    const tone = profile.totalFromNavMs >= 8000 ? '#f87171' : (profile.totalFromNavMs >= 3500 ? '#fbbf24' : '#34d399');
+    const pill = document.createElement('button');
+    pill.id = 'ap-load-timer-pill';
+    pill.type = 'button';
+    pill.title = 'Bấm để xem chi tiết thời gian tải từng bước';
+    pill.style.cssText = `display:flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;background:rgba(15,23,42,0.88);backdrop-filter:blur(10px);border:1px solid rgba(56,189,248,0.38);color:#f1f5f9;font-size:11.5px;font-weight:700;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,0.35);font-variant-numeric:tabular-nums;`;
+    pill.innerHTML = `<span>⏱</span><span>Load: <b style="color:${tone}">${totalSec}s</b></span><span style="color:#94a3b8;font-weight:500;">· ${profile.backend.toUpperCase()}</span><span style="font-size:10px;color:#38bdf8;">▾</span>`;
+
+    const panel = document.createElement('div');
+    panel.id = 'ap-load-timer-panel';
+    panel.style.cssText = 'display:none;position:absolute;left:0;bottom:38px;width:min(360px,88vw);background:rgba(15,23,42,0.95);backdrop-filter:blur(14px);border:1px solid rgba(56,189,248,0.4);border-radius:12px;padding:12px 14px;color:#e2e8f0;box-shadow:0 14px 36px rgba(0,0,0,0.55);font-size:11.5px;';
+
+    const maxStep = Math.max(1, ...profile.steps.map(s => s.ms));
+    const rows = profile.steps.map(s => {
+      const pct = Math.min(100, Math.round((s.ms / Math.max(1, profile.totalFromNavMs)) * 100));
+      const barW = Math.max(2, Math.round((s.ms / maxStep) * 100));
+      const c = colorForMs(s.ms);
+      return `
+        <div style="margin-bottom:6px;">
+          <div style="display:flex;justify-content:space-between;gap:8px;font-family:ui-monospace,Consolas,monospace;font-size:11px;">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${s.label}</span>
+            <span style="color:${c};font-weight:700;white-space:nowrap;">${s.ms} ms (${pct}%)</span>
+          </div>
+          <div style="height:4px;background:rgba(255,255,255,0.08);border-radius:99px;overflow:hidden;margin-top:2px;">
+            <div style="width:${barW}%;height:100%;background:${c};border-radius:99px;"></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    panel.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,0.12);">
+        <b style="color:#38bdf8;font-size:12px;">⏱ CHI TIẾT THỜI GIAN TẢI (BOOT PROFILER)</b>
+        <button id="ap-load-copy" type="button" style="background:#1e293b;color:#38bdf8;border:1px solid rgba(56,189,248,0.35);border-radius:6px;padding:2px 7px;font-size:10px;cursor:pointer;">Copy JSON</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:9px;padding:6px 8px;background:rgba(30,41,59,0.7);border-radius:8px;font-size:11px;">
+        <div>Tổng (mở trang): <b style="color:${tone}">${totalSec} s</b></div>
+        <div>GPU Frame đầu: <b style="color:${colorForMs(profile.firstFrameMs)}">${profile.firstFrameMs} ms</b></div>
+        <div>Vật liệu / Pipelines: <b>${profile.uniqueMaterials} / ${profile.compiledPipelines ?? '—'}</b></div>
+        <div>Meshes / Geos: <b>${profile.totalMeshes} / ${profile.uniqueGeometries}</b></div>
+      </div>
+      <div style="max-height:240px;overflow:auto;">${rows}</div>
+    `;
+
+    pill.onclick = () => {
+      panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+    };
+    panel.querySelector('#ap-load-copy').onclick = () => {
+      navigator.clipboard?.writeText(JSON.stringify(profile, null, 2)).catch(() => {});
+      const btn = panel.querySelector('#ap-load-copy');
+      btn.textContent = 'Đã Copy!';
+      setTimeout(() => { btn.textContent = 'Copy JSON'; }, 1400);
+    };
+
+    wrap.append(panel, pill);
+    document.body.appendChild(wrap);
+  }
+
   return {
     setProgress(pct, label) {
       if (barEl) barEl.style.width = `${Math.max(5, Math.min(100, pct))}%`;
       if (stepEl && label) stepEl.textContent = label;
     },
-    done() {
+    mark(label, pct, nextLabel) {
+      const now = performance.now();
+      const ms = Math.round(now - lastMark);
+      lastMark = now;
+      steps.push({ label, ms });
+      renderLog();
+      if (timerEl) timerEl.textContent = `${(now / 1000).toFixed(2)} s`;
+      if (pct != null && barEl) barEl.style.width = `${Math.max(5, Math.min(100, pct))}%`;
+      if (nextLabel && stepEl) stepEl.textContent = nextLabel;
+      console.log(`[BOOT] ${label}: ${ms}ms (t=${Math.round(now)}ms)`);
+    },
+    finishFirstFrame({ backend = 'webgpu', firstFrameMs = 0, uniqueMaterials = 0, compiledPipelines = 0, uniqueGeometries = 0, totalMeshes = 0 } = {}) {
+      if (finished) return;
+      finished = true;
+      clearInterval(tickTimer);
+      const now = performance.now();
+      steps.push({ label: '10. Biên dịch TSL & Khung hình đầu (GPU)', ms: Math.round(firstFrameMs) });
+      renderLog();
+      if (timerEl) timerEl.textContent = `${(now / 1000).toFixed(2)} s`;
       if (barEl) barEl.style.width = '100%';
+      const profile = {
+        backend,
+        totalFromNavMs: Math.round(now),
+        engineBuildMs: Math.round(now - tStart - firstFrameMs),
+        firstFrameMs: Math.round(firstFrameMs),
+        uniqueMaterials,
+        compiledPipelines,
+        uniqueGeometries,
+        totalMeshes,
+        steps
+      };
+      window.__bootProfile = profile;
+      report.bootProfile = profile;
+      document.body.dataset.bootProfile = JSON.stringify(profile);
+      mountResultPill(profile);
+      el.style.opacity = '0';
+      el.style.pointerEvents = 'none';
+      setTimeout(() => el.remove(), 320);
+      console.log('[BOOT PROFILE]', profile);
+    },
+    done() {
+      if (finished) return;
+      clearInterval(tickTimer);
       el.style.opacity = '0';
       el.style.pointerEvents = 'none';
       setTimeout(() => el.remove(), 320);
@@ -129,8 +269,8 @@ catch(e) {
 
 async function main() {
   console.log('[STEP 1] main started (WebGPU + TSL v3.0)');
-  const bootLoader = createBootLoader();
   const tBoot0 = performance.now();
+  const bootLoader = createBootLoader(tBoot0);
   // Automatically purge stale legacy cached states
   localStorage.removeItem('ANPHIM_CAMPUS_STUDIO_STATE');
   localStorage.removeItem('ANPHIM_CAMPUS_STUDIO_STATE_V25');
@@ -164,22 +304,26 @@ async function main() {
 
   // Nạp song song WebGPURenderer.init() + toàn bộ JSON + Supabase Live DB ngay từ t=0 (0 waterfall!)
   const staticBuildingConfigs = {};
+  const step1Times = {};
+  const tS1 = performance.now();
   const [, , [L, P, opGraph, sysGraph]] = await Promise.all([
-    renderer.init(),
+    renderer.init().then(r => { step1Times.rendererInitMs = Math.round(performance.now() - tS1); return r; }),
     Promise.all(['hq', 'telegram', 'bank', 'vault', 'hermes', 'database', 'oracle'].map(async b => {
       try {
         const res = await fetch(`./buildings_config/${b}.json?t=${Date.now()}`, { cache: 'no-store' });
         if (res.ok) staticBuildingConfigs[b] = await res.json();
       } catch (_) {}
-    })),
+    })).then(() => { step1Times.buildingCfgMs = Math.round(performance.now() - tS1); }),
     Promise.all([
       fetchJSON('./physical-topology.json?rev=sep_master_plan_v28'),
       fetchJSON('./campus-palette.json?rev=finalPaletteV10'),
       fetchJSON('./operational-graph.json'),
       fetchJSON('./system-graph.json')
-    ]),
-    dataConnector.load()
+    ]).then(r => { step1Times.jsonMs = Math.round(performance.now() - tS1); return r; }),
+    dataConnector.load().then(r => { step1Times.dbMs = Math.round(performance.now() - tS1); return r; })
   ]);
+  report.step1Breakdown = step1Times;
+  document.body.dataset.step1Breakdown = JSON.stringify(step1Times);
 
   const tInitDone = performance.now();
   const isWebGPU = !!(renderer.backend && renderer.backend.isWebGPUBackend);
@@ -193,7 +337,7 @@ async function main() {
     renderer.lighting = new ClusteredLighting(256, 32, 16, 32);
   }
   console.log(`[STEP 2] ${report.backend.toUpperCase()} + topology + graphs + live data ready in ${Math.round(performance.now() - tBoot0)}ms`);
-  bootLoader.setProgress(52, `Đang dựng thế giới 3D (${isWebGPU ? 'WebGPU' : 'WebGL2 Fallback'})...`);
+  bootLoader.mark('1. WebGPU Init + JSON + DB', 18, `Đang dựng địa hình & đường xá (${isWebGPU ? 'WebGPU' : 'WebGL2'})...`);
   report.lightRig = P.lighting;
   report.paletteVersion = P.schemaVersion;
   report.aliasMapping = L.aliasMapping;
@@ -680,8 +824,11 @@ async function main() {
   const V23 = await fetchJSON('./assets-manifest.json?rev=local-v23');
   const A = createArchitecture(P), adapter = createAdapter(P), registry = createAssetRegistry(adapter, report);
   const initialAccessRoads = restoreAccessRoadNodes(L);
-  const terrain = createTerrain(scene, P, L), roads = await createRoads(scene, P, L, terrain, adapter, report);
+  const terrain = createTerrain(scene, P, L);
+  bootLoader.mark('2. Dựng địa hình (Terrain + Splatmap)', 30, 'Đang dựng đường giao thông...');
+  const roads = await createRoads(scene, P, L, terrain, adapter, report);
   const circulation = createCampusCirculation(roads, L);
+  bootLoader.mark('3. Đường giao thông (Roads + SDF)', 38, 'Đang dựng 11 công trình trụ sở...');
   console.log('[STEP 3] roads created');
   report.terrain = {waterNormalY: terrain.waterNormalY, riverWidth: terrain.riverWidth};
 
@@ -937,10 +1084,14 @@ async function main() {
     if (b.style === 'hq') {
       const studioCfg = getStudioConfig('hq');
       let hqA = A;
-      if (studioCfg && studioCfg.colors && (studioCfg.colors.glassColor || studioCfg.colors.accentColor)) {
+      const customGlass = studioCfg?.colors?.glassColor;
+      const customAccent = studioCfg?.colors?.accentColor;
+      const needsCustomPalette = (customGlass && customGlass.toLowerCase() !== String(P.colors.referenceGlass || '').toLowerCase())
+        || (customAccent && customAccent.toLowerCase() !== String(P.colors.brandOrange || '').toLowerCase());
+      if (needsCustomPalette) {
         const customP = JSON.parse(JSON.stringify(P));
-        if (studioCfg.colors.glassColor) customP.colors.referenceGlass = studioCfg.colors.glassColor;
-        if (studioCfg.colors.accentColor) customP.colors.brandOrange = studioCfg.colors.accentColor;
+        if (customGlass) customP.colors.referenceGlass = customGlass;
+        if (customAccent) customP.colors.brandOrange = customAccent;
         hqA = createArchitecture(customP);
       }
       let rawBuilding = hqA.HQ();
@@ -977,10 +1128,14 @@ async function main() {
 
       let currentA = A;
       let studioCfg = bldType ? getStudioConfig(bldType) : null;
-      if (studioCfg && studioCfg.colors && (studioCfg.colors.glassColor || studioCfg.colors.accentColor)) {
+      const customGlass = studioCfg?.colors?.glassColor;
+      const customAccent = studioCfg?.colors?.accentColor;
+      const needsCustomPalette = (customGlass && customGlass.toLowerCase() !== String(P.colors.referenceGlass || '').toLowerCase())
+        || (customAccent && customAccent.toLowerCase() !== String(P.colors.brandOrange || '').toLowerCase());
+      if (needsCustomPalette) {
         const customP = JSON.parse(JSON.stringify(P));
-        if (studioCfg.colors.glassColor) customP.colors.referenceGlass = studioCfg.colors.glassColor;
-        if (studioCfg.colors.accentColor) customP.colors.brandOrange = studioCfg.colors.accentColor;
+        if (customGlass) customP.colors.referenceGlass = customGlass;
+        if (customAccent) customP.colors.brandOrange = customAccent;
         currentA = createArchitecture(customP);
       }
 
@@ -1431,6 +1586,7 @@ async function main() {
   schedBtn.onclick = () => inspector(sg.userData.binding);
   document.querySelector('#building-nav').append(schedBtn);
 
+  bootLoader.mark('4. Công trình trụ sở (Buildings)', 50, 'Đang dựng cảnh quan & sân vườn...');
   const landscape = await createLandscape(scene, P, L, terrain, roads.paths, adapter, layers, report, registry, V23, circulation);
   console.log('[STEP 5] landscape created');
   await Promise.all([
@@ -1439,10 +1595,12 @@ async function main() {
     createHQGardens(scene, terrain, roads, L, report),
     createModularRoadSystem(scene, terrain, roads)
   ]);
+  bootLoader.mark('5. Cảnh quan & Sân vườn HQ', 60, 'Đang trồng cây xanh, hồ Koi & ez-tree...');
   console.log('[STEP 6] ecosystem, polish, HQ gardens & modular roads created in parallel');
   const cozyNature = createCozyNature(scene, terrain, L, circulation);
   const campusGreenery = await createCampusGreenery(scene, L, terrain, roads, landscape, report, circulation, registry);
   const ezTreeGroves = createEzTreeHeroGroves(scene, terrain, L, roads, circulation, buildingObjects);
+  bootLoader.mark('6. Hồ Koi, Cây xanh & ez-tree', 70, 'Đang dựng mạng lưới & trình biên tập...');
   report.ezTree = ezTreeGroves.stats;
   cozyNature.mountTreeGroundRings?.(campusGreenery);
   document.querySelectorAll('[data-layer]').forEach(el => {
@@ -1472,6 +1630,7 @@ async function main() {
   console.log('[STEP 8] network created');
   editor = await createCampusEditor({ scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks, nativeGreenerySources: campusGreenery.assetSources });
   window.__campusEditor = editor;
+  bootLoader.mark('7. Mạng lưới & Campus Editor', 78, 'Đang dựng các Quận khách hàng & Núi biển...');
   console.log('[STEP 9] campus editor created');
 
   // P1: Run Spatial Lint
@@ -1488,6 +1647,7 @@ async function main() {
   const worldBackdrop = createWorldBackdrop({scene, terrain, camera, controls, circulation});
   clientDistricts.clearLand();
   urbanEngine.enforceUrbanSpatialClearance(scene);
+  bootLoader.mark('8. Quận khách hàng & Núi biển xa', 88, 'Đang tối ưu BVH & BatchedMesh...');
   markShadowsDirty();
   window.__clientDistricts = clientDistricts;
   const clientMapLabels = createClientMapLabels({
@@ -1866,26 +2026,32 @@ async function main() {
   // Pointer picking (chỉ chuột trái button === 0; chuột phải chỉ dùng di chuyển/xoay camera)
   const ray = new T.Raycaster(), mouse = new T.Vector2();
   ray.firstHitOnly = true;
-  // Selective three-mesh-bvh acceleration on single-material building meshes (NEVER globally on terrain!)
-  {
-    let bvhCount = 0;
-    const attachBvh = (root) => {
-      if (!root) return;
-      root.traverse(o => {
-        if (!o.isMesh || o.isInstancedMesh || o.isBatchedMesh || o.isSkinnedMesh) return;
-        if (Array.isArray(o.material)) return;
-        const g = o.geometry;
-        if (!g?.attributes?.position || g.attributes.position.count < 24 || g.boundsTree) return;
-        try {
-          g.boundsTree = new MeshBVH(g);
-          o.raycast = acceleratedRaycast;
-          bvhCount++;
-        } catch {}
-      });
+  // Selective three-mesh-bvh acceleration on complex single-material building meshes (NEVER globally on terrain!)
+  // Deferred right after First Frame so boot is 0ms blocked by BVH tree construction while clicking is still O(log N)!
+  const scheduleBuildingBVH = () => {
+    const run = () => {
+      let bvhCount = 0;
+      const attachBvh = (root) => {
+        if (!root) return;
+        root.traverse(o => {
+          if (!o.isMesh || o.isInstancedMesh || o.isBatchedMesh || o.isSkinnedMesh) return;
+          if (Array.isArray(o.material)) return;
+          const g = o.geometry;
+          if (!g?.attributes?.position || g.attributes.position.count < 256 || g.boundsTree) return;
+          try {
+            g.boundsTree = new MeshBVH(g);
+            o.raycast = acceleratedRaycast;
+            bvhCount++;
+          } catch {}
+        });
+      };
+      for (const c of clickable) attachBvh(c);
+      report.bvhAcceleratedMeshes = bvhCount;
+      document.body.dataset.bvhMeshes = String(bvhCount);
     };
-    for (const c of clickable) attachBvh(c);
-    report.bvhAcceleratedMeshes = bvhCount;
-  }
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 600 });
+    else setTimeout(run, 150);
+  };
   renderer.domElement.addEventListener('pointerup', e => {
     if (e.button !== 0) return;
     if (editor && editor.isEditMode()) return;
@@ -2220,9 +2386,8 @@ async function main() {
     }
   }
 
-  // Khởi tạo circulation ban đầu và export ra window để campus-editor tự động gọi realtime
-  rebuildCirculationNetwork();
-  window.rebuildCirculationNetwork = rebuildCirculationNetwork;
+  // Lazy-build circulation debug overlay only when user turns it ON (saves startup time since hidden by default!)
+  window.rebuildCirculationNetwork = () => { if (debug.visible) rebuildCirculationNetwork(); };
 
   const circEl = document.querySelector('#circulation');
   if (circEl) {
@@ -2281,7 +2446,7 @@ async function main() {
     });
     report.batchedPropGroups = propBatches;
   }
-  bootLoader.setProgress(92, 'Đang dựng khung hình đầu tiên...');
+  bootLoader.mark('9. Tối ưu BVH, BatchedMesh & HUD', 95, 'Đang biên dịch Shader TSL & vẽ khung hình đầu...');
   const bootMs = Math.round(performance.now() - tBoot0);
   report.bootMs = bootMs;
   document.body.dataset.backend = report.backend;
@@ -2291,7 +2456,7 @@ async function main() {
   document.body.dataset.batchedPropGroups = String(report.batchedPropGroups || 0);
   document.body.dataset.liveDb = String(report.liveDatabaseConnections || 0);
   console.log(`[STEP 3] Campus scene ready in ${bootMs}ms (${report.backend})`);
-  bootLoader.done();
+  let firstFrameCaptured = false;
   for (const name of ['client-district-access', 'anphim-modular-road-network', 'cozy-nature-layer', 'HQ-final-art-pass-gardens-smooth', 'world-land', 'ez-tree-hero-groves']) {
     freezeStaticGroup(scene.getObjectByName(name));
   }
@@ -2343,7 +2508,7 @@ async function main() {
     m.side = T.FrontSide;
     m.colorNode = null;
     m.outputNode = null;
-    m.userData = { ...origMat.userData, archSurfaceApplied: null, paintedWashApplied: true, uGlassWalkFade: uniform(0.0) };
+    m.userData = { ...origMat.userData, archSurfaceApplied: null, paintedWashApplied: true, isHqWalkGlass: true };
     applyArchSurface(m, 'glass');
     paintedWash(m, true);
     m.needsUpdate = true;
@@ -2663,7 +2828,30 @@ async function main() {
     if (active || now - lastRender >= IDLE_RENDER_MS) {
       lastRender = now;
       clientMapLabels.update({span, enabled: !inEdit && !cutawayAnimator.isInspecting && !walking && !chaseCam});
+      const tFirst = !firstFrameCaptured ? performance.now() : 0;
       drawFrame();
+      if (!firstFrameCaptured) {
+        firstFrameCaptured = true;
+        const firstFrameMs = performance.now() - tFirst;
+        const matSet = new Set(), geoSet = new Set();
+        let meshTotal = 0;
+        scene.traverse(o => {
+          if (!o.isMesh) return;
+          meshTotal++;
+          if (o.geometry) geoSet.add(o.geometry.uuid);
+          const ms = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of ms) if (m) matSet.add(m.uuid);
+        });
+        bootLoader.finishFirstFrame({
+          backend: report.backend,
+          firstFrameMs,
+          uniqueMaterials: matSet.size,
+          compiledPipelines: renderer._nodes?.nodeBuilderCache?.size ?? 0,
+          uniqueGeometries: geoSet.size,
+          totalMeshes: meshTotal
+        });
+        scheduleBuildingBVH();
+      }
       cockpitFrame?.updateAnchor?.();
     }
     frameTimes.push(now - previous);

@@ -9,24 +9,30 @@
  */
 import * as T from 'three';
 import {
-  Fn, float, vec2, vec3, vec4, uniform, attribute, varying,
+  Fn, float, vec2, vec3, vec4, uniform, attribute, varying, frameGroup, renderGroup,
   positionGeometry, positionLocal, positionWorld, normalGeometry, normalLocal, normalWorld,
   cameraPosition, modelViewMatrix, cameraProjectionMatrix, cameraViewMatrix,
   sin, cos, pow, dot, length, normalize, clamp, mix, smoothstep, max, select,
   materialColor, materialRoughness, diffuseColor, output
 } from 'three/tsl';
-import { tslNoise2, ensureNodeMaterial, composeColorNode, composeRoughnessNode, composePositionNode } from './tsl-utils.js';
+import {
+  tslNoise2, ensureNodeMaterial,
+  composeColorNodeCached, composeRoughnessNodeCached, composePositionNodeCached
+} from './tsl-utils.js';
 
 /**
- * Shared live Ghibli wind uniforms (drop-in replacement for ghibliWind in ghibli-foliage.js).
+ * Shared live Ghibli wind uniforms (batched in frameGroup / renderGroup per official TSL UBO best practices!).
  */
 export const ghibliWindTSL = {
-  uTime: uniform(0.0),
-  uSunDir: uniform(new T.Vector3(-0.42, 0.78, 0.46).normalize())
+  uTime: uniform(0.0).setGroup(frameGroup),
+  uSunDir: uniform(new T.Vector3(-0.42, 0.78, 0.46).normalize()).setGroup(renderGroup)
 };
 
+const _ghibliGradCache = new Map();
+const _ghibliOutputCache = new Map();
+
 /**
- * 1. Sunwind/Ghibli 3D Foliage Shader in TSL:
+ * 1. Sunwind/Ghibli 3D Foliage Shader in TSL (cached singleton nodes by option signature):
  *    - Works for BOTH existing Ghibli canopies AND `ez-tree` Hybrid Instanced leaves!
  *    - Two-layer forest gust + tip flutter anchored at trunk base (positionGeometry.y)
  *    - Sculptural warm/cool canopy pillow depth + backlit & top-sun golden SSS glow
@@ -45,15 +51,13 @@ export function attachGhibliLeafTSL(material, {
   const yLow = domeY - domeR * 0.7;
   const invYRange = 1.0 / Math.max(domeR * 1.5, 0.5);
 
-  // Vertex wind displacement (positionLocal is already instanced; positionGeometry is raw local crown coords!)
-  composePositionNode(mat, (pos) => Fn(() => {
+  const posKey = `ghibliPos:${sway.toFixed(4)}|${domeR.toFixed(3)}`;
+  composePositionNodeCached(mat, posKey, (pos) => Fn(() => {
     const radialDist = length(vec2(positionGeometry.x, positionGeometry.z));
     const hMask = clamp(positionGeometry.y.sub(0.95).mul(0.32), 0.0, 1.25);
     const tipMask = clamp(float(0.35).add(radialDist.mul(invDomeR * 0.85)), 0.35, 1.25);
 
-    // Layer 1: Travelling forest grove gust using instanced world-space XY phase
     const groveWave = sin(pos.x.mul(0.042).add(pos.z.mul(0.031)).add(uTime.mul(1.15)));
-    // Layer 2: Leaf-tip flutter
     const wPhase = positionGeometry.x.mul(0.72).add(positionGeometry.z.mul(0.64))
       .add(positionGeometry.y.mul(0.75)).add(pos.x.mul(0.21)).add(pos.z.mul(0.17));
     const flutter = sin(uTime.mul(1.85).add(wPhase)).mul(0.65).add(sin(uTime.mul(3.25).add(wPhase.mul(1.65))).mul(0.35));
@@ -62,18 +66,21 @@ export function attachGhibliLeafTSL(material, {
     return vec3(pos.x.add(dx), pos.y, pos.z.add(dz));
   })());
 
-  // Compute canopy radial/vertical gradient from raw local geometry as a varying for crisp fragment shading
-  const vCanopyGrad = varying(
-    clamp(
-      length(vec2(positionGeometry.x, positionGeometry.z)).mul(invDomeR * 0.55)
-        .add(clamp(positionGeometry.y.sub(yLow).mul(invYRange), 0.0, 1.0).mul(0.55)),
-      0.0, 1.0
-    ),
-    'vCanopyGrad'
-  );
+  const gradKey = `${domeY.toFixed(3)}|${domeR.toFixed(3)}`;
+  let vCanopyGrad = _ghibliGradCache.get(gradKey);
+  if (!vCanopyGrad) {
+    vCanopyGrad = varying(
+      clamp(
+        length(vec2(positionGeometry.x, positionGeometry.z)).mul(invDomeR * 0.55)
+          .add(clamp(positionGeometry.y.sub(yLow).mul(invYRange), 0.0, 1.0).mul(0.55)),
+        0.0, 1.0
+      ),
+      'vCanopyGrad'
+    );
+    _ghibliGradCache.set(gradKey, vCanopyGrad);
+  }
 
-  // Sculptural warm/cool lobe depth
-  composeColorNode(mat, (baseCol) => Fn(() => {
+  composeColorNodeCached(mat, `ghibliCol:${gradKey}`, (baseCol) => Fn(() => {
     const pGrain = sin(positionWorld.x.mul(7.3).add(positionWorld.z.mul(5.9)))
       .mul(cos(positionWorld.y.mul(8.1).sub(positionWorld.x.mul(4.3))));
     const sunFace = clamp(dot(normalize(normalWorld), normalize(uSunDir)).mul(0.5).add(0.5), 0.0, 1.0);
@@ -83,18 +90,23 @@ export function attachGhibliLeafTSL(material, {
     return baseCol.mul(aoDepth).mul(lobeSculpt).mul(tempShift).mul(float(1.0).add(pGrain.mul(0.045)));
   })());
 
-  // Linear HDR backlit + front-lit sunlit pillow crest glow
-  const tintV = vec3(sssTint[0], sssTint[1], sssTint[2]);
-  mat.outputNode = Fn(() => {
-    const vDir = normalize(cameraPosition.sub(positionWorld));
-    const sDir = normalize(uSunDir);
-    const wN = normalize(normalWorld);
-    const backLit = pow(clamp(dot(vDir.negate(), sDir), 0.0, 1.0), 2.3);
-    const topSun = pow(clamp(dot(wN, sDir), 0.0, 1.0), 1.9).mul(smoothstep(0.32, 0.95, vCanopyGrad));
-    const rimSun = float(0.35).add(vCanopyGrad.mul(0.65)).mul(float(0.22).add(backLit.mul(0.78))).add(topSun.mul(0.82));
-    const sssAdd = diffuseColor.rgb.mul(tintV).mul(rimSun).mul(sssStrength);
-    return vec4(output.rgb.add(sssAdd), output.a);
-  })();
+  const outKey = `${gradKey}|${sssStrength.toFixed(3)}|${sssTint[0].toFixed(3)},${sssTint[1].toFixed(3)},${sssTint[2].toFixed(3)}`;
+  let outNode = _ghibliOutputCache.get(outKey);
+  if (!outNode) {
+    const tintV = vec3(sssTint[0], sssTint[1], sssTint[2]);
+    outNode = Fn(() => {
+      const vDir = normalize(cameraPosition.sub(positionWorld));
+      const sDir = normalize(uSunDir);
+      const wN = normalize(normalWorld);
+      const backLit = pow(clamp(dot(vDir.negate(), sDir), 0.0, 1.0), 2.3);
+      const topSun = pow(clamp(dot(wN, sDir), 0.0, 1.0), 1.9).mul(smoothstep(0.32, 0.95, vCanopyGrad));
+      const rimSun = float(0.35).add(vCanopyGrad.mul(0.65)).mul(float(0.22).add(backLit.mul(0.78))).add(topSun.mul(0.82));
+      const sssAdd = diffuseColor.rgb.mul(tintV).mul(rimSun).mul(sssStrength);
+      return vec4(output.rgb.add(sssAdd), output.a);
+    })();
+    _ghibliOutputCache.set(outKey, outNode);
+  }
+  mat.outputNode = outNode;
 
   return mat;
 }
@@ -174,7 +186,8 @@ export function attachSimpleWindTSL(material, uTime, {
   quadratic = false
 } = {}) {
   const mat = ensureNodeMaterial(material);
-  composePositionNode(mat, (pos) => Fn(() => {
+  const key = `wind:${uTime?.id ?? 't'}|${phaseScaleX}|${phaseScaleZ}|${freqA}|${freqB}|${ampX}|${ampZ}|${heightStart}|${heightFull}|${quadratic ? 1 : 0}`;
+  composePositionNodeCached(mat, key, (pos) => Fn(() => {
     const ph = pos.x.mul(phaseScaleX).add(pos.z.mul(phaseScaleZ));
     const bend = quadratic
       ? positionGeometry.y.mul(positionGeometry.y)
@@ -191,7 +204,7 @@ export function attachSimpleWindTSL(material, uTime, {
  */
 export function attachKoiSwimTSL(material, uTime) {
   const mat = ensureNodeMaterial(material);
-  composePositionNode(mat, (pos) => Fn(() => {
+  composePositionNodeCached(mat, `koi:${uTime?.id ?? 't'}`, (pos) => Fn(() => {
     const kPhase = pos.x.mul(1.3).add(pos.z.mul(1.1));
     const tailWeight = float(1.0).sub(smoothstep(-0.58, 0.32, positionGeometry.z));
     const waveX = sin(uTime.mul(7.2).add(kPhase).sub(positionGeometry.z.mul(7.5)))
@@ -209,8 +222,9 @@ export function attachWetRockTSL(material, seaLevel = 0.18, { coastalBoulders = 
   const yLo = seaLevel + (coastalBoulders ? 0.04 : 0.02);
   const yHi = seaLevel + (coastalBoulders ? 0.52 : 0.36);
   const yHiR = seaLevel + (coastalBoulders ? 0.46 : 0.34);
+  const key = `wetRock:${seaLevel.toFixed(3)}|${coastalBoulders ? 1 : 0}`;
 
-  composeColorNode(mat, (baseCol) => Fn(() => {
+  composeColorNodeCached(mat, key, (baseCol) => Fn(() => {
     const wet = float(1.0).sub(smoothstep(yLo, yHi, positionWorld.y));
     if (!coastalBoulders) {
       return baseCol.mul(mix(1.0, 0.56, wet));
@@ -222,7 +236,7 @@ export function attachWetRockTSL(material, seaLevel = 0.18, { coastalBoulders = 
     return c1.mul(mix(1.0, 0.58, wet));
   })());
 
-  composeRoughnessNode(mat, (baseR) => Fn(() => {
+  composeRoughnessNodeCached(mat, `${key}:r`, (baseR) => Fn(() => {
     const wetR = float(1.0).sub(smoothstep(yLo, yHiR, positionWorld.y));
     return mix(baseR, 0.22, wetR);
   })());

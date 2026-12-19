@@ -107,31 +107,68 @@ export function slotFrame(slot, template) {
   let u0 = 0, u1 = depth, v0 = -half, v1 = half;
   if (road.curved) for (const [u, v] of road.pts) { u0 = Math.min(u0, u - half); u1 = Math.max(u1, u + half); v0 = Math.min(v0, v - half); v1 = Math.max(v1, v + half); }
   const coarse = road.pts.filter((_, i) => i % 3 === 0 || i === road.pts.length - 1), [g0, g1] = coarse, [e1, e0] = coarse.slice(-2);
+  // Pre-pack coarse polyline segments & square-end caps into flat typed arrays (zero per-vertex allocations!)
+  const coarseSegCount = Math.max(0, coarse.length - 1);
+  const coarseSegs = new Float64Array(coarseSegCount * 5);
+  for (let i = 0; i < coarseSegCount; i++) {
+    const au = coarse[i][0], av = coarse[i][1];
+    const du = coarse[i + 1][0] - au, dv = coarse[i + 1][1] - av;
+    const l2 = du * du + dv * dv;
+    const o = i * 5;
+    coarseSegs[o] = au; coarseSegs[o + 1] = av;
+    coarseSegs[o + 2] = du; coarseSegs[o + 3] = dv;
+    coarseSegs[o + 4] = l2 > 0 ? 1 / l2 : 0;
+  }
+  const endRaw = road.joins ? [[g0, g1]] : [[g0, g1], [e0, e1]];
+  const endSegs = new Float64Array(endRaw.length * 5);
+  for (let i = 0; i < endRaw.length; i++) {
+    const p = endRaw[i][0], q = endRaw[i][1];
+    const dx = q[0] - p[0], dz = q[1] - p[1];
+    const l = Math.hypot(dx, dz);
+    const o = i * 5;
+    endSegs[o] = p[0]; endSegs[o + 1] = p[1];
+    endSegs[o + 2] = dx; endSegs[o + 3] = dz;
+    endSegs[o + 4] = l > 0 ? 1 / l : 0;
+  }
+  const half3 = half * 3, invHalf2 = 1 / (half * 2);
   const localGap = (u, v) => {
-    const out = Math.hypot(Math.max(u0 - u, 0, u - u1), Math.max(v0 - v, 0, v - v1));
+    const ox = u < u0 ? u0 - u : (u > u1 ? u - u1 : 0);
+    const oz = v < v0 ? v0 - v : (v > v1 ? v - v1 : 0);
+    const out = Math.sqrt(ox * ox + oz * oz);
     // Keep early-out well beyond world-landscape's 62 m hillside blend zone so no rectangular jump seam forms behind curved districts.
     if (!road.curved || out > 96) return out;
-    let best = Infinity;
-    for (let i = 0; i < coarse.length - 1; i++) {
-      const [au, av] = coarse[i], du = coarse[i + 1][0] - au, dv = coarse[i + 1][1] - av, t = Math.min(1, Math.max(0, ((u - au) * du + (v - av) * dv) / (du * du + dv * dv)));
-      best = Math.min(best, Math.hypot(u - au - t * du, v - av - t * dv));
+    let bestSq = Infinity;
+    for (let o = 0; o < coarseSegs.length; o += 5) {
+      const au = coarseSegs[o], av = coarseSegs[o + 1], du = coarseSegs[o + 2], dv = coarseSegs[o + 3];
+      let t = ((u - au) * du + (v - av) * dv) * coarseSegs[o + 4];
+      if (t < 0) t = 0; else if (t > 1) t = 1;
+      const rx = u - au - t * du, rz = v - av - t * dv;
+      const d2 = rx * rx + rz * rz;
+      if (d2 < bestSq) bestSq = d2;
     }
+    const best = Math.sqrt(bestSq);
     // Square ends: behind the gate, and past the far end of a road that does not come back on itself.
     let cut = 0;
-    for (const [p, q] of road.joins ? [[g0, g1]] : [[g0, g1], [e0, e1]]) {
-      const l = Math.hypot(q[0] - p[0], q[1] - p[1]), over = -((u - p[0]) * (q[0] - p[0]) + (v - p[1]) * (q[1] - p[1])) / l;
+    for (let o = 0; o < endSegs.length; o += 5) {
+      const px = endSegs[o], pz = endSegs[o + 1], dx = endSegs[o + 2], dz = endSegs[o + 3];
+      const ru = u - px, rv = v - pz;
+      const over = -(ru * dx + rv * dz) * endSegs[o + 4];
+      if (over <= cut) continue;
       // Keep the square-end cut active past terrain's 38 m blend zone so it never dips back down into a V-crease.
-      const near = Math.min(1, Math.max(0, (Math.hypot(u - p[0], v - p[1]) - half * 3) / (half * 2)));
-      cut = Math.max(cut, over * (1 - near * near * (3 - 2 * near)));
+      let near = (Math.sqrt(ru * ru + rv * rv) - half3) * invHalf2;
+      if (near < 0) near = 0; else if (near > 1) near = 1;
+      const cVal = over * (1 - near * near * (3 - 2 * near));
+      if (cVal > cut) cut = cVal;
     }
-    return Math.max(0, best - half, cut);
+    const g = best - half;
+    return g > cut ? (g > 0 ? g : 0) : (cut > 0 ? cut : 0);
   };
   road.land = localGap;
   const a = toWorld(u0, v0), b = toWorld(u1, v1);
   const frame = {
     rotY, depth, half, toWorld, toLocal, road,
     y: slot.groundY ?? 0,
-    gap: (x, z) => localGap(...toLocal(x, z)),
+    gap: (x, z) => localGap((x - gx) * cos - (z - gz) * sin, (x - gx) * sin + (z - gz) * cos),
     center: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
     halfExtent: [Math.abs(a[0] - b[0]) / 2, Math.abs(a[1] - b[1]) / 2]
   };

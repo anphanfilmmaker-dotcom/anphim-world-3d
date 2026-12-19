@@ -11,7 +11,7 @@
  */
 import * as T from 'three';
 import {
-  Fn, If, float, vec2, vec3, vec4, mat2, uniform, texture,
+  Fn, If, float, vec2, vec3, vec4, mat2, uniform, texture, frameGroup, renderGroup,
   positionLocal, positionWorld, positionView, cameraPosition, uv,
   screenUV, viewportSharedTexture, viewportDepthTexture, linearDepth,
   sin, cos, atan, exp, pow, abs, min, max, dot, length, normalize, reflect,
@@ -114,12 +114,12 @@ export function createKoiPondWaterTSL(uTime) {
  * 100% of the 3-tier cross-rotated ocean chop, Voronoi caustics, multi-ribbon surf foam, and sun sparkles!
  */
 export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, depthMaxVal = 12.0) {
-  const uTime = uniform(initialUniforms.uTime ?? 0);
-  const uNight = uniform(initialUniforms.uNight ?? 0);
-  const uSunDir = uniform(initialUniforms.uSunDir ?? new T.Vector3(-0.55, 0.72, 0.42).normalize());
-  const uSkyTint = uniform(initialUniforms.uSkyTint ?? new T.Color(0x9bd8f5));
-  const uDeepTint = uniform(initialUniforms.uDeepTint ?? new T.Color(0x105b9c));
-  const uDepthBounds = uniform(initialUniforms.uDepthBounds ?? new T.Vector4(-350, -350, 1 / 700, 1 / 700));
+  const uTime = uniform(initialUniforms.uTime ?? 0).setGroup(frameGroup);
+  const uNight = uniform(initialUniforms.uNight ?? 0).setGroup(renderGroup);
+  const uSunDir = uniform(initialUniforms.uSunDir ?? new T.Vector3(-0.55, 0.72, 0.42).normalize()).setGroup(renderGroup);
+  const uSkyTint = uniform(initialUniforms.uSkyTint ?? new T.Color(0x9bd8f5)).setGroup(renderGroup);
+  const uDeepTint = uniform(initialUniforms.uDeepTint ?? new T.Color(0x105b9c)).setGroup(renderGroup);
+  const uDepthBounds = uniform(initialUniforms.uDepthBounds ?? new T.Vector4(-350, -350, 1 / 700, 1 / 700)).setGroup(renderGroup);
   const depthTexNode = texture(initialUniforms.uDepthMap);
   const waveTexNode = texture(initialUniforms.uWaveTex);
 

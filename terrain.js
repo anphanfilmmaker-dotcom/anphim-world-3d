@@ -69,6 +69,12 @@ export function createTerrain(scene,P,L){
  const seam=createSeam(designHeight,GROUND,14,(x,z)=>districtPads.some(p=>(p.id==='district:W3'||p.id==='district:N1')&&p.gap(x,z)<12)),shade=()=>{geo.computeVertexNormals();seam.shade(geo.attributes.position,geo.attributes.normal);};
  const AO_REACH=1.05,AO_STRENGTH=.16;
  const _sunP=P?.lighting?.sunPosition||[-80,120,60],_sunH=Math.hypot(_sunP[0],_sunP[2])||1,_sunX=_sunP[0]/_sunH,_sunZ=_sunP[2]/_sunH;
+ const aoPads=pads.filter(p=>!p.feather);
+ let padMinX=Infinity,padMaxX=-Infinity,padMinZ=Infinity,padMaxZ=-Infinity;
+ for(const p of aoPads){
+  padMinX=Math.min(padMinX,p.x-(p.hx-.25)-AO_REACH);padMaxX=Math.max(padMaxX,p.x+(p.hx-.25)+AO_REACH);
+  padMinZ=Math.min(padMinZ,p.z-(p.hz-.25)-AO_REACH);padMaxZ=Math.max(padMaxZ,p.z+(p.hz-.25)+AO_REACH);
+ }
  for(let i=0;i<baseCount;i++){
   const x=pos.getX(i),z=pos.getZ(i),y=seam.height(x,z);
   pos.setY(i,y);
@@ -85,8 +91,8 @@ export function createTerrain(scene,P,L){
   const variation = n1 * 0.04 + n2 * 0.035 + n3 * 0.045;
   // Contact AO đúng hướng nắng nướng vào vertex color: phía đón nắng (dot > 0) sáng sạch 100%, phía khuất nắng chỉ gài bóng tiếp địa rất mảnh (1.05m, 16%).
   let ao = 1;
-  for (const p of pads) {
-    if (p.feather) continue;
+  if (x >= padMinX && x <= padMaxX && z >= padMinZ && z <= padMaxZ) {
+   for (const p of aoPads) {
     const ox = Math.max(0, Math.abs(x - p.x) - (p.hx - .25));
     const oz = Math.max(0, Math.abs(z - p.z) - (p.hz - .25));
     const d = Math.hypot(ox, oz);
@@ -96,6 +102,7 @@ export function createTerrain(scene,P,L){
       const shadowSide = 1 - smooth((sunDot + 0.15) / 0.55); // 0 ở mặt đón nắng, 1 ở mặt khuất nắng
       ao = Math.min(ao, 1 - AO_STRENGTH * shadowSide * (1 - smooth(d / AO_REACH)));
     }
+   }
   }
   let vr = T.MathUtils.clamp(1.0 + variation * 0.85, 0.86, 1.12) * ao;
   let vg = T.MathUtils.clamp(1.0 + variation * 1.05, 0.86, 1.12) * ao;
@@ -130,7 +137,7 @@ export function createTerrain(scene,P,L){
    return t;
  };
  const bakedSplat = (typeof document !== 'undefined' && world.bakeSplatmap)
-   ? world.bakeSplatmap(designHeight, { size: 512, range: 480 })
+   ? world.bakeSplatmap(designHeight, { size: 256, range: 480 })
    : null;
  const { terrainShaderUniforms } = attachTerrainTSL(materials[0], {
    uTime: 0,
@@ -197,22 +204,45 @@ export function createTerrain(scene,P,L){
   }
  }
  function rebuild(paths){if(paths)pathList=paths;bins.clear();for(const p of pathList){if(p.hidden||!p.curve||p.renderedSurface||(p.class===1&&!p.useGroundTriangles))continue;const n=Math.max(2,Math.ceil(p.curve.getLength()/.4));let prev=p.curve.getPointAt(0);for(let i=1;i<=n;i++){const q=p.curve.getPointAt(i/n),r=p.width/2,seg={a:prev,b:q,r,kind:p.materialKind||(p.class===1?2:1),id:p.id};for(let x=Math.floor((Math.min(prev.x,q.x)-r)/5);x<=Math.floor((Math.max(prev.x,q.x)+r)/5);x++)for(let z=Math.floor((Math.min(prev.z,q.z)-r)/5);z<=Math.floor((Math.max(prev.z,q.z)+r)/5);z++){const k=x+','+z;if(!bins.has(k))bins.set(k,[]);bins.get(k).push(seg);}prev=q;}}
- const index=materials.map(()=>[]);function type(x,z){let kind=0;for(const s of bins.get(key(x,z))||[]){const dx=s.b.x-s.a.x,dz=s.b.z-s.a.z,t=T.MathUtils.clamp(((x-s.a.x)*dx+(z-s.a.z)*dz)/(dx*dx+dz*dz||1),0,1);if(Math.hypot(x-s.a.x-t*dx,z-s.a.z-t*dz)<=s.r){if(s.kind===1)return 1;kind=s.kind||2;}}for(const c of courts){if(c.hidden||!c.useGroundTriangles)continue;const rx=x-c.x,rz=z-c.z,rot=c.rotY||0,cos=rot?Math.cos(-rot):1,sin=rot?Math.sin(-rot):0,lx=rx*cos-rz*sin,lz=rx*sin+rz*cos,cr=Math.min(c.r??1,c.w/2,c.d/2),dx=Math.max(Math.abs(lx)-(c.w/2-cr),0),dz=Math.max(Math.abs(lz)-(c.d/2-cr),0);if(dx*dx+dz*dz<=cr*cr)kind=c.kind||3;}return kind;}
- const vertices=Array.from(basePosArray),vColors=Array.from(baseColorArray),midCache=new Map();midpointList.length=0;
- function midpoint(a,b){const k=Math.min(a,b)+':'+Math.max(a,b);if(midCache.has(k))return midCache.get(k);const n=vertices.length/3;vertices.push((vertices[a*3]+vertices[b*3])/2,(vertices[a*3+1]+vertices[b*3+1])/2,(vertices[a*3+2]+vertices[b*3+2])/2);vColors.push((vColors[a*3]+vColors[b*3])/2,(vColors[a*3+1]+vColors[b*3+1])/2,(vColors[a*3+2]+vColors[b*3+2])/2);midCache.set(k,n);midpointList.push([n,a,b]);return n;}
- function triangle(a,b,c,depth){const ax=vertices[a*3],az=vertices[a*3+2],bx=vertices[b*3],bz=vertices[b*3+2],cx=vertices[c*3],cz=vertices[c*3+2],kind=type((ax+bx+cx)/3,(az+bz+cz)/3);
- if(depth>0&&(type(ax,az)!==kind||type(bx,bz)!==kind||type(cx,cz)!==kind)){const ab=midpoint(a,b),bc=midpoint(b,c),ca=midpoint(c,a);triangle(a,ab,ca,depth-1);triangle(ab,b,bc,depth-1);triangle(ca,bc,c,depth-1);triangle(ab,bc,ca,depth-1);}else index[kind].push(a,b,c);}
- for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){const a=j*(nx+1)+i,b=a+1,c=a+nx+1,d=c+1,x=GX0+i*stepX,z=GZ0+j*stepZ;if(Math.abs(x)>70||z<-65||z>45){index[0].push(a,c,b,b,c,d);}else{triangle(a,c,b,2);triangle(b,c,d,2);}}
- geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
- geo.setAttribute('color', new T.Float32BufferAttribute(vColors, 3));
- const uvs = new Float32Array((vertices.length / 3) * 2);
+ const activeCourts=courts.filter(c=>!c.hidden&&c.useGroundTriangles);
+ const hasSubdivWork=bins.size>0||activeCourts.length>0;
+ let idx0=new Uint32Array(nx*nz*6+32768),n0=0;
+ const push0=(a,b,c)=>{if(n0+3>idx0.length){const next=new Uint32Array(idx0.length*2);next.set(idx0);idx0=next;}idx0[n0++]=a;idx0[n0++]=b;idx0[n0++]=c;};
+ const otherIndex=materials.map((_,i)=>i===0?null:[]);
+ function type(x,z){let kind=0;if(bins.size){for(const s of bins.get(key(x,z))||[]){const dx=s.b.x-s.a.x,dz=s.b.z-s.a.z,t=T.MathUtils.clamp(((x-s.a.x)*dx+(z-s.a.z)*dz)/(dx*dx+dz*dz||1),0,1);if(Math.hypot(x-s.a.x-t*dx,z-s.a.z-t*dz)<=s.r){if(s.kind===1)return 1;kind=s.kind||2;}}}for(const c of activeCourts){const rx=x-c.x,rz=z-c.z,rot=c.rotY||0,cos=rot?Math.cos(-rot):1,sin=rot?Math.sin(-rot):0,lx=rx*cos-rz*sin,lz=rx*sin+rz*cos,cr=Math.min(c.r??1,c.w/2,c.d/2),dx=Math.max(Math.abs(lx)-(c.w/2-cr),0),dz=Math.max(Math.abs(lz)-(c.d/2-cr),0);if(dx*dx+dz*dz<=cr*cr)kind=c.kind||3;}return kind;}
+ const extraPos=[],extraCol=[],midCache=new Map();midpointList.length=0;
+ const vx=id=>id<baseCount?basePosArray[id*3]:extraPos[(id-baseCount)*3];
+ const vy=id=>id<baseCount?basePosArray[id*3+1]:extraPos[(id-baseCount)*3+1];
+ const vz=id=>id<baseCount?basePosArray[id*3+2]:extraPos[(id-baseCount)*3+2];
+ const cr=id=>id<baseCount?baseColorArray[id*3]:extraCol[(id-baseCount)*3];
+ const cg=id=>id<baseCount?baseColorArray[id*3+1]:extraCol[(id-baseCount)*3+1];
+ const cb=id=>id<baseCount?baseColorArray[id*3+2]:extraCol[(id-baseCount)*3+2];
+ function midpoint(a,b){const k=a<b?a*1048576+b:b*1048576+a;const cached=midCache.get(k);if(cached!==undefined)return cached;const n=baseCount+extraPos.length/3;extraPos.push((vx(a)+vx(b))*0.5,(vy(a)+vy(b))*0.5,(vz(a)+vz(b))*0.5);extraCol.push((cr(a)+cr(b))*0.5,(cg(a)+cg(b))*0.5,(cb(a)+cb(b))*0.5);midCache.set(k,n);midpointList.push([n,a,b]);return n;}
+ function triangle(a,b,c,depth){const ax=vx(a),az=vz(a),bx=vx(b),bz=vz(b),cx=vx(c),cz=vz(c),kind=type((ax+bx+cx)/3,(az+bz+cz)/3);
+ if(depth>0&&(type(ax,az)!==kind||type(bx,bz)!==kind||type(cx,cz)!==kind)){const ab=midpoint(a,b),bc=midpoint(b,c),ca=midpoint(c,a);triangle(a,ab,ca,depth-1);triangle(ab,b,bc,depth-1);triangle(ca,bc,c,depth-1);triangle(ab,bc,ca,depth-1);}else if(kind===0){push0(a,b,c);}else{otherIndex[kind].push(a,b,c);}}
+ for(let j=0;j<nz;j++){const z=GZ0+j*stepZ,rowA=j*(nx+1),inZ=hasSubdivWork&&z>=-65&&z<=45;for(let i=0;i<nx;i++){const a=rowA+i,b=a+1,c=a+nx+1,d=c+1;if(!inZ||Math.abs(GX0+i*stepX)>70){push0(a,c,b);push0(b,c,d);}else{triangle(a,c,b,2);triangle(b,c,d,2);}}}
+ const totalVerts=baseCount+extraPos.length/3;
+ const posArr=new Float32Array(totalVerts*3),colArr=new Float32Array(totalVerts*3);
+ posArr.set(basePosArray,0);if(extraPos.length)posArr.set(extraPos,basePosArray.length);
+ colArr.set(baseColorArray,0);if(extraCol.length)colArr.set(extraCol,baseColorArray.length);
+ geo.setAttribute('position',new T.Float32BufferAttribute(posArr,3));
+ geo.setAttribute('color', new T.Float32BufferAttribute(colArr, 3));
+ const uvs = new Float32Array(totalVerts * 2);
  const uvScale = 0.45;
- for (let vi = 0; vi < vertices.length / 3; vi++) {
-   uvs[vi * 2]     = vertices[vi * 3]     * uvScale;
-   uvs[vi * 2 + 1] = vertices[vi * 3 + 2] * uvScale;
+ for (let vi = 0; vi < totalVerts; vi++) {
+   uvs[vi * 2]     = posArr[vi * 3]     * uvScale;
+   uvs[vi * 2 + 1] = posArr[vi * 3 + 2] * uvScale;
  }
  geo.setAttribute("uv", new T.Float32BufferAttribute(uvs, 2));
- geo.clearGroups();let start=0;index.forEach((arr,i)=>{geo.addGroup(start,arr.length,i);start+=arr.length;});const data=new Uint32Array(start);let offset=0;for(const arr of index){data.set(arr,offset);offset+=arr.length;}geo.setIndex(new T.BufferAttribute(data,1));shade();surfaces.splice(0,surfaces.length,...index.map((a,i)=>({material:i,triangles:a.length/3})));}
+ geo.clearGroups();
+ let totalIdx=n0;for(let i=1;i<otherIndex.length;i++)totalIdx+=otherIndex[i].length;
+ const data=new Uint32Array(totalIdx);
+ data.set(idx0.subarray(0,n0),0);
+ geo.addGroup(0,n0,0);
+ let offset=n0;
+ const surfStats=[{material:0,triangles:n0/3}];
+ for(let i=1;i<otherIndex.length;i++){const arr=otherIndex[i];geo.addGroup(offset,arr.length,i);if(arr.length)data.set(arr,offset);offset+=arr.length;surfStats.push({material:i,triangles:arr.length/3});}
+ geo.setIndex(new T.BufferAttribute(data,1));shade();surfaces.splice(0,surfaces.length,...surfStats);}
  const wg=new T.PlaneGeometry(GW,1,320,1);wg.rotateX(-Math.PI/2);const wp=wg.attributes.position;for(let i=0;i<wp.count;i++){let x=wp.getX(i)+(GX0+GX1)/2,s=wp.getZ(i)>0?1:-1;wp.setXYZ(i,x,.18,riverZ(x)+s*riverR(x));}wg.computeVertexNormals();const water=new T.Mesh(wg,new T.MeshStandardMaterial({color:P.colors.water,roughness:0.04,metalness:0.25,transparent:true,opacity:0.90}));water.name='river-only';scene.add(water);
  return {world,seam,grid:{x0:GX0,z0:GZ0,nx,nz,stepX,stepZ,legacy:[506,453],land:15,kept:(rev,x,z,channel)=>landKept(rev,Math.round((x-GX0)/stepX),Math.round((z-GZ0)/stepZ),channel)},designColorArray,designHeight,height,surfaceHeight,stairs,stairDefs,pads,zones,terrain,courts,rebuild,surfaces,riverZ,riverR,waterNormalY:1,riverWidth:[4.6,8.2],materials,baseCount,basePosArray,origHeights,baseColorArray,syncLiveBuffers,tick(t){terrainShaderUniforms.uTime.value=t;},setSunPosition(sx,sz){const l=Math.hypot(sx,sz)||1;terrainShaderUniforms.uSunXZ.value.set(sx/l,sz/l);},onHeightSync(listener){heightSyncListeners.push(listener);}};
 }

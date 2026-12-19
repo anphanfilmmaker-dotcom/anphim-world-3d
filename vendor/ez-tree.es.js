@@ -2349,4 +2349,3 @@ export {
   K as TreeType,
   GE as Trellis
 };
-//# sourceMappingURL=ez-tree.es.js.map

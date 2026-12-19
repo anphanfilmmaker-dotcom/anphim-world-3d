@@ -152,12 +152,39 @@ export class DataConnector {
     }
     if (!cachedLive) sources.push(['snapshot', './live_campus_data.json?t=' + Date.now(), raw => raw]);
     let apiSnapshot;
+    const isColdBoot = !force && !this.cache;
     for (const [source, url, shape] of sources) {
       let data;
       let isDevSnapshot = false;
       try {
         if (url === 'supabase') {
-          data = await this._loadFromSupabase();
+          const livePromise = this._loadFromSupabase(apiSnapshot || null);
+          if (isColdBoot && apiSnapshot) {
+            // Fast-boot live sync: wait up to 450ms for Supabase; if cold TLS/DB takes longer,
+            // unblock 3D startup immediately with local snapshot while Supabase hydrates live in background!
+            const FAST_BOOT_SENTINEL = Symbol('fast-boot-timeout');
+            const raced = await Promise.race([
+              livePromise,
+              new Promise(resolve => setTimeout(() => resolve(FAST_BOOT_SENTINEL), 450))
+            ]);
+            if (raced === FAST_BOOT_SENTINEL) {
+              this._store(apiSnapshot, 'snapshot');
+              livePromise.then(liveData => {
+                if (!liveData || generation !== this._loadGeneration) return;
+                const liveCheck = validateCampusData(liveData);
+                if (!liveCheck.ok) return;
+                this._ensureRealtime();
+                this._store(liveData, 'api');
+                console.info('[DataConnector] Supabase live hydration hoàn tất (background sync).');
+              }).catch(err => {
+                console.warn('[DataConnector] Background Supabase sync skipped:', err?.message || err);
+              });
+              return this.cache;
+            }
+            data = raced;
+          } else {
+            data = await livePromise;
+          }
           if (!data) { failures.push('supabase: không có dữ liệu'); continue; }
         } else if (source === 'snapshot' && apiSnapshot) {
           data = apiSnapshot;
@@ -948,11 +975,11 @@ export class DataConnector {
     }
   }
 
-  async _loadFromSupabase() {
+  async _loadFromSupabase(prefetchedBase = null) {
     if (!supabase) return null;
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const [snapRes, cliRes, projRes, incRes, docRes] = await Promise.all([
-      fetch('./live_campus_data.json?t=' + Date.now(), {cache: 'no-store'}).catch(() => null),
+      prefetchedBase ? Promise.resolve(null) : fetch('./live_campus_data.json?t=' + Date.now(), {cache: 'no-store'}).catch(() => null),
       supabase.from('clients').select('*'),
       supabase.from('projects').select('*'),
       supabase.from('incomes').select('*'),
@@ -962,8 +989,8 @@ export class DataConnector {
     if (projRes.error) throw new Error(projRes.error.message);
     const latencyMs = Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0));
 
-    let base = null;
-    if (snapRes?.ok) {
+    let base = prefetchedBase;
+    if (!base && snapRes?.ok) {
       try { base = await snapRes.json(); } catch (_) {}
     }
     if (!base) base = this._getDefaults();

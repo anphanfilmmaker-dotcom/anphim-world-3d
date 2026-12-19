@@ -10,7 +10,7 @@
 import * as T from 'three';
 import {
   Fn, If, Loop, float, int, vec2, vec3, vec4, mat2,
-  uniform, uniformArray, texture, attribute,
+  uniform, uniformArray, texture, attribute, frameGroup, renderGroup,
   positionWorld, positionView, normalWorldGeometry, normalViewGeometry, cameraViewMatrix,
   sin, cos, abs, min, max, pow, dot, length, normalize, clamp, mix, smoothstep,
   materialColor, materialRoughness
@@ -52,12 +52,12 @@ export function attachTerrainTSL(groundMat, initialUniforms, maxAoPads = 24) {
   // Read vertex color explicitly via attribute('color','vec3') so we never double-multiply vertexColor().
   mat.vertexColors = false;
 
-  const uTime = uniform(initialUniforms.uTime ?? 0);
-  const uSunXZ = uniform(initialUniforms.uSunXZ ?? new T.Vector2(-0.8, 0.6));
-  const uPadCount = uniform(initialUniforms.uPadCount ?? 0, 'int');
+  const uTime = uniform(initialUniforms.uTime ?? 0).setGroup(frameGroup);
+  const uSunXZ = uniform(initialUniforms.uSunXZ ?? new T.Vector2(-0.8, 0.6)).setGroup(renderGroup);
+  const uPadCount = uniform(initialUniforms.uPadCount ?? 0, 'int').setGroup(renderGroup);
   const padArr = initialUniforms.uPadRects || Array.from({ length: maxAoPads }, () => new T.Vector4(9999, 9999, 0, 0));
   const uPadRects = uniformArray(padArr, 'vec4');
-  const uSplatRange = uniform(initialUniforms.uSplatRange ?? 480.0);
+  const uSplatRange = uniform(initialUniforms.uSplatRange ?? 480.0).setGroup(renderGroup);
 
   const splatTexNode = texture(initialUniforms.uSplatMap);
   const grassDiffNode = texture(initialUniforms.uGrassDiff);

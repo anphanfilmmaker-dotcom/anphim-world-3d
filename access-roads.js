@@ -104,16 +104,20 @@ export function straightenRoadApproaches(road) {
 }
 
 // Terrain vertices only need nearby road segments, not every bend on the map.
+const _EMPTY_SEGMENTS = [];
 export function roadSegmentIndex(segments, reach = 16) {
   const bins = new Map(), cell = 16;
   for (const segment of segments) {
     const {a,b} = segment;
-    for (let x=Math.floor((Math.min(a[0],b[0])-reach)/cell); x<=Math.floor((Math.max(a[0],b[0])+reach)/cell); x++)
-      for (let z=Math.floor((Math.min(a[1],b[1])-reach)/cell); z<=Math.floor((Math.max(a[1],b[1])+reach)/cell); z++) {
-        const key=x+','+z;
-        if (!bins.has(key)) bins.set(key,[]);
-        bins.get(key).push(segment);
+    const x0 = Math.floor((Math.min(a[0],b[0])-reach)/cell), x1 = Math.floor((Math.max(a[0],b[0])+reach)/cell);
+    const z0 = Math.floor((Math.min(a[1],b[1])-reach)/cell), z1 = Math.floor((Math.max(a[1],b[1])+reach)/cell);
+    for (let x=x0; x<=x1; x++)
+      for (let z=z0; z<=z1; z++) {
+        const key = (x + 4096) * 8192 + (z + 4096);
+        let bucket = bins.get(key);
+        if (!bucket) { bucket = []; bins.set(key, bucket); }
+        bucket.push(segment);
       }
   }
-  return (x,z) => bins.get(Math.floor(x/cell)+','+Math.floor(z/cell)) || [];
+  return (x,z) => bins.get((Math.floor(x/cell) + 4096) * 8192 + (Math.floor(z/cell) + 4096)) || _EMPTY_SEGMENTS;
 }

@@ -50,6 +50,14 @@ function serveCampusSnapshot() {
   return {
     name: 'serve-campus-snapshot',
     configureServer(server) {
+      // Cache immutable vendored libraries (three.webgpu.js, three.core.js, turf.min.js) in browser memory during dev reloads
+      server.middlewares.use((req, res, next) => {
+        const pathname = req.url?.split('?', 1)[0] || '';
+        if (pathname.startsWith('/vendor/') || pathname.startsWith('/assets/')) {
+          res.setHeader('Cache-Control', 'public, max-age=3600');
+        }
+        next();
+      });
       server.middlewares.use(async (req, res, next) => {
         if (req.url?.split('?', 1)[0] !== '/api/db') return next();
         if (req.method !== 'GET' && req.method !== 'HEAD') {

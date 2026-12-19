@@ -43,30 +43,33 @@ function polygonDistance(x,z,points) {
 }
 
 export function createSculptedLandforms() {
-  const bins=new Map(),cell=64;
+  const bins=new Map(),cell=64,EMPTY=[];
   const forms=[...SHELVES,...MASSIFS];
   for(const f of forms) {
     const reach=f.points?null:Math.max(f.rx,f.rz)*1.2;
     const margin=f.kind==='meadow'?22:f.kind==='red-canyon'?10:9;
     const box=f.points?[Math.min(...f.points.map(p=>p[0]))-margin,Math.min(...f.points.map(p=>p[1]))-margin,Math.max(...f.points.map(p=>p[0]))+margin,Math.max(...f.points.map(p=>p[1]))+margin]:[f.x-reach,f.z-reach,f.x+reach,f.z+reach];
-    for(let i=Math.floor(box[0]/cell);i<=Math.floor(box[2]/cell);i++)for(let j=Math.floor(box[1]/cell);j<=Math.floor(box[3]/cell);j++) {
-      const key=i+','+j;
-      if(!bins.has(key))bins.set(key,[]);
-      bins.get(key).push(f);
+    const i0=Math.floor(box[0]/cell),i1=Math.floor(box[2]/cell),j0=Math.floor(box[1]/cell),j1=Math.floor(box[3]/cell);
+    for(let i=i0;i<=i1;i++)for(let j=j0;j<=j1;j++) {
+      const key=(i+4096)*8192+(j+4096);
+      let b=bins.get(key);
+      if(!b){b=[];bins.set(key,b);}
+      b.push(f);
     }
   }
-  const nearby=(x,z)=>bins.get(Math.floor(x/cell)+','+Math.floor(z/cell))||[];
+  const nearby=(x,z)=>bins.get((Math.floor(x/cell)+4096)*8192+(Math.floor(z/cell)+4096))||EMPTY;
+  const _sampleOut={height:0,weight:0,paint:undefined};
   function sample(f,x,z,withPaint=false) {
     if(f.points) {
       const d=polygonDistance(x,z,f.points)+1.1*Math.sin(x*.13+z*.07)+.65*Math.sin(z*.23-x*.09);
       // The reserve meadow is a broad rolling shoulder, not a stack of
       // polygonal green walls. Keep the rock/snow shelves deliberately tiered.
-      if(f.kind==='meadow')return d< -20?null:{height:f.foot+(f.top-f.foot)*smooth((d+20)/42),weight:smooth((d+20)/20)};
-      if(f.kind==='snow-mountain')return d< -8?null:{height:f.foot+(f.top-f.foot)*smooth((d+8)/22),weight:smooth((d+8)/10),paint:smooth((d+7.5)/5.5)};
+      if(f.kind==='meadow'){if(d<-20)return null;_sampleOut.height=f.foot+(f.top-f.foot)*smooth((d+20)/42);_sampleOut.weight=smooth((d+20)/20);_sampleOut.paint=undefined;return _sampleOut;}
+      if(f.kind==='snow-mountain'){if(d<-8)return null;_sampleOut.height=f.foot+(f.top-f.foot)*smooth((d+8)/22);_sampleOut.weight=smooth((d+8)/10);_sampleOut.paint=smooth((d+7.5)/5.5);return _sampleOut;}
       if(d<(withPaint?-8:-5))return null;
       // Three planted benches with smooth beveled rock faces (wide enough for 0.75m grid without diagonal sawtooth ribbing).
       const step=.25*smooth((d+1.2)/4.2)+.3*smooth((d-4.2)/4.0)+.45*smooth((d-9.0)/4.6);
-      return {height:f.foot+(f.top-f.foot)*step,weight:smooth((d+5)/5),paint:smooth((d+8)/5)};
+      _sampleOut.height=f.foot+(f.top-f.foot)*step;_sampleOut.weight=smooth((d+5)/5);_sampleOut.paint=smooth((d+8)/5);return _sampleOut;
     }
     const dx=x-f.x,dz=z-f.z,u0=(dx*f.cos+dz*f.sin)/f.rx,v0=(-dx*f.sin+dz*f.cos)/f.rz;
     // Stronger multi-stage domain warping breaks circular blobs into asymmetric mountain spurs, buttresses & gullies!
@@ -75,7 +78,7 @@ export function createSculptedLandforms() {
     const qy=(.10*Math.cos(u0*2.2+f.z*.07)-.055*Math.sin(v0*2.9+f.x*.05))*warpMul;
     const u=u0+qx+.055*Math.sin((v0+qy)*4.6+f.z*.08);
     const v=v0+qy+.055*Math.cos((u0+qx)*4.3-f.x*.08);
-    const angle=Math.atan2(v,u),r0=Math.hypot(u,v);
+    const angle=Math.atan2(v,u),r0=Math.sqrt(u*u+v*v);
     // Asymmetric eroded rock spurs + dendritic arroyos (kills round "wedding cake" look on mesas & round domes on peaks!)
     const spur = f.form==='mesa'
       ? (.14*Math.sin(3*angle+f.x*.11)+.09*Math.cos(5*angle-f.z*.09)+.05*Math.sin(8*angle+f.x*.05))*smooth(r0/.28)
@@ -106,7 +109,7 @@ export function createSculptedLandforms() {
       const exp = f.kind === 'film-set' ? .58 : 1.15;
       h = Math.max(0, Math.pow(smooth(1 - r), exp) * spine - valley);
     }
-    return {height:1.2+f.top*h,weight:smooth((1-r)/(f.form==='mesa'?.30:.20))};
+    _sampleOut.height=1.2+f.top*h;_sampleOut.weight=smooth((1-r)/(f.form==='mesa'?.30:.20));_sampleOut.paint=undefined;return _sampleOut;
   }
   function height(x,z,base) {
     let y=base;

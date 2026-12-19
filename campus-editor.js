@@ -384,8 +384,13 @@ export async function createCampusEditor({
   });
 
   const roadBuffers = [];
-  const turf = window.turf;
-  if (turf) {
+  let roadBuffersBuilt = false;
+  const getTurf = () => window.turf;
+  function ensureRoadBuffers() {
+    if (roadBuffersBuilt) return roadBuffers;
+    const turf = getTurf();
+    if (!turf) return roadBuffers;
+    roadBuffersBuilt = true;
     try {
       const avenueLine = turf.lineString([[0, 17.5], [0, 36.0]]);
       const avenueBuffer = turf.buffer(avenueLine, 5.5, { units: 'meters' });
@@ -415,6 +420,7 @@ export async function createCampusEditor({
     } catch (e) {
       console.warn('[Editor] Turf road buffers error:', e);
     }
+    return roadBuffers;
   }
 
   // Register buildings
@@ -464,6 +470,7 @@ export async function createCampusEditor({
   const districtRoadPlan = districtPlan(L);
 
   function corridorForCurve(curve, halfWidth) {
+    const turf = getTurf();
     let cached = curveRoadCorridors.get(curve);
     if (!cached || cached.halfWidth !== halfWidth) {
       cached = {halfWidth, feature: roadCorridor(turf, sampleCirculationCurve(curve), halfWidth)};
@@ -473,6 +480,8 @@ export async function createCampusEditor({
   }
 
   function* buildingRoadCorridors() {
+    const turf = getTurf();
+    if (!turf) return;
     for (const p of roads?.paths || []) {
       if (p.hidden || p.isCustomRoad || p.class < 2 || !p.curve) continue;
       const halfWidth = p.id === 'road:campus-ring' ? RING_SURFACE_HALF_WIDTH : p.width / 2;
@@ -521,6 +530,7 @@ export async function createCampusEditor({
   }
 
   function calcFootprintPolygon(x, z, w, d, rotY = 0) {
+    const turf = getTurf();
     const hw = w / 2, hd = d / 2;
     const cos = Math.cos(rotY), sin = Math.sin(rotY);
     const pts = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
@@ -534,6 +544,7 @@ export async function createCampusEditor({
 
   // Tòa có lô nới rộng (cánh chữ L) vượt ra ngoài ô hạng: đa giác lô thật theo vị trí và góc xoay hiện tại của tòa
   function lotPolygon(data) {
+    const turf = getTurf();
     const lot = data.lot, grp = data.group;
     if (!lot || !grp) return null;
     const cos = Math.cos(grp.rotation.y), sin = Math.sin(grp.rotation.y);
@@ -546,6 +557,7 @@ export async function createCampusEditor({
   }
 
   function evaluateCollision(bldOrTarget) {
+    const turf = getTurf();
     if (!turf) return { state: 'UNKNOWN', msg: 'Turf.js chưa sẵn sàng', safe: true };
     const grp = bldOrTarget.group || bldOrTarget;
     const x = grp.position.x;
@@ -569,7 +581,7 @@ export async function createCampusEditor({
       )];
     }
 
-    for (const rBuf of isBuilding ? buildingRoadCorridors() : roadBuffers) {
+    for (const rBuf of isBuilding ? buildingRoadCorridors() : ensureRoadBuffers()) {
       try {
         if (rBuf.feature && roadPolys.some(poly => turf.booleanIntersects(poly, rBuf.feature))) {
           return {
@@ -607,7 +619,7 @@ export async function createCampusEditor({
   }
 
   function evaluateAllCollisions() {
-    if (!turf) return { ok: true, safe: true, totalChecked: 0, violations: [] };
+    if (!getTurf()) return { ok: true, safe: true, totalChecked: 0, violations: [] };
     const violations = [];
     let totalChecked = 0;
 
@@ -2093,7 +2105,7 @@ export async function createCampusEditor({
           hqStairClip,
           plaza: { cx: 0, cz: 6.0, w: 14.4, d: 8.0, r: 1.35 },
           roadYOffset: 0.082,
-          texSize: 1024,
+          texSize: 512,
           filletK: 0.58,
           sdfRange: 1.6
         });
@@ -2171,7 +2183,7 @@ export async function createCampusEditor({
     }
   }
 
-  function rebuildTerrainSurfaces() {
+  function rebuildTerrainSurfaces(opts = {}) {
     if (terrain && typeof terrain.rebuild === 'function' && roads && roads.paths) {
       for (const p of roads.paths) {
         if (p.points && p.points.length >= 2 && p.class === 1) {
@@ -2188,11 +2200,13 @@ export async function createCampusEditor({
     rebuildNativeWalkwaysAndCourtsMeshes();
     rebuildNativeSurfaceHandles();
     renderRoadsDynamicList();
-    if (router && typeof router.rebuild === 'function' && roads && roads.paths) {
-      router.rebuild(roads.paths, terrain.surfaceHeight || terrain.height);
-    }
-    if (network && typeof network.rebuild === 'function') {
-      network.rebuild();
+    if (!opts.isInitialBoot) {
+      if (router && typeof router.rebuild === 'function' && roads && roads.paths) {
+        router.rebuild(roads.paths, terrain.surfaceHeight || terrain.height);
+      }
+      if (network && typeof network.rebuild === 'function') {
+        network.rebuild();
+      }
     }
     if (typeof window.rebuildCirculationNetwork === 'function') {
       window.rebuildCirculationNetwork();
@@ -3719,10 +3733,11 @@ export async function createCampusEditor({
       }
       if (tooClose) continue;
 
+      const turf = getTurf();
       if (autoAvoidRoads && turf) {
         const ptGeo = turf.point([px, pz]);
         let hitRoad = false;
-        for (const rBuf of roadBuffers) {
+        for (const rBuf of ensureRoadBuffers()) {
           try {
             if (turf.booleanPointInPolygon(ptGeo, rBuf.feature)) {
               hitRoad = true;
@@ -4775,7 +4790,7 @@ export async function createCampusEditor({
   nativeCourtsSmoothGroup.visible = true;
   roadsGroup.visible = true;
 
-  rebuildTerrainSurfaces();
+  rebuildTerrainSurfaces({ isInitialBoot: true });
 
   // =========================================================================
   // 10. UNIFIED AGENT API (window.CampusAgentAPI)
