@@ -4,6 +4,9 @@ import {SEA_LEVEL} from './world-landscape.js';
 import {slotFrame, slotLots} from './district-layout.js';
 import {accessRoadAlignment, roadSegmentIndex} from './access-roads.js';
 import {createGhibliTreeParts, GHIBLI_TREE_VARIANTS, getGhibliBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial} from './ghibli-foliage.js';
+import {uniform} from 'three/tsl';
+import {createKoiPondWaterTSL} from './tsl-shaders/tsl-water.js';
+import {attachSimpleWindTSL, attachKoiSwimTSL, attachWetRockTSL} from './tsl-shaders/tsl-nature.js';
 
 /**
  * cozy-nature.js (GPU-Batched High-FPS Edition)
@@ -18,7 +21,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
   const root = new T.Group();
   root.name = 'cozy-nature-layer';
   scene.add(root);
-  const windUniforms = {uTime: {value: 0}};
+  const windUniforms = {uTime: uniform(0)};
 
   const hash = (n) => {
     let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
@@ -361,81 +364,10 @@ export function createCozyNature(scene, terrain, L, circulation) {
     return shape;
   };
 
-  // Deep Authentic Japanese Koi Pond Water Surface: rich dark emerald-jade depth, retaining-wall & bridge-arch shadows,
-  // glassy sky/cloud/foliage reflections, and high-contrast jewel-like Koi visibility (NO bright pool-blue or beach foam!)
+  // Upgraded TSL Backdrop Water Koi Pond: real optical screen-space refraction of underwater Koi & dark pond bed!
   const waterGeo = new T.ShapeGeometry(makePondShape(POND.rx * 1.07, POND.rz * 1.07), 64);
   waterGeo.rotateX(-Math.PI / 2);
-  const pondWaterMat = new T.MeshStandardMaterial({
-    color: 0x0e3b32, emissive: 0x02120e, emissiveIntensity: 0.06, roughness: 0.03, metalness: 0.18, transparent: true, opacity: 0.90, depthWrite: false
-  });
-  pondWaterMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = windUniforms.uTime;
-    shader.vertexShader = 'varying vec3 vPondPos;\nvarying vec3 vPondWPos;\n' + shader.vertexShader.replace(
-      '#include <worldpos_vertex>',
-      '#include <worldpos_vertex>\n vPondPos = position;\n vPondWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
-    );
-    shader.fragmentShader = `uniform float uTime;
-      varying vec3 vPondPos;
-      varying vec3 vPondWPos;
-      float pHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-      float pNoise(vec2 p){
-        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(pHash(i), pHash(i + vec2(1.0, 0.0)), f.x), mix(pHash(i + vec2(0.0, 1.0)), pHash(i + vec2(1.0, 1.0)), f.x), f.y);
-      }
-      float pFbm(vec2 p){
-        float a = 0.52, v = 0.0; mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-        for(int i = 0; i < 4; i++){ v += a * pNoise(p); p = rot * p * 2.05 + vec2(5.1, 9.7); a *= 0.5; }
-        return v;
-      }\n` + shader.fragmentShader.replace(
-      '#include <dithering_fragment>',
-      `float ang = atan(vPondPos.z, vPondPos.x);
-       float pinch = 1.0 - 0.14 * cos(2.0 * ang - 0.30) + 0.09 * sin(3.0 * ang + 0.4) - 0.04 * cos(5.0 * ang);
-       float edgeDist = length(vec2(vPondPos.x / (13.8 * pinch), vPondPos.z / (7.8 * pinch)));
-       float nSlow = pNoise(vPondPos.xz * 0.48 + vec2(uTime * 0.06, -uTime * 0.05));
-       float r1 = sin(vPondPos.x * 1.9 + uTime * 1.05 + nSlow * 3.8);
-       float r2 = cos(vPondPos.z * 2.1 - uTime * 0.92 + vPondPos.x * 0.7 + nSlow * 2.9);
-       float wave = (r1 + r2) * 0.5;
-
-       // Deep authentic Japanese Koi pond palette: dark jade-emerald abyss -> lush mossy teal-green -> shaded stone rim!
-       vec3 deepJade  = vec3(0.018, 0.115, 0.095);
-       vec3 midJade   = vec3(0.042, 0.215, 0.175);
-       vec3 edgeJade  = vec3(0.068, 0.260, 0.200);
-       vec3 waterBase = mix(deepJade, midJade, smoothstep(0.28, 0.82, edgeDist));
-       waterBase      = mix(waterBase, edgeJade, smoothstep(0.74, 0.94, edgeDist) * 0.55);
-
-       // Deep natural shadow cast by the 75cm tall 3D stone retaining wall around 360° & under the arched wooden bridge!
-       float bankAO = 1.0 - smoothstep(0.84, 0.995, edgeDist) * 0.62;
-       float brLx = vPondPos.x * 0.9759 - vPondPos.z * 0.2182;
-       float brLz = vPondPos.x * 0.2182 + vPondPos.z * 0.9759;
-       float bridgeShadow = (1.0 - smoothstep(0.95, 2.35, abs(brLx))) * (1.0 - smoothstep(6.2, 8.0, abs(brLz)));
-       float underBridgeAO = 1.0 - bridgeShadow * 0.65;
-
-       // Calm mirror-glass reflection of sky, soft white clouds, and overhanging garden trees (real Koi garden look!)
-       vec3 vDirW = normalize(cameraPosition - vPondWPos);
-       vec3 wNorm = normalize(vec3(r1 * 0.028 + (nSlow - 0.5) * 0.032, 1.0, r2 * 0.028));
-       vec3 rDir = reflect(-vDirW, wNorm);
-       float fres = pow(max(0.0001, 1.0 - clamp(dot(wNorm, vDirW), 0.0, 1.0)), 2.2);
-       vec2 cUV = rDir.xz / (max(0.18, abs(rDir.y)) + 0.34) * 0.72 + vec2(uTime * 0.006, wave * 0.018);
-       float cFbm = pFbm(cUV);
-       float cloudMask = smoothstep(0.49, 0.66, cFbm);
-       vec3 reflSky = mix(vec3(0.20, 0.52, 0.78), vec3(0.92, 0.96, 0.99), cloudMask * 0.86);
-       // Lush dark-emerald overhanging canopy reflection along the banked perimeter
-       float treeRefl = smoothstep(0.45, 0.92, edgeDist) * smoothstep(0.32, 0.68, pFbm(vPondPos.xz * 0.26 + vec2(wave * 0.10, 2.1)));
-       reflSky = mix(reflSky, vec3(0.08, 0.26, 0.15), treeRefl * 0.72);
-       reflSky *= (1.0 - bridgeShadow * 0.55);
-
-       // Subtle calm ripple specular glints (no artificial cyan stripes or beach foam!)
-       float glint = pow(clamp(0.5 + 0.5 * sin(vPondPos.x * 2.6 - vPondPos.z * 2.1 + uTime * 1.1 + nSlow * 4.5), 0.0, 1.0), 10.0);
-       glint *= (1.0 - bridgeShadow) * (1.0 - smoothstep(0.86, 0.98, edgeDist));
-
-       float reflAmt = clamp(0.14 + fres * 0.56, 0.0, 0.68) * (0.55 + 0.45 * bankAO);
-       gl_FragColor.rgb = mix(waterBase * bankAO * underBridgeAO, reflSky, reflAmt);
-       gl_FragColor.rgb += vec3(0.65, 0.88, 0.82) * glint * 0.14;
-       // Semi-translucent deep jade so orange/white/gold Koi glow vividly right underneath!
-       gl_FragColor.a = clamp(mix(0.82, 0.74, smoothstep(0.55, 0.96, edgeDist)), 0.0, 0.92);
-       #include <dithering_fragment>`
-    );
-  };
+  const pondWaterMat = createKoiPondWaterTSL(windUniforms.uTime);
   const pondWater = new T.Mesh(waterGeo, pondWaterMat);
   pondWater.position.y = 0.0;
   pondWater.renderOrder = 2;
@@ -566,22 +498,11 @@ export function createCozyNature(scene, terrain, L, circulation) {
   }
   const reedGeo = mergeGeometries(reedParts, false);
   reedParts.forEach(p => p.dispose());
-  const reedMat = new T.MeshStandardMaterial({vertexColors: true, roughness: 0.82});
-  reedMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = windUniforms.uTime;
-    shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-       #ifdef USE_INSTANCING
-         float ph = instanceMatrix[3].x * 0.35 + instanceMatrix[3].z * 0.28;
-       #else
-         float ph = 0.0;
-       #endif
-       float bend = position.y * position.y * 0.11;
-       transformed.x += sin(uTime * 1.75 + ph) * bend;
-       transformed.z += cos(uTime * 1.35 + ph * 1.2) * bend * 0.7;`
-    );
-  };
+  const reedMat = attachSimpleWindTSL(
+    new T.MeshStandardNodeMaterial({vertexColors: true, roughness: 0.82}),
+    windUniforms.uTime,
+    { phaseScaleX: 0.35, phaseScaleZ: 0.28, freqA: 1.75, freqB: 1.35, ampX: 0.11, ampZ: 0.077, quadratic: true }
+  );
   const pondReeds = new T.InstancedMesh(reedGeo, reedMat, 36);
   pondReeds.name = 'cozy-pond-reeds';
   const reedClusterAngles = [0.06, 0.48, 0.88, 2.24, 2.76, 3.18, 3.70, 4.18, 5.44, 5.96];
@@ -767,27 +688,16 @@ export function createCozyNature(scene, terrain, L, circulation) {
   bladeGeos.forEach(g => g.dispose());
 
   // Uses shared windUniforms declared at top of createCozyNature
-  const grassMat = new T.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.86,
-    metalness: 0.0,
-    side: T.DoubleSide
-  });
-  grassMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = windUniforms.uTime;
-    shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader;
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-       #ifdef USE_INSTANCING
-       vec4 instWorld = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-       float sway = sin(uTime * 1.9 + instWorld.x * 0.20 + instWorld.z * 0.18) * 0.16
-                  + cos(uTime * 1.2 - instWorld.z * 0.28) * 0.07;
-       transformed.x += sway * position.y;
-       transformed.z += sway * 0.55 * position.y;
-       #endif`
-    );
-  };
+  const grassMat = attachSimpleWindTSL(
+    new T.MeshStandardNodeMaterial({
+      color: 0xffffff,
+      roughness: 0.86,
+      metalness: 0.0,
+      side: T.DoubleSide
+    }),
+    windUniforms.uTime,
+    { phaseScaleX: 0.20, phaseScaleZ: 0.18, freqA: 1.9, freqB: 1.2, ampX: 0.16, ampZ: 0.088, heightStart: 0.0, heightFull: 1.0 }
+  );
 
   const grassTransforms = [];
   const grassColors = [];
@@ -901,38 +811,11 @@ export function createCozyNature(scene, terrain, L, circulation) {
 
   // ---- 5. SMOOTH RIVER PEBBLES (South River, 1 InstancedMesh Draw Call + Wet Waterline Shader) ----
   const pebbleGeo = new T.DodecahedronGeometry(0.45, 1);
-  const pebbleMat = new T.MeshStandardMaterial({color: 0xffffff, roughness: 0.86, metalness: 0.04, flatShading: true});
-  pebbleMat.onBeforeCompile = (shader) => {
-    shader.vertexShader = 'varying vec3 vPebWPos;\n' + shader.vertexShader.replace(
-      '#include <worldpos_vertex>',
-      `#include <worldpos_vertex>
-       {
-         vec4 pwp = vec4(transformed, 1.0);
-         #ifdef USE_INSTANCING
-           pwp = instanceMatrix * pwp;
-         #endif
-         vPebWPos = (modelMatrix * pwp).xyz;
-       }`
-    );
-    shader.fragmentShader = 'varying vec3 vPebWPos;\n' + shader.fragmentShader
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-         {
-           float wetPeb = 1.0 - smoothstep(${(SEA_LEVEL + 0.02).toFixed(2)}, ${(SEA_LEVEL + 0.36).toFixed(2)}, vPebWPos.y);
-           diffuseColor.rgb *= mix(1.0, 0.56, wetPeb);
-         }`
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>
-         {
-           float wetPebR = 1.0 - smoothstep(${(SEA_LEVEL + 0.02).toFixed(2)}, ${(SEA_LEVEL + 0.34).toFixed(2)}, vPebWPos.y);
-           roughnessFactor = mix(roughnessFactor, 0.22, wetPebR);
-         }`
-      );
-  };
-  pebbleMat.customProgramCacheKey = () => 'anphim-wet-river-pebbles-v1';
+  const pebbleMat = attachWetRockTSL(
+    new T.MeshStandardNodeMaterial({color: 0xffffff, roughness: 0.86, metalness: 0.04, flatShading: true}),
+    SEA_LEVEL,
+    { coastalBoulders: false }
+  );
   const pebblePalette = [0xa19b8e, 0x8e897d, 0xb5afa1, 0x7d7a72, 0x99958b].map(c => new T.Color(c));
   const pebbleMatrices = [], pebbleCols = [];
 
@@ -1091,30 +974,14 @@ export function createCozyNature(scene, terrain, L, circulation) {
   const riverKoiCount = 20;
   const totalKoi = pondKoiCount + riverKoiCount;
   const koiGeo = buildSculptedKoiGeo();
-  const koiMat = new T.MeshStandardMaterial({
+  const koiMat = attachKoiSwimTSL(new T.MeshStandardNodeMaterial({
     vertexColors: true,
     color: 0xffffff,
     emissive: 0x3b1806,
     emissiveIntensity: 0.28,
     roughness: 0.22,
     metalness: 0.06
-  });
-  // Living S-curve spine & forked-tail undulation shader so every Koi swims organically!
-  koiMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = windUniforms.uTime;
-    shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-       #ifdef USE_INSTANCING
-         float kPhase = instanceMatrix[3].x * 1.3 + instanceMatrix[3].z * 1.1;
-       #else
-         float kPhase = 0.0;
-       #endif
-       float tailWeight = smoothstep(0.32, -0.58, position.z);
-       float waveX = sin(uTime * 7.2 + kPhase - position.z * 7.5) * (0.018 + tailWeight * tailWeight * 0.14);
-       transformed.x += waveX;`
-    );
-  };
+  }), windUniforms.uTime);
   const koiMesh = new T.InstancedMesh(koiGeo, koiMat, totalKoi);
   koiMesh.name = 'cozy-koi-fish';
   koiMesh.frustumCulled = false;
@@ -1232,25 +1099,11 @@ export function createCozyNature(scene, terrain, L, circulation) {
         pineM.push(dummy.matrix.clone());
       }
     }
-    const hillWindMat = hillMat.clone();
-    hillWindMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = windUniforms.uTime;
-      shader.vertexShader =
-        'uniform float uTime;\n' +
-        shader.vertexShader.replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-           #ifdef USE_INSTANCING
-             float ph = instanceMatrix[3].x * 0.18 + instanceMatrix[3].z * 0.15;
-           #else
-             float ph = 0.0;
-           #endif
-           float swayH = max(position.y - 0.35, 0.0);
-           transformed.x += sin(uTime * 1.45 + ph) * 0.036 * swayH;
-           transformed.z += cos(uTime * 1.15 + ph * 1.2) * 0.024 * swayH;`
-        );
-    };
-    hillWindMat.customProgramCacheKey = () => 'anphim-hill-foliage-wind';
+    const hillWindMat = attachSimpleWindTSL(
+      new T.MeshStandardNodeMaterial({vertexColors: true, roughness: 0.88, flatShading: true}),
+      windUniforms.uTime,
+      { phaseScaleX: 0.18, phaseScaleZ: 0.15, freqA: 1.45, freqB: 1.15, ampX: 0.036, ampZ: 0.024, heightStart: 0.35, heightFull: 2.2 }
+    );
 
     if (rockM.length) {
       const im = new T.InstancedMesh(hillRockGeo, hillMat, rockM.length);

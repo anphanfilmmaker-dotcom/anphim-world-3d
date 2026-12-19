@@ -9,8 +9,9 @@ import {register} from 'node:module';
 import {pathToFileURL} from 'node:url';
 
 const base=process.argv[2]||'origin/main';
-const three=pathToFileURL(resolve('vendor/three.module.js')).href;
-register('data:text/javascript,'+encodeURIComponent(`export function resolve(s,c,next){return s==='three'?{url:${JSON.stringify(three)},shortCircuit:true}:next(s,c);}`));
+const three=pathToFileURL(resolve('vendor/three.webgpu.js')).href;
+const threeTsl=pathToFileURL(resolve('vendor/three.tsl.js')).href;
+register('data:text/javascript,'+encodeURIComponent(`export function resolve(s,c,next){if(s==='three'||s==='three/webgpu')return{url:${JSON.stringify(three)},shortCircuit:true};if(s==='three/tsl')return{url:${JSON.stringify(threeTsl)},shortCircuit:true};return next(s,c);}`));
 const T=await import(three),{createTerrain}=await import('./terrain.js');
 const json=file=>JSON.parse(readFileSync(file,'utf8'));
 const next=createTerrain(new T.Scene(),json('campus-palette.json'),json('physical-topology.json'));

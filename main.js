@@ -6,6 +6,8 @@ import {batchStaticGroup, freezeStaticGroup} from './batch-static.js';
 import {createCampusEditor} from './campus-editor.js?rev=140';
 import {createLandscapePolish} from './landscape-polish.js?rev=121';
 import {createCampusGreenery} from './campus-greenery.js?rev=19';
+import {createEzTreeHeroGroves} from './ez-tree-hybrid.js';
+import {MeshBVH, acceleratedRaycast} from './vendor/three-mesh-bvh.module.js';
 import {createCozyNature} from './cozy-nature.js?rev=3';
 import {createGhibliMeadow} from './ghibli-meadow.js?rev=1';
 import {ghibliWind} from './ghibli-foliage.js';
@@ -48,8 +50,42 @@ import {createWorldBackdrop} from './world-landscape.js';
 import {accessRoadAlignment} from './access-roads.js';
 import {districtPlan, districtGroundPads} from './district-layout.js';
 import {createCampusCirculation} from './circulation.js';
+import {uniform} from 'three/tsl';
+import {createSkyDomeTSL} from './tsl-shaders/tsl-sky.js';
+import {applyPaintedWashTSL} from './tsl-shaders/tsl-architecture.js';
+import {CSMShadowNode} from './vendor/csm/CSMShadowNode.js';
+import {ClusteredLighting} from './vendor/lighting/ClusteredLighting.js';
 
 window.THREE = T;
+
+function createBootLoader() {
+  if (typeof document === 'undefined') return { setProgress() {}, done() {} };
+  const el = document.createElement('div');
+  el.id = 'ap-boot-loader';
+  el.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(circle at 50% 40%, #163042 0%, #0b1622 100%);color:#f1f5f9;font-family:system-ui,-apple-system,sans-serif;transition:opacity 0.28s ease;pointer-events:auto;';
+  el.innerHTML = `
+    <div style="font-size:13px;letter-spacing:0.22em;text-transform:uppercase;color:#38bdf8;font-weight:700;">AN PHIM WORLD 3D · WEBGPU / TSL v3.0</div>
+    <div id="ap-boot-step" style="font-size:13px;color:#cbd5e1;">Đang khởi tạo GPU & nạp dữ liệu trực tuyến...</div>
+    <div style="width:min(320px,76vw);height:6px;background:rgba(255,255,255,0.12);border-radius:999px;overflow:hidden;">
+      <div id="ap-boot-bar" style="width:12%;height:100%;background:linear-gradient(90deg,#38bdf8,#34d399);border-radius:999px;transition:width 0.22s ease;"></div>
+    </div>
+  `;
+  document.body.appendChild(el);
+  const stepEl = el.querySelector('#ap-boot-step');
+  const barEl = el.querySelector('#ap-boot-bar');
+  return {
+    setProgress(pct, label) {
+      if (barEl) barEl.style.width = `${Math.max(5, Math.min(100, pct))}%`;
+      if (stepEl && label) stepEl.textContent = label;
+    },
+    done() {
+      if (barEl) barEl.style.width = '100%';
+      el.style.opacity = '0';
+      el.style.pointerEvents = 'none';
+      setTimeout(() => el.remove(), 320);
+    }
+  };
+}
 
 const report = {
   schemaVersion: '2.5.0-art-review-c',
@@ -80,14 +116,21 @@ const fetchJSON = async u => {
 
 try { await main(); }
 catch(e) {
-  report.errors.push(e.message);
-  status.textContent = 'Không dựng được Campus: ' + e.message;
+  const msg = e?.stack || e?.message || String(e);
+  report.errors.push(e?.message || String(e));
+  document.body.dataset.bootError = msg.slice(0, 600);
+  const loaderStep = document.getElementById('ap-boot-step');
+  if (loaderStep) loaderStep.textContent = 'LỖI KHỞI TẠO: ' + (e?.message || e);
+  document.getElementById('ap-boot-loader')?.remove();
+  status.textContent = 'Không dựng được Campus: ' + (e?.message || e);
   sync();
-  console.error(e);
+  console.error('[ANPHIM BOOT ERROR]', e);
 }
 
 async function main() {
-  console.log('[STEP 1] main started');
+  console.log('[STEP 1] main started (WebGPU + TSL v3.0)');
+  const bootLoader = createBootLoader();
+  const tBoot0 = performance.now();
   // Automatically purge stale legacy cached states
   localStorage.removeItem('ANPHIM_CAMPUS_STUDIO_STATE');
   localStorage.removeItem('ANPHIM_CAMPUS_STUDIO_STATE_V25');
@@ -100,9 +143,29 @@ async function main() {
     localStorage.removeItem('anphim_studio_config_' + b);
   });
 
-  // Nạp song song toàn bộ JSON (buildings, topology, palette, graphs, live data) ngay từ đầu để bỏ waterfall chờ mạng
+  const isMobileOrTablet = /iPad|iPhone|iPod|Android/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const pixelRatioCap = 1.25;
+  const forceWebGL = new URLSearchParams(window.location.search).get('forceWebGL') === '1';
+
+  const renderer = new T.WebGPURenderer({
+    antialias: isMobileOrTablet,
+    powerPreference: 'high-performance',
+    forceWebGL
+  });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap));
+  renderer.shadowMap.enabled = true;
+  const urlShadow = new URLSearchParams(window.location.search).get('shadow') || 'pcf';
+  renderer.shadowMap.type = urlShadow === 'vsm' ? T.VSMShadowMap : (urlShadow === 'soft' ? T.PCFSoftShadowMap : T.PCFShadowMap);
+  renderer.outputColorSpace = T.SRGBColorSpace;
+  document.querySelector('#scene').append(renderer.domElement);
+
+  bootLoader.setProgress(22, 'Khởi tạo WebGPU & tải dữ liệu Supabase song song...');
+
+  // Nạp song song WebGPURenderer.init() + toàn bộ JSON + Supabase Live DB ngay từ t=0 (0 waterfall!)
   const staticBuildingConfigs = {};
-  const [, [L, P, opGraph, sysGraph]] = await Promise.all([
+  const [, , [L, P, opGraph, sysGraph]] = await Promise.all([
+    renderer.init(),
     Promise.all(['hq', 'telegram', 'bank', 'vault', 'hermes', 'database', 'oracle'].map(async b => {
       try {
         const res = await fetch(`./buildings_config/${b}.json?t=${Date.now()}`, { cache: 'no-store' });
@@ -117,7 +180,20 @@ async function main() {
     ]),
     dataConnector.load()
   ]);
-  console.log('[STEP 2] topology + graphs + live data loaded in parallel');
+
+  const tInitDone = performance.now();
+  const isWebGPU = !!(renderer.backend && renderer.backend.isWebGPUBackend);
+  report.backend = isWebGPU ? 'webgpu' : 'webgl2-fallback';
+  report.initMs = Math.round(tInitDone - tBoot0);
+  document.body.dataset.backend = report.backend;
+  document.body.dataset.initMs = String(report.initMs);
+  document.body.dataset.liveDb = String(report.liveDatabaseConnections || 0);
+  if (isWebGPU) {
+    // Forward+ Clustered Shading: unlocks 160+ real streetlamp PointLights at 60 FPS on WebGPU!
+    renderer.lighting = new ClusteredLighting(256, 32, 16, 32);
+  }
+  console.log(`[STEP 2] ${report.backend.toUpperCase()} + topology + graphs + live data ready in ${Math.round(performance.now() - tBoot0)}ms`);
+  bootLoader.setProgress(52, `Đang dựng thế giới 3D (${isWebGPU ? 'WebGPU' : 'WebGL2 Fallback'})...`);
   report.lightRig = P.lighting;
   report.paletteVersion = P.schemaVersion;
   report.aliasMapping = L.aliasMapping;
@@ -126,43 +202,35 @@ async function main() {
   scene.background = new T.Color(P.colors.sky);
   scene.fog = new T.Fog(P.colors.sky, 460, 1180);
 
-  const isMobileOrTablet = /iPad|iPhone|iPod|Android/i.test(navigator.userAgent)
-    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  // Match Sunwind Ultra DPR cap (1.25x): cuts GPU fragment fill-rate by ~31% with zero perceptible sharpness loss!
-  const pixelRatioCap = 1.25;
-
-  const renderer = new T.WebGLRenderer({antialias: !isMobileOrTablet, powerPreference: 'high-performance'});
-  renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap));
-  renderer.shadowMap.enabled = true;
-  // Smart Shadow Caching: mặt trời tĩnh nên không cần render lại shadow map mỗi khung hình (giảm ~50-70% tải GPU).
-  renderer.shadowMap.autoUpdate = false;
-  renderer.shadowMap.needsUpdate = true;
-  const markShadowsDirty = () => { renderer.shadowMap.needsUpdate = true; };
+  let csmShadowNode = null;
+  let sunRefForDirty = null;
+  const markShadowsDirty = () => {
+    renderer.shadowMap.needsUpdate = true;
+    if (sunRefForDirty?.shadow) sunRefForDirty.shadow.needsUpdate = true;
+    if (csmShadowNode?.lights) {
+      for (const cl of csmShadowNode.lights) if (cl.shadow) cl.shadow.needsUpdate = true;
+    }
+  };
   window.markShadowsDirty = markShadowsDirty;
-  // Bóng đổ mềm kiểu diorama: PCF + shadow.radius (PCFSoft bỏ qua radius). ?shadow=soft|vsm để so sánh A/B.
-  const urlShadow = new URLSearchParams(window.location.search).get('shadow') || 'pcf';
-  renderer.shadowMap.type = urlShadow === 'vsm' ? T.VSMShadowMap : (urlShadow === 'soft' ? T.PCFSoftShadowMap : T.PCFShadowMap);
-  renderer.outputColorSpace = T.SRGBColorSpace;
-  document.querySelector('#scene').append(renderer.domElement);
 
-  // AAA Outdoor Sky + Sun IBL (1 PMREM bake at startup, zero per-frame cost; brings glass, water & metallic trims alive).
+  // AAA Outdoor Sky + Sun IBL (1 PMREM bake at startup after WebGPURenderer.init(), zero per-frame cost).
   {
     const pmrem = new T.PMREMGenerator(renderer);
     const envScene = new T.Scene();
     envScene.background = new T.Color(0x9ecae8);
     const skyPanel = new T.Mesh(
       new T.SphereGeometry(40, 16, 12),
-      new T.MeshBasicMaterial({color: 0xdceef8, side: T.BackSide})
+      new T.MeshBasicNodeMaterial({color: 0xdceef8, side: T.BackSide})
     );
     const sunCard = new T.Mesh(
       new T.PlaneGeometry(16, 16),
-      new T.MeshBasicMaterial({color: 0xfff5dc})
+      new T.MeshBasicNodeMaterial({color: 0xfff5dc})
     );
     sunCard.position.set(-18, 28, 16);
     sunCard.lookAt(0, 0, 0);
     const groundBounce = new T.Mesh(
       new T.PlaneGeometry(80, 80).rotateX(-Math.PI / 2),
-      new T.MeshBasicMaterial({color: 0x6f9658})
+      new T.MeshBasicNodeMaterial({color: 0x6f9658})
     );
     groundBounce.position.y = -12;
     envScene.add(skyPanel, sunCard, groundBounce);
@@ -174,22 +242,10 @@ async function main() {
     pmrem.dispose();
   }
 
-  // Real 4K CC0 360° Day & Night Pure Sky Panoramas (Poly Haven — seam-free mesh rotation + no-mipmap linear filter!)
-  const skyDomeUniforms = {
-    uTop: {value: new T.Color(0x1672cf)},
-    uHorizon: {value: new T.Color(0xa6daf7)},
-    uSunColor: {value: new T.Color(0xfff4d6)},
-    uSunDir: {value: new T.Vector3(...P.lighting.sunPosition).normalize()},
-    uSunStrength: {value: 0.28},
-    uTime: {value: 0},
-    uSkyMap: {value: null},
-    uSkyLoaded: {value: 0},
-    uNightMap: {value: null},
-    uNightLoaded: {value: 0}
-  };
+  // Real 4K CC0 360° Day & Night Pure Sky Panoramas in TSL (WGSL + WebGL2 fallback)
+  const { skyDome, skyDomeUniforms } = createSkyDomeTSL(P.lighting.sunPosition);
   const skyLoader = new T.TextureLoader();
   const configureSkyTex = tex => {
-    // Raw sRGB + generateMipmaps=false eliminates ALL 1px vertical mipmap seam artifacts at u=0/1!
     tex.colorSpace = T.NoColorSpace;
     tex.wrapS = T.RepeatWrapping;
     tex.wrapT = T.ClampToEdgeWrapping;
@@ -199,8 +255,11 @@ async function main() {
     return tex;
   };
   skyLoader.load('./assets/sky_day_puresky.jpg', tex => {
-    skyDomeUniforms.uSkyMap.value = configureSkyTex(tex);
+    const t = configureSkyTex(tex);
+    skyDomeUniforms.uSkyMap.value = t;
     skyDomeUniforms.uSkyLoaded.value = 1;
+    archGlassUniforms.uGlassSky.value = t;
+    archGlassUniforms.uGlassSkyLoaded.value = 1;
     window.requestRender?.();
   });
   skyLoader.load('./assets/sky_night_puresky.jpg', tex => {
@@ -208,89 +267,9 @@ async function main() {
     skyDomeUniforms.uNightLoaded.value = 1;
     window.requestRender?.();
   });
-  // Architectural glass reflects the SAME live sky dome (panorama, day/night strength, sun direction) — shared uniform objects, zero per-frame cost.
-  archGlassUniforms.uGlassSky = skyDomeUniforms.uSkyMap;
-  archGlassUniforms.uGlassSkyLoaded = skyDomeUniforms.uSkyLoaded;
-  archGlassUniforms.uGlassSunStrength = skyDomeUniforms.uSunStrength;
-  archGlassUniforms.uGlassSunDir = skyDomeUniforms.uSunDir;
-  const skyDome = new T.Mesh(
-    new T.SphereGeometry(1800, 48, 28),
-    new T.ShaderMaterial({
-      side: T.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: skyDomeUniforms,
-      vertexShader: `varying vec3 vDir;
-        varying vec2 vSkyUv;
-        void main(){
-          vDir = normalize(position);
-          vSkyUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }`,
-      fragmentShader: `varying vec3 vDir;
-        varying vec2 vSkyUv;
-        uniform vec3 uTop, uHorizon, uSunColor, uSunDir;
-        uniform float uSunStrength, uTime, uSkyLoaded, uNightLoaded;
-        uniform sampler2D uSkyMap, uNightMap;
-        void main(){
-          vec3 dir = normalize(vDir + vec3(1e-5));
-          float dayFactor = smoothstep(0.08, 0.24, uSunStrength);
-          float h = clamp(dir.y, 0.0, 1.0);
-          // Pure continuous UV (NO fract() -> ZERO vertical seam anywhere on 360° sky!)
-          vec2 suv = vec2(vSkyUv.x, clamp(vSkyUv.y, 0.002, 0.998));
+  archGlassUniforms.uGlassSunStrength.value = skyDomeUniforms.uSunStrength.value;
+  archGlassUniforms.uGlassSunDir.value.copy(skyDomeUniforms.uSunDir.value);
 
-          vec3 dayCol = mix(uHorizon, uTop, smoothstep(0.0, 0.72, h));
-          if (uSkyLoaded > 0.5 && dayFactor > 0.01) {
-            vec3 photo = texture2D(uSkyMap, suv).rgb;
-            // Stylize 4K sky panorama into a vivid Ghibli / Sunwind cerulean blue sky with bright fluffy clouds (less photoreal-grey!)
-            float lum = dot(photo, vec3(0.299, 0.587, 0.114));
-            float blueChroma = clamp((photo.b - photo.r) * 3.1, 0.0, 1.0);
-            float cloudMask = clamp(smoothstep(0.10, 0.68, 1.0 - blueChroma) * smoothstep(0.30, 0.66, lum), 0.0, 1.0);
-            vec3 ghibliSky = mix(vec3(0.46, 0.80, 0.99), vec3(0.11, 0.49, 0.93), smoothstep(0.02, 0.64, h));
-            vec3 cloudCol = mix(vec3(0.74, 0.86, 0.98), vec3(1.00, 0.995, 0.98), smoothstep(0.40, 0.84, lum));
-            vec3 stylized = mix(ghibliSky, cloudCol, cloudMask);
-            // Keep subtle organic texture from panorama while strongly favoring the clean vibrant blue palette
-            vec3 tintedPhoto = mix(stylized, photo * vec3(0.84, 0.98, 1.18), 0.18);
-            float horMist = 1.0 - smoothstep(-0.02, 0.085, dir.y);
-            dayCol = mix(tintedPhoto, vec3(0.66, 0.87, 0.99), horMist * 0.68);
-          }
-
-          vec3 nightCol = mix(uHorizon, uTop, smoothstep(0.0, 0.72, h));
-          if (uNightLoaded > 0.5 && dayFactor < 0.99) {
-            vec3 nPhoto = texture2D(uNightMap, suv).rgb;
-            // The Poly Haven "night" panorama is really a bright blue twilight (median lum ~0.33).
-            // Build a true deep midnight sky and only keep its stars: pixels clearly brighter than the expected sky gradient.
-            float nl = dot(nPhoto, vec3(0.299, 0.587, 0.114));
-            float expected = mix(0.60, 0.30, smoothstep(0.0, 0.55, h));
-            float stars = smoothstep(0.10, 0.30, nl - expected) * smoothstep(0.04, 0.30, h);
-            // Procedural moon placed exactly where the panorama's moon is (measured from the image: u=0.600, v=0.838),
-            // so the disc is perfectly round and the halo is a silky gaussian - no photo grain, no stripes.
-            vec3 moonDir = normalize(vec3(0.3944, 0.8735, -0.2857));
-            float md = acos(clamp(dot(dir, moonDir), -1.0, 1.0));
-            float moonDisc = 1.0 - smoothstep(0.024, 0.030, md);
-            float moonHalo = exp(-md * md / (2.0 * 0.055 * 0.055)) * 0.42 + exp(-md / 0.22) * 0.10;
-            stars *= smoothstep(0.30, 0.55, md);                 // moonlight washes out stars (and the photo's grainy glow) near the moon
-            // Per-star twinkle (hashed per texel cell, never a continuous wave)
-            vec2 starCell = floor(suv * vec2(2048.0, 1024.0));
-            float starRnd = fract(sin(dot(starCell, vec2(12.9898, 78.233))) * 43758.5453);
-            float twinkle = 0.72 + 0.28 * sin(uTime * 2.3 + starRnd * 6.2831853);
-            vec3 deep = mix(vec3(0.050, 0.075, 0.150), vec3(0.010, 0.018, 0.050), smoothstep(0.0, 0.70, h));
-            vec3 n = deep + mix(vec3(0.016, 0.024, 0.040), nPhoto * vec3(0.030, 0.040, 0.070), smoothstep(0.30, 0.55, md));
-            n += vec3(0.86, 0.90, 1.00) * stars * twinkle * 0.95;
-            n += vec3(0.50, 0.58, 0.76) * moonHalo + vec3(0.96, 0.97, 1.0) * moonDisc;
-            float nHorMist = 1.0 - smoothstep(-0.02, 0.12, dir.y);
-            n = mix(n, vec3(0.065, 0.095, 0.185), nHorMist * 0.75);
-            nightCol = n;
-          }
-
-          // Smooth Day <-> Warm Sunset Dusk <-> Deep Starry Night crossfade
-          float duskAmt = sin(dayFactor * 3.14159265) * 0.45;
-          vec3 col = mix(nightCol, dayCol, dayFactor);
-          col = mix(col, col * vec3(1.12, 0.78, 0.58) + vec3(0.18, 0.08, 0.03) * (1.0 - h), duskAmt);
-          gl_FragColor = vec4(col, 1.0);
-        }`
-    })
-  );
   // Subtle zero-GPU-cost cinematic sunlit film wash & edge vignette (hidden in Editor/Cutaway)
   if (!document.getElementById('ap-film-wash')) {
     const fw = document.createElement('div');
@@ -298,15 +277,13 @@ async function main() {
     fw.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2;background:linear-gradient(115deg,rgba(255,223,138,0.085),transparent 42%),radial-gradient(ellipse at 50% 46%,transparent 64%,rgba(16,28,34,0.13) 100%);transition:opacity .35s ease;';
     document.body.append(fw);
   }
-  skyDome.name = 'sky-dome';
-  skyDome.frustumCulled = false;
-  skyDome.raycast = () => {};
   scene.add(skyDome);
   window.__renderStats = () => ({
-    calls: renderer.info.render.calls,
-    triangles: renderer.info.render.triangles,
-    geometries: renderer.info.memory.geometries,
-    textures: renderer.info.memory.textures,
+    backend: report.backend,
+    calls: renderer.info.render.drawCalls ?? renderer.info.render.calls ?? 0,
+    triangles: renderer.info.render.triangles ?? 0,
+    geometries: renderer.info.memory.geometries ?? 0,
+    textures: renderer.info.memory.textures ?? 0,
     dpr: renderer.getPixelRatio()
   });
 
@@ -341,7 +318,11 @@ async function main() {
   ghibliWind.uSunDir.value.set(...LR.sunPosition).normalize();
   sun.castShadow = true;
   const shadowRes = isMobileOrTablet ? Math.min(LR.shadowMapSize, 1024) : LR.shadowMapSize;
-  sun.shadow.mapSize.set(shadowRes, shadowRes);
+  const useCSM = new URLSearchParams(window.location.search).get('csm') !== '0';
+  const csmMapRes = useCSM ? Math.min(shadowRes, 1536) : shadowRes;
+  sun.shadow.mapSize.set(csmMapRes, csmMapRes);
+  sun.shadow.autoUpdate = false;
+  sun.shadow.needsUpdate = true;
   // The shadow box covers the campus and, seen from the sun, every district that has a client.
   {
     const box = [-130, 130, -130, 130, 380], view = new T.Matrix4().lookAt(sun.position, sun.target.position, sun.up).setPosition(sun.position).invert(), p = new T.Vector3();
@@ -361,6 +342,23 @@ async function main() {
   sun.shadow.bias = -0.00022;
   sun.shadow.radius = 2.6;
   sun.shadow.blurSamples = LR.shadowBlurSamples;
+  sunRefForDirty = sun;
+  // 3-Cascade Shadow Maps (CSMShadowNode): Cascade 0 (~38m) ultra-crisp 2-3cm/texel for Walk/Cutaway,
+  // Cascade 1 (~143m) core Campus, Cascade 2 (~420m) outer districts & hills!
+  if (useCSM) {
+    csmShadowNode = new CSMShadowNode(sun, {
+      cascades: isMobileOrTablet ? 2 : 3,
+      maxFar: 420,
+      lightMargin: 160,
+      mode: 'custom',
+      customSplitsCallback: (amount, near, far, target) => {
+        if (amount === 2) { target.push(0.24, 1.0); }
+        else { target.push(0.09, 0.34, 1.0); }
+      }
+    });
+    csmShadowNode.fade = true;
+    sun.shadow.shadowNode = csmShadowNode;
+  }
   scene.add(sun);
   scene.add(sun.target);
 
@@ -574,11 +572,16 @@ async function main() {
   }
   addEventListener('resize', size);
 
+  let dayNightRef = null;
   postPipeline = createGamePostProcessing(renderer, scene, camera, {
     shadowsDefault: cinematicShadowsOn,
+    gtaoDefault: !isMobileOrTablet,
+    aaDefault: isMobileOrTablet ? 'off' : 'traa',
+    nightQualityDefault: isWebGPU ? 'high' : 'medium',
     distanceBlurDefault: !isMobileOrTablet,
     distanceBlurStrength: 1.05,
-    onShadowsChange: (on) => setCinematicShadows(on)
+    onShadowsChange: (on) => setCinematicShadows(on),
+    onNightQualityChange: (q) => dayNightRef?.setQualityMode?.(q)
   });
   postPipeline.buildHUDControls();
   window.__postPipeline = postPipeline;
@@ -716,65 +719,22 @@ async function main() {
   const FACE_GRADIENT = P.lighting.faceGradient ?? 0.24;
   const gradientMaterials = new WeakMap();
   function gradientMaterial(mat) {
-    if (!FACE_GRADIENT || mat.map || !mat.isMeshStandardMaterial) return null;
+    if (!FACE_GRADIENT || mat.map || !(mat.isMeshStandardMaterial || mat.isMeshStandardNodeMaterial)) return null;
     if (!gradientMaterials.has(mat)) {
       const m = mat.clone();
       m.vertexColors = true;
-      // Preserve procedural architectural surface shader (plaster/stone/wood/terracotta/roof/glass) lost on .clone()!
-      if (mat.userData?.archSurfaceApplied) {
-        m.userData = {...m.userData, archSurfaceApplied: null};
-        applyArchSurface(m, mat.userData.archSurfaceApplied);
-      }
+      // NodeMaterial.clone() automatically preserves archSurface TSL nodes; just layer paintedWash on top!
       paintedWash(m, mat.metalness > 0.05 || mat.userData?.archSurfaceApplied === 'glass');
       gradientMaterials.set(mat, m);
     }
     return gradientMaterials.get(mat);
   }
-  // Nét vẽ tay trên mặt nhà (lighting.paintedWash trong campus-palette.json, strength 0 = tắt): mặt đón nắng ngả ấm, mặt khuất nắng ngả lạnh,
-  // loang màu tần số thấp theo toạ độ world như nét cọ, và vệt sáng chéo trên kính. Chỉ đổi màu nền (albedo), không đụng tới đèn.
+  // Nét vẽ tay trên mặt nhà (lighting.paintedWash trong campus-palette.json, strength 0 = tắt) bằng TSL.
   const WASH = {strength: 1, warmCool: 0.07, blotch: 0.06, glassSheen: 0.14, ...(P.lighting.paintedWash || {})};
   const sunDir = new T.Vector3(...P.lighting.sunPosition).normalize();
   function paintedWash(material, glass) {
     if (!(WASH.strength > 0)) return;
-    const k = WASH.strength, f = v => (v * k).toFixed(4);
-    const prev = material.onBeforeCompile;
-    material.onBeforeCompile = (shader, renderer) => {
-      prev?.call(material, shader, renderer);
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vWashPos;\nvarying vec3 vWashNormal;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvWashPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWashNormal = normalize(mat3(modelMatrix) * objectNormal);');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>
-          varying vec3 vWashPos;
-          varying vec3 vWashNormal;
-          float washHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-          float washNoise(vec3 p) {
-            vec3 i = floor(p), u = fract(p); u = u * u * (3.0 - 2.0 * u);
-            return mix(mix(mix(washHash(i), washHash(i + vec3(1, 0, 0)), u.x), mix(washHash(i + vec3(0, 1, 0)), washHash(i + vec3(1, 1, 0)), u.x), u.y),
-                       mix(mix(washHash(i + vec3(0, 0, 1)), washHash(i + vec3(1, 0, 1)), u.x), mix(washHash(i + vec3(0, 1, 1)), washHash(i + vec3(1, 1, 1)), u.x), u.y), u.z);
-          }`)
-        .replace('#include <color_fragment>', `#include <color_fragment>
-          {
-            vec3 wn = normalize(vWashNormal);
-            float lit = dot(wn, vec3(${sunDir.x.toFixed(4)}, ${sunDir.y.toFixed(4)}, ${sunDir.z.toFixed(4)}));
-            float side = 1.0 - abs(wn.y);
-            vec3 warm = vec3(1.0 + ${f(WASH.warmCool)}, 1.0 + ${f(WASH.warmCool * 0.35)}, 1.0 - ${f(WASH.warmCool * 0.9)});
-            vec3 cool = vec3(1.0 - ${f(WASH.warmCool * 1.1)}, 1.0 - ${f(WASH.warmCool * 0.2)}, 1.0 + ${f(WASH.warmCool * 0.9)});
-            diffuseColor.rgb *= mix(vec3(1.0), mix(cool, warm, smoothstep(-0.25, 0.45, lit)), 0.35 + 0.65 * side);
-            float blotch = washNoise(vWashPos * vec3(0.42, 0.3, 0.42)) * 0.65 + washNoise(vWashPos * 1.15 + 17.0) * 0.35;
-            diffuseColor.rgb *= 1.0 + ${f(WASH.blotch)} * (blotch - 0.5) * 2.0;
-            // Nét cọ: nhiễu kéo dài theo đường chéo trên mặt đứng, và mảng màu ngả ấm / ngả lạnh đổi chậm theo vị trí
-            vec2 sp = vec2(vWashPos.x + vWashPos.z, vWashPos.y);
-            float stroke = washNoise(vec3(sp.x * 0.3 + sp.y * 0.45, sp.y * 2.3 - sp.x * 0.85, (vWashPos.x - vWashPos.z) * 0.3));
-            float roofStroke = washNoise(vec3((vWashPos.x + vWashPos.z * 0.6) * 0.22, (vWashPos.z - vWashPos.x * 0.6) * 1.4, 3.0));
-            diffuseColor.rgb *= 1.0 + ${f(WASH.strokes || 0)} * (mix(roofStroke, stroke, side) - 0.5) * 2.0;
-            float hue = washNoise(vWashPos * vec3(0.23, 0.17, 0.23) + 41.0);
-            diffuseColor.rgb *= mix(vec3(1.0 - ${f((WASH.tint || 0) * 0.8)}, 1.0, 1.0 + ${f(WASH.tint || 0)}), vec3(1.0 + ${f(WASH.tint || 0)}, 1.0 + ${f((WASH.tint || 0) * 0.3)}, 1.0 - ${f(WASH.tint || 0)}), hue);
-          }`);
-    };
-    const prevKey = typeof material.customProgramCacheKey === 'function' ? material.customProgramCacheKey() : '';
-    material.customProgramCacheKey = () => prevKey + '|painted-wash-' + glass + '-' + JSON.stringify(WASH);
-    material.needsUpdate = true;
+    applyPaintedWashTSL(material, WASH, sunDir);
   }
   function paintFaceGradient(geo, y0, height) {
     const p = geo.attributes.position, c = new Float32Array(p.count * 3);
@@ -1483,11 +1443,16 @@ async function main() {
   console.log('[STEP 6] ecosystem, polish, HQ gardens & modular roads created in parallel');
   const cozyNature = createCozyNature(scene, terrain, L, circulation);
   const campusGreenery = await createCampusGreenery(scene, L, terrain, roads, landscape, report, circulation, registry);
+  const ezTreeGroves = createEzTreeHeroGroves(scene, terrain, L, roads, circulation);
+  report.ezTree = ezTreeGroves.stats;
   cozyNature.mountTreeGroundRings?.(campusGreenery);
   document.querySelectorAll('[data-layer]').forEach(el => {
     const key = el.dataset.layer;
     const layer = key === 'canopy' || key === 'shrubs' ? campusGreenery[key] : layers[key];
-    if (layer) el.onchange = () => { layer.visible = el.checked; };
+    if (layer) el.onchange = () => {
+      layer.visible = el.checked;
+      if (key === 'canopy' && ezTreeGroves?.root) ezTreeGroves.root.visible = el.checked;
+    };
   });
   console.log('[STEP 6.5] HQ gardens & cozy nature created');
   scene.traverse(o => {
@@ -1612,11 +1577,13 @@ async function main() {
   }
   dataConnector.subscribe(refreshInside);
 
-  // Day and night: sky, sun and sky light, lamps and windows (day-night.js); switched from the cockpit frame
+  // Day and night: sky, sun and sky light, lamps, clustered point lights, and windows (day-night.js)
   const dayNight = createDayNight({
     scene, sun, hemi, palette: P, groundHeight: terrain.height, windowGlow: nightWindowGlow, skyDomeUniforms,
+    webgpuClusteredLights: isWebGPU,
     onChange: () => { report.dayNight = dayNight.mode; cockpitFrame?.renderDayNight(); window.requestRender?.(); sync(); }
   });
+  dayNightRef = dayNight;
   report.dayNight = dayNight.mode;
   window.__dayNight = dayNight;
 
@@ -1899,6 +1866,27 @@ async function main() {
 
   // Pointer picking (chỉ chuột trái button === 0; chuột phải chỉ dùng di chuyển/xoay camera)
   const ray = new T.Raycaster(), mouse = new T.Vector2();
+  ray.firstHitOnly = true;
+  // Selective three-mesh-bvh acceleration on single-material building meshes (NEVER globally on terrain!)
+  {
+    let bvhCount = 0;
+    const attachBvh = (root) => {
+      if (!root) return;
+      root.traverse(o => {
+        if (!o.isMesh || o.isInstancedMesh || o.isBatchedMesh || o.isSkinnedMesh) return;
+        if (Array.isArray(o.material)) return;
+        const g = o.geometry;
+        if (!g?.attributes?.position || g.attributes.position.count < 24 || g.boundsTree) return;
+        try {
+          g.boundsTree = new MeshBVH(g);
+          o.raycast = acceleratedRaycast;
+          bvhCount++;
+        } catch {}
+      });
+    };
+    for (const c of clickable) attachBvh(c);
+    report.bvhAcceleratedMeshes = bvhCount;
+  }
   renderer.domElement.addEventListener('pointerup', e => {
     if (e.button !== 0) return;
     if (editor && editor.isEditMode()) return;
@@ -1953,7 +1941,7 @@ async function main() {
 
   // ---- Anno 1800-Style True Screen-Space Hover Silhouette Stroke (ZERO geometry cloning, ZERO facade blotches, 0 idle cost!) ----
   const hoverOutlineGroupCache = new WeakMap();
-  const hoverOutlineProxyMat = new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide, fog: false, toneMapped: false });
+  const hoverOutlineProxyMat = new T.MeshBasicNodeMaterial({ color: 0xffffff, side: T.DoubleSide, fog: false, toneMapped: false });
   const hoverOutlineHolder = new T.Group();
   hoverOutlineHolder.name = 'building-hover-outline-holder';
   hoverOutlineHolder.visible = false;
@@ -2281,8 +2269,31 @@ async function main() {
   ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'click', 'input', 'change', 'resize']
     .forEach(type => addEventListener(type, keepRendering, {capture: true, passive: true}));
   window.requestRender = keepRendering;
-  await renderer.compileAsync?.(scene, camera);
-  for (const name of ['client-district-access', 'anphim-modular-road-network', 'cozy-nature-layer', 'HQ-final-art-pass-gardens-smooth', 'world-land']) {
+  // GPU-batch eligible static scenery/prop groups via THREE.BatchedMesh (1 draw call + per-object frustum culling)
+  // before shader pre-compilation so WebGPU/WebGL2 pipelines warm cleanly without frame hitches.
+  {
+    let propBatches = 0;
+    const hqGardens = scene.getObjectByName('HQ-final-art-pass-gardens-smooth');
+    if (hqGardens) propBatches += batchStaticGroup(hqGardens, { useBatchedMesh: true, minBatchSize: 4 });
+    scene.traverse(o => {
+      if (o.name?.startsWith('landmarks:') || o.name?.startsWith('scenery:')) {
+        propBatches += batchStaticGroup(o, { useBatchedMesh: true, minBatchSize: 4 });
+      }
+    });
+    report.batchedPropGroups = propBatches;
+  }
+  bootLoader.setProgress(92, 'Đang dựng khung hình đầu tiên...');
+  const bootMs = Math.round(performance.now() - tBoot0);
+  report.bootMs = bootMs;
+  document.body.dataset.backend = report.backend;
+  document.body.dataset.bootMs = String(bootMs);
+  document.body.dataset.ezTree = JSON.stringify(report.ezTree || null);
+  document.body.dataset.bvhMeshes = String(report.bvhAcceleratedMeshes || 0);
+  document.body.dataset.batchedPropGroups = String(report.batchedPropGroups || 0);
+  document.body.dataset.liveDb = String(report.liveDatabaseConnections || 0);
+  console.log(`[STEP 3] Campus scene ready in ${bootMs}ms (${report.backend})`);
+  bootLoader.done();
+  for (const name of ['client-district-access', 'anphim-modular-road-network', 'cozy-nature-layer', 'HQ-final-art-pass-gardens-smooth', 'world-land', 'ez-tree-hero-groves']) {
     freezeStaticGroup(scene.getObjectByName(name));
   }
   for (const bObj of buildingObjects.values()) freezeStaticGroup(bObj);
@@ -2296,7 +2307,7 @@ async function main() {
     scene.updateMatrixWorld(true);
     scene.traverse(o => {
       if (!o.isMesh || !o.castShadow) return;
-      if (o.isInstancedMesh || o.userData?.worldShadowCaster) return;
+      if (o.isInstancedMesh || o.isBatchedMesh || o.userData?.worldShadowCaster) return;
       if (o.name?.includes('sign') || o.parent?.name?.includes('sign') || o.parent?.name?.startsWith('scenery:')) {
         o.castShadow = false;
         return;
@@ -2326,17 +2337,16 @@ async function main() {
 
   function buildHqWalkGlassMat(origMat) {
     if (hqWalkClearGlassMat) return hqWalkClearGlassMat;
-    // Clone exact HQ glass + reapply applyArchSurface('glass') & paintedWash(true) with FrontSide + per-pane depth sort -> ZERO pop!
     const m = origMat.clone();
     m.transparent = true;
     m.opacity = 1.0;
     m.depthWrite = false;
     m.side = T.FrontSide;
-    m.userData = { ...origMat.userData, archSurfaceApplied: null, paintedWashApplied: true, uGlassWalkFade: { value: 0.0 } };
+    m.colorNode = null;
+    m.outputNode = null;
+    m.userData = { ...origMat.userData, archSurfaceApplied: null, paintedWashApplied: true, uGlassWalkFade: uniform(0.0) };
     applyArchSurface(m, 'glass');
     paintedWash(m, true);
-    const prevKey = typeof m.customProgramCacheKey === 'function' ? m.customProgramCacheKey() : '';
-    m.customProgramCacheKey = () => prevKey + '|hq-walk-clear';
     m.needsUpdate = true;
     hqWalkClearGlassMat = m;
     return m;
@@ -2492,12 +2502,29 @@ async function main() {
   let previous = performance.now();
   const drawCampus = () => {
     const cam = playerController?.activeCamera?.() || (cameraModes ? cameraModes.activeCamera() : camera);
-    if (postPipeline && usePostPipeline) { postPipeline.setCamera(cam); postPipeline.render(); }
-    else renderer.render(scene, cam);
+    if (postPipeline && usePostPipeline) {
+      try {
+        postPipeline.setCamera(cam);
+        postPipeline.render();
+      } catch (renderErr) {
+        if (!document.body.dataset.renderError) {
+          console.error('[ANPHIM RENDER PIPELINE ERROR]', renderErr);
+          document.body.dataset.renderError = (renderErr?.stack || renderErr?.message || String(renderErr)).slice(0, 600);
+          report.errors.push('pipeline: ' + (renderErr?.message || String(renderErr)));
+        }
+        renderer.render(scene, cam);
+      }
+    } else {
+      renderer.render(scene, cam);
+    }
   };
   // While a building is open the animator draws the frame: the campus as a sketch, the room on top
   const drawFrame = () => { if (!cutawayAnimator?.render(renderer, drawCampus)) drawCampus(); };
   let lastInEdit = null;
+  const _csmPrevPos = new T.Vector3(1e9, 1e9, 1e9);
+  const _csmPrevQuat = new T.Quaternion();
+  let _csmPrevZoom = -1;
+  let _csmLastDirtyAt = 0;
   function frame(now) {
     requestAnimationFrame(frame);
     const walking = !!cameraModes?.isWalking();
@@ -2584,8 +2611,37 @@ async function main() {
       renderer.shadowMap.needsUpdate = true;
       lastShadowUpdate = now;
     }
+    // Keep glass sky strength synced with day/night transitions
+    archGlassUniforms.uGlassSunStrength.value = skyDomeUniforms.uSunStrength.value;
+    archGlassUniforms.uGlassSunDir.value.copy(skyDomeUniforms.uSunDir.value);
+    // Keep CSMShadowNode camera synchronized across Diorama / Ortho / Walk / Character modes
+    // ONLY AFTER CSMShadowNode._init(builder) has initialized mainFrustum & cascade shadow nodes!
+    // Smart Shadow Caching: only re-render the 3 cascade maps when the camera moves meaningfully or shadows are dirtied!
+    if (csmShadowNode && csmShadowNode.mainFrustum) {
+      let csmMoved = false;
+      if (csmShadowNode.camera !== viewCam) {
+        csmShadowNode.camera = viewCam;
+        csmShadowNode.updateFrustums();
+        csmMoved = true;
+      } else {
+        const posMoved = _csmPrevPos.distanceToSquared(viewCam.position) > 0.06;
+        const rotMoved = (1 - Math.abs(_csmPrevQuat.dot(viewCam.quaternion))) > 0.00015;
+        const zoomVal = viewCam.isOrthographicCamera ? (viewCam.right - viewCam.left) : viewCam.fov;
+        const zoomMoved = Math.abs(zoomVal - _csmPrevZoom) > 0.08;
+        if (posMoved || rotMoved || zoomMoved) csmMoved = true;
+      }
+      if (csmMoved && (now - _csmLastDirtyAt > 40)) {
+        _csmPrevPos.copy(viewCam.position);
+        _csmPrevQuat.copy(viewCam.quaternion);
+        _csmPrevZoom = viewCam.isOrthographicCamera ? (viewCam.right - viewCam.left) : viewCam.fov;
+        _csmLastDirtyAt = now;
+        markShadowsDirty();
+      }
+    }
     const outlineMoving = tickBuildingHoverOutline(viewCam, Math.min((now - previous) / 1000, 0.05), inEdit || walking || !!chaseCam || !!cutawayAnimator?.isInspecting);
-    const active = skyMoving || cameraMoving || networkMoving || biomesMoving || plotHoverMoving || buildMoving || insideMoving || playerMoving || walkMoving || hqPeekMoving || outlineMoving || now < activeUntil;
+    const motionActive = skyMoving || cameraMoving || networkMoving || biomesMoving || plotHoverMoving || buildMoving || insideMoving || playerMoving || walkMoving || hqPeekMoving || outlineMoving || now < activeUntil;
+    if (motionActive) postPipeline?.notifyMotion?.();
+    const active = motionActive || !!postPipeline?.needsSettle?.();
     if (active || now - lastRender >= IDLE_RENDER_MS) {
       lastRender = now;
       clientMapLabels.update({span, enabled: !inEdit && !cutawayAnimator.isInspecting && !walking && !chaseCam});
@@ -2600,8 +2656,8 @@ async function main() {
       const f = [...frameTimes].sort((a, b) => a - b);
       report.textureMemory = {textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, note: 'GPU texture count; byte estimate not measured'};
       report.activeNPCs = 0;
-      report.drawCalls = renderer.info.render.calls;
-      report.triangles = renderer.info.render.triangles;
+      report.drawCalls = renderer.info.render.drawCalls ?? renderer.info.render.calls ?? 0;
+      report.triangles = renderer.info.render.triangles ?? 0;
       report.frameMedian = f[Math.floor(f.length / 2)];
       report.frameP95 = f[Math.floor(f.length * 0.95)];
       report.rendering = active ? 'active' : 'idle';

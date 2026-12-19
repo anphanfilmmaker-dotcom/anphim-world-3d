@@ -686,7 +686,7 @@
   </style>
 
   <script src="./vendor/turf.min.js"></script>
-  <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+  <script type="importmap">{"imports":{"three":"./vendor/three.webgpu.js","three/webgpu":"./vendor/three.webgpu.js","three/tsl":"./vendor/three.tsl.js","@dgreenheck/ez-tree":"./vendor/ez-tree.es.js"}}</script>
 </head>
 <body>
 
@@ -1049,7 +1049,8 @@
     const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.5, studioCameraFar);
     camera.position.set(52, 36, 62);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    const forceWebGL = new URLSearchParams(window.location.search).has('forceWebGL');
+    const renderer = new THREE.WebGPURenderer({ antialias: true, alpha: false, forceWebGL });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
@@ -1057,6 +1058,7 @@
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
     container.appendChild(renderer.domElement);
+    await renderer.init();
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;

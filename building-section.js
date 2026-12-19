@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {applyFloorHolesTSL} from './tsl-shaders/tsl-architecture.js';
 import { approvedFloorsFor } from './approved-floor-plans.js';
 import { floorFromRings, planFromGeometry, insideRing, ringSegments, segmentDistance } from './floor-geometry.js';
 import { windowSpansAtFloor } from './interior-lighting.js';
@@ -652,24 +653,7 @@ export function buildShell(host, layer, open = true) {
   group.layers.set(layer);
   const made = new Map();
   const windows = [];
-  // Openings cut through the shell's slabs (the stair coming up, a double-height void): world -> unit box of each
-  const holes = {uHoles: {value: Array.from({length: MAX_HOLES}, () => new T.Matrix4())}, uHoleN: {value: 0}};
-  const makeHoled = (source, holeUniforms) => shader => {
-    source.onBeforeCompile?.(shader);
-    Object.assign(shader.uniforms, holeUniforms);
-    shader.vertexShader = 'varying vec3 vHoleW;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-      vec4 holeW = vec4(transformed, 1.0);
-      #ifdef USE_INSTANCING
-        holeW = instanceMatrix * holeW;
-      #endif
-      vHoleW = (modelMatrix * holeW).xyz;`);
-    shader.fragmentShader = `uniform mat4 uHoles[${MAX_HOLES}];\nuniform int uHoleN;\nvarying vec3 vHoleW;\n` +
-      shader.fragmentShader.replace('void main() {', `void main() {
-      for (int i = 0; i < ${MAX_HOLES}; i++) {
-        if (i >= uHoleN) break;
-        if (all(lessThan(abs((uHoles[i] * vec4(vHoleW, 1.0)).xyz), vec3(1.0)))) discard;
-      }`);
-  };
+  // Openings cut through the shell's slabs (the stair coming up, a double-height void) using TSL maskNode
   const cut = source => {
     if (!made.has(source)) {
       const slotKey = (open ? 'open:' : 'closed:') + (source.userData.cutawayAboveSlab ? 'above' : 'main');
@@ -677,18 +661,13 @@ export function buildShell(host, layer, open = true) {
       if (!bucket) { bucket = {}; _cutShellMatPool.set(source, bucket); }
       let m = bucket[slotKey];
       if (!m) {
-        m = source.clone();
-        const sharedHoles = {uHoles: {value: Array.from({length: MAX_HOLES}, () => new T.Matrix4())}, uHoleN: {value: 0}};
-        m.userData._sharedHoles = sharedHoles;
-        // clone() drops shader hooks: keep the hand-painted wash of the original
-        m.onBeforeCompile = makeHoled(source, sharedHoles);
-        m.customProgramCacheKey = () => source.customProgramCacheKey() + '|holes';
+        m = applyFloorHolesTSL(source.clone(), MAX_HOLES);
         m.side = T.DoubleSide;
         if (open) m.shadowSide = source.userData.cutawayShadowSide ?? m.shadowSide;
         m.clipShadows = true;
         bucket[slotKey] = m;
       }
-      // Bind active shell's clipping plane array & reset hole count without invalidating WebGLProgram!
+      // Bind active shell's clipping plane array & reset hole count cleanly
       m.clippingPlanes = source.userData.cutawayAboveSlab ? aboveSlabClip : clip;
       m.userData._sharedHoles.uHoleN.value = 0;
       made.set(source, m);

@@ -8,11 +8,9 @@
  */
 import * as T from 'three';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
+import {ghibliWindTSL, attachGhibliLeafTSL} from './tsl-shaders/tsl-nature.js';
 
-export const ghibliWind = {
-  uTime: {value: 0},
-  uSunDir: {value: new T.Vector3(-0.42, 0.78, 0.46).normalize()}
-};
+export const ghibliWind = ghibliWindTSL;
 
 const hash = n => {
   let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
@@ -463,96 +461,14 @@ export function getPalmFrondTexture() {
  * - Spherical dome-blended canopy normals + inner-crown AO (eliminates harsh flat crossed-card seams!)
  * - Linear HDR backlit & wrap subsurface translucency injected BEFORE <opaque_fragment> (proper ACES tone-mapping!)
  */
-function attachGhibliLeafShader(mat, {
-  sway = 0.065,
-  key = 'canopy',
-  domeY = 3.2,
-  domeR = 2.4,
-  normalBlend = 0.52,
-  sssStrength = 0.34,
-  sssTint = [0.68, 0.76, 0.18]
-} = {}) {
-  mat.customProgramCacheKey = () => `anphim-foliage-aaa-v2-${key}`;
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = ghibliWind.uTime;
-    shader.uniforms.uSunDir = ghibliWind.uSunDir;
-    shader.vertexShader = 'uniform float uTime;\nvarying vec3 vLeafWPos;\nvarying vec3 vLeafWNorm;\nvarying float vCanopyGrad;\n' + shader.vertexShader;
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <beginnormal_vertex>',
-      `#include <beginnormal_vertex>
-       vec3 domeVec = vec3(position.x, (position.y - ${domeY.toFixed(2)}) * 0.92 + 0.42, position.z);
-       float domeLen = length(domeVec);
-       vec3 domeNorm = domeLen > 0.001 ? domeVec / domeLen : vec3(0.0, 1.0, 0.0);
-       objectNormal = normalize(mix(objectNormal, domeNorm, ${(normalBlend * 0.55).toFixed(3)}));`
-    );
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-       vec2 instXZ = vec2(0.0);
-       #ifdef USE_INSTANCING
-         instXZ = vec2(instanceMatrix[3].x, instanceMatrix[3].z);
-       #endif
-       // VC_Wind hierarchy: trunk/base = 0 -> outer/upper crown tips = 1
-       float radialDist = length(vec2(position.x, position.z));
-       float hMask = clamp((position.y - 0.95) * 0.32, 0.0, 1.25);
-       float tipMask = clamp(0.35 + radialDist / ${Math.max(domeR, 0.5).toFixed(2)} * 0.85, 0.35, 1.25);
-       vCanopyGrad = clamp((radialDist / ${Math.max(domeR, 0.5).toFixed(2)}) * 0.55 + clamp((position.y - ${(domeY - domeR * 0.7).toFixed(2)}) / ${(domeR * 1.5).toFixed(2)}, 0.0, 1.0) * 0.55, 0.0, 1.0);
-       // Layer 1: Slow travelling wind wave rippling across whole forest groves
-       float groveWave = sin(instXZ.x * 0.042 + instXZ.y * 0.031 + uTime * 1.15);
-       // Layer 2: Delicate branch & leaf-tip flutter
-       float wPhase = position.x * 0.72 + position.z * 0.64 + position.y * 0.75 + instXZ.x * 0.21 + instXZ.y * 0.17;
-       float flutter = sin(uTime * 1.85 + wPhase) * 0.65 + 0.35 * sin(uTime * 3.25 + wPhase * 1.65);
-       float totalSway = (groveWave * 0.62 + flutter * 0.52) * ${sway.toFixed(4)} * hMask * tipMask;
-       transformed.x += totalSway;
-       transformed.z += (cos(uTime * 1.35 + wPhase * 1.05 + groveWave * 0.6) * ${(sway * 0.62).toFixed(4)}) * hMask * tipMask;`
-    );
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <worldpos_vertex>',
-      `#include <worldpos_vertex>
-       vec4 _leafW = vec4(transformed, 1.0);
-       vec3 _leafN = objectNormal;
-       #ifdef USE_INSTANCING
-         _leafW = instanceMatrix * _leafW;
-         _leafN = mat3(instanceMatrix) * _leafN;
-       #endif
-       vLeafWPos = (modelMatrix * _leafW).xyz;
-       vLeafWNorm = normalize(mat3(modelMatrix) * _leafN);`
-    );
-    shader.fragmentShader = 'uniform vec3 uSunDir;\nvarying vec3 vLeafWPos;\nvarying vec3 vLeafWNorm;\nvarying float vCanopyGrad;\n' + shader.fragmentShader;
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <color_fragment>',
-      `#include <color_fragment>
-       // Sunwind/Ghibli sculptural lobe depth: cool shaded crevices <-> warm sun-facing upper foliage pillows (works equally from ABOVE & BELOW!)
-       float _pGrain = sin(vLeafWPos.x * 7.3 + vLeafWPos.z * 5.9) * cos(vLeafWPos.y * 8.1 - vLeafWPos.x * 4.3);
-       float _sunFace = clamp(dot(normalize(vLeafWNorm), normalize(uSunDir)) * 0.5 + 0.5, 0.0, 1.0);
-       float _aoDepth = mix(0.56, 1.12, smoothstep(0.06, 0.90, vCanopyGrad));
-       float _lobeSculpt = mix(0.76, 1.18, smoothstep(0.18, 0.88, _sunFace));
-       vec3 _tempShift = mix(vec3(0.80, 0.94, 1.08), vec3(1.10, 1.04, 0.86), _sunFace * (0.45 + 0.55 * vCanopyGrad));
-       diffuseColor.rgb *= _aoDepth * _lobeSculpt * _tempShift * (1.0 + _pGrain * 0.045);`
-    );
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `{
-         vec3 _vDir = normalize(cameraPosition - vLeafWPos);
-         vec3 _sDir = normalize(uSunDir);
-         vec3 _wN   = normalize(vLeafWNorm);
-         // 1. Backlit golden translucency when looking UP through leaves toward the sky
-         float _backLit = pow(clamp(dot(-_vDir, _sDir), 0.0, 1.0), 2.3);
-         // 2. Front-lit warm golden canopy pillow crest glow when looking DOWN from above!
-         float _topSun  = pow(clamp(dot(_wN, _sDir), 0.0, 1.0), 1.9) * smoothstep(0.32, 0.95, vCanopyGrad);
-         float _rimSun  = (0.35 + 0.65 * vCanopyGrad) * (0.22 + 0.78 * _backLit) + _topSun * 0.82;
-         outgoingLight += diffuseColor.rgb * vec3(${sssTint[0].toFixed(3)}, ${sssTint[1].toFixed(3)}, ${sssTint[2].toFixed(3)}) * _rimSun * ${sssStrength.toFixed(3)};
-       }
-       #include <opaque_fragment>`
-    );
-  };
-  return mat;
+function attachGhibliLeafShader(mat, opts = {}) {
+  return attachGhibliLeafTSL(mat, opts);
 }
 
 export function getGhibliCanopyMaterial() {
   if (_leafMat) return _leafMat;
   // Sunwind-grade 100% SOLID OPAQUE 3D individual-leaf material (ZERO flat paper alpha-cutout cards, FULL Early-Z GPU speed!)
-  _leafMat = attachGhibliLeafShader(new T.MeshStandardMaterial({
+  _leafMat = attachGhibliLeafShader(new T.MeshStandardNodeMaterial({
     color: 0xffffff,
     side: T.DoubleSide,
     vertexColors: true,
@@ -566,7 +482,7 @@ export function getGhibliCanopyMaterial() {
 export function getGhibliPineMaterial() {
   if (_pineMat) return _pineMat;
   // 100% SOLID OPAQUE 3D layered volumetric spruce boughs (ZERO hollow fishbone cones, FULL Early-Z 60 FPS!)
-  _pineMat = attachGhibliLeafShader(new T.MeshStandardMaterial({
+  _pineMat = attachGhibliLeafShader(new T.MeshStandardNodeMaterial({
     color: 0xffffff,
     side: T.DoubleSide,
     vertexColors: true,
@@ -580,7 +496,7 @@ export function getGhibliPineMaterial() {
 export function getGhibliSnowPineMaterial() {
   if (_snowPineMat) return _snowPineMat;
   // 100% SOLID OPAQUE 3D alpine snow-blanketed spruce boughs (ZERO paper cones!)
-  _snowPineMat = attachGhibliLeafShader(new T.MeshStandardMaterial({
+  _snowPineMat = attachGhibliLeafShader(new T.MeshStandardNodeMaterial({
     color: 0xffffff,
     side: T.DoubleSide,
     vertexColors: true,
@@ -593,7 +509,7 @@ export function getGhibliSnowPineMaterial() {
 
 export function getGhibliPalmMaterial() {
   if (_palmMat) return _palmMat;
-  _palmMat = attachGhibliLeafShader(new T.MeshStandardMaterial({
+  _palmMat = attachGhibliLeafShader(new T.MeshStandardNodeMaterial({
     map: getPalmFrondTexture(),
     alphaTest: 0.36,
     side: T.DoubleSide,
@@ -606,7 +522,7 @@ export function getGhibliPalmMaterial() {
 
 export function getGhibliBarkMaterial() {
   if (_barkMat) return _barkMat;
-  _barkMat = new T.MeshStandardMaterial({
+  _barkMat = new T.MeshStandardNodeMaterial({
     map: getBarkTexture(),
     normalMap: getBarkNormalTexture(),
     normalScale: new T.Vector2(0.85, 0.85),

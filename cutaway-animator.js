@@ -6,7 +6,7 @@
  */
 
 import * as T from 'three';
-import { FullScreenQuad } from './vendor/postprocessing/Pass.js';
+import { createCutawayBackdropTSL } from './tsl-shaders/tsl-night-cutaway.js';
 import { buildFloor, buildInterior, buildLot, fitRoom, FLOOR_Y } from './interior-builder.js?rev=interior_v11';
 import { aboveSlabCutAt, buildShell, planOf, sectionOf, STUB_H } from './building-section.js?rev=section_v10';
 import { addWindowDaylight } from './interior-lighting.js';
@@ -33,25 +33,7 @@ export const cutawayFloorY = (section, floor) => {
   return y + (blocks && floor > 0 ? 0.001 : 0.07);
 };
 
-/** Shows the campus frame (`uAway` 0) dissolving into the plain backdrop of the lot (`uAway` 1). */
-const BACKDROP_SHADER = {
-  uniforms: {
-    tCampus: {value: null}, uAway: {value: 0},
-    uTop: {value: DAY_TOP.clone()}, uBottom: {value: DAY_BOTTOM.clone()}
-  },
-  vertexShader: `
-    varying vec2 vUv;
-    void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-  fragmentShader: `
-    uniform sampler2D tCampus;
-    uniform float uAway;
-    uniform vec3 uTop, uBottom;
-    varying vec2 vUv;
-    void main() {
-      // tCampus is the frame as it was shown on screen, so its colours are final already
-      gl_FragColor = vec4(mix(texture2D(tCampus, vUv).rgb, mix(uBottom, uTop, vUv.y), uAway), 1.0);
-    }`
-};
+/** Fullscreen dissolve backdrop is now constructed in TSL via createCutawayBackdropTSL. */
 
 export class CutawayAnimator {
   constructor(scene, camera, controls, buildingObjects, setSpanFn, getSpanFn, director = null) {
@@ -92,7 +74,7 @@ export class CutawayAnimator {
     this.shadowDirty = false;
     this.size = new T.Vector2();
     this.forward = new T.Vector3();
-    this.backdrop = new FullScreenQuad(new T.ShaderMaterial({...BACKDROP_SHADER, uniforms: T.UniformsUtils.clone(BACKDROP_SHADER.uniforms), depthTest: false, depthWrite: false, toneMapped: false}));
+    this.backdrop = new T.QuadMesh(createCutawayBackdropTSL(DAY_TOP, DAY_BOTTOM));
   }
 
   /** Storeys of the open building that can be looked at. */

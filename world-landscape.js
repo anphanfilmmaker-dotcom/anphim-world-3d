@@ -17,6 +17,9 @@ import {accessRoadAlignment, roadSegmentIndex} from './access-roads.js';
 import {createSculptedLandforms} from './sculpted-landforms.js';
 import {buildBackdropGrid} from './backdrop-grid.js';
 import {createGhibliTreeParts, getGhibliBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial, getGhibliSnowPineMaterial} from './ghibli-foliage.js';
+import {uniform} from 'three/tsl';
+import {createOceanRiverWaterTSL} from './tsl-shaders/tsl-water.js';
+import {attachSimpleWindTSL, attachWetRockTSL} from './tsl-shaders/tsl-nature.js';
 
 const smooth = t => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 const hash = (i, j) => {
@@ -928,293 +931,16 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
 
   // One animated stylized water surface for the sea and river (3-scale physical wave normals, depth-aware shallows & surf foam).
   const stream = terrain.terrain.parent?.getObjectByName('river-only');
-  const waterUniforms = {
-    uTime: {value: 0},
-    uNight: {value: 0},
-    uSunDir: {value: new T.Vector3(-80, 130, 70).normalize()},
-    uSkyTint: {value: new T.Color(0x9bd8f5)},
-    uDeepTint: {value: new T.Color(0x105b9c)},
-    uDepthMap: {value: depthTex},
-    uWaveTex: {value: waveTex},
-    uDepthBounds: {value: new T.Vector4(DEPTH_MIN_X, DEPTH_MIN_Z, 1 / (DEPTH_MAX_X - DEPTH_MIN_X), 1 / (DEPTH_MAX_Z - DEPTH_MIN_Z))}
-  };
-  const seaMat = new T.MeshStandardMaterial({
-    color: 0x2095d8,
-    roughness: 0.11,
-    metalness: 0.16,
-    envMapIntensity: 1.15,
-    transparent: true,
-    opacity: 0.94,
-    depthWrite: false
-  });
-  seaMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = waterUniforms.uTime;
-    shader.uniforms.uNight = waterUniforms.uNight;
-    shader.uniforms.uSunDir = waterUniforms.uSunDir;
-    shader.uniforms.uSkyTint = waterUniforms.uSkyTint;
-    shader.uniforms.uDeepTint = waterUniforms.uDeepTint;
-    shader.uniforms.uDepthMap = waterUniforms.uDepthMap;
-    shader.uniforms.uWaveTex = waterUniforms.uWaveTex;
-    shader.uniforms.uDepthBounds = waterUniforms.uDepthBounds;
-    shader.vertexShader =
-      'varying vec3 vWaterWPos;\n' +
-      shader.vertexShader.replace(
-        '#include <worldpos_vertex>',
-        '#include <worldpos_vertex>\n vWaterWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
-      );
-    shader.fragmentShader =
-      `uniform float uTime, uNight;
-       uniform vec3 uSunDir, uSkyTint, uDeepTint;
-       uniform sampler2D uDepthMap, uWaveTex;
-       uniform vec4 uDepthBounds;
-       varying vec3 vWaterWPos;
-       float sampleWaterDepth(vec2 wp){
-         vec2 uv = (wp - uDepthBounds.xy) * uDepthBounds.zw;
-         float inBounds = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
-         float enc = texture2D(uDepthMap, clamp(uv, 0.002, 0.998)).r;
-         float d = mix(${DEPTH_MIN_VAL.toFixed(1)}, ${DEPTH_MAX_VAL.toFixed(1)}, enc);
-         // Smoothly transition into deep open sea outside the 700m x 700m baked island window
-         float edgeFade = smoothstep(0.0, 0.04, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y))) * inBounds;
-         return mix(9.5, d, edgeFade);
-       }
-       float wRiverZ(float x){
-         float t = clamp((x + 72.0) / 52.0, 0.0, 1.0);
-         float s = t * t * (3.0 - 2.0 * t);
-         return 126.0 + 22.0 * s + 6.0 * sin(x * 0.041 + 0.4) + 2.6 * sin(x * 0.093 + 1.1) + 1.1 * sin(x * 0.19);
-       }
-       float wRiverR(float x){
-         return 3.2 + 0.55 * sin(x * 0.035) + 0.35 * cos(x * 0.083);
-       }
-       vec2 wHash2(vec2 p){
-         vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-         p3 += dot(p3, p3.yzx + 33.33);
-         return fract((p3.xx + p3.yz) * p3.zy);
-       }
-       // Fast 2D cloud-reflection value noise for Ghibli sky-cloud water reflections (matches skyDome!)
-       float wHash1(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-       float wNoise(vec2 p){
-         vec2 i = floor(p), f = fract(p);
-         f = f * f * (3.0 - 2.0 * f);
-         return mix(mix(wHash1(i), wHash1(i + vec2(1.0, 0.0)), f.x), mix(wHash1(i + vec2(0.0, 1.0)), wHash1(i + vec2(1.0, 1.0)), f.x), f.y);
-       }
-       float wCloudFbm(vec2 p){
-         float a = 0.52, v = 0.0;
-         mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-         for(int i = 0; i < 4; i++){ v += a * wNoise(p); p = rot * p * 2.08 + vec2(7.3, 13.1); a *= 0.48; }
-         return v;
-       }
-       // Animated Voronoi cellular caustics for living sunlit water webs.
-       float waterCaustic(vec2 p, float t){
-         vec2 ip = floor(p), fp = fract(p);
-         float md = 8.0;
-         for (int j = -1; j <= 1; j++) {
-           for (int i = -1; i <= 1; i++) {
-             vec2 g = vec2(float(i), float(j));
-             vec2 o = wHash2(ip + g);
-             o = 0.5 + 0.42 * sin(t * 0.9 + 6.2831 * o);
-             vec2 r = g + o - fp;
-             md = min(md, dot(r, r));
-           }
-         }
-         return sqrt(md);
-       }\n` +
-      shader.fragmentShader
-        .replace(
-          '#include <color_fragment>',
-          `#include <color_fragment>
-           {
-             vec2 wp = vWaterWPos.xz;
-             float camDistW = length(vViewPosition);
-             float detailW = 1.0 - smoothstep(220.0, 560.0, camDistW);
-             float rz = wRiverZ(wp.x);
-             float rr = wRiverR(wp.x);
-             float bankFrac = clamp(abs(wp.y - rz) / (rr + 0.55), 0.0, 1.0);
-             // Smoothly blend river shader into open coastal bay between x=30..64 so ZERO seam appears at the river mouth
-             float riverMask = (1.0 - smoothstep(28.0, 62.0, wp.x))
-               * smoothstep(-250.0, -210.0, wp.x)
-               * (1.0 - smoothstep(rr + 0.8, rr + 4.8, abs(wp.y - rz)));
-
-             // Exact pixel-perfect ocean depth from baked 256x256 heightmap
-             float waterDepth = max(0.0, sampleWaterDepth(wp));
-             float coastMask = 1.0 - riverMask;
-             // Distance-adaptive LOD: far away = clean fine ocean chop texture (zero big blobs!); close-up = crisp 3D waves & glittering ripples!
-             float nearDetail = 1.0 - smoothstep(75.0, 260.0, camDistW);
-             float midDetail  = 1.0 - smoothstep(180.0, 620.0, camDistW);
-
-             // REAL-SCALE 3-TIER CROSS-ROTATED OCEAN WAVE NORMALS (26m medium chop / 11.5m fine chop / 4.2m close ripples + anisotropy=4!)
-             mat2 rot1 = mat2(0.970, -0.242, 0.242, 0.970);   // +14 deg (26m natural ocean chop)
-             mat2 rot2 = mat2(0.656,  0.755, -0.755, 0.656);  // -49 deg (11.5m fine crossing sea texture — irrational ratio 2.26x!)
-             mat2 rot3 = mat2(0.292, -0.956, 0.956, 0.292);   // +73 deg (4.2m crisp close-up wind ripples)
-             vec2 uvW1 = rot1 * (wp / 26.0) + vec2(uTime * 0.032, -uTime * 0.021);
-             vec2 uvW2 = rot2 * (wp / 11.5) + vec2(-uTime * 0.048, uTime * 0.039);
-             vec2 uvW3 = rot3 * (wp / 4.2)  + vec2(uTime * 0.088, uTime * 0.064);
-             vec4 wMacro = texture2D(uWaveTex, uvW1);
-             vec4 wMid   = texture2D(uWaveTex, uvW2);
-             vec4 wFine  = texture2D(uWaveTex, uvW3);
-
-             // Subtle large-scale ocean current tone shift (150m smooth drift, ZERO giant wave blobs)
-             float curTone = wNoise(wp * 0.0085 + vec2(uTime * 0.004, -uTime * 0.003));
-
-             // Rotate each layer's local normal derivatives back into world XZ space (row-vector multiply = orthogonal transpose, WebGL1+2 safe!)
-             vec2 n1 = (wMacro.rg * 2.0 - 1.0) * rot1;
-             vec2 n2 = (wMid.rg   * 2.0 - 1.0) * rot2;
-             vec2 n3 = (wFine.rg  * 2.0 - 1.0) * rot3;
-             // Far away: subtle crisp micro-chop texture; close up: pronounced sculpted 3D waves & sharp sparkling ripples!
-             vec2 oceanSlope = n1 * (0.20 + 0.26 * midDetail) + n2 * (0.22 + 0.22 * midDetail) + n3 * (0.34 * nearDetail);
-             vec2 fineSlope  = n2 * 0.55 + n3 * (0.75 * (0.35 + 0.65 * nearDetail));
-             float waveHeight = wMacro.b * 0.45 + wMid.b * 0.37 + wFine.b * (0.18 * nearDetail);
-             float capNoise = wMid.b;
-             float capFine  = wFine.b;
-
-             // Flowing downstream ripples along the South River (+X current)
-             float flowA = wNoise(wp * vec2(0.48, 0.92) - vec2(uTime * 0.65, 0.0));
-             float flowB = wNoise(wp * vec2(1.18, 1.75) - vec2(uTime * 1.05, -uTime * 0.14));
-             float flowWave = flowA * 0.62 + flowB * 0.38;
-
-             // Crisp sunlit aqua caustics webs (vivid in shallow sandy water < 3.4m, fades out in deep ocean!)
-             vec2 causticUV = mix(wp * 0.24 + vec2(uTime * 0.06, -uTime * 0.045) + (wMid.rg - 0.5) * 0.55, wp * vec2(0.32, 0.38) - vec2(uTime * 0.24, 0.0), riverMask);
-             float cCell = waterCaustic(causticUV, uTime * (1.05 + riverMask * 0.35));
-             float shallowCaustic = (1.0 - smoothstep(0.55, 3.4, waterDepth));
-             float causticWeb = smoothstep(0.48, 0.86, cCell) * detailW * mix(shallowCaustic, 1.0, riverMask);
-
-             // Physical 3D wave normal & fine sparkle normal
-             vec3 viewDirW = normalize(cameraPosition - vWaterWPos);
-             vec3 waveN = normalize(vec3(
-               mix(oceanSlope.x * 0.54, (flowA - 0.5) * 0.18 + (flowB - 0.5) * 0.14, riverMask),
-               1.0,
-               mix(oceanSlope.y * 0.54, (flowB - 0.5) * 0.20 - (flowA - 0.5) * 0.10, riverMask)
-             ));
-             vec3 sparkWaveN = normalize(vec3(fineSlope.x * 0.68, 1.0, fineSlope.y * 0.68));
-             vec3 reflDir = reflect(-viewDirW, waveN);
-             float fres = pow(max(0.0001, 1.0 - clamp(dot(waveN, viewDirW), 0.0, 1.0)), 2.65);
-             vec2 cloudUV = reflDir.xz / (max(0.38, abs(reflDir.y)) + 0.45) * 0.38 + vec2(uTime * 0.004, curTone * 0.04);
-             float cloudSoft = smoothstep(0.44, 0.84, wNoise(cloudUV) * 0.65 + wNoise(cloudUV * 2.1 + 4.3) * 0.35) * (1.0 - uNight * 0.72);
-             vec3 azureRefl = mix(vec3(0.20, 0.64, 0.94), vec3(0.07, 0.15, 0.30), uNight);
-             vec3 cloudReflCol = mix(vec3(0.90, 0.96, 1.0), vec3(0.24, 0.30, 0.44), uNight);
-             vec3 skyReflCol = mix(azureRefl, cloudReflCol, cloudSoft * mix(0.20, 0.58, riverMask));
-
-             // Authentic Coastal-to-Ocean Color Contrast (matching real tropical aerial & deep sapphire open ocean!):
-             // Crystal emerald-turquoise cove -> vibrant teal -> rich ocean cerulean -> deep marine sapphire-cobalt!
-             vec3 mintShallow = mix(vec3(0.18, 0.82, 0.78), vec3(0.05, 0.17, 0.25), uNight);
-             vec3 turqLagoon  = mix(vec3(0.04, 0.64, 0.74), vec3(0.035, 0.13, 0.24), uNight);
-             vec3 azureBay    = mix(vec3(0.04, 0.42, 0.74), vec3(0.025, 0.10, 0.22), uNight);
-             vec3 deepA       = mix(vec3(0.028, 0.255, 0.57), vec3(0.018, 0.06, 0.15), uNight);
-             vec3 deepB       = mix(vec3(0.042, 0.325, 0.64), vec3(0.025, 0.08, 0.18), uNight);
-             vec3 deepOcean   = mix(deepA, deepB, smoothstep(0.18, 0.82, curTone));
-             float dShallow = smoothstep(0.08, 1.05, waterDepth);
-             float dMid     = smoothstep(0.90, 2.85, waterDepth);
-             float dDeep    = smoothstep(2.55, 5.80, waterDepth);
-             vec3 oceanCol = mix(mintShallow, turqLagoon, dShallow);
-             oceanCol = mix(oceanCol, azureBay, dMid);
-             oceanCol = mix(oceanCol, deepOcean, dDeep);
-
-             // Distance-adaptive wave contrast: crisp subtle ripple texture from far away, sculptural 3D wave light/shadow up close!
-             float slopeDiff = dot(waveN.xz, uSunDir.xz);
-             float chopStrength = mix(0.46, 0.92, midDetail);
-             float waveShade = mix(0.80, 1.22, clamp(0.5 + slopeDiff * 1.40 + (waveHeight - 0.5) * 0.44, 0.0, 1.0));
-             oceanCol *= mix(1.0, waveShade, chopStrength);
-             // Translucent emerald-teal subsurface glow on sunlit wave crests (stronger up close & in coastal swells!)
-             float sss = smoothstep(0.48, 0.88, waveHeight) * smoothstep(-0.12, 0.52, slopeDiff + 0.22) * (1.0 - uNight * 0.85);
-             oceanCol += vec3(0.04, 0.19, 0.21) * sss * (0.28 + 0.72 * nearDetail);
-
-             vec3 riverDeep = mix(vec3(0.06, 0.25, 0.23), vec3(0.03, 0.09, 0.14), uNight);
-             vec3 riverMid = mix(vec3(0.12, 0.36, 0.31), vec3(0.05, 0.13, 0.19), uNight);
-             vec3 riverShallow = mix(vec3(0.20, 0.42, 0.34), vec3(0.07, 0.16, 0.21), uNight);
-             vec3 riverCol = mix(riverDeep, riverMid, smoothstep(0.22, 0.72, bankFrac));
-             riverCol = mix(riverCol, riverShallow, smoothstep(0.68, 0.96, bankFrac) * 0.75);
-             float bankShade = 1.0 - smoothstep(0.70, 0.99, bankFrac) * 0.42;
-             riverCol *= bankShade;
-             vec3 riverRefl = mix(skyReflCol, vec3(0.08, 0.22, 0.14) * (1.0 - uNight * 0.65), smoothstep(0.48, 0.94, bankFrac) * 0.58);
-
-             vec3 baseWater = mix(oceanCol, riverCol, riverMask);
-             vec3 activeRefl = mix(skyReflCol, riverRefl, riverMask);
-             // Deep marine clarity from overhead, luminous sky reflection at grazing horizon angles (Photo 1 & 3!)
-             float oceanReflW = clamp((0.05 + fres * 0.62) * mix(0.32, 1.0, smoothstep(0.15, 2.0, waterDepth)), 0.0, 0.68);
-             float reflWeight = mix(oceanReflW, clamp(0.14 + fres * 0.44, 0.0, 0.58), riverMask);
-             diffuseColor.rgb = mix(baseWater, activeRefl, reflWeight);
-             diffuseColor.rgb += mix(vec3(0.38, 0.74, 0.70), vec3(0.08, 0.14, 0.24), uNight) * causticWeb * mix(0.45, 0.32 * (0.45 + 0.55 * bankFrac), riverMask);
-
-             // Real sunlit ocean glitter path across fine crossing ripples (shimmering silver-white highlights like Photo 1!)
-             vec3 halfOcean = normalize(uSunDir + viewDirW);
-             float ndhFine = max(dot(sparkWaveN, halfOcean), 0.0);
-             float ndhMain = max(dot(waveN, halfOcean), 0.0);
-             float glitterBroad = pow(ndhMain, 22.0) * (0.14 + 0.18 * nearDetail);
-             float glitterCrisp = pow(ndhFine, 96.0) * (0.55 + 0.65 * nearDetail) * smoothstep(0.38, 0.78, wFine.b * 0.55 + wMid.b * 0.45);
-             diffuseColor.rgb += vec3(0.96, 0.985, 1.0) * (glitterBroad + glitterCrisp) * coastMask * (1.0 - uNight * 0.88) * smoothstep(0.10, 0.65, waterDepth);
-
-             // Rich multi-ribbon frothy white coastal surf waves breaking onto the beach (like aerial reference Photo 2!)
-             float surfZone = (1.0 - smoothstep(0.22, 2.35, waterDepth)) * smoothstep(0.0, 0.04, waterDepth) * coastMask;
-             float shoreFoamAlpha = 0.0;
-             if (surfZone > 0.005) {
-               float nWarp = (wMacro.b - 0.5) * 1.6 + (wMid.b - 0.5) * 0.75;
-               float surfPhase1 = sin(waterDepth * 5.2 - uTime * 1.85 + nWarp * 2.5);
-               float surfPhase2 = sin(waterDepth * 7.8 - uTime * 1.35 + nWarp * 2.0 + 2.2);
-               float lacyWeb = wNoise(wp * 1.65 + vec2(uTime * 0.16, -uTime * 0.12)) * 0.58 + wFine.b * 0.42;
-               // 1. Frothy primary whitewater washing straight up onto the wet sand (0.04..0.58m depth)
-               float shoreWash = (1.0 - smoothstep(0.08, 0.58, waterDepth)) * smoothstep(0.18, 0.66, lacyWeb + (surfPhase1 * 0.25 + 0.30));
-               // 2. Crisp rolling outer breaking surf line (0.38..1.65m depth) with lacy foam trails behind the crest
-               float outerSurf = smoothstep(0.46, 0.88, surfPhase1) * smoothstep(0.24, 0.64, lacyWeb) * (1.0 - smoothstep(0.65, 2.05, waterDepth)) * smoothstep(0.16, 0.45, waterDepth);
-               // 3. Delicate trailing seafoam lace floating in the turquoise surf zone (0.25..1.85m)
-               float foamTrails = smoothstep(0.58, 0.92, surfPhase2) * smoothstep(0.44, 0.78, lacyWeb) * (1.0 - smoothstep(0.35, 1.85, waterDepth)) * 0.52;
-               float totalFoam = clamp((shoreWash * 0.96 + outerSurf * 0.88 + foamTrails) * surfZone, 0.0, 1.0);
-               vec3 foamCol = mix(vec3(0.96, 0.99, 1.0), vec3(0.30, 0.38, 0.48), uNight);
-               diffuseColor.rgb = mix(diffuseColor.rgb, foamCol, totalFoam * 0.92);
-               shoreFoamAlpha = totalFoam;
-             }
-
-             // Subtle natural meniscus ripple hugging only the inland banks (fades out cleanly before river mouth)
-             float bankFoam = smoothstep(0.87, 0.98, bankFrac) * smoothstep(0.55, 0.86, flowWave) * riverMask * (1.0 - smoothstep(26.0, 50.0, wp.x)) * (1.0 - uNight * 0.65);
-             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.95, 0.92), bankFoam * 0.28);
-
-             // Feather coastal water alpha seamlessly to 0.0 right at the wet waterline -> crystal shallows -> rich deep sea!
-             float shoreFeather = smoothstep(0.0, 0.26, waterDepth);
-             float oceanAlpha = mix(0.0, mix(0.46, 0.94, smoothstep(0.14, 3.6, waterDepth)), shoreFeather);
-             oceanAlpha = max(oceanAlpha, shoreFoamAlpha * 0.86 * smoothstep(0.0, 0.06, waterDepth));
-             float riverAlpha = mix(0.84, 0.44, smoothstep(0.58, 0.98, bankFrac));
-             diffuseColor.a = mix(oceanAlpha, riverAlpha, riverMask);
-           }`
-        )
-        .replace(
-          '#include <roughnessmap_fragment>',
-          `#include <roughnessmap_fragment>
-           {
-             vec2 wpR = vWaterWPos.xz;
-             float rRip = sin(wpR.x * 0.27 - wpR.y * 0.21 + uTime * 1.35) * 0.5 + 0.5;
-             roughnessFactor = clamp(roughnessFactor + (rRip - 0.5) * 0.12, 0.05, 0.30);
-           }`
-        )
-        .replace(
-          '#include <dithering_fragment>',
-          `{
-             // Crisp pinprick animated sun specular sparkles across ocean swells & river stream
-             vec2 wpS = vWaterWPos.xz;
-             float camDistS = length(vViewPosition);
-             float glintFade = (1.0 - smoothstep(130.0, 380.0, camDistS)) * (1.0 - uNight * 0.88);
-             if (glintFade > 0.01) {
-               float rzS = wRiverZ(wpS.x);
-               float rrS = wRiverR(wpS.x);
-               float rivM = (1.0 - smoothstep(28.0, 62.0, wpS.x))
-                 * smoothstep(-250.0, -210.0, wpS.x)
-                 * (1.0 - smoothstep(rrS - 0.1, rrS + 2.4, abs(wpS.y - rzS)));
-               vec3 vDirS = normalize(cameraPosition - vWaterWPos);
-               vec3 halfV = normalize(uSunDir + vDirS);
-               float f1 = wNoise(wpS * vec2(5.2, 6.8) - vec2(uTime * 1.9, uTime * 0.25));
-               float f2 = wNoise(wpS * vec2(9.4, 11.2) - vec2(uTime * 2.6, -uTime * 0.38));
-               float f3 = wNoise(wpS * vec2(2.8, 3.6) - vec2(uTime * 1.1, 0.18));
-               vec3 sparkN = normalize(vec3((f1 - 0.5) * 0.65 + (f2 - 0.5) * 0.55, 1.0, (f2 - 0.5) * 0.65 - (f1 - 0.5) * 0.45));
-               float ndh = max(dot(sparkN, halfV), 0.0);
-               float pinprick = smoothstep(0.79, 0.96, f1 * f2 * 1.38 + f3 * 0.14);
-               float diamond = pow(ndh, 52.0) * smoothstep(0.60, 0.92, f1 * 0.55 + f2 * 0.45);
-               float riverSparkle = (pinprick * 1.15 + diamond * 0.85) * rivM;
-               float oceanSparkle = pow(ndh, 54.0) * smoothstep(0.62, 0.94, f1 * 0.58 + f2 * 0.42) * 0.78 * (1.0 - rivM);
-               vec3 sunSparkCol = vec3(1.0, 0.97, 0.88);
-               gl_FragColor.rgb += sunSparkCol * (riverSparkle + oceanSparkle) * glintFade * smoothstep(0.08, 0.38, diffuseColor.a);
-             }
-           }
-           #include <dithering_fragment>`
-        );
-  };
-  seaMat.customProgramCacheKey = () => 'anphim-aaa-water-v8';
+  const { seaMat, waterUniforms } = createOceanRiverWaterTSL({
+    uTime: 0,
+    uNight: 0,
+    uSunDir: new T.Vector3(-80, 130, 70).normalize(),
+    uSkyTint: new T.Color(0x9bd8f5),
+    uDeepTint: new T.Color(0x105b9c),
+    uDepthMap: depthTex,
+    uWaveTex: waveTex,
+    uDepthBounds: new T.Vector4(DEPTH_MIN_X, DEPTH_MIN_Z, 1 / (DEPTH_MAX_X - DEPTH_MIN_X), 1 / (DEPTH_MAX_Z - DEPTH_MIN_Z))
+  }, DEPTH_MIN_VAL, DEPTH_MAX_VAL);
   const sea = new T.Mesh(new T.PlaneGeometry(reach * 2.4, reach * 2.4).rotateX(-Math.PI / 2), seaMat);
   sea.position.y = SEA_LEVEL;
   sea.receiveShadow = true;
@@ -1283,28 +1009,12 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   plant(0, 300, 4.4, (x, z) => Math.abs(x) < 70 && z > -70 && z < 56);
   plant(300, 640, 17, () => false);
   const dummy = new T.Object3D(), c = new T.Color();
-  const forestWindUniforms = {uTime: {value: 0}};
-  const leaf = new T.MeshStandardMaterial({roughness: 0.88, vertexColors: true, flatShading: true});
-  // GPU wind sway for instanced world forests (zero CPU overhead, base stays planted at y=0).
-  const windLeaf = leaf.clone();
-  windLeaf.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = forestWindUniforms.uTime;
-    shader.vertexShader =
-      'uniform float uTime;\n' +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-         #ifdef USE_INSTANCING
-           float wPhase = instanceMatrix[3].x * 0.14 + instanceMatrix[3].z * 0.11;
-         #else
-           float wPhase = 0.0;
-         #endif
-         float tipH = max(position.y - 0.9, 0.0);
-         transformed.x += sin(uTime * 1.25 + wPhase) * 0.032 * tipH;
-         transformed.z += cos(uTime * 0.95 + wPhase * 1.3) * 0.022 * tipH;`
-      );
-  };
-  windLeaf.customProgramCacheKey = () => 'anphim-forest-wind';
+  const forestWindUniforms = {uTime: uniform(0)};
+  const leaf = new T.MeshStandardNodeMaterial({roughness: 0.88, vertexColors: true, flatShading: true});
+  // GPU wind sway for instanced world forests in TSL (zero CPU overhead, base stays planted at y=0).
+  const windLeaf = attachSimpleWindTSL(leaf.clone(), forestWindUniforms.uTime, {
+    phaseScaleX: 0.14, phaseScaleZ: 0.11, freqA: 1.25, freqB: 0.95, ampX: 0.032, ampZ: 0.022, heightStart: 0.9, heightFull: 3.0
+  });
   const barkMat = getGhibliBarkMaterial();
   const ghibliLeafMat = getGhibliCanopyMaterial();
   const ghibliPineMat = getGhibliPineMaterial();
@@ -1361,54 +1071,11 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
 
   if (rocks.length) {
     // Smooth organically sculpted coastal boulders (replaces faceted low-poly dodecahedron dice!) — still 1 single InstancedMesh draw call!
-    const rockMat = new T.MeshStandardMaterial({roughness: 0.86, metalness: 0.04, vertexColors: true, flatShading: false});
-    rockMat.onBeforeCompile = (shader) => {
-      shader.vertexShader = 'varying vec3 vRockWPos;\nvarying vec3 vRockWNorm;\n' + shader.vertexShader.replace(
-        '#include <worldpos_vertex>',
-        `#include <worldpos_vertex>
-         {
-           vec4 rwp = vec4(transformed, 1.0);
-           vec3 rwn = objectNormal;
-           #ifdef USE_INSTANCING
-             rwp = instanceMatrix * rwp;
-             rwn = mat3(instanceMatrix) * rwn;
-           #endif
-           vRockWPos = (modelMatrix * rwp).xyz;
-           vRockWNorm = normalize(mat3(modelMatrix) * rwn);
-         }`
-      );
-      shader.fragmentShader =
-        `varying vec3 vRockWPos;
-         varying vec3 vRockWNorm;
-         float rkHash(vec2 p){ p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
-         float rkNoise(vec2 p){
-           vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-           return mix(mix(rkHash(i), rkHash(i + vec2(1.0, 0.0)), f.x), mix(rkHash(i + vec2(0.0, 1.0)), rkHash(i + vec2(1.0, 1.0)), f.x), f.y);
-         }\n` +
-        shader.fragmentShader
-          .replace(
-            '#include <color_fragment>',
-            `#include <color_fragment>
-             {
-               float grain = (rkNoise(vRockWPos.xz * 2.2 + vRockWPos.y * 1.4) - 0.5) * 0.18;
-               float upTop = smoothstep(0.35, 0.85, vRockWNorm.y);
-               float wetRk = 1.0 - smoothstep(${(SEA_LEVEL + 0.04).toFixed(2)}, ${(SEA_LEVEL + 0.52).toFixed(2)}, vRockWPos.y);
-               // Subtle sunlit warm stone crest + damp coastal moss tint + darkened glossy wet base
-               diffuseColor.rgb *= (1.0 + grain + upTop * 0.08);
-               diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.66, 0.52), wetRk * 0.55);
-               diffuseColor.rgb *= mix(1.0, 0.58, wetRk);
-             }`
-          )
-          .replace(
-            '#include <roughnessmap_fragment>',
-            `#include <roughnessmap_fragment>
-             {
-               float wetRkR = 1.0 - smoothstep(${(SEA_LEVEL + 0.04).toFixed(2)}, ${(SEA_LEVEL + 0.46).toFixed(2)}, vRockWPos.y);
-               roughnessFactor = mix(roughnessFactor, 0.22, wetRkR);
-             }`
-          );
-    };
-    rockMat.customProgramCacheKey = () => 'anphim-organic-coastal-boulders-v2';
+    const rockMat = attachWetRockTSL(
+      new T.MeshStandardNodeMaterial({roughness: 0.86, metalness: 0.04, vertexColors: true, flatShading: false}),
+      SEA_LEVEL,
+      { coastalBoulders: true }
+    );
 
     // Build smooth weathered river/coastal boulder geometry with flat stable seated base (0 faceted polygon edges!)
     const rawRock = mergeVertices(new T.IcosahedronGeometry(1, 2));

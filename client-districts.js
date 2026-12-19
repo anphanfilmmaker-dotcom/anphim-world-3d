@@ -22,6 +22,7 @@ import {districtPlan, slotFrame, slotLots, openLotCount, spineEnd, invalidateSlo
 import {createLandmarks, landmarkClearings} from './district-landmarks.js?rev=8';
 import {buildDistrictJunctionsSDF} from './walkway-graph.js?rev=9';
 import {applyDistrictJunctionSDFMaterial, applyStoneGrain} from './paving-pattern.js?rev=11';
+import {applyLandingWalkBlendTSL} from './tsl-shaders/tsl-paving.js';
 import {getStudioModelById} from './asset-pack-extractor.js';
 import {batchStaticGroup} from './batch-static.js';
 import {createGhibliTreeParts, getGhibliBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial, getGhibliSnowPineMaterial, getGhibliPalmMaterial} from './ghibli-foliage.js';
@@ -298,7 +299,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   const mats = new Map();
   const mat = (color, opts = {}) => {
     const key = color + JSON.stringify(opts);
-    if (!mats.has(key)) mats.set(key, new T.MeshStandardMaterial({color, roughness: 0.9, ...opts}));
+    if (!mats.has(key)) mats.set(key, new T.MeshStandardNodeMaterial({color, roughness: 0.9, ...opts}));
     return mats.get(key);
   };
   const M = {
@@ -529,16 +530,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   /** Height a road runs at: the ground, or the deck of a bridge where one carries it over water. */
   const roadHeight = (x, z) => Math.max(terrain.height(x, z), terrain.world?.deck?.(x, z) ?? -Infinity);
   const approachMaterials = [M.asphalt, M.curb, M.walk, mat(0xffffff, {vertexColors: true, transparent: true, depthWrite: false})];
-  const landingWalk = M.walk.clone();
-  landingWalk.onBeforeCompile = shader => {
-    shader.uniforms.landingColor = {value: M.walk.color};
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float landingMix;\nvarying float vLandingMix;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLandingMix = landingMix;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 landingColor;\nvarying float vLandingMix;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, landingColor, vLandingMix);');
-  };
+  const landingWalk = applyLandingWalkBlendTSL(M.walk.clone(), M.walk.color);
   const landingMaterials = [M.asphalt, M.curb, landingWalk, approachMaterials[3]];
   function approach(curve, width, shoulder, verge, endJoin) {
     const {geometry, syncHeight, at} = approachGeometry(curve, {width, sidewalk: tpl.sidewalkWidth, surface: roadHeight, shoulder, verge, endJoin});

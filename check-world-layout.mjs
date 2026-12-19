@@ -13,8 +13,9 @@ import {execFileSync} from 'node:child_process';
 import {register} from 'node:module';
 import {pathToFileURL} from 'node:url';
 
-const three = pathToFileURL('./vendor/three.module.js').href;
-register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
+const three = pathToFileURL('./vendor/three.webgpu.js').href;
+const threeTsl = pathToFileURL('./vendor/three.tsl.js').href;
+register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { if (s === 'three' || s === 'three/webgpu') return {url: ${JSON.stringify(three)}, shortCircuit: true}; if (s === 'three/tsl') return {url: ${JSON.stringify(threeTsl)}, shortCircuit: true}; return next(s, c); }`));
 const T = await import('three'), {createTerrain} = await import('./terrain.js');
 const {districtPlan, slotFrame, slotLots, spineEnd} = await import('./district-layout.js');
 const {createWorldBackdrop, createWorldLandform, SEA_LEVEL} = await import('./world-landscape.js'), {DataConnector} = await import('./data-connector.js');
@@ -1035,11 +1036,18 @@ districtScene.add(coast);
 let addedDistrictClient;
 const districtData = Object.create(data);
 districtData.getClients = () => addedDistrictClient ? [...data.getClients(), addedDistrictClient] : data.getClients();
-const signContext = {
-  fillRect() {}, strokeRect() {}, fillText() {}, clearRect() {}, translate() {}, scale() {},
-  measureText: () => ({width: 1, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 1, actualBoundingBoxAscent: 1, actualBoundingBoxDescent: 0})
+const signContext = new Proxy({
+  measureText: () => ({width: 1, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 1, actualBoundingBoxAscent: 1, actualBoundingBoxDescent: 0}),
+  createLinearGradient: () => ({addColorStop() {}}),
+  createRadialGradient: () => ({addColorStop() {}}),
+  getImageData: () => ({data: new Uint8ClampedArray(4)})
+}, {
+  get(target, prop) { return prop in target ? target[prop] : () => {}; }
+});
+globalThis.document = {
+  createElement: () => ({getContext: () => signContext, addEventListener() {}, removeEventListener() {}}),
+  createElementNS: () => ({getContext: () => signContext, addEventListener() {}, removeEventListener() {}})
 };
-globalThis.document = {createElement: () => ({getContext: () => signContext})};
 let clientDistricts;
 try {
   clientDistricts = createClientDistricts({scene: districtScene, terrain, L, dataConnector: districtData, buildingObjects: projectHosts, clickable: []});
@@ -1550,7 +1558,10 @@ check(stairLawns.every((m, i) =>
   check(!syncedSpines.some(s => s.id === spineId), 'Studio placement: reserve has no street before client creation');
   clientDistricts.onChange = () => { syncedSpines = clientDistricts.streetSpines; };
   addedDistrictClient = {id: 'layout-test-client', name: 'Layout test client', aliases: [], kind: 'client', slotId: reserve.id, landscape: 'grassland'};
-  globalThis.document = {createElement: () => ({getContext: () => signContext})};
+  globalThis.document = {
+  createElement: () => ({getContext: () => signContext, addEventListener() {}, removeEventListener() {}}),
+  createElementNS: () => ({getContext: () => signContext, addEventListener() {}, removeEventListener() {}})
+};
   try {
     clientDistricts.refresh();
   } finally {

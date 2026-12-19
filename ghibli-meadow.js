@@ -11,9 +11,11 @@
  * a dense, knee-high blooming meadow underfoot with zero swimming, zero popping, and 60fps.
  */
 import * as T from 'three';
+import {uniform} from 'three/tsl';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {SEA_LEVEL} from './world-landscape.js';
 import {ghibliWind} from './ghibli-foliage.js';
+import {attachMeadowBillboardTSL} from './tsl-shaders/tsl-nature.js';
 
 const iHash = (ix, iz, salt = 0) => {
   let x = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263) ^ Math.imul(salt, 1442695041);
@@ -340,70 +342,7 @@ function buildBillboardCardGeo(w, h) {
 }
 
 function attachMeadowWind(mat, meadowUniforms, amp = 0.24, hasBacklit = true) {
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = ghibliWind.uTime;
-    shader.uniforms.uSunDir = ghibliWind.uSunDir;
-    shader.uniforms.uMeadowCenter = meadowUniforms.uMeadowCenter;
-    shader.uniforms.uFadeNear = meadowUniforms.uFadeNear;
-    shader.uniforms.uFadeFar = meadowUniforms.uFadeFar;
-    shader.vertexShader =
-      'uniform float uTime;\nuniform vec2 uMeadowCenter;\nuniform float uFadeNear;\nuniform float uFadeFar;\nvarying vec3 vMWPos;\nvarying float vTipH;\n' +
-      shader.vertexShader;
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <project_vertex>',
-      `vec4 mvPosition = vec4( transformed, 1.0 );
-       #ifdef USE_INSTANCING
-         vec3 instPos = instanceMatrix[3].xyz;
-         float instSx = instanceMatrix[0].x;
-         float instSy = instanceMatrix[1].y;
-         float instTag = instanceMatrix[2].z;
-         vec2 toCam = cameraPosition.xz - instPos.xz;
-         float cLen = length(toCam);
-         vec2 fwdXZ = cLen > 0.001 ? toCam / cLen : vec2(0.0, 1.0);
-         vec2 rightXZ = vec2(fwdXZ.y, -fwdXZ.x);
-         // Continuous per-frame GPU distance fade from moving uMeadowCenter (mathematically ZERO pop-in!)
-         float distFade = 1.0 - smoothstep(uFadeNear, uFadeFar, length(instPos.xz - uMeadowCenter));
-         // Near-detail fill tufts (instTag > 1.5) rise gently as you approach (29m -> 16m)
-         float detailFade = instTag > 1.5 ? (1.0 - smoothstep(16.0, 29.0, cLen)) : 1.0;
-         float liveScale = distFade * detailFade;
-         float hLocal = max(position.y, 0.0) * instSy * liveScale;
-         vTipH = clamp(hLocal, 0.0, 1.8);
-         // Sweeping Ghibli wind gust wave traveling across the meadow
-         float gust = sin(instPos.x * 0.14 + instPos.z * 0.09 - uTime * 2.15) * 0.65
-                    + sin(instPos.x * 0.31 - instPos.z * 0.24 + uTime * 3.2) * 0.35;
-         float bend = vTipH * vTipH * ${amp.toFixed(4)};
-         vec3 wPos = instPos;
-         wPos.xz += rightXZ * (position.x * instSx * liveScale);
-         wPos.y  += position.y * instSy * liveScale;
-         wPos.x  += (0.35 + gust) * bend;
-         wPos.z  += (0.20 + gust * 0.7) * bend;
-         vMWPos = wPos;
-         mvPosition = viewMatrix * vec4(wPos, 1.0);
-       #else
-         vTipH = clamp(position.y, 0.0, 1.8);
-         vMWPos = (modelMatrix * mvPosition).xyz;
-         mvPosition = modelViewMatrix * mvPosition;
-       #endif
-       gl_Position = projectionMatrix * mvPosition;`
-    );
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <worldpos_vertex>',
-      `#if defined( USE_ENVMAP ) || defined( DISTANCE ) || defined ( USE_SHADOWMAP ) || defined ( USE_TRANSMISSION ) || NUM_SPOT_LIGHT_COORDS > 0
-         vec4 worldPosition = vec4( vMWPos, 1.0 );
-       #endif`
-    );
-    if (hasBacklit) {
-      shader.fragmentShader = 'uniform vec3 uSunDir;\nvarying vec3 vMWPos;\nvarying float vTipH;\n' + shader.fragmentShader;
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <dithering_fragment>',
-        `vec3 vDir = normalize(cameraPosition - vMWPos);
-         float rim = pow(clamp(dot(-vDir, normalize(uSunDir)), 0.0, 1.0), 2.4);
-         gl_FragColor.rgb += diffuseColor.rgb * vec3(0.55, 0.56, 0.16) * rim * clamp(vTipH, 0.0, 1.0) * 0.55;
-         #include <dithering_fragment>`
-      );
-    }
-  };
-  return mat;
+  return attachMeadowBillboardTSL(mat, meadowUniforms, amp, hasBacklit);
 }
 
 export function createGhibliMeadow({scene, terrain, L, circulation, clientDistricts, backdropLand, getGroundHeight}) {
@@ -522,17 +461,31 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
     return y;
   };
 
-  // Shared live GPU uniforms updated every frame for buttery zero-pop distance emergence!
+  // Shared live TSL GPU uniforms updated every frame for buttery zero-pop distance emergence!
   const meadowUniforms = {
-    uMeadowCenter: {value: new T.Vector2(0, 0)},
-    uFadeNear: {value: 34.0},
-    uFadeFar: {value: 47.0}
+    uMeadowCenter: uniform(new T.Vector2(0, 0)),
+    uFadeNear: uniform(34.0),
+    uFadeFar: uniform(47.0)
+  };
+
+  // Helper: attach per-instance billboard attributes (aMeadowPos vec4, aMeadowScale vec2) for TSL
+  const attachBillboardAttrs = (geo, maxCount) => {
+    const posArr = new Float32Array(maxCount * 4);
+    const scaleArr = new Float32Array(maxCount * 2);
+    const posAttr = new T.InstancedBufferAttribute(posArr, 4);
+    const scaleAttr = new T.InstancedBufferAttribute(scaleArr, 2);
+    posAttr.setUsage(T.DynamicDrawUsage);
+    scaleAttr.setUsage(T.DynamicDrawUsage);
+    geo.setAttribute('aMeadowPos', posAttr);
+    geo.setAttribute('aMeadowScale', scaleAttr);
+    return { posAttr, scaleAttr };
   };
 
   // ---- Draw Call 1: Airy Camera-Facing Y-Billboard 13-Blade Grass Tufts (2 tris/tuft, 102m horizon!) ----
   const MAX_GRASS = 18000;
   const grassGeo = buildBillboardCardGeo(1.12, 0.78);
-  const grassMat = attachMeadowWind(new T.MeshStandardMaterial({
+  const grassAttrs = attachBillboardAttrs(grassGeo, MAX_GRASS);
+  const grassMat = attachMeadowWind(new T.MeshStandardNodeMaterial({
     map: createFineGrassTexture(),
     alphaTest: 0.34,
     roughness: 0.88,
@@ -550,7 +503,8 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
   // ---- Draw Call 2: Vivid Scarlet Red Poppies (Y-Billboard) ----
   const MAX_POPPIES = 3400;
   const poppyGeo = buildBillboardCardGeo(0.94, 0.96);
-  const poppyMat = attachMeadowWind(new T.MeshStandardMaterial({
+  const poppyAttrs = attachBillboardAttrs(poppyGeo, MAX_POPPIES);
+  const poppyMat = attachMeadowWind(new T.MeshStandardNodeMaterial({
     map: createPoppyTexture(),
     alphaTest: 0.44,
     side: T.DoubleSide,
@@ -567,7 +521,8 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
   // ---- Draw Call 3: Delicate White Daisies (Y-Billboard) ----
   const MAX_DAISIES = 3400;
   const daisyGeo = buildBillboardCardGeo(0.90, 0.86);
-  const daisyMat = attachMeadowWind(new T.MeshStandardMaterial({
+  const daisyAttrs = attachBillboardAttrs(daisyGeo, MAX_DAISIES);
+  const daisyMat = attachMeadowWind(new T.MeshStandardNodeMaterial({
     map: createDaisyTexture(),
     alphaTest: 0.44,
     side: T.DoubleSide,
@@ -584,7 +539,8 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
   // ---- Draw Call 4: Tall Golden Sunflowers (Y-Billboard) ----
   const MAX_SUNFLOWERS = 650;
   const sfGeo = buildBillboardCardGeo(1.18, 1.65);
-  const sfMat = attachMeadowWind(new T.MeshStandardMaterial({
+  const sfAttrs = attachBillboardAttrs(sfGeo, MAX_SUNFLOWERS);
+  const sfMat = attachMeadowWind(new T.MeshStandardNodeMaterial({
     map: createSunflowerTexture(),
     alphaTest: 0.44,
     side: T.DoubleSide,
@@ -706,12 +662,14 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
           const wideBoost = isPerspective && !isNearDetailSlot ? 1.28 : 1.0;
           const scXZ = (0.76 + iHash(gx, gz, 3) * 0.60) * wideBoost;
           const scY = (0.66 + iHash(gx, gz, 4) * 0.66) * baseHeight;
-          // Encode detail tier in non-zero scale.z (2.0 = near-detail slot, 1.0 = full-horizon base carpet; never 0!)
+          const tierTag = isNearDetailSlot ? 2.0 : 1.0;
           dummy.position.set(wx, y - 0.05, wz);
           dummy.rotation.set(0, 0, 0);
-          dummy.scale.set(scXZ, scY, isNearDetailSlot ? 2.0 : 1.0);
+          dummy.scale.set(scXZ, scY, tierTag);
           dummy.updateMatrix();
           grassMesh.setMatrixAt(gCount, dummy.matrix);
+          grassAttrs.posAttr.setXYZW(gCount, wx, y - 0.05, wz, tierTag);
+          grassAttrs.scaleAttr.setXY(gCount, scXZ, scY);
           tintCol.copy(grassTints[Math.floor(iHash(gx, gz, 6) * grassTints.length)]);
           grassMesh.setColorAt(gCount, tintCol);
           gCount++;
@@ -731,14 +689,20 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
           dummy.rotation.set(0, 0, 0);
           dummy.scale.set(fsc, fsc, 1.0);
           dummy.updateMatrix();
-          poppyMesh.setMatrixAt(pCount++, dummy.matrix);
+          poppyMesh.setMatrixAt(pCount, dummy.matrix);
+          poppyAttrs.posAttr.setXYZW(pCount, wx + 0.16, y - 0.04, wz - 0.12, 1.0);
+          poppyAttrs.scaleAttr.setXY(pCount, fsc, fsc);
+          pCount++;
         } else if (dCount < MAX_DAISIES && flowerVal > (nearLakeBank ? 0.26 : 0.32) && rPick > (isPerspective ? 0.62 : 0.78)) {
           const fsc = (0.42 + iHash(gx, gz, 10) * 0.34) * (isPerspective ? 1.0 : 0.55);
           dummy.position.set(wx - 0.14, y - 0.04, wz + 0.14);
           dummy.rotation.set(0, 0, 0);
           dummy.scale.set(fsc, fsc, 1.0);
           dummy.updateMatrix();
-          daisyMesh.setMatrixAt(dCount++, dummy.matrix);
+          daisyMesh.setMatrixAt(dCount, dummy.matrix);
+          daisyAttrs.posAttr.setXYZW(dCount, wx - 0.14, y - 0.04, wz + 0.14, 1.0);
+          daisyAttrs.scaleAttr.setXY(dCount, fsc, fsc);
+          dCount++;
         }
 
         // 3. Sunflowers in East Island Flower Hills, South Riverbank, AND scenic outer lakeside banks (clear of the bridge path!)
@@ -749,7 +713,10 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
           dummy.rotation.set(0, 0, 0);
           dummy.scale.set(ssc, ssc, 1.0);
           dummy.updateMatrix();
-          sfMesh.setMatrixAt(sCount++, dummy.matrix);
+          sfMesh.setMatrixAt(sCount, dummy.matrix);
+          sfAttrs.posAttr.setXYZW(sCount, wx, y - 0.05, wz, 1.0);
+          sfAttrs.scaleAttr.setXY(sCount, ssc, ssc);
+          sCount++;
         }
       }
     }
@@ -759,10 +726,18 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
     daisyMesh.count = dCount;
     sfMesh.count = sCount;
     grassMesh.instanceMatrix.needsUpdate = true;
+    grassAttrs.posAttr.needsUpdate = true;
+    grassAttrs.scaleAttr.needsUpdate = true;
     if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
     poppyMesh.instanceMatrix.needsUpdate = true;
+    poppyAttrs.posAttr.needsUpdate = true;
+    poppyAttrs.scaleAttr.needsUpdate = true;
     daisyMesh.instanceMatrix.needsUpdate = true;
+    daisyAttrs.posAttr.needsUpdate = true;
+    daisyAttrs.scaleAttr.needsUpdate = true;
     sfMesh.instanceMatrix.needsUpdate = true;
+    sfAttrs.posAttr.needsUpdate = true;
+    sfAttrs.scaleAttr.needsUpdate = true;
   }
 
   const _fwd = new T.Vector3();

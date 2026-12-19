@@ -1148,7 +1148,10 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "./vendor/three.module.js"
+      "three": "./vendor/three.webgpu.js",
+      "three/webgpu": "./vendor/three.webgpu.js",
+      "three/tsl": "./vendor/three.tsl.js",
+      "@dgreenheck/ez-tree": "./vendor/ez-tree.es.js"
     }
   }
   </script>
@@ -1167,7 +1170,8 @@
     const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 2000);
     camera.position.set(0, 10, 18);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+    const forceWebGL = new URLSearchParams(window.location.search).has('forceWebGL');
+    const renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true, forceWebGL });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
@@ -1175,6 +1179,7 @@
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
     document.getElementById('canvas-container').appendChild(renderer.domElement);
+    await renderer.init();
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -1191,7 +1196,7 @@
 
     // 2. STUDIO PMREM ENVIRONMENT & 3-POINT LIGHTING (Cân bằng tương phản, không cháy sáng)
     const pmremGen = new THREE.PMREMGenerator(renderer);
-    pmremGen.compileEquirectangularShader();
+    await pmremGen.compileEquirectangularShader();
     const envScene = new THREE.Scene();
     envScene.background = new THREE.Color(0x9fb8d4);
     const envFloor = new THREE.Mesh(

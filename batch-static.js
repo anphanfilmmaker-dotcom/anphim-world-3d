@@ -2,10 +2,12 @@ import * as T from 'three';
 import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
 
 /**
- * Merges static child meshes inside `root` by (material, castShadow, receiveShadow)
- * to collapse hundreds of small draw calls into a handful of batched meshes.
+ * Merges or GPU-batches static child meshes inside `root` by (material, castShadow, receiveShadow).
+ * - Uses Three.js r186 `THREE.BatchedMesh` when `useBatchedMesh: true` (keeps per-object frustum culling,
+ *   dynamic visibility via `setVisibleAt`, and per-instance color overrides via `setColorAt` in 1 draw call!).
+ * - Falls back seamlessly to `mergeGeometries` for mixed-attribute buckets or small groups.
  */
-export function batchStaticGroup(root, { skip = null, freeze = true } = {}) {
+export function batchStaticGroup(root, { skip = null, freeze = true, useBatchedMesh = false, minBatchSize = 4 } = {}) {
   if (!root) return 0;
   root.updateMatrixWorld(true);
   const rootInv = root.matrixWorld.clone().invert();
@@ -13,7 +15,7 @@ export function batchStaticGroup(root, { skip = null, freeze = true } = {}) {
   const toRemove = [];
 
   root.traverse(o => {
-    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || o.userData?.noBatch) return;
+    if (!o.isMesh || o.isInstancedMesh || o.isBatchedMesh || o.isSkinnedMesh || Array.isArray(o.material) || o.userData?.noBatch) return;
     if (skip && skip(o)) return;
     if (!o.geometry?.attributes?.position) return;
     const key = `${o.material.uuid}|${o.castShadow ? 1 : 0}|${o.receiveShadow ? 1 : 0}`;
@@ -27,7 +29,7 @@ export function batchStaticGroup(root, { skip = null, freeze = true } = {}) {
   for (const bucket of buckets.values()) {
     if (bucket.items.length < 2) continue;
 
-    // Intersect attribute names across all geometries in the bucket so mergeGeometries never fails.
+    // Intersect attribute names across all geometries in the bucket so batching/merging never fails.
     let commonAttrs = null;
     for (const o of bucket.items) {
       const names = new Set(Object.keys(o.geometry.attributes));
@@ -35,6 +37,57 @@ export function batchStaticGroup(root, { skip = null, freeze = true } = {}) {
     }
     if (!commonAttrs || !commonAttrs.has('position')) continue;
 
+    // Path A: THREE.BatchedMesh (1 draw call + per-object frustum culling + visibility/color control!)
+    if (useBatchedMesh && typeof T.BatchedMesh === 'function' && bucket.items.length >= minBatchSize) {
+      try {
+        const prepared = [];
+        let totalVerts = 0;
+        let totalIndices = 0;
+        const rel = new T.Matrix4();
+        for (const o of bucket.items) {
+          const g = o.geometry.clone();
+          for (const attr of Object.keys(g.attributes)) {
+            if (!commonAttrs.has(attr)) g.deleteAttribute(attr);
+          }
+          const vCount = g.attributes.position.count;
+          const iCount = g.index ? g.index.count : vCount;
+          totalVerts += vCount;
+          totalIndices += iCount;
+          rel.multiplyMatrices(rootInv, o.matrixWorld);
+          prepared.push({ geo: g, mat4: rel.clone(), item: o });
+        }
+        const batched = new T.BatchedMesh(prepared.length, totalVerts + 32, totalIndices + 32, bucket.mat);
+        batched.castShadow = bucket.cast;
+        batched.receiveShadow = bucket.recv;
+        batched.perObjectFrustumCulled = true;
+        batched.sortObjects = false;
+        batched.name = 'batched-static-gpu';
+
+        const instanceMap = new Map();
+        for (const p of prepared) {
+          const geoId = batched.addGeometry(p.geo);
+          const instId = batched.addInstance(geoId);
+          batched.setMatrixAt(instId, p.mat4);
+          if (p.item.name) instanceMap.set(p.item.name, instId);
+          p.geo.dispose();
+        }
+        batched.userData.instanceMap = instanceMap;
+        batched.computeBoundingBox();
+        batched.computeBoundingSphere();
+        if (freeze) {
+          batched.updateMatrix();
+          batched.matrixAutoUpdate = false;
+        }
+        toRemove.push(...bucket.items);
+        root.add(batched);
+        mergedCount++;
+        continue;
+      } catch (err) {
+        console.warn('[batch-static] BatchedMesh fallback to mergeGeometries:', err?.message || err);
+      }
+    }
+
+    // Path B: mergeGeometries static collapse
     const geos = [];
     const rel = new T.Matrix4();
     for (const o of bucket.items) {
@@ -69,6 +122,62 @@ export function batchStaticGroup(root, { skip = null, freeze = true } = {}) {
     o.geometry?.dispose?.();
   }
   return mergedCount;
+}
+
+/**
+ * Creates a dynamic `THREE.BatchedMesh` from an array of geometry archetypes + placement descriptors.
+ * Ideal for multi-species props & `ez-tree` groves: 1 single draw call across ALL species variants,
+ * with per-object frustum culling, `setVisibleAt()`, and `setColorAt()`.
+ */
+export function createArchetypeBatchedMesh(archetypes, placements, material, {
+  name = 'archetype-batched-mesh',
+  castShadow = true,
+  receiveShadow = true
+} = {}) {
+  if (!archetypes?.length || !placements?.length) return null;
+  let totalVerts = 0;
+  let totalIndices = 0;
+  for (const g of archetypes) {
+    if (!g?.attributes?.position) continue;
+    totalVerts += g.attributes.position.count;
+    totalIndices += g.index ? g.index.count : g.attributes.position.count;
+  }
+  const batched = new T.BatchedMesh(placements.length, totalVerts + 32, totalIndices + 32, material);
+  batched.name = name;
+  batched.castShadow = castShadow;
+  batched.receiveShadow = receiveShadow;
+  batched.perObjectFrustumCulled = true;
+  batched.sortObjects = false;
+
+  const geoIds = archetypes.map(g => (g ? batched.addGeometry(g) : -1));
+  const m4 = new T.Matrix4();
+  const q = new T.Quaternion();
+  const s = new T.Vector3();
+  const p = new T.Vector3();
+  const e = new T.Euler();
+  const col = new T.Color();
+
+  for (let i = 0; i < placements.length; i++) {
+    const pl = placements[i];
+    const gid = geoIds[pl.variant % geoIds.length];
+    if (gid < 0) continue;
+    const iid = batched.addInstance(gid);
+    p.set(pl.x, pl.y, pl.z);
+    e.set(pl.rx || 0, pl.ry || 0, pl.rz || 0);
+    q.setFromEuler(e);
+    s.set(pl.sx ?? pl.scale ?? 1, pl.sy ?? pl.scale ?? 1, pl.sz ?? pl.scale ?? 1);
+    m4.compose(p, q, s);
+    batched.setMatrixAt(iid, m4);
+    if (pl.color !== undefined) {
+      col.set(pl.color);
+      batched.setColorAt(iid, col);
+    }
+  }
+  batched.computeBoundingBox();
+  batched.computeBoundingSphere();
+  batched.updateMatrix();
+  batched.matrixAutoUpdate = false;
+  return batched;
 }
 
 /**

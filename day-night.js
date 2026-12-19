@@ -6,6 +6,7 @@
  * so k = 0 is exactly the daylight scene.
  */
 import * as T from 'three';
+import {createLampHaloMaterialTSL, createNightClusteredLightsManager} from './tsl-shaders/tsl-night-cutaway.js';
 
 const STORE_KEY = 'anphim.world.dayNight';
 const MODES = ['day', 'night', 'auto'];
@@ -52,7 +53,7 @@ function glowTexture() {
  * @param {(x: number, z: number) => number} o.groundHeight
  * @param {() => void} [o.onChange]  mode or day/night changed
  */
-export function createDayNight({scene, sun, hemi, palette, groundHeight, windowGlow, skyDomeUniforms, onChange}) {
+export function createDayNight({scene, sun, hemi, palette, groundHeight, windowGlow, skyDomeUniforms, onChange, webgpuClusteredLights = false}) {
   const C = v => new T.Color(v);
   // The animator takes the background and fog off the scene while it draws a room, so hold the objects themselves.
   const background = scene.background, fog = scene.fog;
@@ -82,17 +83,12 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
   group.name = 'night-lights';
   group.visible = false;
   scene.add(group);
-  const poolMaterial = new T.MeshBasicMaterial({map: texture, color: poolColor, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4});
-  // Halo: a quad that always faces the camera, sized in world units (the instance's scale) so it scales with zoom.
-  const haloMaterial = new T.ShaderMaterial({
-    uniforms: {map: {value: texture}, color: {value: lampColor}, opacity: {value: 0}},
-    vertexShader: `varying vec2 vUv;
-      void main() { vUv = uv; vec4 mv = viewMatrix * modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); mv.xy += position.xy * length(instanceMatrix[0].xyz); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform sampler2D map; uniform vec3 color; uniform float opacity; varying vec2 vUv;
-      void main() { gl_FragColor = vec4(color * texture2D(map, vUv).a * opacity, 1.0); }`,
-    transparent: true, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false
-  });
-  const poolGeometry = new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), haloGeometry = new T.PlaneGeometry(1, 1);
+  const poolMaterial = new T.MeshBasicNodeMaterial({map: texture, color: poolColor, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4});
+  // Halo: TSL camera-facing billboard quad scaled in world units via aHaloPosScale attribute
+  const haloMaterial = createLampHaloMaterialTSL(texture, lampColor);
+  const clusteredLights = createNightClusteredLightsManager(scene, { maxLights: 160 });
+  clusteredLights.setWebGPUSupported(webgpuClusteredLights);
+  const poolGeometry = new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   let pools = null, halos = null;
 
   // A lamp head is a near-white material with a warm white glow (lanterns in modular-roads.js, hq-gardens.js, campus-editor.js).
@@ -107,9 +103,9 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
     const key = heads.length + ':' + heads.reduce((s, {p}) => s + p.x * 3 + p.y * 5 + p.z * 7, 0).toFixed(1);
     if (key === lampKey) return;
     lampKey = key;
-    for (const mesh of [pools, halos]) if (mesh) { group.remove(mesh); if (mesh.geometry && mesh.geometry !== haloGeometry) mesh.geometry.dispose(); mesh.dispose?.(); }
+    for (const mesh of [pools, halos]) if (mesh) { group.remove(mesh); mesh.geometry?.dispose?.(); mesh.dispose?.(); }
     pools = halos = null;
-    if (!heads.length) return;
+    if (!heads.length) { clusteredLights.rebuildFromLampHeads([]); return; }
 
     // Build ONE merged terrain-draped 4x4 grid mesh for all light pools (1 draw call!) so pools hug K87K snow slopes,
     // Film Studio hills, and raised Campus stone walkways seamlessly with ZERO flat-plane clipping.
@@ -117,7 +113,11 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
     const pos = new Float32Array(heads.length * VERTS_PER_POOL * 3);
     const uvs = new Float32Array(heads.length * VERTS_PER_POOL * 2);
     const idx = new Uint32Array(heads.length * INDS_PER_POOL);
-    halos = new T.InstancedMesh(haloGeometry, haloMaterial, heads.length);
+    const haloGeo = new T.PlaneGeometry(1, 1);
+    const haloPosScale = new Float32Array(heads.length * 4);
+    const haloAttr = new T.InstancedBufferAttribute(haloPosScale, 4);
+    haloGeo.setAttribute('aHaloPosScale', haloAttr);
+    halos = new T.InstancedMesh(haloGeo, haloMaterial, heads.length);
     const m = new T.Matrix4();
 
     heads.forEach(({p, tall}, i) => {
@@ -164,7 +164,10 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
         }
       }
       halos.setMatrixAt(i, m.makeScale(halo, halo, halo).setPosition(p.x, p.y, p.z));
+      haloAttr.setXYZW(i, p.x, p.y, p.z, halo);
     });
+    haloAttr.needsUpdate = true;
+    clusteredLights.rebuildFromLampHeads(heads);
 
     const drapedGeo = new T.BufferGeometry();
     drapedGeo.setAttribute('position', new T.BufferAttribute(pos, 3));
@@ -200,7 +203,7 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
     };
     const visit = o => {
       if (o === group || o.userData.interior || !o.visible) return;
-      const m = o.isMesh && !Array.isArray(o.material) && o.material.isMeshStandardMaterial ? o.material : null;
+      const m = o.isMesh && !Array.isArray(o.material) && (o.material.isMeshStandardMaterial || o.material.isMeshStandardNodeMaterial) ? o.material : null;
       if (m) {
         if (!lit.has(m)) {
           const kind = isLamp(m) ? 'lamp' : isGlass(m) ? 'window' : null;
@@ -259,7 +262,9 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
       }
     }
     windowGlow.value.copy(windowColor).multiplyScalar(on * NIGHT.windowIntensity);
-    poolMaterial.opacity = on * NIGHT.poolOpacity;
+    clusteredLights.setNightFactor(on);
+    // When real WebGPU ClusteredLighting PointLights are active, soften fake ground decals so real lights shine cleanly!
+    poolMaterial.opacity = on * NIGHT.poolOpacity * (clusteredLights.active ? 0.35 : 1.0);
     haloMaterial.uniforms.opacity.value = on * NIGHT.haloOpacity;
     group.visible = on > 0;
   }
@@ -291,6 +296,9 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
     setMode,
     setNight: on => setMode(on ? 'night' : 'day'),
     setAuto: on => setMode(on ? 'auto' : (to === 1 ? 'night' : 'day')),
+    setQualityMode: mode => { clusteredLights.setQualityMode(mode); apply(); },
+    setWebGPUSupported: flag => { clusteredLights.setWebGPUSupported(flag); apply(); },
+    get clusteredLightCount() { return clusteredLights.lightCount; },
     /** Call once per frame; true while the light is changing, so the frame must be drawn. */
     tick(now) {
       if (mode === 'auto' && now - lastAuto > AUTO_CHECK_MS) {

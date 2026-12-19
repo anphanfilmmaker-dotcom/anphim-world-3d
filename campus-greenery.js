@@ -11,6 +11,8 @@ const hash01 = n => {
   return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 };
 import {createGhibliTreeParts, GHIBLI_TREE_VARIANTS, getGhibliBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial} from './ghibli-foliage.js';
+import {attachSimpleWindTSL} from './tsl-shaders/tsl-nature.js';
+import {uniform} from 'three/tsl';
 
 const NATURE_KIT = './assets/v23/kenney_nature-kit/';
 const GROVES = [
@@ -148,25 +150,13 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
   // ---- Hình khối & vật liệu ----------------------------------------------------------------
   // Mỗi cây / đèn là MỘT instance (thân + tán gộp chung geometry, màu theo vertex color),
   // nên công cụ ủi trong editor xoá trọn cả cây chứ không để lại tán lơ lửng.
-  const material = new T.MeshStandardMaterial({vertexColors: true, roughness: .9, flatShading: true});
-  const windUniforms = {uTime: {value: 0}};
-  const canopyMaterial = new T.MeshStandardMaterial({vertexColors: true, roughness: .88, flatShading: true});
-  canopyMaterial.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = windUniforms.uTime;
-    shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader;
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-       #ifdef USE_INSTANCING
-       vec4 instW = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-       float bend = smoothstep(0.65, 2.8, position.y);
-       float gust = sin(uTime * 1.45 + instW.x * 0.14 + instW.z * 0.12) * 0.095
-                  + cos(uTime * 0.9 - instW.z * 0.17) * 0.045;
-       transformed.x += gust * bend;
-       transformed.z += gust * 0.55 * bend;
-       #endif`
-    );
-  };
+  const material = new T.MeshStandardNodeMaterial({vertexColors: true, roughness: .9, flatShading: true});
+  const windUniforms = {uTime: uniform(0)};
+  const canopyMaterial = attachSimpleWindTSL(
+    new T.MeshStandardNodeMaterial({vertexColors: true, roughness: .88, flatShading: true}),
+    windUniforms.uTime,
+    { phaseScaleX: 0.14, phaseScaleZ: 0.12, freqA: 1.45, freqB: 0.9, ampX: 0.095, ampZ: 0.052, heightStart: 0.65, heightFull: 2.8 }
+  );
   const SWAY_KINDS = new Set(['round', 'pine', 'bloom', 'sakura', 'autumn', 'bush', 'oak', 'conifer']);
   function jitter(geo, amount) {
     const p = geo.attributes.position, seen = new Map();

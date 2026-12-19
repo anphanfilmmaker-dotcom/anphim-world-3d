@@ -1542,7 +1542,7 @@ export async function createCampusEditor({
   let selectedRoad = null;
 
   function makeRoadMaterial(colorHex, roughness = 0.90, offsetFactor = -2) {
-    return new T.MeshStandardMaterial({
+    return new T.MeshStandardNodeMaterial({
       color: colorHex,
       roughness,
       side: T.DoubleSide,
@@ -6210,13 +6210,8 @@ export async function createCampusEditor({
       if (c.isMesh && c.material) {
         // Clone shared material on first highlight so we don't turn all bushes/trees red at once
         if (highlight && !c.userData._matClonedForHighlight) {
-          // Material.clone() bỏ onBeforeCompile: giữ lại để bản sao vẫn có lưới gạch (paving-pattern.js)
-          const cloneKeepingShader = m => {
-            const k = m.clone();
-            k.onBeforeCompile = m.onBeforeCompile;
-            k.customProgramCacheKey = m.customProgramCacheKey;
-            return k;
-          };
+          // NodeMaterial.clone() automatically preserves all TSL shaders (paving, archSurface, etc.)
+          const cloneKeepingShader = m => m.clone();
           c.material = Array.isArray(c.material) ? c.material.map(cloneKeepingShader) : cloneKeepingShader(c.material);
           c.userData._matClonedForHighlight = true;
         }

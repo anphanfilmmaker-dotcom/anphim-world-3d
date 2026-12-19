@@ -209,9 +209,12 @@ export default defineConfig({
     }
   },
   resolve: {
-    alias: {
-      three: fileURLToPath(new URL('./vendor/three.module.js', import.meta.url))
-    }
+    alias: [
+      { find: 'three/webgpu', replacement: fileURLToPath(new URL('./vendor/three.webgpu.js', import.meta.url)) },
+      { find: 'three/tsl', replacement: fileURLToPath(new URL('./vendor/three.tsl.js', import.meta.url)) },
+      { find: /^three$/, replacement: fileURLToPath(new URL('./vendor/three.webgpu.js', import.meta.url)) },
+      { find: '@dgreenheck/ez-tree', replacement: fileURLToPath(new URL('./vendor/ez-tree.es.js', import.meta.url)) }
+    ]
   },
   plugins: [copyRuntimeAssets(), saveBuildingConfig(), saveRoadTopology(), serveCampusSnapshot()]
 });

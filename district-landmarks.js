@@ -9,6 +9,7 @@ import * as T from 'three';
 import {mergeVertices} from './vendor/BufferGeometryUtils.js';
 import {batchStaticGroup} from './batch-static.js';
 import {SEA_LEVEL} from './world-landscape.js';
+import {createBoatWakeMaterialTSL} from './tsl-shaders/tsl-water.js';
 
 /** How far around `at` a landmark keeps the wild trees away. */
 const LANDMARK_REACH = {'alpine-lodge': 13, 'hill-sign': 5, lookout: 7, 'lagoon-club': 15, beach: 20, 'flower-hill': 17, 'rock-arch': 11};
@@ -847,91 +848,7 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
     // Plane local X spans [-wakeLen/2 .. +wakeLen/2]; shift so bow (+hullLen*0.52) is near +X end and trail extends to -X!
     const bowX = hullLen * 0.56;
     geo.translate(bowX - wakeLen * 0.5, 0, 0);
-    const matWake = new T.ShaderMaterial({
-      uniforms: {
-        uTime: { value: 0 },
-        uSpeed: { value: 0.5 },
-        uHullFrac: { value: hullLen / wakeLen },
-        uBeamFrac: { value: (hullBeam * 0.5) / (wakeW * 0.5) }
-      },
-      vertexShader: `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: `
-        uniform float uTime;
-        uniform float uSpeed;
-        uniform float uHullFrac;
-        uniform float uBeamFrac;
-        varying vec2 vUv;
-
-        float hash21(vec2 p) {
-          p = fract(p * vec2(123.34, 456.21));
-          p += dot(p, p + 45.32);
-          return fract(p.x * p.y);
-        }
-        float vnoise(vec2 p) {
-          vec2 i = floor(p), f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(
-            mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-            mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
-            f.y
-          );
-        }
-
-        void main() {
-          // vUv.x = 1.0 at bow tip, 0.0 at far stern tail; vUv.y = 0.5 at centerline
-          float s = clamp(uSpeed, 0.0, 1.0);
-          float distBack = 1.0 - vUv.x; // 0 at bow, 1 at far tail
-          float lat = abs(vUv.y - 0.5) * 2.0; // 0 at center, 1 at outer edge
-
-          // Trail length scales smoothly with speed (short gentle ripple when slow, long vivid V-wake when fast)
-          float activeLen = mix(0.26, 0.96, s);
-          float fadeBack = smoothstep(activeLen, activeLen * 0.14, distBack) * smoothstep(0.0, 0.035, distBack);
-
-          // 1. Kelvin V-shaped bow wave arms opening at ~19.5 deg from bow
-          float armPos = uBeamFrac * 0.42 + distBack * mix(0.55, 0.92, s);
-          float armWidth = mix(0.055, 0.115, distBack);
-          float dArm = abs(lat - armPos);
-          float vWave = exp(-(dArm * dArm) / (armWidth * armWidth));
-          // Animated ripples streaming backward along the V-arms
-          float ripple = 0.62 + 0.38 * sin(distBack * 42.0 - uTime * (2.5 + s * 6.5) - lat * 12.0);
-          float n1 = vnoise(vec2(distBack * 16.0 - uTime * (0.9 + s * 2.8), vUv.y * 14.0));
-          float n2 = vnoise(vec2(distBack * 34.0 - uTime * (1.5 + s * 4.2), vUv.y * 28.0));
-          float foamTex = smoothstep(0.24, 0.82, n1 * 0.62 + n2 * 0.38);
-          float kelvin = vWave * ripple * (0.55 + 0.45 * foamTex) * fadeBack * (0.18 + 0.82 * s);
-
-          // 2. Central stern propeller turbulent foam trail
-          float sternStart = uHullFrac * 0.82;
-          float behindStern = max(0.0, distBack - sternStart);
-          float sternMask = smoothstep(sternStart - 0.04, sternStart + 0.05, distBack);
-          float trailHalfW = uBeamFrac * (0.48 + behindStern * mix(0.55, 1.15, s));
-          float centerBand = smoothstep(trailHalfW, trailHalfW * 0.18, lat);
-          float sternFade = smoothstep(activeLen, sternStart + 0.03, distBack);
-          float propFoam = centerBand * sternMask * sternFade * (0.45 + 0.55 * foamTex) * smoothstep(0.05, 0.85, s) * 0.88;
-
-          // 3. Subtle hull waterline contact foam ring (always softly visible around the hull)
-          float hullU = (distBack - uHullFrac * 0.5) / max(0.05, uHullFrac * 0.52);
-          float hullV = lat / max(0.05, uBeamFrac * 1.18);
-          float hullR = length(vec2(hullU, hullV));
-          float ring = exp(-pow((hullR - 0.96) / 0.16, 2.0)) * (0.28 + 0.32 * n2) * (0.35 + 0.65 * s);
-
-          float alpha = clamp(kelvin * 0.85 + propFoam + ring, 0.0, 0.86);
-          if (alpha < 0.015) discard;
-          vec3 col = mix(vec3(0.76, 0.92, 0.98), vec3(0.98, 0.995, 1.0), clamp(alpha * 1.25, 0.0, 1.0));
-          gl_FragColor = vec4(col, alpha);
-        }
-      `,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2
-    });
+    const matWake = createBoatWakeMaterialTSL(hullLen, wakeLen, hullBeam, wakeW);
     const mesh = new T.Mesh(geo, matWake);
     mesh.position.y = 0.055;
     mesh.renderOrder = 2;

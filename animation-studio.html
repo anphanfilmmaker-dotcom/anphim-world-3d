@@ -27,7 +27,7 @@
   .num-input{width:58px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#fff;border-radius:8px;padding:4px 7px;font:700 12px/1.2 ui-monospace,Consolas,monospace;text-align:center}
   .hint{font-size:11px;color:#94a3b8}
 </style>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.webgpu.js","three/webgpu":"./vendor/three.webgpu.js","three/tsl":"./vendor/three.tsl.js","@dgreenheck/ez-tree":"./vendor/ez-tree.es.js"}}</script>
 </head>
 <body>
 <div id="stage"></div>
@@ -83,13 +83,15 @@ const scene = new T.Scene();
 scene.background = new T.Color(0x9bd8f5);
 scene.fog = new T.Fog(0x9bd8f5, 160, 420);
 
-const renderer = new T.WebGLRenderer({antialias: true, powerPreference: 'high-performance'});
+const forceWebGL = new URLSearchParams(location.search).has('forceWebGL');
+const renderer = new T.WebGPURenderer({antialias: true, powerPreference: 'high-performance', forceWebGL});
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
 renderer.outputColorSpace = T.SRGBColorSpace;
 stage.appendChild(renderer.domElement);
+await renderer.init();
 
 const camera = new T.PerspectiveCamera(42, innerWidth / innerHeight, 0.5, 600);
 camera.position.set(42, 34, 52);
