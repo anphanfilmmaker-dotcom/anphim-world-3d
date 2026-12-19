@@ -40,120 +40,93 @@ function getEzTreeGhibliLeafMaterial() {
     sway: 0.058,
     domeY: 5.4,
     domeR: 3.6,
-    sssStrength: 0.48,
-    sssTint: [0.96, 0.94, 0.48],
+    sssStrength: 0.42,
+    sssTint: [0.98, 0.98, 0.78],
     unflippedCrownNormals: true,
-    sunSculptBoost: 0.94
+    sunSculptBoost: 0.96
   });
   _ezLeafMat.userData.preserveVertexColors = true;
   return _ezLeafMat;
 }
 
 /**
- * 8 distinct botanical Campus `ez-tree` species archetypes (~1.8x balanced airy-lush density):
- *  - Clearly varied silhouettes (spreading oak, airy vase ash, slender aspen, grand hero oak,
- *    drooping lakeside weeping willow, compact flowering jacaranda/blossom, golden cassia, outer pine)
- *  - High-contrast 3-stop sunlit palettes + species-matched warmTip/coolDeep accents
- *  - Authored spherical crown normals so real WebGPU sunlight sculpts every canopy in 3D
- *  - ALL 8 species rendered in JUST 2 `THREE.BatchedMesh` draw calls total!
+ * Unified architectural Campus `ez-tree` family (ALL based on the balanced full-crowned `Oak Medium` form):
+ *  - Cohesive park-tree silhouette across the entire Campus (no spindly/sparse/drooping mismatches)
+ *  - Distinct random seeds + subtle height & palette variation so every tree branches uniquely
+ *  - Lifted luminous shadow floor (zero pitch-black underside) + scattered pale-white sunlit leaf highlights!
  */
 const ARCHETYPE_SPECS = [
   {
-    name: 'oak-broad',
+    name: 'campus-oak-a',
     preset: 'Oak Medium',
     seed: 10417,
-    targetHeight: 7.4,
+    targetHeight: 7.8,
     leafSizeMult: 1.42,
     leafCountCap: 17,
     sectionsCap: [6, 4, 3, 2],
     segmentsCap: [6, 4, 3, 2],
     childrenCap: [6, 4, 3],
-    palette: { core: 0x163d26, mid: 0x3e8c33, sun: 0xaad64e, warmTip: 0xcbe866, coolDeep: 0x10301e }
+    palette: { core: 0x347c32, mid: 0x58a63c, sun: 0xa4da56, highlight: 0xf0fad4 }
   },
   {
-    name: 'ash-airy',
-    preset: 'Ash Medium',
-    seed: 22891,
+    name: 'campus-oak-b',
+    preset: 'Oak Medium',
+    seed: 24133,
     targetHeight: 8.4,
-    leafSizeMult: 1.44,
-    leafCountCap: 17,
-    sectionsCap: [6, 4, 3, 2],
-    segmentsCap: [6, 4, 3, 2],
-    childrenCap: [6, 4, 3],
-    palette: { core: 0x14402e, mid: 0x368f48, sun: 0x90d65c, warmTip: 0xb7e872, coolDeep: 0x0f3224 }
-  },
-  {
-    name: 'aspen-slender',
-    preset: 'Aspen Medium',
-    seed: 31907,
-    targetHeight: 8.8,
-    leafSizeMult: 1.36,
-    leafCountCap: 16,
-    sectionsCap: [6, 4, 3, 2],
-    segmentsCap: [6, 4, 3, 2],
-    childrenCap: [7, 4, 3],
-    palette: { core: 0x224d23, mid: 0x5ca634, sun: 0xc6e356, warmTip: 0xddf070, coolDeep: 0x17391a }
-  },
-  {
-    name: 'oak-hero',
-    preset: 'Oak Large',
-    seed: 44109,
-    targetHeight: 9.8,
-    leafSizeMult: 1.46,
-    leafCountCap: 18,
-    sectionsCap: [6, 4, 3, 2],
-    segmentsCap: [6, 4, 3, 2],
-    childrenCap: [7, 5, 3],
-    palette: { core: 0x133822, mid: 0x39842e, sun: 0xa2cf4a, warmTip: 0xc4e362, coolDeep: 0x0e2b1b }
-  },
-  {
-    name: 'willow-weeping',
-    preset: 'Ash Large',
-    seed: 61823,
-    targetHeight: 8.0,
     leafSizeMult: 1.42,
-    leafCountCap: 18,
-    sectionsCap: [6, 4, 3, 2],
-    segmentsCap: [6, 4, 3, 2],
-    childrenCap: [7, 5, 3],
-    weeping: true,
-    palette: { core: 0x174432, mid: 0x489850, sun: 0xa5db6b, warmTip: 0xc6eb86, coolDeep: 0x113527 }
-  },
-  {
-    name: 'blossom-jacaranda',
-    preset: 'Oak Small',
-    seed: 73419,
-    targetHeight: 6.8,
-    leafSizeMult: 1.44,
     leafCountCap: 17,
     sectionsCap: [6, 4, 3, 2],
     segmentsCap: [6, 4, 3, 2],
     childrenCap: [6, 4, 3],
-    palette: { core: 0x3b1d4a, mid: 0x8a4898, sun: 0xe0a6e6, warmTip: 0xf6cef8, coolDeep: 0x271234 }
+    palette: { core: 0x2f7d40, mid: 0x4ea34c, sun: 0x94d862, highlight: 0xe8fae0 }
   },
   {
-    name: 'golden-cassia',
-    preset: 'Aspen Small',
-    seed: 82907,
-    targetHeight: 7.4,
+    name: 'campus-oak-c',
+    preset: 'Oak Medium',
+    seed: 38917,
+    targetHeight: 7.5,
     leafSizeMult: 1.40,
-    leafCountCap: 16,
+    leafCountCap: 17,
     sectionsCap: [6, 4, 3, 2],
     segmentsCap: [6, 4, 3, 2],
     childrenCap: [6, 4, 3],
-    palette: { core: 0x573e16, mid: 0xc48e26, sun: 0xf0cf4e, warmTip: 0xffe678, coolDeep: 0x3b290f }
+    palette: { core: 0x3e8534, mid: 0x66b03e, sun: 0xb6e25c, highlight: 0xf4fcda }
   },
   {
-    name: 'pine-specimen',
-    preset: 'Pine Medium',
-    seed: 55213,
-    targetHeight: 9.2,
-    leafSizeMult: 1.38,
-    leafCountCap: 16,
+    name: 'campus-oak-d',
+    preset: 'Oak Medium',
+    seed: 51209,
+    targetHeight: 8.8,
+    leafSizeMult: 1.44,
+    leafCountCap: 18,
     sectionsCap: [6, 4, 3, 2],
     segmentsCap: [6, 4, 3, 2],
-    childrenCap: [7, 4, 3],
-    palette: { core: 0x103024, mid: 0x29683b, sun: 0x69ae53, warmTip: 0x8cc96a, coolDeep: 0x0c241b }
+    childrenCap: [6, 4, 3],
+    palette: { core: 0x317636, mid: 0x539e3e, sun: 0x9fd654, highlight: 0xedf9d2 }
+  },
+  {
+    name: 'campus-blossom',
+    preset: 'Oak Medium',
+    seed: 73419,
+    targetHeight: 7.6,
+    leafSizeMult: 1.42,
+    leafCountCap: 17,
+    sectionsCap: [6, 4, 3, 2],
+    segmentsCap: [6, 4, 3, 2],
+    childrenCap: [6, 4, 3],
+    palette: { core: 0x824c94, mid: 0xba78c6, sun: 0xecb8f0, highlight: 0xfff2fc }
+  },
+  {
+    name: 'campus-golden',
+    preset: 'Oak Medium',
+    seed: 82907,
+    targetHeight: 7.8,
+    leafSizeMult: 1.42,
+    leafCountCap: 17,
+    sectionsCap: [6, 4, 3, 2],
+    segmentsCap: [6, 4, 3, 2],
+    childrenCap: [6, 4, 3],
+    palette: { core: 0x7e8a2e, mid: 0xb8ba3c, sun: 0xecde64, highlight: 0xfffad0 }
   }
 ];
 
@@ -288,8 +261,7 @@ function buildArchetypes() {
       const lRadX = Math.max(1.0, (lBox.max.x - lBox.min.x) * 0.5);
       const lRadZ = Math.max(1.0, (lBox.max.z - lBox.min.z) * 0.5);
       const lRad = Math.max(lRadX, lRadZ);
-      const cWarmTip = new T.Color(spec.palette.warmTip ?? 0xcbe866);
-      const cCoolDeep = new T.Color(spec.palette.coolDeep ?? 0x10301e);
+      const cHighlight = new T.Color(spec.palette.highlight ?? 0xf0fad4);
       const hashQuad = (q) => {
         const s = Math.sin(q * 127.1 + spec.seed * 0.013) * 43758.5453;
         return s - Math.floor(s);
@@ -303,32 +275,29 @@ function buildArchetypes() {
           const dx = x / lRadX;
           const dy = (y - lCoreY) / (lSpanY * 0.58);
           const dz = z / lRadZ;
-          // 3D ellipsoidal radial distance from canopy interior -> deep shaded core near trunk, bright outer shell!
           const coreDist = T.MathUtils.clamp(Math.hypot(dx, dy * 0.85, dz), 0, 1.25);
           const shellT = T.MathUtils.clamp(coreDist * 0.78, 0, 1);
           const crownGrad = T.MathUtils.clamp(yNorm * 0.56 + shellT * 0.44, 0, 1);
 
-          // Per-leaf-card (4 verts/quad) organic color & lightness variation so tufts never look uniform
+          // Per-leaf-card (4 verts/quad) organic variation with crisp luminous pale-white highlight sparkles
           const quadId = i >> 2;
           const qRandA = hashQuad(quadId);
           const qRandB = hashQuad(quadId + 1931);
           const gVal = T.MathUtils.clamp(crownGrad + (qRandA - 0.5) * 0.24, 0, 1);
 
-          if (gVal < 0.48) {
-            out.lerpColors(cCore, cMid, gVal / 0.48);
+          if (gVal < 0.45) {
+            out.lerpColors(cCore, cMid, gVal / 0.45);
           } else {
-            out.lerpColors(cMid, cSun, (gVal - 0.48) / 0.52);
+            out.lerpColors(cMid, cSun, (gVal - 0.45) / 0.55);
           }
-          // Extra warm spring-gold shoots on upper outer tufts; cool deep emerald pockets inside belly
-          if (yNorm > 0.62 && shellT > 0.62 && qRandB > 0.58) {
-            out.lerp(cWarmTip, (qRandB - 0.58) * 0.75);
-          } else if (coreDist < 0.58 || yNorm < 0.26) {
-            const deepW = T.MathUtils.clamp(1.0 - Math.min(coreDist / 0.58, yNorm / 0.26), 0, 1);
-            out.lerp(cCoolDeep, deepW * 0.45);
+          // Scatter bright sun-kissed pale-white highlight leaf clusters across upper/outer canopy (no black mud!)
+          if (yNorm > 0.36 && shellT > 0.40 && qRandB > 0.72) {
+            const hlW = T.MathUtils.clamp((qRandB - 0.72) / 0.28, 0, 1);
+            out.lerp(cHighlight, 0.38 + hlW * 0.46);
           }
-          // Crisp AO depth multiplier (deep interior ~0.58x, sunlit outer rim ~1.16x)
-          const aoMul = T.MathUtils.lerp(0.58, 1.16, T.MathUtils.clamp(shellT * 0.62 + yNorm * 0.38, 0, 1));
-          const cardVar = 0.88 + qRandB * 0.24;
+          // Gentle, luminous AO depth multiplier (clean shaded core ~0.84x -> sunlit outer rim ~1.12x)
+          const aoMul = T.MathUtils.lerp(0.84, 1.12, T.MathUtils.clamp(shellT * 0.58 + yNorm * 0.42, 0, 1));
+          const cardVar = 0.92 + qRandB * 0.18;
           out.multiplyScalar(aoMul * cardVar);
         },
         (x, y, z, _i, outN) => {
@@ -531,13 +500,10 @@ export function createEzTreeHeroGroves(scene, terrain, L, roads, circulation, bu
     return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
   };
   const variantForKind = (kind, x, z) => {
-    if (kind === 'willow') return 4;
-    if (kind === 'blossom' || kind === 'sakura') return 5;
-    if (kind === 'golden' || kind === 'autumn') return 6;
-    if (kind === 'pine' || kind === 'conifer') return 7;
-    // Green shade trees: rotate cleanly across oak-broad (0), ash-airy (1), aspen-slender (2), oak-hero (3)
+    if (kind === 'blossom' || kind === 'sakura') return 4;
+    if (kind === 'golden' || kind === 'autumn') return 5;
+    // Unified Oak Medium architectural form across 4 unique seeds (0..3)
     const h = hash01(Math.round(x * 13.7) * 92821 + Math.round(z * 7.3) * 68917);
-    if (kind === 'oak') return h < 0.55 ? 0 : (h < 0.85 ? 3 : 1);
     return Math.floor(h * 4) % 4;
   };
 
@@ -593,8 +559,8 @@ export function createEzTreeHeroGroves(scene, terrain, L, roads, circulation, bu
       if (!clearOfRoads(x, z)) continue;
       if (placements.some(p => Math.hypot(p.x - x, p.z - z) < 6.4)) continue;
 
-      // Map legacy candidate variant 4 (pine) to willow/ash near pond, pine only at far perimeter
-      const v = (variant === 4 && Math.hypot(x, z) < 42) ? 4 : (variant === 4 ? 7 : variant % 4);
+      // All Campus candidates share the unified lush Oak Medium form (variants 0..3)
+      const v = variant % 4;
       placements.push({
         x,
         y: y - 0.08,
