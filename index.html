@@ -25,7 +25,7 @@ details{border-top:1px solid #254d3a20;margin-top:10px;padding-top:8px}
 summary{cursor:pointer}
 label{display:block;margin:5px 0}
 input{accent-color:#254d3a}
-nav{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:45;padding:6px 14px;display:flex;gap:6px;max-width:97vw;overflow:auto;white-space:nowrap;background:rgba(249, 244, 233, 0.94);border:1px solid #254d3a25;border-radius:30px;box-shadow:0 4px 20px rgba(0,0,0,0.12);backdrop-filter:blur(10px)}
+nav{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:45;padding:6px 14px;display:flex;gap:6px;max-width:97vw;overflow:auto;white-space:nowrap;background:rgba(249, 244, 233, 0.96);border:1px solid #254d3a25;border-radius:30px;box-shadow:0 4px 20px rgba(0,0,0,0.12)}
 #camera-tools-toggle{flex:none;display:flex;align-items:center;gap:5px;white-space:nowrap;color:#1e756f;background:#e8f6f5;border:1px solid #2ba8a2;border-radius:999px;padding:4px 10px;font-weight:800}
 #camera-tools-toggle:hover,#camera-tools-toggle:focus-visible{color:white;background:#1e756f}
 #camera-tools{position:fixed;inset:var(--cf-dock-top,56px) 14px auto auto;margin:0;width:min(390px,calc(100vw - 28px));max-height:calc(100dvh - var(--cf-dock-top,56px) - 14px);overflow:auto;padding:14px;color:#0f172a;background:rgba(255,255,255,.96);border-color:#2ba8a24d;box-shadow:0 10px 30px #0f172a33}
@@ -67,9 +67,7 @@ a{color:inherit}
   display: flex;
   align-items: center;
   gap: 14px;
-  background: rgba(15, 23, 42, 0.88);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: rgba(15, 23, 42, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 12px;
   padding: 8px 14px;
@@ -131,7 +129,7 @@ a{color:inherit}
 
 <!-- FLOATING TOP BAR: TỐI GIẢN, TRONG SUỐT, SANG TRỌNG CHUẨN APPLE / STRATEGY HUD -->
 <!-- FLOATING TOP BAR: FLIP7 RETRO-PLAYFUL TACTILE DESIGN SYSTEM -->
-<nav id="clean-top-nav" style="position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:90;display:flex;align-items:center;gap:8px;background:rgba(255, 255, 255, 0.94);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1.5px solid rgba(43, 168, 162, 0.3);border-radius:999px;padding:6px 14px;box-shadow:0 10px 30px rgba(43, 168, 162, 0.16), 0 2px 8px rgba(0,0,0,0.06);color:#0f172a;font-size:11px;user-select:none;">
+<nav id="clean-top-nav" style="position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:90;display:flex;align-items:center;gap:8px;background:rgba(255, 255, 255, 0.96);border:1.5px solid rgba(43, 168, 162, 0.3);border-radius:999px;padding:6px 14px;box-shadow:0 10px 30px rgba(43, 168, 162, 0.16), 0 2px 8px rgba(0,0,0,0.06);color:#0f172a;font-size:11px;user-select:none;">
   <button id="camera-tools-toggle" type="button" popovertarget="camera-tools" aria-label="Góc máy và chế độ xem" title="Góc máy và chế độ xem"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.5"/></svg> Góc máy</button>
   <!-- Nút Mở Xưởng Tòa Nhà 3D (Building Studio) -->
   <a href="./building-studio.html" title="Mở Xưởng Tinh Chỉnh Kiến Trúc Tòa Nhà (Building Studio & Tuner)" style="background:linear-gradient(135deg, #f97316 0%, #ea580c 100%);color:#ffffff;border:1px solid #fb923c;border-radius:999px;padding:5px 13px;font-size:11px;font-weight:800;cursor:pointer;display:flex;align-items:center;gap:5px;text-decoration:none;box-shadow:0 4px 12px rgba(249, 115, 22, 0.35);">
@@ -365,7 +363,7 @@ a{color:inherit}
 
 <!-- BOTTOM TOOLBAR DRAWER (Hiển thị chi tiết công cụ Editor ở phía dưới) -->
 <div id="catalog-load-error" role="alert" hidden style="position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:100;max-width:90vw;padding:10px 16px;border-radius:8px;background:#991b1b;color:#fff;font-size:14px;font-weight:bold;"></div>
-<div id="bottom-editor-drawer" hidden style="position:fixed;bottom:74px;left:50%;transform:translateX(-50%);z-index:48;width:min(1120px, 96vw);max-height:250px;overflow-y:auto;background:rgba(15, 23, 42, 0.94);backdrop-filter:blur(16px);border:2px solid #10b981;border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,0.5);padding:10px 16px;color:#f8fafc;">
+<div id="bottom-editor-drawer" hidden style="position:fixed;bottom:74px;left:50%;transform:translateX(-50%);z-index:48;width:min(1120px, 96vw);max-height:250px;overflow-y:auto;background:rgba(15, 23, 42, 0.96);border:2px solid #10b981;border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,0.5);padding:10px 16px;color:#f8fafc;">
   <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;border-bottom:1px solid #e2e8f0;padding-bottom:6px;">
     <div style="display:flex;align-items:center;gap:6px;">
       <span style="font-weight:bold;color:#34d399;font-size:11px;letter-spacing:0.04em;">🛠️ SIMCITY STUDIO TOOLS</span>
@@ -763,7 +761,7 @@ a{color:inherit}
 </div>
 
 
-<div id="simcity-dock" hidden style="position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:50;background:rgba(15, 23, 42, 0.94);backdrop-filter:blur(14px);border:2px solid #10b981;border-radius:14px;padding:6px 14px;display:none;align-items:center;gap:6px;box-shadow:0 12px 36px rgba(0,0,0,0.45);color:#fff;">
+<div id="simcity-dock" hidden style="position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:50;background:rgba(15, 23, 42, 0.96);border:2px solid #10b981;border-radius:14px;padding:6px 14px;display:none;align-items:center;gap:6px;box-shadow:0 12px 36px rgba(0,0,0,0.45);color:#fff;">
   <div id="building-placement-status" role="status" hidden style="position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;pointer-events:none;background:#fee2e2;border:1px solid #ef4444;border-radius:8px;padding:7px 12px;color:#991b1b;font-size:12px;font-weight:bold;text-align:center;"></div>
   <div style="font-size:10px;font-weight:bold;color:#34d399;padding-right:8px;border-right:1px solid #334155;line-height:1.2;">
     🎮 SIM STUDIO<br><span style="font-size:8px;color:#94a3b8;font-weight:normal;">Keys [V, 1-6]</span>

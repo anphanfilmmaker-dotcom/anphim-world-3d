@@ -451,7 +451,7 @@ function createDistrictFx(slotFrameObj, roadEnd) {
       start: (i / treeCount) * 0.14,
       dir: (i % 2 === 0 ? 1 : -1),
       yaw: (i * 1.37) % (Math.PI * 2),
-      isPine: i % 2 === 1
+      isPine: false
     });
   }
 

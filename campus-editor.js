@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { TransformControls } from './vendor/TransformControls.js';
 import { applyCampusPaving, applyWalkwayRibbonPaving, applyWalkwaySDFMaterial, applyCarRoadSDFMaterial } from './paving-pattern.js?rev=10';
-import { buildWalkwaySDFNetwork, buildCarRoadSDFNetwork } from './walkway-graph.js?rev=7';
+import { buildWalkwaySDFNetwork, buildCarRoadSDFNetwork } from './walkway-graph.js?rev=10';
 import { buildCourtFurniture } from './court-furniture.js?rev=hq-forecourt-3';
 import { migrateHQForecourt } from './hq-forecourt-state.js';
 import { isAccessRoadBridgeNode, isAccessRoadBridgeSegment, shiftAccessRoadBridgeIndices, straightenRoadApproaches } from './access-roads.js';
@@ -2084,17 +2084,16 @@ export async function createCampusEditor({
       );
       if (allWalks.length > 0) {
         const hqStair = terrain?.stairDefs?.find(s => s.id === 'HQ arrival stair');
-        const hqLandingEdge = hqStair && (L.roadPlan.arrival.dropoffXZ[1] - L.roadPlan.arrival.width / 2);
-        const hqStairClip = (hqStair && Number.isFinite(hqLandingEdge))
-          ? { cross: hqStair.cross, start: hqStair.start, end: hqLandingEdge, width: hqStair.width }
+        const hqStairClip = hqStair
+          ? { cross: hqStair.cross, start: hqStair.start, end: hqStair.end, width: hqStair.width }
           : null;
         const sdfNet = buildWalkwaySDFNetwork(allWalks, {
           sampleY: sampleGroundSurfaceY,
           sampleNormal: computeTerrainUpwardNormal,
           hqStairClip,
-          plaza: { cx: 0, cz: 6.55, w: 14.0, d: 6.9, r: 1.4 },
-          roadYOffset: 0.095,
-          texSize: 512,
+          plaza: { cx: 0, cz: 6.0, w: 14.4, d: 8.0, r: 1.35 },
+          roadYOffset: 0.082,
+          texSize: 1024,
           filletK: 0.58,
           sdfRange: 1.6
         });
@@ -4525,9 +4524,13 @@ export async function createCampusEditor({
     if (savedState.assetsData) {
       clearAllCustomAssets();
       for (const a of savedState.assetsData) {
-        // AAA Urban Integrity: loại bỏ vĩnh viễn cây cối/asset xâm lấn đường U-turn hoặc trước sảnh
+        // AAA Urban Integrity: loại bỏ vĩnh viễn cây cối/asset xâm lấn đường U-turn hoặc miệng cầu thang/sảnh HQ
         if (Math.abs(a.position[0]) < 10.5 && a.position[2] > 14 && a.position[2] < 34) {
           console.warn('[Urban Planning] Pruned legacy asset violating arrival corridor:', a);
+          continue;
+        }
+        if (Math.abs(a.position[0]) < 4.5 && a.position[2] > 8.4 && a.position[2] < 16.0) {
+          console.warn('[Urban Planning] Pruned legacy prop overhanging HQ stair mouth:', a);
           continue;
         }
         const [x, y, z] = a.position;
@@ -6774,6 +6777,7 @@ export async function createCampusEditor({
   }
 
   renderer.domElement.addEventListener('pointerup', e => {
+    if (e.button !== 0) return;
     isPointerDown = false;
     flattenTargetY = null;
 

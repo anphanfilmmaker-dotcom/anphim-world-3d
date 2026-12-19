@@ -7,6 +7,7 @@
 import * as T from 'three';
 import { batchStaticGroup } from './batch-static.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
+import {createGhibliTreeParts, getGhibliCanopyMaterial} from './ghibli-foliage.js';
 
 export function createOverlookExplorer({scene, terrain}) {
   // Far southern mountain ridge shifted slightly right so Explorer sits 3/4 right & HOLLYWOOD on left
@@ -321,7 +322,7 @@ export function createOverlookExplorer({scene, terrain}) {
       glbModel = model;
       model.traverse(o => {
         if (!o.isMesh) return;
-        o.castShadow = true;
+        o.castShadow = false;
         o.receiveShadow = false;
         const matList = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of matList) {
@@ -401,13 +402,19 @@ export function createOverlookExplorer({scene, terrain}) {
     }
   }
 
+  batchStaticGroup(envGroup);
+  // Add airy botanical bushes AFTER batchStaticGroup so getGhibliCanopyMaterial() shader stays intact!
+  const overlookBushGeo = createGhibliTreeParts('bush').canopy;
+  const overlookLeafMat = getGhibliCanopyMaterial();
   const addBush = (bx, bz, radius) => {
     const by = sampleMeshY(bx, bz);
     if (by === null) return;
-    const bush = cast(new T.Mesh(new T.DodecahedronGeometry(radius, 0), M.grass));
-    bush.scale.set(1.25, 0.78, 1.15);
-    bush.position.set(bx, by + radius * 0.35, bz);
+    const bush = new T.Mesh(overlookBushGeo, overlookLeafMat);
+    bush.scale.set(radius * 0.95, radius * 0.85, radius * 0.95);
+    bush.position.set(bx, by - 0.05, bz);
     bush.rotation.y = (bx * 0.7 + bz) % 6.28;
+    bush.castShadow = false;
+    bush.receiveShadow = true;
     envGroup.add(bush);
   };
 
@@ -417,7 +424,6 @@ export function createOverlookExplorer({scene, terrain}) {
   ];
   for (const [bx, bz, br] of bushSpecs) addBush(bx, bz, br);
 
-  batchStaticGroup(envGroup);
   envGroup.visible = false;
   scene.add(envGroup);
 

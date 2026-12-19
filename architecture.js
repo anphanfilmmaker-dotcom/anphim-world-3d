@@ -1,4 +1,12 @@
 import * as T from 'three';
+import {createGhibliTreeParts, getGhibliCanopyMaterial} from './ghibli-foliage.js';
+import {createAnPhim3DLogo} from './anphim-logo-3d.js';
+
+let _archBushGeo = null;
+function getArchBushGeo() {
+  if (!_archBushGeo) _archBushGeo = createGhibliTreeParts('bush').canopy;
+  return _archBushGeo;
+}
 
 /**
  * World-space tri-planar procedural architectural surface shader (ZERO extra draw calls,
@@ -30,7 +38,7 @@ export function applyArchSurface(material, kind = 'plaster') {
        }`
     );
 
-    const commonHelpers = `
+    let commonHelpers = `
       varying vec3 vArchWPos;
       varying vec3 vArchWNorm;
       float archHash(vec2 p){ p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
@@ -167,32 +175,92 @@ export function applyArchSurface(material, kind = 'plaster') {
         }
       `;
     } else if (kind === 'glass') {
+      if (!material.userData.uGlassWalkFade) material.userData.uGlassWalkFade = { value: 0.0 };
+      shader.uniforms.uGlassWalkFade = material.userData.uGlassWalkFade;
+      shader.uniforms.uGlassSky = archGlassUniforms.uGlassSky;
+      shader.uniforms.uGlassSkyLoaded = archGlassUniforms.uGlassSkyLoaded;
+      shader.uniforms.uGlassSunStrength = archGlassUniforms.uGlassSunStrength;
+      shader.uniforms.uGlassSunDir = archGlassUniforms.uGlassSunDir;
+      commonHelpers += '\nuniform float uGlassWalkFade;\nuniform sampler2D uGlassSky;\nuniform float uGlassSkyLoaded;\nuniform float uGlassSunStrength;\nuniform vec3 uGlassSunDir;\n';
       colorSnippet = `
         {
-          // Rich architectural interior floor slabs, horizontal blinds & warm sunlit office depth behind glass
-          float fY = fract(vArchWPos.y / 3.1);
-          float slabDark = smoothstep(0.0, 0.16, fY) * smoothstep(0.0, 0.08, 1.0 - fY);
-          float blind = 0.92 + 0.08 * sin(vArchWPos.y * 26.0);
-          float warmRoom = archNoise(vec2(floor((vArchWPos.x + vArchWPos.z) / 2.4), floor(vArchWPos.y / 3.1)));
-          vec3 interiorTint = mix(vec3(0.74, 0.92, 0.95), vec3(1.25, 1.08, 0.84), smoothstep(0.45, 0.78, warmRoom) * 0.60);
-          diffuseColor.rgb *= mix(0.58, 1.12, slabDark) * blind * interiorTint;
+          // Clean, sleek architectural tinted deep moss-green glass (ZERO fake horizontal stripes or blinds!)
+          float softGrad = mix(0.88, 1.06, clamp(vArchWPos.y / 26.0, 0.0, 1.0));
+          diffuseColor.rgb *= mix(softGrad, 1.0, uGlassWalkFade);
         }
       `;
       glassReflSnippet = `
         {
+          // Real architectural curtain-wall glass: Schlick Fresnel mirror reflection of the ACTUAL stylized campus sky panorama
+          // (same Ghibli cerulean + fluffy clouds as the sky dome), ground/city bounce below the horizon, sharp sun glint, day/night aware.
           vec3 gView = normalize(cameraPosition - vArchWPos);
           vec3 gNorm = normalize(vArchWNorm);
-          vec3 gRefl = reflect(-gView, gNorm);
-          float gFres = pow(max(0.0001, 1.0 - clamp(dot(gNorm, gView), 0.0, 1.0)), 1.75);
-          float skyUp = smoothstep(-0.22, 0.62, gRefl.y);
-          vec2 cUV = gRefl.xz / (abs(gRefl.y) + 0.36) * 0.90 + vArchWPos.xz * 0.015;
-          float clouds = smoothstep(0.44, 0.62, archFbm(cUV)) * skyUp;
-          // Crisp architectural diagonal sun glint sweeping across curtain wall
-          float diagGlint = pow(smoothstep(0.60, 0.98, sin((vArchWPos.x + vArchWPos.z) * 0.24 + vArchWPos.y * 0.42)), 2.5);
-          vec3 skyCol = mix(vec3(0.38, 0.72, 0.90), vec3(0.14, 0.56, 0.92), skyUp);
-          skyCol = mix(skyCol, vec3(0.99, 0.995, 1.0), clouds * 0.92);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, skyCol, clamp(0.22 + gFres * 0.54, 0.0, 0.74));
-          gl_FragColor.rgb += vec3(0.75, 0.92, 1.0) * diagGlint * 0.16;
+          if (!gl_FrontFacing) gNorm = -gNorm;
+          // Subtle large-pane waviness (real float-glass distortion) so reflections never look like flat paint
+          vec2 gWave = vec2(archNoise(vArchWPos.xy * 0.55 + vArchWPos.zz * 0.31), archNoise(vArchWPos.zy * 0.52 + 7.3)) - 0.5;
+          vec3 gNormW = normalize(gNorm + vec3(gWave.x, gWave.y * 0.5, gWave.y) * 0.035);
+          vec3 gRefl = reflect(-gView, gNormW);
+          float cosV = clamp(dot(gNorm, gView), 0.0, 1.0);
+          float gFres = 0.06 + 0.94 * pow(1.0 - cosV, 4.0);
+          float dayF = smoothstep(0.08, 0.24, uGlassSunStrength);
+
+          // Sky above the horizon
+          float h = clamp(gRefl.y, 0.0, 1.0);
+          vec3 skyCol = mix(vec3(0.62, 0.86, 0.99), vec3(0.20, 0.55, 0.93), smoothstep(0.0, 0.70, h));
+          if (uGlassSkyLoaded > 0.5) {
+            vec3 rd = normalize(gRefl + vec3(0.0, 0.035, 0.0));
+            vec2 suv = vec2(fract(atan(rd.z, -rd.x) / 6.2831853 + 1.0), clamp(1.0 - acos(clamp(rd.y, -1.0, 1.0)) / 3.14159265, 0.002, 0.998));
+            vec3 photo = texture2D(uGlassSky, suv).rgb;
+            float lum = dot(photo, vec3(0.299, 0.587, 0.114));
+            float blueChroma = clamp((photo.b - photo.r) * 3.1, 0.0, 1.0);
+            float cloudMask = clamp(smoothstep(0.10, 0.68, 1.0 - blueChroma) * smoothstep(0.30, 0.66, lum), 0.0, 1.0);
+            vec3 cloudCol = mix(vec3(0.76, 0.87, 0.98), vec3(1.0, 0.99, 0.97), smoothstep(0.40, 0.84, lum));
+            skyCol = mix(skyCol, cloudCol, cloudMask);
+          }
+          vec3 nightSky = mix(vec3(0.05, 0.08, 0.17), vec3(0.10, 0.15, 0.30), h);
+          skyCol = mix(nightSky, skyCol, dayF);
+          // Below the horizon: soft green campus / ground bounce (darker, like real glass reflecting lawns & trees)
+          vec3 groundCol = mix(vec3(0.16, 0.24, 0.13), vec3(0.30, 0.38, 0.24), smoothstep(-0.55, 0.0, gRefl.y)) * mix(0.35, 1.0, dayF);
+          vec3 reflCol = mix(groundCol, skyCol, smoothstep(-0.06, 0.05, gRefl.y));
+          // Tint the mirror reflection by the glass body colour (deep moss-green coated glazing)
+          vec3 tintC = clamp(diffuseColor.rgb * 2.6, 0.0, 1.0);
+          reflCol *= mix(vec3(1.0), tintC, 0.24);
+
+          // Sharp sun glint on the pane
+          vec3 hv = normalize(normalize(uGlassSunDir) + gView);
+          float glint = pow(max(dot(gNormW, hv), 0.0), 220.0) * 2.4 + pow(max(dot(gNormW, hv), 0.0), 28.0) * 0.18;
+
+          float camD = length(cameraPosition - vArchWPos);
+          float farFade = 1.0 - smoothstep(320.0, 820.0, camD) * 0.65;
+          float sideScale = gl_FrontFacing ? 1.0 : 0.14;
+          float reflScale = mix(1.0, 0.32, uGlassWalkFade) * sideScale * farFade;
+          // After dark the panes stop acting like mirrors: the lit rooms behind them take over
+          float nightF = 1.0 - dayF;
+          float reflAmt = clamp(0.40 + gFres * 0.58, 0.0, 0.90) * reflScale * mix(1.0, 0.28, nightF);
+          // Deepen the glass body a touch so the mirrored sky & clouds read with real contrast
+          gl_FragColor.rgb *= mix(1.0, 0.82, reflScale * dayF);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, reflCol, reflAmt);
+          gl_FragColor.rgb += vec3(1.0, 0.97, 0.88) * glint * dayF * reflScale;
+
+          // ===== NIGHT: warm lit interiors behind the glass =====
+          // No invented rectangles: the real mullion/frame geometry already draws the window grid, so the interior light
+          // is a SOFT, continuous field (rooms fading into each other, a few dimmer areas) that never cuts across a frame.
+          if (nightF > 0.01) {
+            float facade = 1.0 - smoothstep(0.55, 0.85, abs(gNorm.y));          // walls only, never roofs/skylights
+            float along = abs(gNorm.x) > abs(gNorm.z) ? vArchWPos.z : vArchWPos.x;
+            vec2 fp = vec2(along, vArchWPos.y);
+            // Broad room-to-room brightness (5-8 m scale) + soft dimmer zones (offices with lights off), all smooth
+            float roomN = archNoise(fp * vec2(0.16, 0.22) + vec2(vArchWPos.x * 0.013, vArchWPos.z * 0.017) * 9.0);
+            float dimN  = archNoise(fp * vec2(0.09, 0.13) + 31.7);
+            float level = mix(0.55, 1.0, roomN) * mix(0.30, 1.0, smoothstep(0.22, 0.48, dimN));
+            // Gentle ceiling-light pools along each floor (smooth sine, no hard bands)
+            float pools = 0.90 + 0.10 * sin(along * 1.35 + vArchWPos.y * 0.4) * sin(vArchWPos.y * 2.05);
+            vec3 roomCol = mix(vec3(1.00, 0.72, 0.40), vec3(1.00, 0.90, 0.72), archNoise(fp * 0.07 + 5.3));
+            vec3 interior = roomCol * level * pools;
+            float glowAmt = nightF * facade * (gl_FrontFacing ? 1.0 : 0.6) * mix(1.0, 0.35, uGlassWalkFade);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, interior, glowAmt * 0.86);
+          }
+          gl_FragColor.a *= mix(1.0, 0.60, uGlassWalkFade);
         }
       `;
     }
@@ -217,9 +285,20 @@ export function applyArchSurface(material, kind = 'plaster') {
       );
     }
   };
-  material.customProgramCacheKey = () => `anphim-arch-surface-${kind}`;
+  material.customProgramCacheKey = () => `anphim-arch-surface-v4-${kind}`;
   return material;
 }
+
+/**
+ * Shared uniforms for architectural glass reflections. main.js wires these to the live sky dome uniforms
+ * (sky panorama texture, sun strength for day/night, sun direction) so every pane reflects the real sky.
+ */
+export const archGlassUniforms = (globalThis.__anphimArchGlassUniforms ||= {
+  uGlassSky: { value: null },
+  uGlassSkyLoaded: { value: 0 },
+  uGlassSunStrength: { value: 0.28 },
+  uGlassSunDir: { value: new T.Vector3(-0.476, 0.774, 0.417) }
+});
 
 export function createArchitecture(P) {
   const mat = (key, rough = 0.8) => new T.MeshStandardMaterial({
@@ -255,7 +334,7 @@ export function createArchitecture(P) {
     metaBlue: new T.MeshStandardMaterial({ color: '#0081FB', roughness: 0.25, metalness: 0.35 }),
     gold: new T.MeshStandardMaterial({ color: P.colors.brass || '#C4A469', roughness: 0.30, metalness: 0.80 })
   };
-  M.glass.color.set(P.colors.referenceGlass || '#2D8781'); // approved reference teal glass
+  M.glass.color.set(P.colors.referenceGlass || '#1F5A4A'); // approved deep moss-green architectural glass
 
   const boxes = new Map();
   // Khối lớn (thân nhà, cánh nhà, tấm mái) được bo 4 cạnh đứng để ra dáng "chunky" như ảnh tham chiếu; chi tiết nhỏ vẫn là hộp vuông.
@@ -331,9 +410,14 @@ export function createArchitecture(P) {
     return mesh;
   }
 
-  function windows(g, w, h, d, x, y, z, rows = 2, cols = 4) {
+  function windows(g, w, h, d, x, y, z, rows = 2, cols = 4, glassMat = M.glass) {
     const alongX = w >= d;
-    box(g, w, h, d, x, y, z, M.glass).userData.windowPane = {alongX, rows, cols};
+    const pane = box(g, w, h, d, x, y, z, glassMat);
+    pane.userData.windowPane = {alongX, rows, cols};
+    if (glassMat?.userData?.hqFloor1Glass) {
+      pane.userData.hqFloor1Glass = true;
+      pane.userData.noBatch = true;
+    }
     if (alongX) {
       for (let i = 0; i <= cols; i++) box(g, 0.07, h + 0.1, d + 0.04, x - w / 2 + i * w / cols, y - 0.04, z, M.cream);
       for (let i = 1; i < rows; i++) box(g, w + 0.06, 0.065, d + 0.05, x, y + i * h / rows, z, M.cream);
@@ -497,14 +581,22 @@ export function createArchitecture(P) {
       cylinder(g, 0.32, 0.04, hx + 0.50, y + 1.40, hz, M.stone, 12);
     }
 
-    // Rooftop Greenery Planter
+    // Rooftop Greenery Planter (botanical airy shrub style matching Campus foliage!)
     if (options.planter) {
       const px = options.planterX || -w * 0.24;
       const pz = options.planterZ || d * 0.22;
       box(g, 2.2, 0.38, 1.1, px, y + 0.08, pz, M.cream);
       box(g, 2.0, 0.08, 0.9, px, y + 0.42, pz, M.stone);
-      cylinder(g, 0.42, 0.50, px - 0.55, y + 0.46, pz, M.moss, 12);
-      cylinder(g, 0.46, 0.60, px + 0.45, y + 0.46, pz, M.moss, 12);
+      const leafMat = getGhibliCanopyMaterial();
+      const bGeo = getArchBushGeo();
+      for (const [ox, sc, ry] of [[-0.52, 0.52, 0.3], [0.02, 0.58, 1.8], [0.54, 0.50, 3.1]]) {
+        const bm = new T.Mesh(bGeo, leafMat);
+        bm.position.set(px + ox, y + 0.44, pz);
+        bm.rotation.y = ry;
+        bm.scale.setScalar(sc);
+        bm.castShadow = bm.receiveShadow = true;
+        g.add(bm);
+      }
     }
   }
 
@@ -568,54 +660,22 @@ export function createArchitecture(P) {
     trunkMesh.castShadow = true;
     bush.add(trunkMesh);
 
-    // 2. Cụm tán cây Low-poly đa tầng góc cạnh (Faceted Low-Poly Crystal Foliage)
-    // Tầng đế tán cây
-    const baseGeo = new T.IcosahedronGeometry(0.36 * s, 0);
-    const baseMesh = new T.Mesh(baseGeo, bushDeepMat);
-    baseMesh.position.y = 0.52 * s;
-    baseMesh.scale.set(1.05, 0.90, 1.05);
-    baseMesh.rotation.set(0.2, rot + 0.3, -0.1);
-    baseMesh.castShadow = true;
-    baseMesh.receiveShadow = true;
-    bush.add(baseMesh);
+    // 2. Cụm tán lá tơi tự nhiên đồng bộ 100% với hệ cây Campus (ghibli-foliage.js, bỏ low-poly crystal!)
+    const leafMat = getGhibliCanopyMaterial();
+    const bGeo = getArchBushGeo();
+    const c1 = new T.Mesh(bGeo, leafMat);
+    c1.position.y = 0.26 * s;
+    c1.rotation.y = rot;
+    c1.scale.set(0.68 * s, 0.92 * s, 0.68 * s);
+    c1.castShadow = c1.receiveShadow = true;
+    bush.add(c1);
 
-    // Khối tán trung tâm lớn nhất
-    const midGeo = new T.IcosahedronGeometry(0.42 * s, 0);
-    const midMesh = new T.Mesh(midGeo, bushGreenMat);
-    midMesh.position.y = 0.80 * s;
-    midMesh.scale.set(0.95, 1.25, 0.95);
-    midMesh.rotation.set(-0.15, rot + 1.2, 0.2);
-    midMesh.castShadow = true;
-    midMesh.receiveShadow = true;
-    bush.add(midMesh);
-
-    // Nhánh phụ nhô ra bên hông trái (bất đối xứng tự nhiên)
-    const sideLGeo = new T.IcosahedronGeometry(0.24 * s, 0);
-    const sideLMesh = new T.Mesh(sideLGeo, bushBrightMat);
-    sideLMesh.position.set(-0.18 * s, 0.70 * s, 0.12 * s);
-    sideLMesh.scale.set(0.85, 1.10, 0.85);
-    sideLMesh.rotation.set(0.4, rot + 2.1, 0.3);
-    sideLMesh.castShadow = true;
-    bush.add(sideLMesh);
-
-    // Nhánh phụ nhô ra bên hông phải
-    const sideRGeo = new T.IcosahedronGeometry(0.22 * s, 0);
-    const sideRMesh = new T.Mesh(sideRGeo, bushDeepMat);
-    sideRMesh.position.set(0.18 * s, 0.66 * s, -0.10 * s);
-    sideRMesh.scale.set(0.90, 1.05, 0.90);
-    sideRMesh.rotation.set(-0.3, rot + 3.4, -0.2);
-    sideRMesh.castShadow = true;
-    bush.add(sideRMesh);
-
-    // Đỉnh chóp nhọn tán cây vươn cao như ảnh mẫu
-    const topGeo = new T.IcosahedronGeometry(0.28 * s, 0);
-    const topMesh = new T.Mesh(topGeo, bushBrightMat);
-    topMesh.position.y = 1.15 * s;
-    topMesh.scale.set(0.80, 1.35, 0.80);
-    topMesh.rotation.set(0.1, rot + 0.7, 0.15);
-    topMesh.castShadow = true;
-    topMesh.receiveShadow = true;
-    bush.add(topMesh);
+    const c2 = new T.Mesh(bGeo, leafMat);
+    c2.position.y = 0.62 * s;
+    c2.rotation.y = rot + 1.45;
+    c2.scale.set(0.52 * s, 0.72 * s, 0.52 * s);
+    c2.castShadow = c2.receiveShadow = true;
+    bush.add(c2);
 
     return bush;
   }
@@ -698,72 +758,26 @@ export function createArchitecture(P) {
       }
     }
 
-    // 3. Khối tán lá cây rậm rạp đan xen tạo hình Shrub Hedge tự nhiên (Lush Multi-Cluster Foliage)
-    const count = 18; // 18 trạm tán lá dọc chiều dài
+    // 3. Hàng rào bụi lá tơi tự nhiên đồng bộ 100% với hệ cây Campus (bỏ 74 quả cầu low-poly!)
+    const leafMat = getGhibliCanopyMaterial();
+    const bGeo = getArchBushGeo();
+    const count = Math.max(4, Math.round(length / 0.65));
     for (let i = 0; i <= count; i++) {
       const t = i / count;
       const cx = -length / 2 + t * length;
       const seed = Math.sin(i * 12.9898 + 45.123) * 43758.5453;
       const rnd1 = seed - Math.floor(seed);
       const rnd2 = ((seed * 1.37) - Math.floor(seed * 1.37));
-      const rnd3 = ((seed * 1.73) - Math.floor(seed * 1.73));
-
-      // A. Khối thân dưới & trung tâm (Mid & Dark tones)
-      const baseR = 0.33 + rnd1 * 0.07;
-      const baseMat = (i % 2 === 0) ? matDark : matMid;
-      const baseM = new T.Mesh(new T.IcosahedronGeometry(baseR, 1), baseMat);
-      baseM.position.set(cx, 0.40 + rnd3 * 0.06, (rnd2 - 0.5) * 0.12);
-      baseM.scale.set(1.1 + rnd1 * 0.15, 0.95 + rnd2 * 0.15, 1.1 + rnd3 * 0.15);
-      baseM.rotation.set(rnd1 * Math.PI, rnd2 * Math.PI, rnd3 * Math.PI);
-      baseM.castShadow = true;
-      baseM.receiveShadow = true;
-      baseM.userData.isShrubHedge = true;
-      hedge.add(baseM);
-
-      // B. Khối phồng mặt trước (Front organic puff)
-      const frontR = 0.23 + rnd2 * 0.06;
-      const frontM = new T.Mesh(new T.IcosahedronGeometry(frontR, 1), matMid);
-      frontM.position.set(cx + (rnd3 - 0.5) * 0.12, 0.36 + rnd1 * 0.08, baseDepth * 0.26 + rnd1 * 0.05);
-      frontM.rotation.set(rnd2, rnd3, rnd1);
-      frontM.castShadow = true;
-      frontM.receiveShadow = true;
-      frontM.userData.isShrubHedge = true;
-      hedge.add(frontM);
-
-      // C. Khối phồng mặt sau (Back organic puff)
-      const backR = 0.23 + rnd1 * 0.06;
-      const backM = new T.Mesh(new T.IcosahedronGeometry(backR, 1), matDark);
-      backM.position.set(cx + (rnd2 - 0.5) * 0.12, 0.38 + rnd3 * 0.08, -baseDepth * 0.26 - rnd2 * 0.05);
-      backM.rotation.set(rnd3, rnd1, rnd2);
-      backM.castShadow = true;
-      backM.receiveShadow = true;
-      backM.userData.isShrubHedge = true;
-      hedge.add(backM);
-
-      // D. Khối ngọn nhấp nhô đón nắng (Top Undulating Sunny Crests - Light & Mid tones)
-      const topR = 0.27 + rnd3 * 0.08;
-      const topMat = (rnd1 > 0.32) ? matLight : matMid;
-      const topM = new T.Mesh(new T.IcosahedronGeometry(topR, 1), topMat);
-      const crestH = baseHeight - 0.10 + Math.sin(t * Math.PI * 3.5) * 0.08 + rnd2 * 0.07;
-      topM.position.set(cx + (rnd1 - 0.5) * 0.08, crestH, (rnd2 - 0.5) * 0.10);
-      topM.scale.set(1.05 + rnd2 * 0.12, 0.92 + rnd1 * 0.12, 1.05 + rnd3 * 0.12);
-      topM.rotation.set(rnd1 * 2, rnd2 * 2, rnd3 * 2);
-      topM.castShadow = true;
-      topM.receiveShadow = true;
-      topM.userData.isShrubHedge = true;
-      hedge.add(topM);
-    }
-
-    // E. Hai đầu bo tròn dải hedge (End Caps)
-    for (const sign of [-1, 1]) {
-      const endX = sign * (length / 2 + 0.04);
-      const capM = new T.Mesh(new T.IcosahedronGeometry(0.26, 1), matMid);
-      capM.position.set(endX, 0.42, 0);
-      capM.scale.set(0.9, 1.1, 1.1);
-      capM.castShadow = true;
-      capM.receiveShadow = true;
-      capM.userData.isShrubHedge = true;
-      hedge.add(capM);
+      const m = new T.Mesh(bGeo, leafMat);
+      m.position.set(cx, 0.06, (rnd2 - 0.5) * 0.10);
+      m.rotation.y = rnd1 * Math.PI * 2;
+      const scXZ = 0.56 + rnd1 * 0.18;
+      const scY = (baseHeight / 0.92) * (0.85 + rnd2 * 0.25);
+      m.scale.set(scXZ, scY, Math.max(0.45, baseDepth * 0.55));
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.userData.isShrubHedge = true;
+      hedge.add(m);
     }
 
     return hedge;
@@ -1508,6 +1522,7 @@ export function createArchitecture(P) {
     const g = new T.Group();
     g.name = 'approved-slanted-HQ';
     const podium = cloneArch(M.cream, {cutawaySlabFloor: 1});
+    const f1Glass = cloneArch(M.glass, {hqFloor1Glass: true});
     const towerMaterial = source => cloneArch(source, {cutawayAboveSlab: true});
     const towerGlass = towerMaterial(M.glass), towerMoss = towerMaterial(M.moss);
     const towerCream = towerMaterial(M.cream), towerOrange = towerMaterial(M.orange);
@@ -1516,49 +1531,56 @@ export function createArchitecture(P) {
     box(g, 27, 0.35, 23, 0, 0, 0, M.stone);
     box(g, 26.2, 0.08, 22.2, 0, 0.35, 0, M.stone);
 
-    // 2. Podium Base Level (Y=0.35 to 5.55) - ĐẶC KHÍCH 100%, KÍNH ĐỒNG BỘ 2 BÊN HÔNG & MẶT SAU
-    // Cánh trái (X: [-12.6, 0.4], Z: [-10.1, 7.9])
-    box(g, 13, 5.2, 18, -6.1, 0.35, -1.1, podium);
-    windows(g, 11.8, 4.6, 0.12, -6.1, 0.65, 7.98, 1, 5);
-    windows(g, 0.12, 4.6, 17.4, -12.65, 0.65, -1.1, 1, 8);
+    // 2. Podium Base Level (Y=0.35 to 5.55) - Tách các khối thân đặc tầng 1 vào `hq-f1-solid` để chế độ Walk có thể mở xuyên kính thấy nội thất thật!
+    const f1Solid = new T.Group();
+    f1Solid.name = 'hq-f1-solid';
+    f1Solid.userData.noBatch = true;
+    g.add(f1Solid);
+    // Cánh trái (X: [-12.6, 0.4], Z: [-10.1, 7.9]) — kính mặt trước chỉ chạy gọn 3 ô lộ thiên [-12.00..-4.95], không đâm qua vách sảnh!
+    box(f1Solid, 13, 5.2, 18, -6.1, 0.35, -1.1, podium);
+    windows(g, 7.05, 4.6, 0.12, -8.475, 0.65, 7.98, 1, 3, f1Glass);
+    windows(g, 0.12, 4.6, 17.4, -12.65, 0.65, -1.1, 1, 8, f1Glass);
 
     // Khối lõi trung tâm (Central Core: X: [-0.65, 1.35], Z: [-10.1, 7.9]) - Bịt kín 100% khoảng hở/lủng giữa hai cánh
-    box(g, 2.0, 5.2, 18, 0.7, 0.35, -1.1, podium);
+    box(f1Solid, 2.0, 5.2, 18, 0.7, 0.35, -1.1, podium);
 
     // Cánh phải phía trước (Right Wing Front: X: [1.1, 12.7], Z: [-3.1, 10.9])
-    box(g, 11.6, 3.4, 14, 6.9, 0.35, 3.9, M.cream);
-    windows(g, 10.5, 2.9, 0.12, 6.9, 0.65, 10.98, 1, 5);
-    windows(g, 0.12, 2.9, 13.4, 12.76, 0.65, 3.9, 1, 6);
+    box(f1Solid, 11.6, 3.4, 14, 6.9, 0.35, 3.9, M.cream);
+    windows(g, 10.5, 2.9, 0.12, 6.9, 0.65, 10.98, 1, 5, f1Glass);
+    windows(g, 0.12, 2.9, 13.4, 12.76, 0.65, 3.9, 1, 6, f1Glass);
 
     // Cánh phải phía sau (Right Wing Rear: X: [1.1, 12.7], Z: [-10.1, -3.1]) - Khóa phẳng mặt sau, chống lõm 100%
-    box(g, 11.6, 5.2, 7.0, 6.9, 0.35, -6.6, M.cream);
-    windows(g, 0.12, 4.6, 6.8, 12.76, 0.65, -6.6, 1, 3);
+    box(f1Solid, 11.6, 5.2, 7.0, 6.9, 0.35, -6.6, M.cream);
+    windows(g, 0.12, 4.6, 6.8, 12.76, 0.65, -6.6, 1, 3, f1Glass);
 
     // Sảnh đón thông tầng (Z: [2.2, 9.3])
-    box(g, 8.6, 4.6, 7.1, -0.65, 0.35, 5.75, M.cream);
+    box(f1Solid, 8.6, 4.6, 7.1, -0.65, 0.35, 5.75, M.cream);
 
     // Trục lõi thang máy đặc màu kem (x: [-3.05, +1.00]) chạy thông suốt 1 mạch từ nền tầng 1 lên đỉnh mái!
     const liftL = -3.05, liftR = 1.00;
     box(g, liftR - liftL, 24.9, 0.36, (liftL + liftR) / 2, 0.35, -10.02, M.cream);
 
     // Mặt sau tầng 1: 2 dải cửa sổ xanh căn thẳng hàng 2 bên trục thang máy (không bị lệch khớp)
-    windows(g, 9.0, 4.3, 0.10, -7.75, 0.7, -10.15, 2, 4);
-    windows(g, 11.0, 4.3, 0.10, 6.75, 0.7, -10.15, 2, 5);
+    windows(g, 9.0, 4.3, 0.10, -7.75, 0.7, -10.15, 2, 4, f1Glass);
+    windows(g, 11.0, 4.3, 0.10, 6.75, 0.7, -10.15, 2, 5, f1Glass);
     // Dầm gờ tầng 1 mặt sau tách gọn 2 bên trụ thang máy để trụ thang máy liền mạch từ dưới lên trên
     box(g, 9.55, 0.40, 0.36, -7.825, 5.55, -10.12, M.stone);
     box(g, 11.7, 0.40, 0.36, 6.85, 5.55, -10.12, M.stone);
     box(g, 9.65, 0.08, 0.38, -7.875, 5.92, -10.14, M.orange);
     box(g, 11.8, 0.08, 0.38, 6.9, 5.92, -10.14, M.orange);
 
-    // Gờ mái và bo viền cánh phải
-    box(g, 11.9, 0.4, 14.3, 6.9, 3.65, 3.9, M.stone);
+    // Gờ mái và bo viền cánh phải (đưa gờ mái trước y=3.65 vào f1Solid để khi mở kính Walk không có tấm đá lơ lửng đâm ngang trần phòng khách!)
+    box(f1Solid, 11.9, 0.4, 14.3, 6.9, 3.65, 3.9, M.stone);
     box(g, 11.9, 0.4, 7.3, 6.9, 5.55, -6.6, M.stone);
 
-    // 3. Right Wing Stepped Terraces (Tầng thượng cánh phải — phẳng mái, bỏ hộp lantern thừa, kéo liền ra z = -10.10)
-    box(g, 10, 3.15, 17.1, 6.8, 3.75, -1.55, M.cream);
+    // 3. Right Wing Stepped Terraces: tách nửa dưới y=3.75..5.55 vào f1Solid để bên trong Tầng 1 thông phẳng 1 mặt trần cao 5.27 suốt sảnh & khu sofa!
+    box(f1Solid, 10, 1.80, 10.1, 6.8, 3.75, 1.95, M.cream);
+    box(g, 10, 1.35, 10.1, 6.8, 5.55, 1.95, M.cream);
+    box(g, 10, 1.35, 7.0, 6.8, 5.55, -6.60, M.cream);
     windows(g, 9.2, 2.7, 0.12, 6.8, 4, 7.05, 1, 5);
-    windows(g, 0.12, 2.7, 16.5, 11.86, 4, -1.55, 1, 8);
-    windows(g, 5.0, 2.5, 0.10, 9.1, 4.1, -10.14, 1, 3);
+    windows(g, 0.12, 2.7, 9.5, 11.86, 4, 1.95, 1, 5);
+    windows(g, 0.12, 0.80, 6.5, 11.86, 6.04, -6.55, 1, 3);
+    windows(g, 5.0, 0.80, 0.10, 9.1, 6.04, -10.14, 1, 3);
     box(g, 10.35, 0.4, 17.3, 6.8, 6.9, -1.45, M.stone);
 
     // 4. Iconic Slanted Glass Tower Wedge (kéo liền khối sâu ra tận mép sau z = -10.10, depth = 12.3)
@@ -1589,32 +1611,55 @@ export function createArchitecture(P) {
     box(g, 0.65, 20.1, 0.45, 2.85, 5.55, 2.3, towerCream);
     box(g, 0.65, 13.1, 0.45, 2.85, 12.55, -10.05, M.cream);
 
-    // Horizontal window mullions (Moss) — mặt trước chạy suốt, mặt sau tách né lõi thang máy & trên tầng 3 chạy sát mép ban công
+    // Horizontal window mullions (đồng bộ 100% khung màu kem sáng towerCream như tầng dưới, áp phẳng khít mặt kính!)
     for (let i = 1; i < 9; i++) {
       const y = 5.55 + i * 2.2, left = -9.3 + (y - 5.55) * 3.7 / 19.95;
-      box(g, 2.7 - left, 0.09, 0.12, (left + 2.7) / 2, y, 2.29, M.moss);
-      if (liftL - left > 0.2) box(g, liftL - left, 0.09, 0.12, (left + liftL) / 2, y, -10.14, M.moss);
-      if (y > 12.6) box(g, 2.7 - liftR, 0.09, 0.12, (liftR + 2.7) / 2, y, -10.14, M.moss);
+      // Front face (z = +2.20): né hoàn toàn khối vai tầng 2 (y < 12.65 && x > -4.15) và nằm gọn trong khung cột!
+      const fLeft = left + 0.38;
+      const fRight = y < 12.65 ? -4.15 : 2.58;
+      if (fRight - fLeft > 0.25) {
+        box(g, fRight - fLeft, 0.08, 0.06, (fLeft + fRight) / 2, y, 2.21, towerCream);
+      }
+      // Rear face (z = -10.10): đồng phẳng z = -10.11, tách gọn 2 bên lõi thang máy
+      if (liftL - fLeft > 0.25) {
+        box(g, liftL - fLeft, 0.08, 0.06, (fLeft + liftL) / 2, y, -10.11, towerCream);
+      }
+      if (y > 12.65 && 2.58 - liftR > 0.25) {
+        box(g, 2.58 - liftR, 0.08, 0.06, (liftR + 2.58) / 2, y, -10.11, towerCream);
+      }
     }
-    // Vertical window mullions front & back
+    // Vertical window mullions front & back (đồng phẳng tuyệt đối với thanh ngang, không thò không lồi!)
     for (let i = 1; i < 7; i++) {
-      const x = -9.3 + i * 1.7, end = x < -5.6 ? 5.55 + (x + 9.3) * 19.95 / 3.7 : 25.3;
-      box(g, 0.10, end - 5.55, 0.15, x, 5.55, 2.32, towerMoss);
-      if (x < liftL - 0.1) {
-        box(g, 0.10, end - 5.55, 0.15, x, 5.55, -10.15, towerMoss);
-      } else if (x > liftR + 0.1) {
-        box(g, 0.10, end - 12.55, 0.15, x, 12.55, -10.15, M.moss);
+      const x = -9.3 + i * 1.7;
+      const topLimit = Math.min(25.12, x < -5.6 ? 5.55 + (x + 9.3) * 19.95 / 3.7 - 0.15 : 25.12);
+      // Front face: cột bên phải bắt đầu trên mái vai tầng 2 (12.55) để không đâm vào tường vai
+      const frontBase = x > -4.15 ? 12.55 : 5.55;
+      if (topLimit - frontBase > 0.4) {
+        box(g, 0.08, topLimit - frontBase, 0.06, x, frontBase, 2.21, towerCream);
+      }
+      // Rear face: đồng phẳng z = -10.11, né trục lõi thang máy
+      if (x < liftL - 0.12 && topLimit - 5.55 > 0.4) {
+        box(g, 0.08, topLimit - 5.55, 0.06, x, 5.55, -10.11, towerCream);
+      } else if (x > liftR + 0.12 && topLimit - 12.55 > 0.4) {
+        box(g, 0.08, topLimit - 12.55, 0.06, x, 12.55, -10.11, towerCream);
       }
     }
 
-    // Sloping side glass grid (kéo liền lạc từ trước z = +2.2 ra tận sau z = -10.10)
+    // Sloping west glass grid: đồng bộ màu kem sáng towerCream, bám đúng phương trình mặt kính nghiêng từ chân lên tận mái (không bao giờ chui vào trong kính!)
+    const westSlopeAngle = -Math.atan2(3.7, 19.95);
+    const xWestAt = y => -9.3 + (y - 5.55) * 3.7 / 19.95;
+    const zMinIn = -9.80, zMaxIn = 2.02, zSpanIn = zMaxIn - zMinIn, zMidIn = (zMinIn + zMaxIn) * 0.5;
     for (let i = 1; i < 7; i++) {
-      const z = -10.10 + i * (12.3 / 7);
-      beam(g, [-9.34, 5.55, z], [-5.64, 25.5, z], 0.065, 0.065, towerMoss);
+      const z = zMinIn + i * (zSpanIn / 7);
+      beam(g, [xWestAt(5.55) - 0.025, 5.55, z], [xWestAt(25.15) - 0.025, 25.15, z], 0.075, 0.08, towerCream);
     }
     for (let i = 1; i < 8; i++) {
-      const y = 5.55 + i * 2.5, x = -9.3 + (y - 5.55) * 3.7 / 19.95;
-      box(g, 0.09, 0.09, 12.35, x - 0.02, y, -3.95, M.moss);
+      const y = 5.55 + i * 2.5, x = xWestAt(y);
+      const bar = new T.Mesh(new T.BoxGeometry(0.075, 0.08, zSpanIn), towerCream);
+      bar.position.set(x - 0.025, y, zMidIn);
+      bar.rotation.z = westSlopeAngle;
+      bar.castShadow = bar.receiveShadow = true;
+      g.add(bar);
     }
 
     // 5. Middle Stepped Shoulder Volume — Tầng 2 kéo liền khối tại x = 6.4; Tầng 3 khoét lõm thành Ban Công có mái che đua!
@@ -1679,14 +1724,18 @@ export function createArchitecture(P) {
     const addPlanterBox = (x, y, z, w, d) => {
       box(g, w, 0.45, d, x, y, z, M.stone);
       box(g, w - 0.16, 0.10, d - 0.16, x, y + 0.38, z, deckDark);
+      const leafMat = getGhibliCanopyMaterial();
+      const bGeo = getArchBushGeo();
       const count = Math.max(1, Math.round(Math.max(w, d) / 0.85));
       for (let i = 0; i < count; i++) {
         const t = count === 1 ? 0 : (i / (count - 1) - 0.5);
         const px = w >= d ? x + t * (w - 0.65) : x;
         const pz = d > w ? z + t * (d - 0.65) : z;
-        const r = 0.34 + (i % 2) * 0.08;
-        const bush = new T.Mesh(new T.DodecahedronGeometry(r, 0), i % 2 ? foliageA : foliageB);
-        bush.position.set(px, y + 0.58 + (i % 2) * 0.06, pz);
+        const sc = 0.42 + (i % 2) * 0.08;
+        const bush = new T.Mesh(bGeo, leafMat);
+        bush.position.set(px, y + 0.42, pz);
+        bush.rotation.y = i * 1.45;
+        bush.scale.set(sc, sc * 1.05, sc);
         bush.castShadow = bush.receiveShadow = true;
         g.add(bush);
       }
@@ -1694,9 +1743,13 @@ export function createArchitecture(P) {
 
     const addPottedTree = (x, y, z, scale = 1.0) => {
       cylinder(g, 0.32 * scale, 0.46 * scale, x, y, z, M.terracotta, 10);
-      cylinder(g, 0.07 * scale, 0.70 * scale, x, y + 0.40 * scale, z, deckDark, 8);
-      const crown = new T.Mesh(new T.DodecahedronGeometry(0.55 * scale, 0), foliageA);
-      crown.position.set(x, y + 1.25 * scale, z);
+      cylinder(g, 0.06 * scale, 0.68 * scale, x, y + 0.38 * scale, z, deckDark, 8);
+      const leafMat = getGhibliCanopyMaterial();
+      const bGeo = getArchBushGeo();
+      const crown = new T.Mesh(bGeo, leafMat);
+      crown.position.set(x, y + 0.72 * scale, z);
+      crown.rotation.y = (x + z) * 0.7;
+      crown.scale.set(0.62 * scale, 0.82 * scale, 0.62 * scale);
       crown.castShadow = crown.receiveShadow = true;
       g.add(crown);
     };
@@ -1830,36 +1883,23 @@ export function createArchitecture(P) {
       box(g, 0.055, 0.055, ladZ1 - ladZ0, ladX, ry, (ladZ0 + ladZ1) / 2, M.metal);
     }
 
-    // Thanh cam trang trí ở đỉnh tháp: Độ dài 8.4m ôm khít đỉnh tháp [-5.6, 2.7], không bị lòi sang phải
-    box(g, 8.4, 0.28, 0.22, -1.45, 25.15, 2.38, M.orange);
+    // Thanh cam trang trí ở đỉnh & chân tháp: áp phẳng gọn sát mặt kính (z = 2.24)
+    box(g, 8.2, 0.24, 0.12, -1.50, 25.15, 2.24, M.orange);
+    box(g, 11.9, 0.20, 0.12, -3.35, 5.60, 2.24, towerOrange);
 
-    // Nẹp cam chân tháp phẳng đẹp ôm trọn chân tháp
-    box(g, 12.2, 0.22, 0.25, -3.3, 5.60, 2.38, towerOrange);
-
-
-    // Vertical glazing ribs mặt trước tháp
-    for (const x of [-4.2, -2.5, -0.8, 0.9]) box(g, 0.115, 19.5, 0.22, x, 5.65, 2.38, M.moss);
-
-    // Lưới khung kính mặt hông phải PHÍA TRÊN TẦNG 3 (y: 17.80 .. 25.15, z: -9.85 .. +2.08) — chia ô đều khít từ mái che lên đỉnh tháp!
+    // Lưới khung kính mặt hông phải PHÍA TRÊN TẦNG 3 (y: 17.80 .. 25.15, z: -9.80 .. +2.02) — đồng bộ 100% khung kem sáng towerCream, áp phẳng x = 2.71!
     for (let i = 1; i <= 5; i++) {
-      const rz = -9.85 + i * (11.93 / 6);
-      box(g, 0.14, 7.35, 0.11, 2.76, 17.80, rz, M.moss);
+      const rz = -9.80 + i * (11.82 / 6);
+      box(g, 0.06, 7.35, 0.08, 2.71, 17.80, rz, towerCream);
     }
-    for (const ry of [17.82, 18.75, 20.95, 23.15]) {
-      box(g, 0.14, 0.10, 12.15, 2.76, ry, -3.92, M.moss);
+    for (const ry of [18.75, 20.95, 23.15]) {
+      box(g, 0.06, 0.08, 11.82, 2.71, ry, -3.89, towerCream);
     }
-
-    // Rear upper spandrels (trên mặt sau y > 17.6 bên phải, không cắt ngang cửa sổ tầng 2-3)
-    for (const y of [10, 14.4, 18.8, 23.2]) {
-      const left = -9.3 + (y - 5.55) * 3.7 / 19.95;
-      if (liftL - left > 0.2) box(g, liftL - left, 0.16, 0.22, (left + liftL) / 2, y, -10.16, M.moss);
-      if (y > 17.6) box(g, 2.7 - liftR, 0.16, 0.22, (liftR + 2.7) / 2, y, -10.16, M.moss);
-    }
-    box(g, 11.8, 0.17, 0.35, -6.1, 2.8, 8.04, M.cream);
+    box(g, 7.05, 0.17, 0.35, -8.475, 2.8, 8.04, M.cream);
     box(g, 10.5, 0.17, 0.35, 6.9, 2.1, 11.04, M.cream);
 
-    // 7. Entrance Canopy & Signature Steps
-    windows(g, 7.2, 3.6, 0.15, -0.65, 0.7, 9.3, 1, 3);
+    // 7. Entrance Canopy & Signature Steps (ground-floor glass doors use f1Glass so Walk mode sees straight into lobby!)
+    windows(g, 7.2, 3.6, 0.15, -0.65, 0.7, 9.3, 1, 3, f1Glass);
     box(g, 8.6, 0.45, 3.1, -0.65, 4.4, 9.7, M.orange).userData.toggleKey = 'canopy';
     for (const x of [-4.5, 3.2]) {
       box(g, 0.5, 4.25, 0.55, x, 0.35, 10.7, M.orange).userData.toggleKey = 'canopy';
@@ -1883,93 +1923,19 @@ export function createArchitecture(P) {
       box(g, w, 0.85, 2.1, x, 25.95, -3.8, M.metal).userData.toggleKey = 'solar';
     }
 
-    // 9. Vertical Orange Accent Fins
+    // 9. Vertical Orange Accent Fins (đưa 3 nan nằm lọt trong lõi sảnh vào f1Solid để không lơ lửng giữa sảnh khi Walk!)
     for (const x of [10.1, 10.55, 11, 11.45, 11.9, 12.35]) {
       box(g, 0.19, 5.9, 0.3, x, 0.6, 11.04, M.orange).userData.toggleKey = 'fins';
     }
     for (const x of [-1.7, -1.4, -1.1]) {
-      box(g, 0.12, 4.5, 0.22, x, 0.65, 8.08, M.orange).userData.toggleKey = 'fins';
+      box(f1Solid, 0.12, 4.5, 0.22, x, 0.65, 8.08, M.orange).userData.toggleKey = 'fins';
     }
 
-    // 10. LOGO CHỮ NỔI 3D "AN PHIM" MÀU XANH THƯƠNG HIỆU trên mảng tường phẳng mặt trước Tầng 3 (bỏ các sọc cũ)
+    // 10. LOGO NỔI 3D CHÍNH THỨC AN PHIM (Chữ A cuộn phim + wordmark AN PHIM dập nổi 3D chuẩn thương hiệu)
     {
-      const logoMat = new T.MeshStandardMaterial({
-        color: '#1E6B4F',
-        roughness: 0.30,
-        metalness: 0.14,
-        emissive: '#0c2f22',
-        emissiveIntensity: 0.18
-      });
-      const ext = { depth: 0.16, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.014, bevelSegments: 2 };
-      const H = 0.88, t = 0.14;
-      const makeA = (w = 0.60) => {
-        const s = new T.Shape();
-        s.moveTo(0, 0); s.lineTo(t * 1.05, 0); s.lineTo(w * 0.26, H * 0.28); s.lineTo(w * 0.74, H * 0.28);
-        s.lineTo(w - t * 1.05, 0); s.lineTo(w, 0); s.lineTo(w * 0.5 + 0.08, H); s.lineTo(w * 0.5 - 0.08, H);
-        s.closePath();
-        const hole = new T.Path();
-        hole.moveTo(w * 0.31, H * 0.42); hole.lineTo(w * 0.69, H * 0.42); hole.lineTo(w * 0.5, H - t * 1.15);
-        hole.closePath();
-        s.holes.push(hole);
-        return { geo: new T.ExtrudeGeometry(s, ext), w };
-      };
-      const makeN = (w = 0.58) => {
-        const s = new T.Shape();
-        s.moveTo(0, 0); s.lineTo(t, 0); s.lineTo(t, H - t * 1.7); s.lineTo(w - t, 0);
-        s.lineTo(w, 0); s.lineTo(w, H); s.lineTo(w - t, H); s.lineTo(w - t, t * 1.7);
-        s.lineTo(t, H); s.lineTo(0, H); s.closePath();
-        return { geo: new T.ExtrudeGeometry(s, ext), w };
-      };
-      const makeP = (w = 0.56) => {
-        const s = new T.Shape(), midY = H * 0.44, r = 0.17;
-        s.moveTo(0, 0); s.lineTo(t, 0); s.lineTo(t, midY); s.lineTo(w - r, midY);
-        s.quadraticCurveTo(w, midY, w, midY + r); s.lineTo(w, H - r); s.quadraticCurveTo(w, H, w - r, H);
-        s.lineTo(0, H); s.closePath();
-        const hole = new T.Path();
-        hole.moveTo(t, midY + t * 0.85); hole.lineTo(w - t - 0.04, midY + t * 0.85);
-        hole.quadraticCurveTo(w - t, midY + t * 0.85, w - t, midY + t * 0.85 + 0.06);
-        hole.lineTo(w - t, H - t * 0.85 - 0.06);
-        hole.quadraticCurveTo(w - t, H - t * 0.85, w - t - 0.04, H - t * 0.85);
-        hole.lineTo(t, H - t * 0.85); hole.closePath();
-        s.holes.push(hole);
-        return { geo: new T.ExtrudeGeometry(s, ext), w };
-      };
-      const makeH = (w = 0.58) => {
-        const s = new T.Shape(), y0 = H * 0.43, y1 = H * 0.57;
-        s.moveTo(0, 0); s.lineTo(t, 0); s.lineTo(t, y0); s.lineTo(w - t, y0);
-        s.lineTo(w - t, 0); s.lineTo(w, 0); s.lineTo(w, H); s.lineTo(w - t, H);
-        s.lineTo(w - t, y1); s.lineTo(t, y1); s.lineTo(t, H); s.lineTo(0, H); s.closePath();
-        return { geo: new T.ExtrudeGeometry(s, ext), w };
-      };
-      const makeI = (w = 0.16) => {
-        const s = new T.Shape();
-        s.moveTo(0, 0); s.lineTo(w, 0); s.lineTo(w, H); s.lineTo(0, H); s.closePath();
-        return { geo: new T.ExtrudeGeometry(s, ext), w };
-      };
-      const makeM = (w = 0.72) => {
-        const s = new T.Shape(), mt = 0.13;
-        s.moveTo(0, 0); s.lineTo(mt, 0); s.lineTo(mt, H * 0.68);
-        s.lineTo(w * 0.5 - mt * 0.38, H * 0.24); s.lineTo(w * 0.5 + mt * 0.38, H * 0.24);
-        s.lineTo(w - mt, H * 0.68); s.lineTo(w - mt, 0); s.lineTo(w, 0);
-        s.lineTo(w, H); s.lineTo(w - mt * 1.1, H); s.lineTo(w * 0.5, H * 0.44);
-        s.lineTo(mt * 1.1, H); s.lineTo(0, H); s.closePath();
-        return { geo: new T.ExtrudeGeometry(s, ext), w };
-      };
-      const seq = [makeA(), { gap: 0.14 }, makeN(), { gap: 0.40 }, makeP(), { gap: 0.14 }, makeH(), { gap: 0.14 }, makeI(), { gap: 0.14 }, makeM()];
-      const totalW = seq.reduce((sum, it) => sum + (it.w ?? it.gap), 0);
-      const logoG = new T.Group();
-      logoG.name = 'hq-anphim-3d-logo';
+      const logoG = createAnPhim3DLogo({ width: 3.45, height: 3.45, depth: 0.16 });
       logoG.userData.toggleKey = 'shoulder';
-      let cx = -totalW / 2;
-      for (const it of seq) {
-        if (it.gap) { cx += it.gap; continue; }
-        const m = new T.Mesh(it.geo, logoMat);
-        m.position.set(cx, 0, 0);
-        m.castShadow = m.receiveShadow = true;
-        logoG.add(m);
-        cx += it.w;
-      }
-      logoG.position.set(3.55, 14.95, 4.71);
+      logoG.position.set(3.85, 15.18, 4.505);
       g.add(logoG);
     }
 
@@ -1994,6 +1960,71 @@ export function createArchitecture(P) {
     // Floor 3 rear glazing (left of lift core & tower right bay x = [1.15, 2.55] — bên phải x = 2.7..6.4 là ban công mở!)
     addSlantedRearPane(13.5, 17.2, liftL - 0.15, 3);
     windows(g, 1.40, 3.8, 0.10, 1.85, 13.4, -10.12, 1, 1);
+
+    // Hollow Floor-1 Perimeter Frame & Ceiling Shell (ONLY shown in Walk mode near HQ so glass reveals real Floor-1 interior!)
+    // Appended at the very end of HQ() + marked exteriorOnly so existing hq_part_* indices and sectionOf() stay 100% identical!
+    const f1Hollow = new T.Group();
+    f1Hollow.name = 'hq-f1-hollow';
+    f1Hollow.visible = false;
+    f1Hollow.userData.exteriorOnly = true;
+    f1Hollow.userData.noBatch = true;
+    // 1. ONE UNIFIED FLAT HIGH CEILING (y=5.27) matching HQ's exact stepped footprint (ZERO overhang outside east Floor-2 glass!)
+    // Rear strip (z: -10.10..-3.10) spans full width x: -12.60..+12.70; Front strip (z: -3.10..+7.00) steps cleanly to x: +11.76 (inside x=11.86 glass!)
+    box(f1Hollow, 25.3, 0.28, 7.0, 0.05, 5.27, -6.60, M.cream);
+    box(f1Hollow, 24.36, 0.28, 10.1, -0.42, 5.27, 1.95, M.cream);
+    // Seamless Left Wing + Center front ceiling extension (z: 6.97..7.93, x: -12.60..+1.80) sealing sky gap above front-left glass!
+    box(f1Hollow, 14.40, 0.28, 0.96, -5.40, 5.27, 7.45, M.cream);
+    // Entrance Lobby ceiling ONLY covers the 1.5m exterior projection (z: 7.80..9.30) + thin exterior fascia above lobby roof (y: 4.95..5.55)
+    box(f1Hollow, 8.6, 0.28, 1.50, -0.65, 4.67, 8.55, M.cream);
+    box(f1Hollow, 6.75, 0.60, 0.20, -1.575, 4.95, 7.82, M.cream);
+    // Outer front/east projection roof awning (aligned flush with chunkyBox -0.008 inset -> ZERO seam at z=7.0!)
+    box(f1Hollow, 11.9, 0.40, 4.05, 6.9, 3.65, 9.02, M.stone);
+    box(f1Hollow, 1.04, 0.40, 10.65, 12.32, 3.65, 2.22, M.stone);
+    box(f1Hollow, 11.6, 0.26, 3.90, 6.9, 3.47, 8.95, M.cream);
+    box(f1Hollow, 0.98, 0.26, 10.1, 12.21, 3.47, 1.95, M.cream);
+    // Seal the 90cm stepped cheek wall at z=-3.10 (x: 11.78..12.70, y: 3.65..5.55) where Rear Right Wing meets East Awning
+    box(f1Hollow, 0.94, 1.90, 0.22, 12.23, 3.65, -3.18, M.cream);
+    // Flush thin exterior wall backing directly behind Floor-2 stepped terrace windows (x=11.71 & z=6.91, y=3.75..5.55 -> ZERO interior hang & ZERO exterior gap!)
+    box(f1Hollow, 9.96, 1.80, 0.16, 6.80, 3.75, 6.91, M.cream);
+    box(f1Hollow, 0.16, 1.80, 10.1, 11.71, 3.75, 1.95, M.cream);
+    // 2. Entrance Lobby frame (x: -4.95..3.65, z: 9.20, opening x: -4.25..2.95, y: 0.70..4.30)
+    box(f1Hollow, 8.6, 0.35, 0.24, -0.65, 0.35, 9.18, M.cream); // sill
+    box(f1Hollow, 8.6, 0.65, 0.24, -0.65, 4.30, 9.18, M.cream); // header
+    box(f1Hollow, 0.72, 4.6, 0.24, -4.59, 0.35, 9.18, M.cream); // left pier
+    box(f1Hollow, 0.72, 4.6, 0.24, 3.29, 0.35, 9.18, M.cream);  // right pier
+    box(f1Hollow, 0.22, 4.6, 1.45, -4.84, 0.35, 8.58, M.cream); // west lobby cheek
+    box(f1Hollow, 0.22, 4.6, 1.45, 3.54, 0.35, 8.58, M.cream);  // east lobby cheek
+    // 3. Left Wing Front (z: 7.82, opening x: -12.0..-4.95, y: 0.65..5.25) & West (x: -12.50, opening z: -9.8..7.6)
+    box(f1Hollow, 7.75, 0.30, 0.24, -8.725, 0.35, 7.82, M.cream);
+    box(f1Hollow, 7.75, 0.30, 0.24, -8.725, 5.25, 7.82, M.cream);
+    box(f1Hollow, 0.62, 5.2, 0.24, -12.29, 0.35, 7.82, M.cream);
+    box(f1Hollow, 0.24, 5.2, 0.24, -4.85, 0.35, 7.82, M.cream);
+    box(f1Hollow, 0.24, 0.30, 18.0, -12.50, 0.35, -1.1, M.cream);
+    box(f1Hollow, 0.24, 0.30, 18.0, -12.50, 5.25, -1.1, M.cream);
+    box(f1Hollow, 0.24, 5.2, 0.34, -12.50, 0.35, -9.93, M.cream);
+    box(f1Hollow, 0.24, 5.2, 0.34, -12.50, 0.35, 7.73, M.cream);
+    // 4. Right Wing Front (z: 10.82, opening x: 1.65..12.15, y: 0.65..3.55) & West Cheek
+    box(f1Hollow, 11.6, 0.30, 0.24, 6.9, 0.35, 10.82, M.cream);
+    box(f1Hollow, 11.6, 0.20, 0.24, 6.9, 3.55, 10.82, M.cream);
+    box(f1Hollow, 0.56, 3.4, 0.24, 1.38, 0.35, 10.82, M.cream);
+    box(f1Hollow, 0.56, 3.4, 0.24, 12.42, 0.35, 10.82, M.cream);
+    box(f1Hollow, 0.24, 3.4, 3.10, 1.22, 0.35, 9.35, M.cream);
+    // 5. Right Wing East (x: 12.60, front opening z: -2.8..10.6, rear opening z: -10.0..-3.2)
+    box(f1Hollow, 0.24, 0.30, 21.0, 12.60, 0.35, 0.4, M.cream);
+    box(f1Hollow, 0.24, 0.20, 14.0, 12.60, 3.55, 3.9, M.cream);
+    box(f1Hollow, 0.24, 0.30, 7.0, 12.60, 5.25, -6.6, M.cream);
+    box(f1Hollow, 0.24, 3.4, 0.34, 12.60, 0.35, 10.73, M.cream);
+    box(f1Hollow, 0.24, 5.2, 0.44, 12.60, 0.35, -3.00, M.cream);
+    box(f1Hollow, 0.24, 5.2, 0.24, 12.60, 0.35, -9.98, M.cream);
+    // 6. Rear Wall (z: -10.00, left opening x: -12.25..-3.25, right opening x: 1.25..12.25, y: 0.70..5.00)
+    box(f1Hollow, 25.3, 0.35, 0.24, 0.05, 0.35, -10.00, M.cream);
+    box(f1Hollow, 25.3, 0.55, 0.24, 0.05, 5.00, -10.00, M.cream);
+    box(f1Hollow, 0.44, 5.2, 0.24, -12.38, 0.35, -10.00, M.cream);
+    box(f1Hollow, 0.48, 5.2, 0.24, 12.46, 0.35, -10.00, M.cream);
+    // Seal the exact 20cm & 25cm piers flanking the rear elevator shaft (-3.25..-3.05 and +1.00..+1.25)
+    box(f1Hollow, 0.34, 5.2, 0.26, -3.14, 0.35, -10.00, M.cream);
+    box(f1Hollow, 0.38, 5.2, 0.26, 1.12, 0.35, -10.00, M.cream);
+    g.add(f1Hollow);
 
     const socket = new T.Object3D();
     socket.name = 'entry-socket';

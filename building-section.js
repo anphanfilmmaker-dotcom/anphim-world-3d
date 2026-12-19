@@ -273,7 +273,26 @@ export function planOf(section, floor) {
   const W = Math.ceil((box.x1 - box.x0) / CELL) + 4, H = Math.ceil((box.z1 - box.z0) / CELL) + 4;
   let blocked = new Uint8Array(W * H);
 
-  // Walls and anything else standing on this storey, drawn into a grid
+  // Walls and anything else standing on this storey, clipped to [y1, y2] in O(n) instead of O(n^2) full-triangle rasterization
+  const clipYPlane = (poly, yBound, keepAbove) => {
+    const out = [];
+    const sign = keepAbove ? 1 : -1;
+    for (let k = 0; k < poly.length; k++) {
+      const p0 = poly[k], p1 = poly[(k + 1) % poly.length];
+      const d0 = sign * (p0[1] - yBound), d1 = sign * (p1[1] - yBound);
+      if (d0 >= 0) out.push(p0);
+      if ((d0 >= 0) !== (d1 >= 0)) {
+        const t = d0 / (d0 - d1);
+        out.push([p0[0] + (p1[0] - p0[0]) * t, yBound, p0[2] + (p1[2] - p0[2]) * t]);
+      }
+    }
+    return out;
+  };
+  const markCell = (px, pz) => {
+    const gx = Math.floor((px - x0) / CELL), gz = Math.floor((pz - z0) / CELL);
+    if (gx >= 0 && gz >= 0 && gx < W && gz < H) blocked[gz * W + gx] = 1;
+  };
+  const invStep = 1 / (CELL * 0.15);
   for (let i = 0; i < tris.length; i += 9) {
     const ay = tris[i + 1], by = tris[i + 4], cy = tris[i + 7];
     if (Math.max(ay, by, cy) < y1 || Math.min(ay, by, cy) > y2) continue;
@@ -282,14 +301,50 @@ export function planOf(section, floor) {
     // The underside of something that starts above the floor (a glass band, a lintel, a canopy) stands on nothing
     const ny = uz * wx - ux * wz;
     if (ny < 0 && -ny > 0.95 * Math.hypot(uy * wz - uz * wy, ny, ux * wy - uy * wx)) continue;
-    const edge = Math.max(Math.hypot(ux, uy, uz), Math.hypot(wx, wy, wz), Math.hypot(wx - ux, wy - uy, wz - uz));
-    const n = Math.min(500, Math.max(1, Math.ceil(edge / (CELL * 0.45))));
-    for (let a = 0; a <= n; a++) {
-      for (let b = 0; a + b <= n; b++) {
-        const s = a / n, t = b / n, py = ay + uy * s + wy * t;
-        if (py < y1 || py > y2) continue;
-        const gx = Math.floor((ax + ux * s + wx * t - x0) / CELL), gz = Math.floor((az + uz * s + wz * t - z0) / CELL);
-        if (gx >= 0 && gz >= 0 && gx < W && gz < H) blocked[gz * W + gx] = 1;
+    let poly = [[ax, ay, az], [tris[i + 3], by, tris[i + 5]], [tris[i + 6], cy, tris[i + 8]]];
+    if (Math.min(ay, by, cy) < y1) poly = clipYPlane(poly, y1, true);
+    if (poly.length < 3) continue;
+    if (Math.max(ay, by, cy) > y2) poly = clipYPlane(poly, y2, false);
+    if (poly.length < 3) continue;
+    // Mark all edges of the clipped horizontal slice (covers 100% of vertical walls in O(length/CELL) steps!)
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let k = 0; k < poly.length; k++) {
+      const p0 = poly[k], p1 = poly[(k + 1) % poly.length];
+      minX = Math.min(minX, p0[0]); maxX = Math.max(maxX, p0[0]);
+      minZ = Math.min(minZ, p0[2]); maxZ = Math.max(maxZ, p0[2]);
+      const dx = p1[0] - p0[0], dz = p1[2] - p0[2];
+      const steps = Math.min(250, Math.max(1, Math.ceil(Math.hypot(dx, dz) * invStep)));
+      for (let s = 0; s <= steps; s++) {
+        const f = s / steps;
+        markCell(p0[0] + dx * f, p0[2] + dz * f);
+      }
+    }
+    // For sloped/horizontal triangles with real XZ area, fill interior grid cells inside the clipped XZ polygon
+    const gx0 = Math.max(0, Math.floor((minX - x0) / CELL));
+    const gx1 = Math.min(W - 1, Math.floor((maxX - x0) / CELL));
+    const gz0 = Math.max(0, Math.floor((minZ - z0) / CELL));
+    const gz1 = Math.min(H - 1, Math.floor((maxZ - z0) / CELL));
+    if (gx1 - gx0 >= 1 && gz1 - gz0 >= 1 && Math.abs(ny) > 1e-4) {
+      const p0 = poly[0];
+      for (let k = 1; k + 1 < poly.length; k++) {
+        const p1 = poly[k], p2 = poly[k + 1];
+        const v0x = p2[0] - p0[0], v0z = p2[2] - p0[2];
+        const v1x = p1[0] - p0[0], v1z = p1[2] - p0[2];
+        const det = v0x * v1z - v1x * v0z;
+        if (Math.abs(det) < 1e-6) continue;
+        const invDet = 1 / det;
+        for (let gz = gz0; gz <= gz1; gz++) {
+          const pz = z0 + (gz + 0.5) * CELL;
+          const v2z = pz - p0[2];
+          for (let gx = gx0; gx <= gx1; gx++) {
+            if (blocked[gz * W + gx]) continue;
+            const px = x0 + (gx + 0.5) * CELL;
+            const v2x = px - p0[0];
+            const u = (v2x * v1z - v1x * v2z) * invDet;
+            const v = (v0x * v2z - v2x * v0z) * invDet;
+            if (u >= -1e-4 && v >= -1e-4 && u + v <= 1.0001) blocked[gz * W + gx] = 1;
+          }
+        }
       }
     }
   }
@@ -578,6 +633,11 @@ function wallFaces(edges, height, glazing, leftSlope = null, balconyDoor = null)
   return [plaster, glass, framing];
 }
 
+// Persistent cutaway shell material pool: keeps compiled WebGL clipping shaders warm across clicks
+// instead of gl.deleteProgram() + synchronous D3D11 HLSL re-compilation on every building inspection!
+const _cutShellMatPool = new WeakMap();
+const _wallShellMatPool = [];
+
 /**
  * The original shell is shared below the floor cut. Above it, only the perimeter of the active
  * floor is drawn, without massing box faces, roof slabs or partitions inside the room.
@@ -594,9 +654,9 @@ export function buildShell(host, layer, open = true) {
   const windows = [];
   // Openings cut through the shell's slabs (the stair coming up, a double-height void): world -> unit box of each
   const holes = {uHoles: {value: Array.from({length: MAX_HOLES}, () => new T.Matrix4())}, uHoleN: {value: 0}};
-  const holed = source => shader => {
+  const makeHoled = (source, holeUniforms) => shader => {
     source.onBeforeCompile?.(shader);
-    Object.assign(shader.uniforms, holes);
+    Object.assign(shader.uniforms, holeUniforms);
     shader.vertexShader = 'varying vec3 vHoleW;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vec4 holeW = vec4(transformed, 1.0);
       #ifdef USE_INSTANCING
@@ -612,14 +672,25 @@ export function buildShell(host, layer, open = true) {
   };
   const cut = source => {
     if (!made.has(source)) {
-      const m = source.clone();
-      // clone() drops shader hooks: keep the hand-painted wash of the original
-      m.onBeforeCompile = holed(source);
-      m.customProgramCacheKey = () => source.customProgramCacheKey() + '|holes';
-      m.side = T.DoubleSide;
-      if (open) m.shadowSide = source.userData.cutawayShadowSide ?? m.shadowSide;
+      const slotKey = (open ? 'open:' : 'closed:') + (source.userData.cutawayAboveSlab ? 'above' : 'main');
+      let bucket = _cutShellMatPool.get(source);
+      if (!bucket) { bucket = {}; _cutShellMatPool.set(source, bucket); }
+      let m = bucket[slotKey];
+      if (!m) {
+        m = source.clone();
+        const sharedHoles = {uHoles: {value: Array.from({length: MAX_HOLES}, () => new T.Matrix4())}, uHoleN: {value: 0}};
+        m.userData._sharedHoles = sharedHoles;
+        // clone() drops shader hooks: keep the hand-painted wash of the original
+        m.onBeforeCompile = makeHoled(source, sharedHoles);
+        m.customProgramCacheKey = () => source.customProgramCacheKey() + '|holes';
+        m.side = T.DoubleSide;
+        if (open) m.shadowSide = source.userData.cutawayShadowSide ?? m.shadowSide;
+        m.clipShadows = true;
+        bucket[slotKey] = m;
+      }
+      // Bind active shell's clipping plane array & reset hole count without invalidating WebGLProgram!
       m.clippingPlanes = source.userData.cutawayAboveSlab ? aboveSlabClip : clip;
-      m.clipShadows = true;
+      m.userData._sharedHoles.uHoleN.value = 0;
       made.set(source, m);
     }
     return made.get(source);
@@ -646,10 +717,13 @@ export function buildShell(host, layer, open = true) {
   });
   const reveal = new T.Plane(new T.Vector3(0, 1, 0), 0);
   const wallClip = [planes.cut, reveal];
-  const wallMats = open ? [{color: 0xe2dbcb, roughness: 0.85},
-    {color: 0x2d8781, roughness: 0.24, transparent: true, opacity: 0.72, depthWrite: false, forceSinglePass: true},
-    {color: 0x929f96, roughness: 0.46, metalness: 0.22}]
-    .map(style => new T.MeshStandardMaterial({...style, side: T.DoubleSide, clippingPlanes: wallClip})) : [];
+  if (open && !_wallShellMatPool.length) {
+    [{color: 0xe2dbcb, roughness: 0.85},
+      {color: 0x2d8781, roughness: 0.24, transparent: true, opacity: 0.72, depthWrite: false, forceSinglePass: true},
+      {color: 0x929f96, roughness: 0.46, metalness: 0.22}]
+      .forEach(style => _wallShellMatPool.push(new T.MeshStandardMaterial({...style, side: T.DoubleSide, clippingPlanes: wallClip})));
+  }
+  const wallMats = open ? _wallShellMatPool.map(m => { m.clippingPlanes = wallClip; return m; }) : [];
   const wall = open ? new T.Mesh(new T.BufferGeometry(), wallMats) : null;
   if (wall) {
     wall.name = 'cutaway-perimeter';
@@ -715,6 +789,12 @@ export function buildShell(host, layer, open = true) {
       .multiply(at.makeTranslation((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2))
       .multiply(new T.Matrix4().makeScale((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2)).invert());
     holes.uHoleN.value = list4.length;
+    for (const m of made.values()) {
+      const sh = m.userData._sharedHoles;
+      if (!sh) continue;
+      for (let i = 0; i < list4.length; i++) sh.uHoles.value[i].copy(holes.uHoles.value[i]);
+      sh.uHoleN.value = list4.length;
+    }
   };
   const setStub = (height, aboveSlabHeight = height) => {
     planes.stub.constant = height;
@@ -723,7 +803,6 @@ export function buildShell(host, layer, open = true) {
   return {group, planes, windows, setHoles, setStub, showPerimeter, dispose() {
     group.removeFromParent();
     wall?.geometry.dispose();
-    wallMats.forEach(material => material.dispose());
-    for (const m of made.values()) m.dispose();
+    // Pooled shell & wall materials stay warm in _cutShellMatPool / _wallShellMatPool to avoid GPU shader re-compile stalls!
   }};
 }

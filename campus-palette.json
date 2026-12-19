@@ -12,7 +12,7 @@
     "groundcover": "#62A04E",
     "plaster": "#F3EADA",
     "stone": "#D1C6AE",
-    "glass": "#79ACBB",
+    "glass": "#286454",
     "frame": "#254D3A",
     "terracotta": "#b76e4b",
     "brass": "#C4A469",
@@ -43,7 +43,7 @@
     "statusDelay": "#BB5D50",
     "statusDone": "#568150",
     "statusUnknown": "#8A938C",
-    "referenceGlass": "#2D8781"
+    "referenceGlass": "#1F5A4A"
   },
   "materialTargets": {
     "plaster": {
@@ -99,7 +99,7 @@
       "blotch": 0.22,
       "strokes": 0.15,
       "tint": 0.08,
-      "glassSheen": 0.24
+      "glassSheen": 0.0
     },
     "toneMapping": "Neutral",
     "exposure": 1.0,

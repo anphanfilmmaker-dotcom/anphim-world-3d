@@ -10,7 +10,7 @@
  */
 import * as T from 'three';
 
-const EYE_HEIGHT = 2.1;
+const EYE_HEIGHT = 1.56;
 const WALK_SPEED = 9, SPRINT_SPEED = 22;
 const LOOK_SENS = 0.0042;
 const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space']);
@@ -19,13 +19,16 @@ const ICONS = {
   pan: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
   orbit: '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>',
   walk: '<circle cx="12" cy="4.5" r="2"/><path d="M8.5 20.5L10.8 14l3.2 2.8.6 3.7"/><path d="M10.8 14l1-5.2"/><path d="M7.5 12.4l3.8-3.4 3.4 1 2.3 2.2"/>',
-  character: '<rect x="7.5" y="3.5" width="9" height="8" rx="2"/><path d="M5.5 20.5v-2.2a3.8 3.8 0 0 1 3.8-3.8h5.4a3.8 3.8 0 0 1 3.8 3.8v2.2"/>'
+  character: '<rect x="7.5" y="3.5" width="9" height="8" rx="2"/><path d="M5.5 20.5v-2.2a3.8 3.8 0 0 1 3.8-3.8h5.4a3.8 3.8 0 0 1 3.8 3.8v2.2"/>',
+  diorama: '<path d="M4 9l8-5 8 5-8 5-8-5z"/><path d="M4 15l8 5 8-5"/><path d="M4 9v6M20 9v6"/>'
 };
 const svg = (body, extra = '') => `<svg class="apc-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${body}</svg>`;
 
 export function createCameraModes({
   camera, controls, director, renderer, groundHeight,
-  homeView, recentre, playerController, collidables = () => [], isEditing = () => false, onChange = () => {}
+  homeView, recentre, playerController,
+  getProjectionMode = null, setProjectionMode = null,
+  collidables = () => [], isEditing = () => false, onChange = () => {}
 }) {
   let mode = 'orbit';
   let prevMode = 'orbit';
@@ -41,19 +44,20 @@ export function createCameraModes({
   // ---- UI ----
   const style = document.createElement('style');
   style.textContent = `
-    #ap-cam-controls { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 55; display: flex; gap: 8px; align-items: center;
+    #ap-cam-controls { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 55; display: flex; gap: 6px; align-items: center;
       font-family: "Be Vietnam Pro", system-ui, sans-serif; pointer-events: none; white-space: nowrap; }
+    @media (max-width: 1480px) and (min-width: 1001px) { #ap-cam-controls { left: 43%; } }
     @media (max-width: 1000px) { #ap-cam-controls { top: 62px; } }
     #ap-cam-controls.hidden { display: none; }
     .apc-group { pointer-events: auto; display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(255,255,255,.94);
-      box-shadow: 0 8px 24px rgba(15,28,18,.18); backdrop-filter: blur(10px); }
-    .apc-mode, .apc-pill { appearance: none; border: 0; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
-      display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; transition: background .14s, color .14s, transform .14s; }
-    .apc-mode { background: transparent; color: #5b6560; padding: 6px 12px; min-height: 32px; }
+      box-shadow: 0 8px 24px rgba(15,28,18,.18); }
+    .apc-mode, .apc-pill { appearance: none; border: 0; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; transition: background .14s, color .14s, transform .14s; }
+    .apc-mode { background: transparent; color: #5b6560; padding: 5px 10px; min-height: 29px; }
     .apc-mode:hover:not(.on) { color: #161b18; }
     .apc-mode.on { background: #161b18; color: #fff; }
-    .apc-pill { pointer-events: auto; background: rgba(255,255,255,.94); color: #161b18; padding: 6px 13px 6px 10px; min-height: 38px;
-      box-shadow: 0 8px 24px rgba(15,28,18,.18); backdrop-filter: blur(10px); }
+    .apc-pill { pointer-events: auto; background: rgba(255,255,255,.94); color: #161b18; padding: 5px 11px 5px 9px; min-height: 35px;
+      box-shadow: 0 8px 24px rgba(15,28,18,.18); }
     .apc-pill:hover { transform: translateY(-1px); }
     .apc-pill.on { background: #161b18; color: #fff; }
     .apc-icon { width: 15px; height: 15px; flex-shrink: 0; }
@@ -64,6 +68,8 @@ export function createCameraModes({
     body.ap-walking #ap-walk-hint { display: block; }
     body.ap-walking canvas { cursor: grab; }
     body.ap-walking.ap-looking canvas { cursor: grabbing; }
+    body.ap-panning canvas { cursor: grab; }
+    body.ap-panning.ap-pan-dragging canvas { cursor: grabbing; }
     @media (max-width: 680px) { .apc-mode { padding: 6px 9px; font-size: 12px; } .apc-pill { padding: 6px 10px 6px 8px; font-size: 12px; } }
   `;
   document.head.append(style);
@@ -77,6 +83,7 @@ export function createCameraModes({
       <button type="button" class="apc-mode" data-mode="orbit" title="Kéo chuột trái để xoay và nghiêng">${svg(ICONS.orbit)}<span>Orbit</span></button>
       <button type="button" class="apc-mode" data-mode="walk" title="Đi bộ góc nhìn thứ nhất (W/A/S/D)">${svg(ICONS.walk)}<span>Walk</span></button>
     </div>
+    <button type="button" class="apc-pill" id="apc-proj" title="Chuyển góc ống kính Diorama 3D (FOV 34°) ↔ Bản đồ phẳng (Ortho)">${svg(ICONS.diorama)}<span id="apc-proj-label">Diorama</span></button>
     <button type="button" class="apc-pill" id="apc-recentre" title="Về toàn cảnh">
       <svg class="apc-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" style="width:17px;height:17px">
         <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8" stroke-opacity=".35"/>
@@ -94,6 +101,9 @@ export function createCameraModes({
   const modeBtns = [...root.querySelectorAll('.apc-mode')];
   const compass = root.querySelector('#apc-compass');
   const charBtn = root.querySelector('#apc-character');
+  const projBtn = root.querySelector('#apc-proj');
+  const projLabel = root.querySelector('#apc-proj-label');
+  if (projBtn && (!getProjectionMode || !setProjectionMode)) projBtn.style.display = 'none';
 
   function syncUI() {
     for (const b of modeBtns) {
@@ -102,7 +112,15 @@ export function createCameraModes({
       b.setAttribute('aria-pressed', String(on));
     }
     charBtn.classList.toggle('on', !!playerController?.isPlaying?.());
+    if (projBtn && getProjectionMode) {
+      const isDiorama = getProjectionMode() === 'diorama';
+      projBtn.classList.toggle('on', isDiorama && mode !== 'walk');
+      projBtn.setAttribute('aria-pressed', String(isDiorama));
+      projBtn.style.display = mode === 'walk' ? 'none' : '';
+      if (projLabel) projLabel.textContent = isDiorama ? 'Diorama 3D' : 'Bản đồ';
+    }
     document.body.classList.toggle('ap-walking', mode === 'walk');
+    document.body.classList.toggle('ap-panning', mode === 'pan');
   }
 
   // ---- Walk mode ----
@@ -143,6 +161,11 @@ export function createCameraModes({
     prevMode = mode === 'walk' ? prevMode : mode;
     mode = next;
     if (mode === 'walk') enterWalk();
+    else {
+      controls.enabled = true;
+      controls.enablePan = true;
+      director.syncButtons?.();
+    }
     syncUI();
     onChange(mode);
     window.requestRender?.();
@@ -197,6 +220,7 @@ export function createCameraModes({
   // Kéo chuột để nhìn quanh (không cần khóa con trỏ).
   const canvas = renderer.domElement;
   canvas.addEventListener('pointerdown', e => {
+    if (mode === 'pan' && e.button === 0) document.body.classList.add('ap-pan-dragging');
     if (mode !== 'walk') return;
     e.stopImmediatePropagation();
     dragging = true; lastX = e.clientX; lastY = e.clientY;
@@ -212,6 +236,7 @@ export function createCameraModes({
     window.requestRender?.();
   }, {capture: true});
   const endDrag = e => {
+    document.body.classList.remove('ap-pan-dragging');
     if (mode !== 'walk') return;
     e.stopImmediatePropagation();
     dragging = false;
@@ -235,6 +260,13 @@ export function createCameraModes({
   window.addEventListener('resize', () => { walkCam.aspect = innerWidth / innerHeight; walkCam.updateProjectionMatrix(); });
 
   for (const b of modeBtns) b.addEventListener('click', () => setMode(b.dataset.mode));
+  if (projBtn && getProjectionMode && setProjectionMode) {
+    projBtn.addEventListener('click', () => {
+      if (mode === 'walk') setMode(prevMode);
+      setProjectionMode(getProjectionMode() === 'diorama' ? 'ortho' : 'diorama');
+      syncUI();
+    });
+  }
   root.querySelector('#apc-recentre').addEventListener('click', () => {
     if (mode === 'walk') setMode(prevMode);
     recentre();

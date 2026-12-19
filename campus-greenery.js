@@ -3,11 +3,18 @@ import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js';
 import {districtPlan, districtGroundPads} from './district-layout.js';
 import {accessRoadAlignment} from './access-roads.js';
-import {createGhibliTreeParts, getGhibliBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial} from './ghibli-foliage.js';
+
+// Deterministic integer hash -> [0,1) used to give every planted tree its own variant, size and lean
+const hash01 = n => {
+  let x = Math.imul((n | 0) ^ 0x9e3779b9, 0x85ebca6b);
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+};
+import {createGhibliTreeParts, GHIBLI_TREE_VARIANTS, getGhibliBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial} from './ghibli-foliage.js';
 
 const NATURE_KIT = './assets/v23/kenney_nature-kit/';
 const GROVES = [
-  [-38, -40, 6, 4], [-9, -46, 7, 2.5], [12, -43, 6, 3.5], [42, -37, 6, 5],
+  [-38, -40, 6, 4], [-22, -45, 5, 3.5], [22, -44, 5, 3.5], [42, -37, 6, 5],
   [-41, -5, 4, 7], [-23, -8, 4, 5], [14, -11, 4, 6], [46, -8, 5, 6],
   [-39, 22, 6, 5], [-17, 23, 3, 5], [17, 23, 3, 5], [46, 22, 5, 5]
 ];
@@ -42,6 +49,8 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
     if (p.id === 'road:campus-ring') ring = pts;
   }
   for (const p of terrain.pads) rects.push({x: p.x, z: p.z, hx: p.hx + 1.3, hz: p.hz + 1.3, cos: 1, sin: 0, pad: true});
+  // Keep the expanded Sunwind Koi Lake (0, -38.5, 27.6m x 15.6m) & immediate banks clear of overlapping campus-greenery trees
+  rects.push({x: 0, z: -38.5, hx: 15.8, hz: 10.6, cos: 1, sin: 0, pad: true});
   for (const c of terrain.courts) {
     if (c.hidden) continue;
     const rot = c.rotY || 0;
@@ -240,18 +249,12 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
     part(new T.BoxGeometry(1.1, .2, 1.1).translate(0, 2.5, 0), '#cfc6b4'),
     part(new T.BoxGeometry(.42, .42, .42).translate(0, 2.81, 0), '#fff3cf', 1.5)
   ]);
-  // Bồn hoa đá và khóm hoa thấp đặt sát chân tường các tòa nhà
-  const dots = (n, y, sx, sz, colors) => Array.from({length: n}, (_, i) => part(new T.IcosahedronGeometry(.075, 0).translate((rand() - .5) * sx, y + rand() * .05, (rand() - .5) * sz), colors[i % colors.length]));
-  const FLOWERS = ['#fff8ec', '#f6c453', '#f08a5d', '#f2a6c0'];
+  // Bồn hoa đá gọn sạch (phần lá tơi đặt bằng ghibli-foliage.js đồng bộ toàn Campus, bỏ khối low-poly!)
   G.planter = mergeGeometries([
     part(new T.BoxGeometry(1.3, .42, .56).translate(0, .21, 0), STONE),
-    part(new T.BoxGeometry(1.14, .2, .4).translate(0, .5, 0), '#3f8a3d'),
-    ...dots(9, .62, 1.0, .3, FLOWERS)
+    part(new T.BoxGeometry(1.16, .08, .42).translate(0, .40, 0), '#5b4634')
   ]);
-  G.flower = mergeGeometries([
-    part(jitter(new T.IcosahedronGeometry(.5, 1), .12).scale(1, .5, 1).translate(0, .16, 0), '#4c9a3f'),
-    ...dots(8, .4, .6, .6, FLOWERS)
-  ]);
+  G.flower = G.bush;
   const GROUP_OF = {gate: root, round: canopyGroup, sakura: canopyGroup, autumn: canopyGroup, pine: canopyGroup, oak: canopyGroup, conifer: canopyGroup, bloom: canopyGroup, hedge: shrubGroup, bush: shrubGroup, rock: root, lamp: root, planter: root, flower: shrubGroup};
 
   const batches = new Map();
@@ -311,34 +314,7 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
       put('gate', x, surface(x, z), z, GATE_SCALE, GATE_SCALE, GATE_SCALE, Math.atan2(tan.x, tan.z));
       gateCount++;
     }
-    // Bảng tên AN PHIM WORLD đặt chính giữa khoảng cỏ trước/trong đường vòng vào campus (U-turn island), quay thẳng ra đường chính
-    const a = arrival.curve.getPointAt(0), b = arrival.curve.getPointAt(1);
-    const spot = { x: (a.x + b.x) * 0.5, z: Math.max(a.z, b.z) - 5.2 };
-    if (spot) {
-      clearSoft(spot.x, spot.z, 4.4, 2.2);
-      const signGroup = new T.Group();
-      signGroup.name = 'campus-entrance-sign';
-      signGroup.userData.keepInArrivalZone = true;
-      const y = surface(spot.x, spot.z) + 0.14, std = hex => new T.MeshStandardMaterial({color: hex, roughness: .8});
-      const add = (geo, mat, px, py, pz) => { const m = new T.Mesh(geo, mat); m.position.set(px, py, pz); m.castShadow = m.receiveShadow = true; m.userData.keepInArrivalZone = true; signGroup.add(m); return m; };
-      add(new T.BoxGeometry(6.4, .55, 1.3), std(STONE), 0, .075, 0);
-      add(new T.BoxGeometry(5.6, 1.5, .34), std('#27323d'), 0, 1.15, 0);
-      add(new T.BoxGeometry(5.9, .2, .6), std('#e8833a'), 0, 2, 0);
-      const canvas = document.createElement('canvas');
-      canvas.width = 1024; canvas.height = 256;
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#27323d'; ctx.fillRect(0, 0, 1024, 256);
-      ctx.fillStyle = '#fff3cf'; ctx.font = 'bold 132px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('AN PHIM WORLD', 512, 134, 960);
-      const tex = new T.CanvasTexture(canvas);
-      tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 8;
-      const face = add(new T.PlaneGeometry(5.4, 1.35), new T.MeshBasicMaterial({map: tex, toneMapped: false}), 0, 1.15, .175);
-      face.castShadow = false;
-      signGroup.position.set(spot.x, y, spot.z);
-      root.add(signGroup);
-      for (let i = -3; i <= 3; i++) { const fs = .85 + rand() * .2; put('flower', spot.x + i * .95, y, spot.z + .95, fs, fs, fs, rand() * 6.28, null, false); }
-      occupy(spot.x - 2, spot.z, 2.2); occupy(spot.x + 2, spot.z, 2.2);
-    }
+    // Đã gỡ bỏ biển AN PHIM WORLD giữa vòng xoay trước HQ theo yêu cầu của Sếp.
   }
 
   // ---- 1. Đã gỡ toàn bộ hàng rào cây vuông (parterres/hedges) theo yêu cầu của Sếp ----------------
@@ -377,23 +353,31 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
   }));
 
   function plantCampusTree(zone, kind, x, z, scale, inside = true) {
+    if (kind === 'pine' || kind === 'conifer') kind = 'round';
     const modelRadius = modelRadii.get(kind);
-    const h = scale * (kind === 'conifer' ? 4.5 : 4.0);
-    const family = kind === 'oak' ? 'round' : kind === 'conifer' ? 'pine' : kind;
-    const r = modelRadius ? modelRadius * h : (family === 'pine' ? 1.2 : 1.8) * scale;
-    if (insideRing(x, z) !== inside || (Math.abs(x) < 12.5 + r && z > 2 && z < 36) || !free(x, z, r)) return false;
+    const h = scale * 3.85;
+    const family = kind === 'oak' ? 'round' : kind;
+    // Generous architectural tree-to-tree & building breathing room (no overlapping canopy walls!)
+    const clearR = Math.max(3.65, (modelRadius ? modelRadius * h : 2.2 * scale) + 1.45);
+    // Preserve clean sightlines for HQ vista, Koi Lake north/south vista, and Schedule Dome (25, 20)
+    const blocksHQ = Math.abs(x) < 15.5 && z > -14 && z < 36;
+    const blocksPond = Math.abs(x) < 17.5 && z < -28 && z > -50;
+    const blocksDome = Math.hypot(x - 25.0, z - 20.0) < 9.5;
+    if (insideRing(x, z) !== inside || (inside && (blocksHQ || blocksPond || blocksDome)) || !free(x, z, clearR)) return false;
     if (modelRadius) {
       put(kind, x, ground(x, z), z, h, h, h, rand() * Math.PI * 2, tint(.14));
-      occupy(x, z, r);
+      occupy(x, z, clearR);
     } else {
       trees[family](x, z, scale);
+      occupy(x, z, clearR);
     }
     treeCounts[family]++;
     zones[zone]++;
     return true;
   }
 
-  const palette = ['round', 'oak', 'round', 'conifer', 'round', 'oak', 'pine', 'round', 'oak', 'sakura'];
+  // Clean architectural boulevard palette (lush green shade oaks with occasional curated sakura/golden accents)
+  const palette = ['round', 'oak', 'round', 'oak', 'sakura', 'round', 'oak', 'round', 'autumn', 'round'];
   function pathEdge(p, t, side, offset) {
     const q = p.curve.getPointAt(t), tan = p.curve.getTangentAt(t);
     return [q.x - tan.z * side * offset, q.z + tan.x * side * offset];
@@ -403,119 +387,41 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
   if (ringPath) {
     const len = ringPath.curve.getLength();
     const ringHalfW = (ringPath.width || 7) / 2;
-    for (const [step, offset, phase] of [[4.1, 4.7, .5], [10, 8.8, .25]]) {
-      const n = Math.floor(len / step);
-      for (let i = 0; i < n; i++) {
-        const t = (i + phase) / n;
-        const side = insideRing(...pathEdge(ringPath, t, 1, 3)) ? 1 : -1;
-        const [x, z] = pathEdge(ringPath, t, side, ringHalfW + offset + (rand() - .5) * .85);
-        if (Math.abs(x) < 19 && z > 20) continue;
-        plantCampusTree('belt', palette[(i + (phase === .5 ? 0 : 4)) % palette.length], x, z, .84 + rand() * .31);
-      }
+    // 1. Single rhythmic inner perimeter boulevard (clean 12.5m architectural spacing — zero solid wall!)
+    const innerStep = 12.5;
+    const nIn = Math.floor(len / innerStep);
+    for (let i = 0; i < nIn; i++) {
+      const t = (i + 0.5) / nIn;
+      const side = insideRing(...pathEdge(ringPath, t, 1, 3)) ? 1 : -1;
+      const [x, z] = pathEdge(ringPath, t, side, ringHalfW + 5.2);
+      if (Math.abs(x) < 18 && z > 18) continue;
+      plantCampusTree('belt', palette[i % palette.length], x, z, 0.88 + (i % 3) * 0.08);
     }
 
-    const outerCount = Math.floor(len / 14);
+    // 2. Airy outer parkway framing outside the ring road (19m spacing)
+    const outerCount = Math.floor(len / 19);
     for (let i = 0; i < outerCount; i++) {
       const t = (i + 0.5) / outerCount;
       const side = insideRing(...pathEdge(ringPath, t, 1, 3)) ? -1 : 1;
-      const [x, z] = pathEdge(ringPath, t, side, ringHalfW + 6.8);
-      if (insideRing(x, z) || (x > -5 && x < 62 && z < -42) || !free(x, z, 1.55)) continue;
-      if (Math.abs(x) > 46 && (z < -34 || z > 26)) { autumnTree(x, z, 1.12); autumnCount++; }
-      else { roundTree(x, z, 1.02); roundCount++; }
+      const [x, z] = pathEdge(ringPath, t, side, ringHalfW + 7.2);
+      if (insideRing(x, z) || (x > -5 && x < 62 && z < -42) || !free(x, z, 3.6)) continue;
+      if (Math.abs(x) > 46 && (z < -34 || z > 26)) { autumnTree(x, z, 1.06); occupy(x, z, 3.6); autumnCount++; }
+      else { roundTree(x, z, 0.98); occupy(x, z, 3.6); roundCount++; }
     }
   }
 
-  for (const p of roads.paths) {
-    if (p.hidden || p.class !== 1 || !p.curve || !p.id.startsWith('walk:')) continue;
-    const n = Math.floor(p.curve.getLength() / 5.8);
-    for (let i = 0; i < n; i++) {
-      const t = (i + .5) / n, side = i % 2 ? -1 : 1;
-      const off = (p.width || 2) / 2 + 2.6;
-      const kind = i % 5 === 2 ? 'sakura' : 'round';
-      if (!plantCampusTree('avenue', kind, ...pathEdge(p, t, side, off), .86)) {
-        plantCampusTree('avenue', kind, ...pathEdge(p, t, -side, off), .86);
-      }
-    }
-  }
-
+  // Curated open pocket groves (max 2 well-spaced trees per corner, never crowding walkways or buildings!)
   for (const [g, [cx, cz, rx, rz]] of GROVES.entries()) {
     let planted = 0;
-    for (let i = 0; i < 22 && planted < 5; i++) {
-      const a = i * 2.399963, r = Math.sqrt(i / 21);
-      const kind = planted === 0 ? (g % 4 === 0 ? 'sakura' : 'oak') : palette[(g + planted) % palette.length];
-      if (plantCampusTree('grove', kind, cx + Math.cos(a) * rx * r, cz + Math.sin(a) * rz * r, 1.12 - planted * .082)) planted++;
+    for (let i = 0; i < 14 && planted < 2; i++) {
+      const a = i * 2.399963, r = 0.45 + 0.55 * Math.sqrt(i / 13);
+      const kind = planted === 0 && g % 3 === 0 ? 'sakura' : 'round';
+      if (plantCampusTree('grove', kind, cx + Math.cos(a) * rx * r, cz + Math.sin(a) * rz * r, 0.96 - planted * 0.08)) planted++;
     }
   }
 
-  const frontPalette = ['oak', 'round', 'conifer', 'round', 'oak', 'pine'];
-  if (ringPath) {
-    const n = Math.ceil(ringPath.curve.getLength() / 3.6);
-    for (let i = 0; i < n; i++) {
-      const t = (i + .5) / n, q = ringPath.curve.getPointAt(t);
-      if (q.z < 31 || Math.abs(q.x) < 16) continue;
-      const side = insideRing(...pathEdge(ringPath, t, 1, 3)) ? 1 : -1;
-      for (const direction of [side, -side]) {
-        const inner = direction === side;
-        for (const setback of [4.3, 5.8]) {
-          const offset = ringPath.width / 2 + setback;
-          const [x, z] = pathEdge(ringPath, t, direction, offset);
-          if (Math.abs(x) < 15.5) continue;
-          const kind = frontPalette[(i + (inner ? 0 : 2)) % frontPalette.length];
-          if (plantCampusTree('frontEdge', kind, x, z, .90, inner)) break;
-        }
-      }
-    }
-  }
-
-  if (arrival) {
-    const n = Math.ceil(arrival.curve.getLength() / 3.2);
-    for (let i = 0; i < n; i++) {
-      const t = (i + .5) / n, q = arrival.curve.getPointAt(t);
-      if (Math.abs(q.x) < 5.5) continue;
-      const wing = Math.sign(q.x);
-      for (const offset of [9, 10.8, 12.6, 14.4]) {
-        const [a, b] = pathEdge(arrival, t, 1, offset);
-        const [x, z] = wing * (a - q.x) > 0 ? [a, b] : pathEdge(arrival, t, -1, offset);
-        if (plantCampusTree('entrance', frontPalette[Math.min(i, n - 1 - i) % frontPalette.length], x, z, .86)) break;
-      }
-    }
-  }
-
-  for (const [row, z] of [27.2, 24.2, 21.2].entries()) {
-    for (const wing of [-1, 1]) {
-      for (let i = 0; i < 12; i++) {
-        const x = wing * (16 + i * 3.1 + (row % 2) * 1.55);
-        plantCampusTree('frontLawns', frontPalette[(i + row) % frontPalette.length], x, z, .82 + (i % 3) * .05);
-      }
-    }
-  }
-
+  // (Removed overcrowded avenue/frontEdge/entrance/frontLawns walls & soldier-row shrubLines so Campus architecture & Schedule Dome breathe cleanly!)
   let shrubCount = 0;
-  function shrubLine(p, t0, t1, side, offset) {
-    const n = Math.ceil((t1 - t0) * p.curve.getLength() / 1.15);
-    for (let i = 0; i < n; i++) {
-      const [x, z] = pathEdge(p, t0 + (i + .5) / n * (t1 - t0), side, offset);
-      if (!insideRing(x, z) || !free(x, z, .48)) continue;
-      const kind = i % 4 === 2 ? 'flower' : 'bush';
-      put(kind, x, ground(x, z), z, .8, .84, .8, rand() * Math.PI * 2, null, false);
-      occupy(x, z, .48);
-      shrubCount++;
-    }
-  }
-  for (const p of roads.paths) {
-    if (p.hidden || !p.curve) continue;
-    const offset = (p.width || 2) / 2 + 1.25;
-    if (p.id === 'walk:HQ-east') shrubLine(p, .38, .96, 1, offset);
-    if (p.id === 'walk:HQ-west') shrubLine(p, .38, .96, -1, offset);
-    if (p.id === 'walk:ecosystem-loop') {
-      shrubLine(p, .06, .24, -1, offset);
-      shrubLine(p, .35, .65, -1, offset);
-      shrubLine(p, .76, .94, -1, offset);
-    }
-    if (p.id === 'walk:commons-finance' || p.id === 'walk:commons-IT') {
-      shrubLine(p, .07, .95, p.id === 'walk:commons-IT' ? 1 : -1, offset);
-    }
-  }
 
   // ---- 4. Đèn lối đi dọc đường đi bộ ------------------------------------------------------------
   let lampCount = 0;
@@ -572,7 +478,7 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
   // ---- Dựng InstancedMesh ---------------------------------------------------------------------
   const o = new T.Object3D();
   const assetSources = new Map();
-  const GHIBLI_TREE_MAP = {round: 'lush', oak: 'lush', sakura: 'blossom', autumn: 'golden', bloom: 'lush', pine: 'pine', conifer: 'pine', bush: 'bush'};
+  const GHIBLI_TREE_MAP = {round: 'lush', oak: 'lush', sakura: 'blossom', autumn: 'golden', bloom: 'lush', pine: 'pine', conifer: 'pine', bush: 'bush', flower: 'bush', hedge: 'bush'};
   const ghibliBarkMat = getGhibliBarkMaterial();
   const ghibliLeafMat = getGhibliCanopyMaterial();
   const ghibliPineMat = getGhibliPineMaterial();
@@ -580,49 +486,65 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
     const group = GROUP_OF[b.kind];
     const ghibliKind = typeof document !== 'undefined' ? GHIBLI_TREE_MAP[b.kind] : null;
     if (ghibliKind) {
-      const {trunk, canopy, isPine} = createGhibliTreeParts(ghibliKind);
       // Real-world architectural shade-tree proportion (~5.5–6.8m tall: comfortably 3.5–4x a 1.66m person, ~half HQ height):
       // 'oak' & 'conifer' pass target meters in it.sx (~4.0–4.5) while Ghibli tree parts are ~5.0m tall.
       const isMeterScaled = b.kind === 'oak' || b.kind === 'conifer';
-      const kScale = ghibliKind === 'bush' ? 0.78 : (isMeterScaled ? 0.295 : 1.12);
-      if (trunk) {
-        const tm = new T.InstancedMesh(trunk, ghibliBarkMat, b.items.length);
-        tm.name = 'greenery:' + key + ':trunks';
-        b.items.forEach((it, i) => {
-          o.position.set(it.x, it.y, it.z);
-          o.rotation.set(0, it.yaw, 0);
-          o.scale.set(it.sx * kScale, it.sy * kScale, it.sz * kScale);
-          o.updateMatrix();
-          tm.setMatrixAt(i, o.matrix);
-        });
-        tm.castShadow = b.shadow;
-        tm.receiveShadow = true;
-        tm.userData.campusGreenery = true;
-        tm.computeBoundingSphere();
-        group.add(tm);
+      const kScale = b.kind === 'flower' ? 0.56 : ghibliKind === 'bush' ? 0.78 : (isMeterScaled ? 0.295 : 1.12);
+      // Sunwind-style individuality: broadleaf trees are split across seeded silhouette variants (1 instanced draw each)
+      const multi = ghibliKind === 'lush' || ghibliKind === 'blossom' || ghibliKind === 'golden';
+      const variantOf = it => multi
+        ? Math.floor(hash01(Math.round(it.x * 13.7) * 92821 + Math.round(it.z * 7.3) * 68917) * GHIBLI_TREE_VARIANTS) % GHIBLI_TREE_VARIANTS
+        : 0;
+      const groupsV = new Map();
+      for (const it of b.items) {
+        const v = variantOf(it);
+        if (!groupsV.has(v)) groupsV.set(v, []);
+        groupsV.get(v).push(it);
       }
-      const mesh = new T.InstancedMesh(canopy, isPine ? ghibliPineMat : ghibliLeafMat, b.items.length);
-      mesh.name = 'greenery:' + key;
-      b.items.forEach((it, i) => {
+      const placeInst = it => {
+        const big = multi ? 0.86 + hash01(Math.round(it.x * 3.1) + Math.round(it.z * 5.7) * 131) * 0.30 : 1;
+        const tall = multi ? 0.92 + hash01(Math.round(it.x * 5.3) * 17 + Math.round(it.z * 2.9)) * 0.20 : 1;
+        const tx = multi ? (hash01(Math.round(it.x * 9.1) + 7) - 0.5) * 0.06 : 0;
+        const tz = multi ? (hash01(Math.round(it.z * 8.3) + 11) - 0.5) * 0.06 : 0;
         o.position.set(it.x, it.y, it.z);
-        o.rotation.set(0, it.yaw, 0);
-        o.scale.set(it.sx * kScale, it.sy * kScale, it.sz * kScale);
+        o.rotation.set(tx, it.yaw, tz, 'YXZ');
+        o.scale.set(it.sx * kScale * big, it.sy * kScale * big * tall, it.sz * kScale * big);
         o.updateMatrix();
-        mesh.setMatrixAt(i, o.matrix);
-        if (it.color) mesh.setColorAt(i, it.color);
-      });
-      mesh.castShadow = b.shadow;
-      mesh.receiveShadow = true;
-      mesh.userData.campusGreenery = true;
-      mesh.computeBoundingSphere();
-      if (group === canopyGroup || group === shrubGroup) {
-        const type = 'greenery:' + b.kind;
-        mesh.userData.studioAssetType = type;
-        const {sx, sy, sz} = b.items[0];
-        mesh.userData.studioAssetScale = [sx * kScale, sy * kScale, sz * kScale];
-        assetSources.set(type, mesh);
+      };
+      let firstMesh = null;
+      for (const [v, items] of groupsV) {
+        const {trunk, canopy, isPine} = createGhibliTreeParts(ghibliKind, {variant: v});
+        if (trunk) {
+          const tm = new T.InstancedMesh(trunk, ghibliBarkMat, items.length);
+          tm.name = 'greenery:' + key + ':trunks' + (multi ? ':v' + v : '');
+          items.forEach((it, i) => { placeInst(it); tm.setMatrixAt(i, o.matrix); });
+          tm.castShadow = b.shadow;
+          tm.receiveShadow = true;
+          tm.userData.campusGreenery = true;
+          tm.computeBoundingSphere();
+          group.add(tm);
+        }
+        const mesh = new T.InstancedMesh(canopy, isPine ? ghibliPineMat : ghibliLeafMat, items.length);
+        mesh.name = 'greenery:' + key + (multi ? ':v' + v : '');
+        items.forEach((it, i) => {
+          placeInst(it);
+          mesh.setMatrixAt(i, o.matrix);
+          if (it.color) mesh.setColorAt(i, it.color);
+        });
+        mesh.castShadow = b.shadow;
+        mesh.receiveShadow = true;
+        mesh.userData.campusGreenery = true;
+        mesh.computeBoundingSphere();
+        if (!firstMesh) firstMesh = mesh;
+        group.add(mesh);
       }
-      group.add(mesh);
+      if (firstMesh && (group === canopyGroup || group === shrubGroup)) {
+        const type = 'greenery:' + b.kind;
+        firstMesh.userData.studioAssetType = type;
+        const {sx, sy, sz} = b.items[0];
+        firstMesh.userData.studioAssetScale = [sx * kScale, sy * kScale, sz * kScale];
+        assetSources.set(type, firstMesh);
+      }
       continue;
     }
     const mat = SWAY_KINDS.has(b.kind) ? canopyMaterial : material;
@@ -649,6 +571,28 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
       assetSources.set(type, mesh);
     }
     group.add(mesh);
+    // Add matching airy leafy sprays inside every stone planter box (100% unified botanical style!)
+    if (b.kind === 'planter' && typeof document !== 'undefined') {
+      const {canopy} = createGhibliTreeParts('bush');
+      const pm = new T.InstancedMesh(canopy, ghibliLeafMat, b.items.length * 2);
+      pm.name = 'greenery:' + key + ':foliage';
+      let pi = 0;
+      for (const it of b.items) {
+        const ca = Math.cos(it.yaw), sa = Math.sin(it.yaw);
+        for (const ox of [-0.30, 0.30]) {
+          o.position.set(it.x + ca * ox, it.y + 0.42, it.z - sa * ox);
+          o.rotation.set(0, it.yaw + (ox > 0 ? 1.4 : 0.2), 0);
+          o.scale.set(0.42 * it.sx, 0.46 * it.sy, 0.38 * it.sz);
+          o.updateMatrix();
+          pm.setMatrixAt(pi++, o.matrix);
+        }
+      }
+      pm.castShadow = b.shadow;
+      pm.receiveShadow = true;
+      pm.userData.campusGreenery = true;
+      pm.computeBoundingSphere();
+      group.add(pm);
+    }
   }
 
   function tick(t) {

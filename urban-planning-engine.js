@@ -22,9 +22,9 @@ export function createUrbanPlanningEngine(L, terrain) {
     return false;
   }
 
-  // Vùng cấm xâm lấn quanh sảnh chính HQ và cầu thang (x: -8..8, z: 8..19)
+  // Vùng cấm xâm lấn quanh toàn bộ sân tiền sảnh HQ và cầu thang (x: -8.5..8.5, z: 2.0..19.0)
   function isInsideHQForecourt(x, z, clearance = 1.0) {
-    if (Math.abs(x) <= 8.5 + clearance && z >= 8.0 - clearance && z <= 19.0 + clearance) return true;
+    if (Math.abs(x) <= 8.5 + clearance && z >= 2.0 - clearance && z <= 19.0 + clearance) return true;
     return false;
   }
 

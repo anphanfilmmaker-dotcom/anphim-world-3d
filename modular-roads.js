@@ -335,22 +335,51 @@ export async function createModularRoadSystem(scene, terrain, roads) {
 
   // 2. HỆ THỐNG ĐÈN ĐƯỜNG ĐỐI XỨNG CAMPUS (SYMMETRIC PAIRED BOULEVARD LAMPS) DÙNG INSTANCEDMESH
   // - Đặt đối xứng hai bên (mép trong & mép ngoài) dọc các tuyến thẳng của đường vành đai Campus,
-  //   tự động chừa các cửa ngã rẽ & cổng chữ U, kèm cặp đèn đối xứng hai bên lối vào sảnh HQ.
+  //   kiểm tra hình học thực tế so với MỌI lòng đường, nhánh rẽ và giao lộ (junctions) để KHÔNG BAO GIỜ mọc giữa đường hay đè lên vạch ngựa vằn!
   const lanternLampData = [];
-  const isClearOfBranches = (x, z) => {
-    // Tránh các ngã rẽ ra quận / VistaX / cổng chữ U HQ
-    if (Math.abs(x) < 13.5 && z > 14.0 && z < 41.0) return false; // Cổng chữ U HQ
-    if (x < -46.0 && z > 8.0 && z < 23.0) return false; // Nhánh VistaX Tây
-    if (x > 46.0 && z > -14.0 && z < 16.0) return false; // Nhánh Đông
-    if (Math.abs(x) < 10.0 && z < -36.0) return false; // Ngã rẽ Bắc
+  const allRoadSamples = [];
+  for (const def of collectRoadDefs([])) {
+    if (!def?.curve) continue;
+    const len = def.curve.getLength();
+    const steps = Math.max(16, Math.ceil(len / 2.2));
+    const pts = [];
+    for (let s = 0; s <= steps; s++) pts.push(def.curve.getPointAt(s / steps));
+    allRoadSamples.push({ id: def.id, halfW: def.halfW || halfW, pts });
+  }
+  const activeJunctions = dynamicGroup?.userData?.junctions || [];
+  const isClearOfAllRoadsAndJunctions = (x, z, allowRingMargin = true) => {
+    // 1. Tránh vùng cổng chữ U HQ & tất cả tâm ngã ba/ngã tư thực tế (chừa sạch vạch ngựa vằn & bán kính cua!)
+    if (Math.abs(x) < 13.5 && z > 14.0 && z < 41.0) return false;
+    if (x < -44.0 && z > 2.0 && z < 28.0) return false; // Giao lộ nhánh Tây (Clevergroup/K87K)
+    if (x > 44.0 && z > -16.0 && z < 18.0) return false; // Giao lộ nhánh Đông (VistaX/9KOLOR)
+    if (Math.abs(x) < 12.0 && z < -34.0) return false; // Giao lộ nhánh Bắc
+    for (const j of activeJunctions) {
+      if (Math.hypot(x - j.x, z - j.z) < 12.5) return false;
+    }
+    // 2. Kiểm tra khoảng cách hình học thực tế tới MỌI tuyến đường nhựa (không bao giờ cắm cột lên lòng đường/bó vỉa!)
+    for (const rd of allRoadSamples) {
+      const clearR = rd.halfW + (allowRingMargin && rd.id === 'road:campus-ring' ? 0.95 : 1.55);
+      for (let k = 0; k < rd.pts.length - 1; k++) {
+        const a = rd.pts[k], b = rd.pts[k + 1];
+        const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1;
+        const t = T.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / l2, 0, 1);
+        if (Math.hypot(x - (a.x + t * dx), z - (a.z + t * dz)) < clearR) return false;
+      }
+    }
+    // 3. Kiểm tra đường nhánh/đường quận của world-landscape (nếu có)
+    if (terrain.world?.onRoad?.(x, z, 4.6)) return false;
+    // 4. Không đặt 2 cột đèn dính sát nhau (< 8.5m)
+    for (const prev of lanternLampData) {
+      if (Math.hypot(x - prev.x, z - prev.z) < 8.5) return false;
+    }
     return true;
   };
   if (ringPath && ringPath.curve) {
     const curve = ringPath.curve;
     const totalLen = curve.getLength();
     const pairCount = Math.round(totalLen / 22); // Khoảng cách ~22m mỗi cặp đối xứng
-    const outerOffset = 5.45;
-    const innerOffset = 5.45;
+    const outerOffset = 5.55;
+    const innerOffset = 5.55;
 
     for (let i = 0; i < pairCount; i++) {
       const t = (i + 0.5) / pairCount;
@@ -361,27 +390,23 @@ export async function createModularRoadSystem(scene, terrain, roads) {
       // Cột mép ngoài (-n) hướng vào lòng đường
       const ox = p.x - nx * outerOffset;
       const oz = p.z - nz * outerOffset;
-      if (isClearOfBranches(ox, oz)) {
+      if (isClearOfAllRoadsAndJunctions(ox, oz)) {
         lanternLampData.push({ x: ox, y: terrain.height(ox, oz), z: oz, rotY: Math.atan2(nx, nz) });
       }
       // Cột mép trong (+n) đối xứng qua mặt đường
       const ix = p.x + nx * innerOffset;
       const iz = p.z + nz * innerOffset;
-      if (isClearOfBranches(ix, iz)) {
+      if (isClearOfAllRoadsAndJunctions(ix, iz)) {
         lanternLampData.push({ x: ix, y: terrain.height(ix, iz), z: iz, rotY: Math.atan2(-nx, -nz) });
       }
     }
 
-    // Cặp đèn đối xứng hai bên sảnh & lối vào chữ U HQ
+    // Cặp đèn đối xứng hai bên lối vào chữ U HQ (đã gỡ 4 cột đèn tọa độ cứng cũ nằm giữa ngã ba Tây!)
     const hqSymmetricLamps = [
       { x: -13.2, z: 30.8, rotY: 0 },
       { x:  13.2, z: 30.8, rotY: 0 },
       { x: -11.4, z: 20.5, rotY: Math.PI / 2 },
-      { x:  11.4, z: 20.5, rotY: -Math.PI / 2 },
-      { x: -55.0, z: 15.0 + 4.0, rotY: Math.PI },
-      { x: -59.5, z: 15.0 + 4.0, rotY: Math.PI },
-      { x: -55.0, z: 15.0 - 4.0, rotY: 0 },
-      { x: -59.5, z: 15.0 - 4.0, rotY: 0 }
+      { x:  11.4, z: 20.5, rotY: -Math.PI / 2 }
     ];
     for (const vl of hqSymmetricLamps) {
       lanternLampData.push({ x: vl.x, y: terrain.height(vl.x, vl.z), z: vl.z, rotY: vl.rotY });
@@ -475,16 +500,23 @@ export async function createModularRoadSystem(scene, terrain, roads) {
       }, undefined, () => resolve(null));
     });
 
+    // Invisible anchor material for street-lamp heads: 100% hidden by day (never protrudes out of GLB shades/globes!)
+    // while day-night.js still reads its position to place the night halo & terrain-draped light pool accurately.
     const nightBulbMat = new T.MeshStandardMaterial({
       color: 0xfff8e7,
       emissive: 0xffd28a,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0,
       roughness: 0.2,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false
     });
     nightBulbMat.userData.nightLamp = true;
-    const bulbGeo = new T.SphereGeometry(0.14, 10, 8);
+    const bulbGeo = new T.SphereGeometry(0.08, 6, 6);
 
-    // Find the overhang head position at the top 15% of a normalized lamp prototype
+    // Find the REAL luminaire of a normalized lamp prototype (not just "the top 15%", which for a crook / arc lamp is the
+    // empty middle of the arch and left a white bulb floating in mid-air). The luminaire is the part of the upper lamp
+    // that reaches furthest out from the pole axis (the hanging globe / arc head). Straight lamps fall back to the top.
     const attachNightBulb = (proto, targetH) => {
       if (!proto) return null;
       proto.updateMatrixWorld(true);
@@ -494,29 +526,120 @@ export async function createModularRoadSystem(scene, terrain, roads) {
       proto.updateMatrixWorld(true);
 
       const scaledBox = new T.Box3().setFromObject(proto);
-      const yThresh = scaledBox.min.y + (scaledBox.max.y - scaledBox.min.y) * 0.84;
-      const topBox = new T.Box3();
+      const H = scaledBox.max.y - scaledBox.min.y;
       const v = new T.Vector3();
+      // 1. Pole axis = centre of the bottom 12% of the lamp
+      const baseBox = new T.Box3();
+      const meshes = [];
       proto.traverse(o => {
-        if (!o.isMesh) return;
+        if (!o.isMesh || !o.geometry?.attributes?.position) return;
         o.castShadow = true;
         o.receiveShadow = true;
-        const pos = o.geometry?.attributes?.position;
-        if (!pos) return;
+        meshes.push(o);
+        const pos = o.geometry.attributes.position;
         for (let i = 0; i < pos.count; i++) {
           v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-          if (v.y >= yThresh) topBox.expandByPoint(v);
+          if (v.y <= scaledBox.min.y + H * 0.12) baseBox.expandByPoint(v);
         }
       });
-      const headCenter = topBox.isEmpty()
-        ? new T.Vector3(0, scaledBox.max.y - 0.22, 0)
-        : topBox.getCenter(new T.Vector3());
+      const axis = baseBox.isEmpty() ? new T.Vector3() : baseBox.getCenter(new T.Vector3());
+      let headCenter, headMeshes = [];
+      // 2a. First check if the GLB has a dedicated warm-colored globe/glass shade mesh (e.g. #122 orange hanging globe)
+      const globeMeshes = [];
+      const globeBox = new T.Box3();
+      for (const o of meshes) {
+        const src = Array.isArray(o.material) ? null : o.material;
+        if (!src || !src.isMeshStandardMaterial) continue;
+        const c = src.color;
+        const isWarmGlobe = (c.r > 0.55 && c.g > 0.22 && (c.r - c.b) > 0.22);
+        const isNamedLamp = /globe|bulb|glass|shade|lantern|light/i.test(o.name || '');
+        if (isWarmGlobe || isNamedLamp) {
+          globeMeshes.push(o);
+          globeBox.expandByObject(o);
+        }
+      }
+      if (globeMeshes.length && !globeBox.isEmpty()) {
+        headMeshes = globeMeshes;
+        headCenter = globeBox.getCenter(new T.Vector3());
+      } else {
+        // 2b. Furthest horizontal reach in the upper 45% of the lamp
+        let maxR = 0;
+        for (const o of meshes) {
+          const pos = o.geometry.attributes.position;
+          for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+            if (v.y < scaledBox.min.y + H * 0.55) continue;
+            maxR = Math.max(maxR, Math.hypot(v.x - axis.x, v.z - axis.z));
+          }
+        }
+        if (maxR > 0.35) {
+          // Overhanging lamp: the head is everything (upper half) within 0.32 m of that furthest reach
+          const headBox = new T.Box3();
+          for (const o of meshes) {
+            const pos = o.geometry.attributes.position;
+            let hits = 0;
+            for (let i = 0; i < pos.count; i++) {
+              v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+              if (v.y < scaledBox.min.y + H * 0.45) continue;
+              if (Math.hypot(v.x - axis.x, v.z - axis.z) >= maxR - 0.32) { headBox.expandByPoint(v); hits++; }
+            }
+            if (hits > pos.count * 0.5) headMeshes.push(o);
+          }
+          headCenter = headBox.getCenter(new T.Vector3());
+        } else {
+          const topBox = new T.Box3();
+          const yThresh = scaledBox.min.y + H * 0.84;
+          for (const o of meshes) {
+            const pos = o.geometry.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+              v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+              if (v.y >= yThresh) topBox.expandByPoint(v);
+            }
+          }
+          headCenter = topBox.isEmpty() ? new T.Vector3(axis.x, scaledBox.max.y - 0.22, axis.z) : topBox.getCenter(new T.Vector3());
+          headCenter.y -= 0.14;
+        }
+      }
+      // 3. Make the actual globe / shade glow after dark (warm emissive of its own colour, off by day)
+      const makeGlowMat = src => {
+        if (!src || !src.isMeshStandardMaterial) return src;
+        const c = src.color;
+        const isWarm = (c.r > 0.55 && c.g > 0.22 && (c.r - c.b) > 0.22);
+        const lum = c.r * 0.299 + c.g * 0.587 + c.b * 0.114;
+        if (!isWarm && lum < 0.18) return src;
+        const glow = src.clone();
+        glow.emissive = c.clone().lerp(new T.Color(0xffd28a), 0.38);
+        glow.emissiveIntensity = 0;
+        glow.userData = {...(src.userData || {}), nightLamp: true};
+        return glow;
+      };
+      // Also check multi-material meshes across the whole prototype for warm orange/amber globes (like #122)
+      for (const o of meshes) {
+        if (Array.isArray(o.material)) {
+          let changed = false;
+          const nextMats = o.material.map(m => {
+            if (m?.isMeshStandardMaterial && m.color.r > 0.55 && m.color.g > 0.22 && (m.color.r - m.color.b) > 0.22) {
+              changed = true;
+              return makeGlowMat(m);
+            }
+            return m;
+          });
+          if (changed) o.material = nextMats;
+        }
+      }
+      for (const o of headMeshes) {
+        if (Array.isArray(o.material)) continue;
+        o.material = makeGlowMat(o.material);
+      }
+      // For overhanging crook lamps (#122) where the globe hangs below the arch bend, anchor halo cleanly at globe center
+      if (!globeMeshes.length && headMeshes.length) {
+        headCenter.y -= 0.18;
+      }
       const wrapper = new T.Group();
       wrapper.add(proto);
       const bulb = new T.Mesh(bulbGeo, nightBulbMat);
       bulb.name = 'street-lamp-head';
-      // Place bulb in unscaled wrapper space so it sits right under the luminaire cap (never multiplied by proto.scale!)
-      bulb.position.set(headCenter.x, Math.max(0.5, headCenter.y - 0.14), headCenter.z);
+      bulb.position.set(headCenter.x, Math.max(0.5, headCenter.y), headCenter.z);
       bulb.castShadow = false;
       bulb.userData.noBatch = true; // day-night.js cần từng bóng đèn riêng để đặt quầng sáng ban đêm
       wrapper.add(bulb);

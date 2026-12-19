@@ -15,11 +15,11 @@ import { slabEdgeGeometry } from './floor-geometry.js';
 import { disposeObject } from './dispose-helper.js';
 
 const ROOM_LAYER = 1;
-const FLY_IN_MS = 1200;   // camera zoom into the building
-const FADE_MS = 900;      // campus giving way to the lot (or coming back)
-const OPEN_AT_MS = 380;   // the building starts to open this long after the click
-const OPEN_MS = 750, CLOSE_MS = 260;   // roof coming off, and going back on
-const FLOOR_MS = 500;     // camera following a change of storey
+const FLY_IN_MS = 520;    // snappy camera glide into the building
+const FADE_MS = 380;      // clean quick campus dissolve into the lot
+const OPEN_AT_MS = 90;    // start opening right away after click
+const OPEN_MS = 380, CLOSE_MS = 220;   // roof coming off, and going back on
+const FLOOR_MS = 320;     // camera following a change of storey
 const ROOM_SUN = 1.5, ROOM_SKY = 1.7;
 const WORLD_UP = new T.Vector3(0, 1, 0);
 const DAY_TOP = new T.Vector3(0.87,0.91,0.94), DAY_BOTTOM = new T.Vector3(0.91,0.94,0.90);
@@ -88,6 +88,8 @@ export class CutawayAnimator {
     });
 
     this.campusTexture = null; // the campus as last drawn on screen, kept to dissolve from
+    this.campusSnapshotValid = false;
+    this.shadowDirty = false;
     this.size = new T.Vector2();
     this.forward = new T.Vector3();
     this.backdrop = new FullScreenQuad(new T.ShaderMaterial({...BACKDROP_SHADER, uniforms: T.UniformsUtils.clone(BACKDROP_SHADER.uniforms), depthTest: false, depthWrite: false, toneMapped: false}));
@@ -100,6 +102,7 @@ export class CutawayAnimator {
 
     this.isInspecting = true;
     this.currentInspectedId = buildingId;
+    this.campusSnapshotValid = false;
 
     if (!this.originalCameraState) {
       this.originalCameraState = {
@@ -347,6 +350,7 @@ export class CutawayAnimator {
     });
     this.currentInterior.userData.roomLights = roomLights;
     this.scene.add(this.currentInterior);
+    this.shadowDirty = true;
     this.pose(performance.now());
   }
 
@@ -407,6 +411,7 @@ export class CutawayAnimator {
     this.scene.add(this.lot);
     this.buildInterior(room.view);
     this.hideHost();
+    this.shadowDirty = true;
   }
 
   /** The house stands where the building is, so the building and what is built around it step aside. */
@@ -437,11 +442,13 @@ export class CutawayAnimator {
     for (const o of this.hiddenHost) o.visible = true;
     this.hiddenHost = [];
     this.closing = null;
+    this.shadowDirty = true;
   }
 
   exit({restoreCamera = true} = {}) {
     if (!this.isInspecting) return;
     this.isInspecting = false;
+    this.campusSnapshotValid = false;
     if (this.staged) this.closing = this.room;
     this.room = null;
     this.openAt = null;
@@ -536,6 +543,15 @@ export class CutawayAnimator {
     return (this.fade > 0 && this.fade < 1) || (this.staged && this.grown < 1) || this.openAt !== null || (!this.room && this.staged) || Boolean(this.currentInterior?.userData?.isVaultAnimating?.());
   }
 
+  /** Consumes one-shot shadow dirty flag so Campus shadows are NEVER re-baked 60x/sec during cutaway zoom. */
+  consumeShadowDirty() {
+    if (this.shadowDirty) {
+      this.shadowDirty = false;
+      return true;
+    }
+    return Boolean(this.currentInterior?.userData?.isVaultAnimating?.());
+  }
+
   /** Advances the transition and moves the people in the house; true while there is something to draw every frame. */
   update(now = performance.now()) {
     const dt = now - (this.lastNow ?? now);
@@ -591,15 +607,21 @@ export class CutawayAnimator {
     if (this.fade <= 0 && !this.staged) return false;
     const {camera} = this, size = renderer.getDrawingBufferSize(this.size);
     if (this.fade < 1) {
-      // The campus is drawn the normal way and that frame is kept to dissolve from
-      if (this.campusTexture?.image.width !== size.x || this.campusTexture.image.height !== size.y) {
+      // Snapshot the campus ONCE on entry (eliminates 60Hz full-campus re-render + D3D11 copyFramebufferToTexture stalls!),
+      // and redraw live campus only while zooming back out (!this.isInspecting).
+      const needResize = !this.campusTexture || this.campusTexture.image.width !== size.x || this.campusTexture.image.height !== size.y;
+      if (needResize) {
         this.campusTexture?.dispose();
         this.campusTexture = new T.FramebufferTexture(size.x, size.y);
         this.campusTexture.minFilter = this.campusTexture.magFilter = T.LinearFilter;
+        this.campusSnapshotValid = false;
       }
-      drawCampus();
-      renderer.setRenderTarget(null);
-      renderer.copyFramebufferToTexture(this.campusTexture);
+      if (!this.isInspecting || !this.campusSnapshotValid) {
+        drawCampus();
+        renderer.setRenderTarget(null);
+        renderer.copyFramebufferToTexture(this.campusTexture);
+        if (this.isInspecting) this.campusSnapshotValid = true;
+      }
     }
     const u = this.backdrop.material.uniforms;
     const night = smooth(this.dayNight?.amount ?? 0);

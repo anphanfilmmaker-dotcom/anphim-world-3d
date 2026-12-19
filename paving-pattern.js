@@ -295,11 +295,11 @@ float sdfNoise2(vec2 p) {
           float curbJoint = (1.0 - smoothstep(0.045 - deriv, 0.045 + deriv, distToJoint)) * clamp(1.0 - deriv * 3.5, 0.0, 1.0);
           float curbTone = 0.92 + 0.15 * sdfHash21(floor(vSdfWorldXZ * 2.4));
 
-          // Two-sided depth profile across curb width
+          // Grounded 3D curb depth profile with dark soil-contact AO right where beveled curb meets lawn
           float cPos = clamp(distFromEdge / max(curbW, 0.001), 0.0, 1.0);
-          float outerDrop = smoothstep(0.0, 0.34, cPos);
+          float outerDrop = smoothstep(0.0, 0.38, cPos);
           float topCrown = 1.0 + 0.05 * smoothstep(0.25, 0.55, cPos) * (1.0 - smoothstep(0.75, 1.0, cPos));
-          float curbRelief = mix(0.62, 1.0, outerDrop) * topCrown;
+          float curbRelief = mix(0.48, 1.0, outerDrop) * topCrown;
 
           vec3 curbCol = vec3(${r}, ${g}, ${b})
             * mix(1.0, stoneTex, 0.78)
@@ -490,10 +490,19 @@ export function applyDistrictJunctionSDFMaterial(material, sdfTexture, sdfRange 
     shader.uniforms.uDistSdfMap = uniforms.uDistSdfMap;
     shader.uniforms.uDistSdfRange = uniforms.uDistSdfRange;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vDistSdfUv;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvDistSdfUv = uv;');
+      .replace('#include <common>', '#include <common>\nvarying vec2 vDistSdfUv;\nvarying vec3 vDistWorldPos;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvDistSdfUv = uv;\nvDistWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uDistSdfMap;\nuniform float uDistSdfRange;\nvarying vec2 vDistSdfUv;')
+      .replace('#include <common>', `#include <common>
+uniform sampler2D uDistSdfMap;
+uniform float uDistSdfRange;
+varying vec2 vDistSdfUv;
+varying vec3 vDistWorldPos;
+float djHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+float djNoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(djHash(i), djHash(i + vec2(1.0, 0.0)), u.x), mix(djHash(i + vec2(0.0, 1.0)), djHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
           vec4 t = texture2D(uDistSdfMap, vDistSdfUv);
@@ -502,16 +511,43 @@ export function applyDistrictJunctionSDFMaterial(material, sdfTexture, sdfRange 
           float feather = t.b;
           if (dOuter > 0.0 || feather < 0.02) discard;
 
+          // Match applyStoneGrain(..., 0.75) PIXEL-FOR-PIXEL in World-XYZ so junctions have ZERO flat seam!
+          vec2 wp = vDistWorldPos.xz + vDistWorldPos.y * 0.37;
+          float fw = fwidth(wp.x) + fwidth(wp.y);
+          float fade = clamp(1.0 - fw * 1.8, 0.20, 1.0);
+          float macroWear = djNoise(wp * 0.20);
+          float cloud = djNoise(wp * 0.75) * 0.60 + djNoise(wp * 2.1) * 0.40;
+          float med = djNoise(wp * 8.5);
+          float fine = djNoise(wp * 24.0);
+          float micro = djHash(floor(wp * 54.0));
+          float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+          float isDark = 1.0 - smoothstep(0.18, 0.38, lum);
+          float grain = 0.97 + 0.75 * (
+            0.18 * (macroWear - 0.5)
+            + 0.17 * (cloud - 0.5)
+            + 0.22 * (med - 0.5) * clamp(0.45 + 0.55 * fade, 0.0, 1.0)
+            + 0.26 * (fine - 0.5) * fade
+            + (0.20 + 0.14 * isDark) * (micro - 0.5) * fade
+          );
+          vec3 tintShift = mix(vec3(0.95, 0.97, 1.02), vec3(1.05, 1.01, 0.93), macroWear);
+          vec3 asphaltCol = diffuseColor.rgb * grain * mix(vec3(1.0), tintShift, 0.50);
+
           float aa = max(fwidth(dAsph), 0.015);
           float inAsphalt = 1.0 - smoothstep(-aa, aa, dAsph);
           float inCurbLip = (1.0 - smoothstep(0.18 - aa, 0.18 + aa, dAsph)) * (1.0 - inAsphalt);
           vec3 swCol = mix(vec3(${sw[0]}, ${sw[1]}, ${sw[2]}), vec3(${cb[0]}, ${cb[1]}, ${cb[2]}), inCurbLip);
           float curbShadow = exp(-pow(dAsph / 0.045, 2.0)) * 0.16;
-          diffuseColor.rgb = mix(swCol, diffuseColor.rgb, inAsphalt) * (1.0 - curbShadow);
+          diffuseColor.rgb = mix(swCol, asphaltCol, inAsphalt) * (1.0 - curbShadow);
           diffuseColor.a = smoothstep(0.02, 0.45, feather);
+        }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        {
+          float rWear = djNoise(vDistWorldPos.xz * 0.32);
+          float rFine = djNoise(vDistWorldPos.xz * 8.5);
+          roughnessFactor = clamp(roughnessFactor + (rWear - 0.5) * 0.22 + (rFine - 0.5) * 0.12, 0.52, 0.98);
         }`);
   };
-  material.customProgramCacheKey = () => 'district-junction-sdf-v1';
+  material.customProgramCacheKey = () => 'district-junction-sdf-v2';
   material.needsUpdate = true;
   return material;
 }

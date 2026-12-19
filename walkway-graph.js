@@ -30,8 +30,15 @@ export function buildWalkwaySDFNetwork(walkPaths, options = {}) {
   let minZ = plaza ? plaza.cz - plaza.d * 0.5 : Infinity;
   let maxZ = plaza ? plaza.cz + plaza.d * 0.5 : -Infinity;
 
+  // Pre-merge collinear end-to-end polylines (same width, endpoints within 0.5m, |dot| > 0.80)
+  // so continuous avenues like commons-finance + commons-ring + commons-IT share ONE polyline
+  // and NEVER bloat into smin() bulges at their join points!
+  const filteredPaths = [];
   for (const wp of walkPaths) {
     if (!wp.points || wp.points.length < 2) continue;
+    // Skip walk:HQ-entrance-axis when HQ Plaza + HQ Grand Staircase already span z=2..13.5,
+    // preventing its (0,14.5) tip from bloating the south curb of walk:commons-ring!
+    if (hqStairClip && wp.id === 'walk:HQ-entrance-axis') continue;
     const clean = [wp.points[0]];
     for (let i = 1; i < wp.points.length; i++) {
       const prev = clean[clean.length - 1];
@@ -40,7 +47,57 @@ export function buildWalkwaySDFNetwork(walkPaths, options = {}) {
       }
     }
     if (clean.length < 2) continue;
+    filteredPaths.push({
+      id: wp.id || `w_${filteredPaths.length}`,
+      width: wp.width || 2.0,
+      points: clean.map(p => [p[0], p[1]])
+    });
+  }
 
+  const endDir = (pts, atStart) => {
+    const a = atStart ? pts[1] : pts[pts.length - 2];
+    const b = atStart ? pts[0] : pts[pts.length - 1];
+    const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+    return [dx / l, dz / l];
+  };
+  let mergedAny = true;
+  while (mergedAny) {
+    mergedAny = false;
+    for (let i = 0; i < filteredPaths.length && !mergedAny; i++) {
+      const A = filteredPaths[i];
+      if (Math.hypot(A.points[0][0] - A.points[A.points.length - 1][0], A.points[0][1] - A.points[A.points.length - 1][1]) < 0.7) continue;
+      for (let j = i + 1; j < filteredPaths.length && !mergedAny; j++) {
+        const B = filteredPaths[j];
+        if (Math.abs(A.width - B.width) > 0.15) continue;
+        if (Math.hypot(B.points[0][0] - B.points[B.points.length - 1][0], B.points[0][1] - B.points[B.points.length - 1][1]) < 0.7) continue;
+        const combos = [
+          [false, true],  // A.end <-> B.start
+          [false, false], // A.end <-> B.end
+          [true, true],   // A.start <-> B.start
+          [true, false]   // A.start <-> B.end
+        ];
+        for (const [aStart, bStart] of combos) {
+          const pa = aStart ? A.points[0] : A.points[A.points.length - 1];
+          const pb = bStart ? B.points[0] : B.points[B.points.length - 1];
+          if (Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) > 0.5) continue;
+          const da = endDir(A.points, aStart);
+          const db = endDir(B.points, bStart);
+          // Smooth continuation means outward directions point opposite each other (dot < -0.78)
+          if (da[0] * db[0] + da[1] * db[1] < -0.78) {
+            const aPts = aStart ? [...A.points].reverse() : [...A.points];
+            const bPts = bStart ? [...B.points] : [...B.points].reverse();
+            A.points = [...aPts, ...bPts.slice(1)];
+            filteredPaths.splice(j, 1);
+            mergedAny = true;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  for (const wp of filteredPaths) {
+    const clean = wp.points;
     const curve = new T.CatmullRomCurve3(clean.map(p => new T.Vector3(p[0], 0, p[1])), false, 'centripetal');
     const len = curve.getLength();
     if (len < 0.15) continue;
@@ -231,9 +288,10 @@ export function buildWalkwaySDFNetwork(walkPaths, options = {}) {
         }
       }
 
-      // HQ Stair mouth openMask (no curb blocking HQ arrival stair)
+      // HQ Stair mouth openMask: opens plaza south curb (z=10) and lower walkway north curb (z=13.5) neatly between the cheek walls,
+      // while keeping the entire lower pedestrian walkway (z=13.5..15.5) 100% intact and unobstructed!
       let openMask = 0.0;
-      if (hqStairClip && Math.abs(wx - hqStairClip.cross) < hqStairClip.width * 0.5 + 0.15 && wz > hqStairClip.start - 0.65 && wz < hqStairClip.end + 0.3) {
+      if (hqStairClip && Math.abs(wx - hqStairClip.cross) < hqStairClip.width * 0.5 + 0.34 && wz > hqStairClip.start - 0.55 && wz < hqStairClip.end + 0.55) {
         openMask = 1.0;
       }
       if (openMask < 1.0 && dTotal < 0.35) {
@@ -267,17 +325,28 @@ export function buildWalkwaySDFNetwork(walkPaths, options = {}) {
   sdfTexture.generateMipmaps = false;
   sdfTexture.needsUpdate = true;
 
-  // --- 4. Build Single Terrain-Draped Grid Mesh (0.5m cells where sdf < 0.55m) ---
-  const step = 0.50;
+  // --- 4. Build Single Terrain-Draped 3D Grounded Grid Mesh (0.35m cells, beveled curb plunges into soil = ZERO floating gap!) ---
+  const step = 0.35;
   const nx = Math.ceil(spanX / step);
   const nz = Math.ceil(spanZ / step);
 
-  const sampleField = (wx, wz) => {
+  const sampleBilinear = (field, wx, wz) => {
+    const u = Math.max(0, Math.min(1, (wx - minX) / spanX)) * (texSize - 1);
+    const v = Math.max(0, Math.min(1, (wz - minZ) / spanZ)) * (texSize - 1);
+    const x0 = Math.floor(u), z0 = Math.floor(v);
+    const x1 = Math.min(texSize - 1, x0 + 1), z1 = Math.min(texSize - 1, z0 + 1);
+    const fx = u - x0, fz = v - z0;
+    const a = field[z0 * texSize + x0], b = field[z0 * texSize + x1];
+    const c = field[z1 * texSize + x0], d = field[z1 * texSize + x1];
+    return (a * (1 - fx) + b * fx) * (1 - fz) + (c * (1 - fx) + d * fx) * fz;
+  };
+  const sampleField = (wx, wz) => sampleBilinear(sdfField, wx, wz);
+  const sampleOpenMask = (wx, wz) => {
     const u = Math.max(0, Math.min(1, (wx - minX) / spanX));
     const v = Math.max(0, Math.min(1, (wz - minZ) / spanZ));
     const ix = Math.min(texSize - 1, Math.floor(u * texSize));
     const iz = Math.min(texSize - 1, Math.floor(v * texSize));
-    return sdfField[iz * texSize + ix];
+    return texData[(iz * texSize + ix) * 4 + 3] / 255;
   };
 
   const isClippedByHQStair = (x, z) => {
@@ -287,7 +356,6 @@ export function buildWalkwaySDFNetwork(walkPaths, options = {}) {
 
   const vertMap = new Int32Array((nx + 1) * (nz + 1)).fill(-1);
   const positions = [];
-  const normals = [];
   const uvs = [];
   const indices = [];
 
@@ -296,11 +364,19 @@ export function buildWalkwaySDFNetwork(walkPaths, options = {}) {
     if (vertMap[key] !== -1) return vertMap[key];
     const wx = minX + ix * step;
     const wz = minZ + iz * step;
-    const wy = sampleY(wx, wz) + roadYOffset;
-    const [nmx, nmy, nmz] = sampleNormal(wx, wz);
+    const d = sampleField(wx, wz);
+    const open = sampleOpenMask(wx, wz);
+    // Keep the entire visible paving + curb strictly above the terrain triangle plane (>= +0.045m)
+    // so coarse terrain triangles NEVER poke up and chew wavy scallops into straight walkway borders!
+    let lift = roadYOffset;
+    if (open < 0.5 && d > -0.16) {
+      const t = Math.max(0, Math.min(1, (d + 0.16) / 0.28));
+      const s = t * t * (3 - 2 * t);
+      lift = roadYOffset * (1 - s) + 0.045 * s;
+    }
+    const wy = sampleY(wx, wz) + lift;
     const idx = positions.length / 3;
     positions.push(wx, wy, wz);
-    normals.push(nmx, nmy, nmz);
     uvs.push((wx - minX) / spanX, (wz - minZ) / spanZ);
     vertMap[key] = idx;
     return idx;
@@ -311,7 +387,7 @@ export function buildWalkwaySDFNetwork(walkPaths, options = {}) {
     for (let ix = 0; ix < nx; ix++) {
       const cx = minX + (ix + 0.5) * step;
       if (isClippedByHQStair(cx, cz)) continue;
-      if (sampleField(cx, cz) > 0.55) continue;
+      if (sampleField(cx, cz) > 0.45) continue;
 
       const a = getVert(ix, iz);
       const b = getVert(ix + 1, iz);
@@ -329,9 +405,9 @@ export function buildWalkwaySDFNetwork(walkPaths, options = {}) {
 
   const geometry = new T.BufferGeometry();
   geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('normal', new T.Float32BufferAttribute(normals, 3));
   geometry.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
+  geometry.computeVertexNormals();
 
   return { geometry, sdfTexture, sdfRange };
 }

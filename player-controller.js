@@ -9,7 +9,10 @@
  * - Rock-solid capture-phase WASD / Arrow / Vietnamese IME controls + Space Cruise + Shift Sprint.
  */
 import * as T from 'three';
+import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {MeshBVH, acceleratedRaycast} from './vendor/three-mesh-bvh.module.js';
+import {districtPlan, slotFrame} from './district-layout.js';
+import {accessRoadAlignment} from './access-roads.js';
 
 const PALETTE = [0x9e1c24, 0x10b981, 0xd97706, 0x7c3aed, 0x0891b2, 0xdb2777];
 
@@ -26,7 +29,26 @@ export function createPlayerGroundHeight({terrain, clientDistricts, backdropLand
   const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
   ray.firstHitOnly = true;
   const hits = [];
+  // Koi Lake arched wooden footbridge behind AN PHIM HQ (matches cozy-nature.js: POND=(0,-38.5), rotY=0.22, len=15.6, base=0.72, arch=1.24)
+  const KOI_CX = 0, KOI_CZ = -38.5, KOI_COS = Math.cos(0.22), KOI_SIN = Math.sin(0.22);
+  let koiPondY = null;
+  const koiBridgeHeight = (x, z) => {
+    const dx = x - KOI_CX, dz = z - KOI_CZ;
+    if (dx * dx + dz * dz > 92) return null;
+    const lx = dx * KOI_COS - dz * KOI_SIN;
+    const lz = dx * KOI_SIN + dz * KOI_COS;
+    if (Math.abs(lx) > 1.35 || Math.abs(lz) > 8.6) return null;
+    if (koiPondY == null) koiPondY = terrain.height(KOI_CX + 13.8 * 1.18, KOI_CZ) - 0.72;
+    const u = T.MathUtils.clamp(lz / 15.6, -0.5, 0.5);
+    return koiPondY + 0.72 + Math.cos(u * Math.PI) * 1.24 + 0.08;
+  };
+  // 2-slot micro-cache (player foot + chase camera) eliminates 120 raycasts/sec while standing still!
+  const cache = [{x: NaN, z: NaN, y: 0}, {x: NaN, z: NaN, y: 0}];
+  let cacheSlot = 0;
   return (x, z) => {
+    for (let i = 0; i < 2; i++) {
+      if (Math.abs(x - cache[i].x) < 0.04 && Math.abs(z - cache[i].z) < 0.04) return cache[i].y;
+    }
     let landY;
     if (backdropLand && (x < x0 || x > x1 || z < z0 || z > z1)) {
       backdropLand.geometry.boundsTree ??= new MeshBVH(backdropLand.geometry, {indirect: true});
@@ -37,13 +59,23 @@ export function createPlayerGroundHeight({terrain, clientDistricts, backdropLand
     }
     landY ??= (terrain.surfaceHeight || terrain.height)(x, z);
     const streetY = clientDistricts?.streetSurfaceHeight?.(x, z);
-    return streetY == null ? landY : Math.max(streetY, landY ?? -Infinity);
+    let out = streetY == null ? landY : Math.max(streetY, landY ?? -Infinity);
+    // Support ALL road bridges over rivers/canals (world-landscape.js deck) + Koi Pond arched footbridge!
+    const roadBridgeY = terrain.world?.deck?.(x, z);
+    if (roadBridgeY != null) out = Math.max(out ?? -Infinity, roadBridgeY + 0.08);
+    const koiY = koiBridgeHeight(x, z);
+    if (koiY != null) out = Math.max(out ?? -Infinity, koiY);
+    cache[cacheSlot].x = x; cache[cacheSlot].z = z; cache[cacheSlot].y = out;
+    cacheSlot ^= 1;
+    return out;
   };
 }
 
 export function createPlayerController({
   scene,
   terrain,
+  roads,
+  L,
   backdropLand,
   camera,
   controls,
@@ -62,7 +94,13 @@ export function createPlayerController({
   let lobbyOpen = false;
   let selectedId = 'director';
   let playerRoot = null;
-  let avatar = null; // articulated Sunwind character rig
+  let playerModel = null; // original hiker_round3.glb at real 1.68m scale!
+  let glbBones = null;
+  let mixer = null;
+  let idleAction = null;
+  let walkAction = null;
+  let activeAction = null;
+  let avatar = null; // fallback procedural rig if GLB fails
   let capeObj = null;
   let bikeObj = null;
   let yaw = 0;
@@ -73,14 +111,483 @@ export function createPlayerController({
   let outsideReturnPos = null;
   let outsideReturnYaw = 0;
 
-  // Chase camera & riding physics state
-  const chaseCam = new T.PerspectiveCamera(54, innerWidth / innerHeight, 0.08, 4000);
+  // Chase camera far-clip (740m > fog.far 490m): frustum-culls 60%+ invisible fogged world on high hills!
+  const chaseCam = new T.PerspectiveCamera(54, innerWidth / innerHeight, 0.08, 740);
   let camPreset = 0;
   let chaseYaw = 0, chasePitch = 0.20, chaseDistBoost = 0;
   let chaseDragging = false, chaseLastX = 0, chaseLastY = 0;
   const chasePos = new T.Vector3(), chaseLook = new T.Vector3();
   let cycling = true, cruise = false;
   let wheelSpin = 0, pedalPhase = 0, walkPhase = 0, capeTime = 0, curSpeed = 0, bikeLean = 0, steerAngle = 0;
+
+  // ---- Sunwind-Style Grand World Tour Auto-Cruise (Campus Ring + Bridges + All 7 Client Districts!) ----
+  let autoRoutes = null;
+  let allTourDistrictIds = [];
+  let districtVisitCount = new Map();
+  let cruiseRoute = null;
+  let cruiseIdx = 0;
+  let cruiseDir = 1; // +1 forward along spline, -1 reverse
+  let ringTourDir = 1; // remembers consistent 360° loop direction around Campus Ring
+  let cruiseJunctionCooldown = 0;
+  let cruiseZoneLabel = '';
+
+  function prettyDistrictLabel(slot) {
+    const match = clientDistricts?.districts?.find(d => d.slot?.id === slot.id || d.id === slot.id);
+    if (match?.client?.name) return match.client.name;
+    const raw = String(slot.clientId || slot.label || slot.id || '').trim();
+    const map = {
+      vistax: 'VistaX',
+      '9kolor': '9KOLOR',
+      k87k: 'K87K',
+      'film-studio': 'Phim trường',
+      clevergroup: 'CleverGroup',
+      f35story: 'F35STORY',
+      inverse: 'Inverse'
+    };
+    return map[raw.toLowerCase()] || raw.toUpperCase() || 'Quận';
+  }
+
+  function makePolylineRoute({id, kind, label, districtId = null, closed = false, joins = false, laneOffset = 1.6, rawPts}) {
+    if (!rawPts || rawPts.length < 2) return null;
+    // Resample polyline to uniform ~1.0m spacing for exact Stanley cross-track control
+    const cum = [0];
+    for (let i = 1; i < rawPts.length; i++) {
+      cum.push(cum[i - 1] + Math.hypot(rawPts[i][0] - rawPts[i - 1][0], rawPts[i][1] - rawPts[i - 1][1]));
+    }
+    const len = cum[cum.length - 1];
+    if (len < 6) return null;
+    const count = Math.max(12, Math.round(len / 1.0));
+    const pts = [];
+    for (let k = 0, i = 0; k < (closed ? count : count + 1); k++) {
+      const d = (len * k) / count;
+      while (i < rawPts.length - 2 && cum[i + 1] < d) i++;
+      const seg = (cum[i + 1] - cum[i]) || 1;
+      const t = Math.max(0, Math.min(1, (d - cum[i]) / seg));
+      pts.push({
+        x: rawPts[i][0] + (rawPts[i + 1][0] - rawPts[i][0]) * t,
+        z: rawPts[i][1] + (rawPts[i + 1][1] - rawPts[i][1]) * t,
+        tx: 0,
+        tz: 1
+      });
+    }
+    const n = pts.length;
+    for (let i = 0; i < n; i++) {
+      const prev = pts[closed ? (i - 1 + n) % n : Math.max(0, i - 1)];
+      const next = pts[closed ? (i + 1) % n : Math.min(n - 1, i + 1)];
+      const dx = next.x - prev.x, dz = next.z - prev.z;
+      const m = Math.hypot(dx, dz) || 1;
+      pts[i].tx = dx / m;
+      pts[i].tz = dz / m;
+    }
+    // For loop-joining streets (e.g. CleverGroup tropical beach), find the exact stem merge index
+    let joinIdx = -1;
+    if (joins && n > 20) {
+      const endP = pts[n - 1];
+      let bestD = Infinity;
+      const stemMax = Math.min(45, Math.floor(n * 0.35));
+      for (let i = 2; i <= stemMax; i++) {
+        const d = Math.hypot(pts[i].x - endP.x, pts[i].z - endP.z);
+        if (d < bestD) { bestD = d; joinIdx = i; }
+      }
+      if (bestD > 6.0) joinIdx = -1;
+    }
+    return {
+      id, kind, label, districtId, closed, joins, joinIdx,
+      laneOffset, stepLen: len / count, pts, junctions: []
+    };
+  }
+
+  function buildAutoRoutes() {
+    if (autoRoutes) return autoRoutes;
+    autoRoutes = [];
+    allTourDistrictIds = [];
+    const routesById = new Map();
+    const pushRoute = rt => {
+      if (!rt) return;
+      autoRoutes.push(rt);
+      routesById.set(rt.id, rt);
+    };
+
+    const sampleThreeCurve = (meta, curve) => {
+      if (!curve?.getPointAt) return null;
+      const len = curve.getLength ? curve.getLength() : 0;
+      if (len < 10) return null;
+      const count = Math.max(24, Math.round(len / 1.0));
+      const rawPts = [];
+      for (let i = 0; i <= count; i++) {
+        const u = meta.closed && i === count ? 0 : (i / count);
+        const p = curve.getPointAt(u);
+        rawPts.push([p.x, p.z]);
+      }
+      if (meta.closed && rawPts.length > 2) rawPts.pop();
+      return makePolylineRoute({...meta, rawPts});
+    };
+
+    // 1. Main Campus Boulevard Ring (half-width 4.2m -> right-hand lane dead-center at 2.15m)
+    const ring = roads?.paths?.find(p => p.id === 'road:campus-ring' && p.curve && !p.hidden);
+    if (ring) {
+      pushRoute(sampleThreeCurve({
+        id: 'campus-ring', kind: 'ring', label: 'Campus', closed: true, laneOffset: 2.15
+      }, ring.curve));
+    }
+
+    const plan = L ? districtPlan(L) : null;
+    const accessLabels = {
+      'road:district-bridge-east': 'Cầu Đông',
+      'road:district-island-north': 'Đường VistaX',
+      'road:district-island-south': 'Đường 9KOLOR',
+      'road:district-branch-northeast': 'Đường F35STORY',
+      'road:district-studio-ascent': 'Đèo Phim trường',
+      'road:district-branch-northwest': 'Đường K87K',
+      'road:district-river-south': 'Cầu Nam',
+      'road:district-branch-southwest': 'Đường CleverGroup'
+    };
+
+    // 2. Main District Access Avenues & Bridges
+    const activeSlots = (plan?.slots || []).filter(s => !!s.clientId);
+    for (const r of plan?.accessRoads || []) {
+      const align = accessRoadAlignment(r);
+      if (!align?.curve) continue;
+      const laneOff = Math.max(1.45, (r.width || 6.0) * 0.26);
+      let rt = sampleThreeCurve({
+        id: r.id || 'access', kind: 'access', label: accessLabels[r.id] || 'Đại lộ', closed: false, laneOffset: laneOff
+      }, align.curve);
+      // Trim road:district-river-south cleanly at the Southwest CleverGroup fork [-73, 78] so tour skips empty S2/S3 lots
+      if (rt && r.id === 'road:district-river-south') {
+        let cutIdx = -1, bestD = Infinity;
+        for (let i = 0; i < rt.pts.length; i++) {
+          const d = Math.hypot(rt.pts[i].x - (-73), rt.pts[i].z - 78);
+          if (d < bestD) { bestD = d; cutIdx = i; }
+        }
+        if (cutIdx > 10 && bestD < 6.0) {
+          const trimmed = rt.pts.slice(0, cutIdx + 1).map(p => [p.x, p.z]);
+          rt = makePolylineRoute({
+            id: r.id, kind: 'access', label: accessLabels[r.id] || 'Cầu Nam', closed: false, laneOffset: laneOff, rawPts: trimmed
+          });
+        }
+      }
+      pushRoute(rt);
+    }
+
+    // 3. Internal Main Avenues of EVERY Active Client District (VistaX, 9KOLOR, K87K, Phim trường, CleverGroup, F35STORY, Inverse!)
+    const districtRoadLane = Math.max(1.45, ((plan?.template?.roadWidth) || 6.0) * 0.26);
+    for (const slot of activeSlots) {
+      const f = slotFrame(slot, plan.template);
+      if (!f?.road?.pts?.length) continue;
+      const rawPts = [];
+      // Direct campus-ring connector stem (e.g. Inverse district:E1 connects ringXZ [-52,-24] -> gateXZ [-70,-24])
+      if (Array.isArray(slot.ringXZ) && slot.ringXZ.length >= 2) {
+        const w0 = f.toWorld(...f.road.pts[0]);
+        if (Math.hypot(slot.ringXZ[0] - w0[0], slot.ringXZ[1] - w0[1]) > 2.5) {
+          rawPts.push([slot.ringXZ[0], slot.ringXZ[1]]);
+        }
+      }
+      // Trim last ~3m on cul-de-sac streets so U-turns stay squarely inside the circular asphalt turnaround
+      const maxI = f.road.joins ? f.road.pts.length : Math.max(2, f.road.pts.length - 3);
+      for (let i = 0; i < maxI; i++) {
+        rawPts.push(f.toWorld(f.road.pts[i][0], f.road.pts[i][1]));
+      }
+      const rt = makePolylineRoute({
+        id: slot.id,
+        kind: 'district',
+        label: prettyDistrictLabel(slot),
+        districtId: slot.id,
+        closed: false,
+        joins: !!f.road.joins,
+        laneOffset: districtRoadLane,
+        rawPts
+      });
+      if (rt) {
+        pushRoute(rt);
+        allTourDistrictIds.push(slot.id);
+      }
+    }
+
+    // 4. Automatically Discover All Road Junctions (Endpoint of route B touching any point of route A within 6.5m)
+    const addJunction = (rt, atIdx, target, targetIdx, targetDir) => {
+      if (rt === target) return;
+      const existing = rt.junctions.find(j => j.target === target && j.targetDir === targetDir && Math.abs(j.atIdx - atIdx) < 12);
+      if (existing) return;
+      rt.junctions.push({atIdx, target, targetIdx, targetDir, reachable: [], returnsToRing: false});
+    };
+
+    const nearestOn = (rt, x, z) => {
+      let bestI = 0, bestD2 = Infinity;
+      for (let i = 0; i < rt.pts.length; i++) {
+        const dx = rt.pts[i].x - x, dz = rt.pts[i].z - z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD2) { bestD2 = d2; bestI = i; }
+      }
+      return {idx: bestI, dist: Math.sqrt(bestD2)};
+    };
+
+    for (const a of autoRoutes) {
+      if (a.closed) continue;
+      const endpoints = [
+        {endIdx: 0, enterDir: 1, exitDir: -1, p: a.pts[0]},
+        {endIdx: a.pts.length - 1, enterDir: -1, exitDir: 1, p: a.pts[a.pts.length - 1]}
+      ];
+      for (const ep of endpoints) {
+        for (const b of autoRoutes) {
+          if (a === b) continue;
+          const hit = nearestOn(b, ep.p.x, ep.p.z);
+          if (hit.dist > 6.5) continue;
+          // From B at hit.idx -> enter A in direction ep.enterDir
+          addJunction(b, hit.idx, a, ep.endIdx, ep.enterDir);
+          // From A at ep.endIdx -> enter B!
+          if (b.closed) {
+            addJunction(a, ep.endIdx, b, hit.idx, 1);
+            addJunction(a, ep.endIdx, b, hit.idx, -1);
+          } else {
+            if (hit.idx < b.pts.length - 6) addJunction(a, ep.endIdx, b, hit.idx, 1);
+            if (hit.idx > 5) addJunction(a, ep.endIdx, b, hit.idx, -1);
+          }
+        }
+      }
+    }
+
+    // 5. Precompute Reachable Active Districts & Return-To-Ring Path for Every Directed Junction Link (Fast Graph BFS!)
+    const computeLinkMeta = (startRoute, startIdx, startDir) => {
+      const districts = new Set();
+      let returnsToRing = false;
+      const visited = new Set();
+      const queue = [{rt: startRoute, idx: startIdx, dir: startDir}];
+      while (queue.length) {
+        const {rt, idx, dir} = queue.shift();
+        const key = `${rt.id}:${dir}:${Math.floor(idx / 12)}`;
+        if (visited.has(key)) continue;
+        visited.add(key);
+        if (rt.kind === 'ring') { returnsToRing = true; continue; }
+        if (rt.districtId && dir > 0) districts.add(rt.districtId);
+        // Walk along rt in direction `dir` and inspect junctions encountered strictly ahead of `idx`
+        for (const j of rt.junctions) {
+          const ahead = dir > 0 ? (j.atIdx >= idx + 2) : (j.atIdx <= idx - 2);
+          if (!ahead) continue;
+          if (j.target.kind === 'ring') {
+            returnsToRing = true;
+          } else {
+            queue.push({rt: j.target, idx: j.targetIdx, dir: j.targetDir});
+          }
+        }
+      }
+      return {reachable: [...districts], returnsToRing};
+    };
+
+    for (const rt of autoRoutes) {
+      for (const j of rt.junctions) {
+        if (j.target.kind === 'ring') {
+          j.reachable = [];
+          j.returnsToRing = true;
+        } else {
+          const meta = computeLinkMeta(j.target, j.targetIdx, j.targetDir);
+          j.reachable = meta.reachable;
+          j.returnsToRing = meta.returnsToRing;
+        }
+      }
+    }
+
+    // Prune unused dead-end access roads (like empty slot S1 film-hill) from auto-cruise junctions
+    for (const rt of autoRoutes) {
+      rt.junctions = rt.junctions.filter(j => j.reachable.length > 0 || j.returnsToRing);
+    }
+
+    return autoRoutes;
+  }
+
+  function getMinDistrictVisits() {
+    if (!allTourDistrictIds.length) return 0;
+    let minV = Infinity;
+    for (const id of allTourDistrictIds) {
+      const v = districtVisitCount.get(id) || 0;
+      if (v < minV) minV = v;
+    }
+    return Number.isFinite(minV) ? minV : 0;
+  }
+
+  function linkHasDueDistrict(j, minVisits) {
+    return j.reachable.some(id => (districtVisitCount.get(id) || 0) <= minVisits);
+  }
+
+  function updateCruiseZoneLabel() {
+    if (!cruiseRoute) { cruiseZoneLabel = ''; return; }
+    let nextLabel = cruiseRoute.label || 'Campus';
+    if (cruiseRoute.kind === 'district' && cruiseDir < 0) nextLabel = `Rời ${cruiseRoute.label}`;
+    if (nextLabel !== cruiseZoneLabel) {
+      cruiseZoneLabel = nextLabel;
+      syncHudButtons();
+    }
+  }
+
+  function switchCruiseRoute(target, targetIdx, targetDir) {
+    if (cruiseRoute?.kind === 'ring') ringTourDir = cruiseDir;
+    cruiseRoute = target;
+    cruiseDir = target.closed ? ringTourDir : targetDir;
+    const n = target.pts.length;
+    // Step ~3m forward along the new route so Stanley steers smoothly into the new road's right-hand lane
+    const raw = targetIdx + 3 * cruiseDir;
+    cruiseIdx = target.closed ? ((raw % n) + n) % n : Math.max(0, Math.min(n - 1, raw));
+    cruiseJunctionCooldown = 2.6;
+    updateCruiseZoneLabel();
+  }
+
+  function lockNearestAutoRoute(px, pz, curYaw) {
+    const routes = buildAutoRoutes();
+    if (!routes.length) { cruiseRoute = null; return; }
+    // Prefer active tour routes (ring + routes connected to active districts)
+    const validRoutes = routes.filter(r => r.kind === 'ring' || r.kind === 'district' || r.junctions.length > 0);
+    const pool = validRoutes.length ? validRoutes : routes;
+    let bestRoute = null, bestIdx = 0, bestD2 = Infinity;
+    for (const rt of pool) {
+      for (let i = 0; i < rt.pts.length; i++) {
+        const p = rt.pts[i];
+        const d2 = (p.x - px) * (p.x - px) + (p.z - pz) * (p.z - pz);
+        if (d2 < bestD2) { bestD2 = d2; bestRoute = rt; bestIdx = i; }
+      }
+    }
+    cruiseRoute = bestRoute;
+    cruiseIdx = bestIdx;
+    cruiseJunctionCooldown = 0.8;
+    if (bestRoute) {
+      const pt = bestRoute.pts[bestIdx];
+      const dot = Math.sin(curYaw) * pt.tx + Math.cos(curYaw) * pt.tz;
+      if (bestRoute.kind === 'ring' && pz > 10 && Math.abs(dot) < 0.35) {
+        // From HQ forecourt south gate, head East (+X) straight toward East River Bridge (VistaX / 9KOLOR) first!
+        cruiseDir = pt.tx >= 0 ? 1 : -1;
+      } else {
+        cruiseDir = dot >= 0 ? 1 : -1;
+      }
+      if (bestRoute.kind === 'ring') ringTourDir = cruiseDir;
+      updateCruiseZoneLabel();
+    }
+  }
+
+  function pickBestJunction(candidates, curYaw, allowReturn) {
+    if (!candidates.length) return null;
+    const minV = getMinDistrictVisits();
+    const due = candidates.filter(j => linkHasDueDistrict(j, minV));
+    const pool = due.length ? due : (allowReturn ? candidates.filter(j => j.returnsToRing) : []);
+    if (!pool.length) return null;
+    // Choose the gentlest steering transition when multiple due districts branch from the same fork
+    let best = pool[0], bestScore = -Infinity;
+    for (const j of pool) {
+      const p = j.target.pts[j.targetIdx];
+      const tx = p.tx * j.targetDir, tz = p.tz * j.targetDir;
+      const align = Math.sin(curYaw) * tx + Math.cos(curYaw) * tz;
+      const distBonus = j.target.kind === 'district' ? 0.35 : 0;
+      const score = align + distBonus;
+      if (score > bestScore) { bestScore = score; best = j; }
+    }
+    return best;
+  }
+
+  function stepAutoRouteTarget(px, pz, dt = 0.016) {
+    if (!cruiseRoute || !cruiseRoute.pts.length) return null;
+    if (cruiseJunctionCooldown > 0) cruiseJunctionCooldown = Math.max(0, cruiseJunctionCooldown - dt);
+
+    const pts = cruiseRoute.pts;
+    const n = pts.length;
+    // Update nearest index locally along the active road spline (or globally if far off-road)
+    let bestIdx = cruiseIdx, bestD2 = Infinity;
+    const curP = pts[cruiseIdx];
+    const farOffRoad = ((curP.x - px) ** 2 + (curP.z - pz) ** 2) > 25 * 25;
+    if (farOffRoad) {
+      for (let i = 0; i < n; i++) {
+        const d2 = (pts[i].x - px) ** 2 + (pts[i].z - pz) ** 2;
+        if (d2 < bestD2) { bestD2 = d2; bestIdx = i; }
+      }
+    } else {
+      for (let off = -10; off <= 18; off++) {
+        const raw = cruiseIdx + off * cruiseDir;
+        const i = cruiseRoute.closed ? ((raw % n) + n) % n : Math.max(0, Math.min(n - 1, raw));
+        const d2 = (pts[i].x - px) ** 2 + (pts[i].z - pz) ** 2;
+        if (d2 < bestD2) { bestD2 = d2; bestIdx = i; }
+      }
+    }
+    cruiseIdx = bestIdx;
+
+    // 1. Mid-Route Junction Turning (turn off Campus Ring onto district bridges/avenues, or take mid-route forks like K87K!)
+    if (cruiseJunctionCooldown <= 0 && cruiseRoute.junctions?.length) {
+      const nearMid = cruiseRoute.junctions.filter(j => {
+        const idxDiff = cruiseRoute.closed
+          ? Math.min(Math.abs(j.atIdx - cruiseIdx), n - Math.abs(j.atIdx - cruiseIdx))
+          : Math.abs(j.atIdx - cruiseIdx);
+        return idxDiff <= 4;
+      });
+      if (nearMid.length) {
+        const chosen = pickBestJunction(nearMid, yaw, false);
+        if (chosen) {
+          switchCruiseRoute(chosen.target, chosen.targetIdx, chosen.targetDir, yaw);
+        }
+      }
+    }
+
+    // 2. Endpoint Handling (enter district street, switch at island fork, loop CleverGroup beach, U-turn at cul-de-sac, or rejoin Campus Ring!)
+    const activeN = cruiseRoute.pts.length;
+    const atForwardEnd = !cruiseRoute.closed && cruiseDir > 0 && cruiseIdx >= activeN - 5;
+    const atReverseEnd = !cruiseRoute.closed && cruiseDir < 0 && cruiseIdx <= 4;
+    if (atForwardEnd || atReverseEnd) {
+      // Case A: Loop-joining district (e.g. CleverGroup Tropical Beach) -> complete full beach loop & exit straight down the stem!
+      if (atForwardEnd && cruiseRoute.joins && cruiseRoute.joinIdx >= 0) {
+        if (cruiseRoute.districtId) {
+          districtVisitCount.set(cruiseRoute.districtId, (districtVisitCount.get(cruiseRoute.districtId) || 0) + 1);
+        }
+        cruiseIdx = cruiseRoute.joinIdx;
+        cruiseDir = -1;
+        cruiseJunctionCooldown = 2.0;
+        updateCruiseZoneLabel();
+      } else {
+        // Case B: Check outgoing junctions at this endpoint (e.g. bridge -> VistaX/9KOLOR, road -> district gate, or returning -> Campus Ring!)
+        const endJunctions = (cruiseRoute.junctions || []).filter(j =>
+          atForwardEnd ? (j.atIdx >= activeN - 8) : (j.atIdx <= 7)
+        );
+        const chosen = pickBestJunction(endJunctions, yaw, true);
+        if (chosen) {
+          switchCruiseRoute(chosen.target, chosen.targetIdx, chosen.targetDir, yaw);
+        } else {
+          // Case C: Far cul-de-sac of a district street -> mark visited & gracefully U-turn on the paved turnaround circle!
+          if (atForwardEnd && cruiseRoute.districtId) {
+            districtVisitCount.set(cruiseRoute.districtId, (districtVisitCount.get(cruiseRoute.districtId) || 0) + 1);
+          }
+          cruiseDir = -cruiseDir;
+          cruiseJunctionCooldown = 1.6;
+          updateCruiseZoneLabel();
+        }
+      }
+    }
+
+    // 3. Precision Stanley + Short Look-Ahead Right-Hand Lane Controller (ZERO corner-cutting!)
+    const activePts = cruiseRoute.pts;
+    const an = activePts.length;
+    const lane = cruiseRoute.laneOffset || 1.65;
+    const cp = activePts[cruiseIdx];
+    const cdx = cp.tx * cruiseDir, cdz = cp.tz * cruiseDir;
+    // Right-hand unit normal in Three.js XZ (+X right, -Z north -> right normal = (-dz, dx))
+    const rx = -cdz, rz = cdx;
+    const laneX = cp.x + rx * lane;
+    const laneZ = cp.z + rz * lane;
+    // Signed lateral cross-track error: >0 too far right toward curb, <0 too far left toward center dashed line
+    const cte = (px - laneX) * rx + (pz - laneZ) * rz;
+
+    // Anticipate curve tangent ~2.2m ahead so corners turn smoothly right on the right-lane arc
+    const aheadSteps = Math.max(2, Math.round(2.2 / (cruiseRoute.stepLen || 1.0)));
+    const rawAhead = cruiseIdx + aheadSteps * cruiseDir;
+    const aIdx = cruiseRoute.closed ? ((rawAhead % an) + an) % an : Math.max(0, Math.min(an - 1, rawAhead));
+    const ap = activePts[aIdx];
+    const roadHeading = Math.atan2(ap.tx * cruiseDir, ap.tz * cruiseDir);
+
+    // Merge look-ahead point (~4.6m ahead in right lane) when merging across an intersection or from off-road
+    const mergeSteps = Math.max(3, Math.round(4.6 / (cruiseRoute.stepLen || 1.0)));
+    const rawMerge = cruiseIdx + mergeSteps * cruiseDir;
+    const mIdx = cruiseRoute.closed ? ((rawMerge % an) + an) % an : Math.max(0, Math.min(an - 1, rawMerge));
+    const mp = activePts[mIdx];
+    const mdx = mp.tx * cruiseDir, mdz = mp.tz * cruiseDir;
+    return {
+      x: mp.x - mdz * lane,
+      z: mp.z + mdx * lane,
+      roadHeading,
+      cte
+    };
+  }
 
   // Logical input flags (immune to Unikey/IME or key-code quirks)
   const input = {fwd: false, back: false, left: false, right: false, sprint: false};
@@ -117,7 +624,7 @@ export function createPlayerController({
       position: fixed; top: 74px; left: 74px; z-index: 60; width: 278px;
       background: rgba(14, 19, 27, 0.88); color: #eef3f8;
       border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;
-      padding: 14px; backdrop-filter: blur(14px);
+      padding: 14px;
       box-shadow: 0 16px 40px rgba(0,0,0,0.45);
       font-family: "Be Vietnam Pro", system-ui, sans-serif;
       display: none; flex-direction: column; gap: 10px;
@@ -158,7 +665,7 @@ export function createPlayerController({
       background: rgba(20, 38, 43, 0.92); color: #ecfdf5;
       border: 1px solid #2dd4bf; border-radius: 999px; padding: 8px 18px;
       font-size: 13px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-      backdrop-filter: blur(10px);
+      background: rgba(16, 22, 29, 0.94);
     }
     #ap-action-pill.show { display: inline-flex; align-items: center; gap: 8px; }
     #ap-action-pill kbd, .ap-ctrl-bar kbd {
@@ -169,7 +676,7 @@ export function createPlayerController({
       pointer-events: auto; display: flex; align-items: center; gap: 10px;
       background: rgba(14, 19, 27, 0.88); color: #e2e8f0;
       border: 1px solid rgba(255,255,255,0.14); border-radius: 999px;
-      padding: 7px 14px; font-size: 12px; backdrop-filter: blur(12px);
+      padding: 7px 14px; font-size: 12px;
       box-shadow: 0 10px 28px rgba(0,0,0,0.4); white-space: nowrap;
     }
     .ap-ctrl-btn {
@@ -205,9 +712,9 @@ export function createPlayerController({
       <span id="ap-ctrl-who" style="font-weight:700;color:#ffb84d"></span>
       <span class="ap-ctrl-speed" id="ap-ctrl-speed">0 km/h</span>
       <button class="ap-ctrl-btn" id="ap-bike-btn" type="button" title="Đổi đi bộ / đạp xe (phím B)">🚲 Đạp xe <kbd>B</kbd></button>
-      <button class="ap-ctrl-btn" id="ap-cruise-btn" type="button" title="Tự chạy (phím Space)">▶ Tự chạy <kbd>Space</kbd></button>
+      <button class="ap-ctrl-btn" id="ap-cruise-btn" type="button" title="Bật/tắt tự chạy">▶ Tự chạy</button>
       <button class="ap-ctrl-btn" id="ap-cam-btn" type="button" title="Đổi góc máy (phím C)">🎥 Gần <kbd>C</kbd></button>
-      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
+      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> · <kbd>Space</kbd> Phanh</span>
       <span><kbd>E</kbd> Vào</span>
       <button class="ap-ctrl-exit" id="ap-exit-btn" type="button"><kbd>Q</kbd> Thoát</button>
     </div>
@@ -317,7 +824,9 @@ export function createPlayerController({
     }
     if (cruiseBtn) {
       cruiseBtn.classList.toggle('on', cruise);
-      cruiseBtn.innerHTML = cruise ? '⏸ Đang chạy <kbd>Space</kbd>' : '▶ Tự chạy <kbd>Space</kbd>';
+      cruiseBtn.innerHTML = cruise
+        ? (cruiseZoneLabel ? `⏸ Dừng · ${cruiseZoneLabel}` : '⏸ Dừng tự chạy')
+        : '▶ Tự chạy';
     }
     if (camBtn) {
       const p = CHASE_PRESETS[camPreset];
@@ -327,17 +836,85 @@ export function createPlayerController({
 
   function toggleBike(forceVal) {
     cycling = typeof forceVal === 'boolean' ? forceVal : !cycling;
-    if (!cycling) cruise = false;
+    cruise = false; // ALWAYS cancel auto-cruise when switching between bike & walking!
+    curSpeed = 0;
     if (bikeObj) bikeObj.visible = cycling && !activeRoomPose;
     if (playerRoot?.userData?.shadowDisc) {
       playerRoot.userData.shadowDisc.scale.set(cycling ? 0.95 : 0.72, cycling ? 1.45 : 0.72, 1);
     }
+    syncGlbBikeMount();
     syncHudButtons();
     window.requestRender?.();
   }
 
+  const _qDelta = new T.Quaternion();
+  const _eDelta = new T.Euler();
+
+  function syncGlbBikeMount() {
+    if (!playerModel) return;
+    const base = playerModel.userData.basePos;
+    if (!base) return;
+    if (cycling && !activeRoomPose) {
+      // Seat 1.68m hiker_round3.glb hips squarely on the leather saddle (y=0.87, z=-0.22)
+      playerModel.position.set(base.x, base.y + 0.06, base.z - 0.24);
+      playerModel.rotation.set(0, 0, 0);
+    } else {
+      playerModel.position.copy(base);
+      playerModel.rotation.set(0, 0, 0);
+      resetGlbRestPose();
+    }
+  }
+
+  function resetGlbRestPose() {
+    if (!glbBones) return;
+    for (const b of Object.values(glbBones)) {
+      if (b?.userData?.restQuat) b.quaternion.copy(b.userData.restQuat);
+    }
+  }
+
+  /** Poses hiker_round3.glb's real Blender skeleton bones onto the bicycle handlebars & rotating pedals! */
+  function poseGlbOnBike() {
+    if (!glbBones) return;
+    // Always compute relative to saved restQuat so rotations NEVER accumulate across frames!
+    const setRel = (bone, rx, ry = 0, rz = 0) => {
+      if (!bone || !bone.userData?.restQuat) return;
+      _eDelta.set(rx, ry, rz, 'XYZ');
+      _qDelta.setFromEuler(_eDelta);
+      bone.quaternion.copy(bone.userData.restQuat).multiply(_qDelta);
+    };
+    const pL = Math.sin(pedalPhase);
+    const pR = Math.sin(pedalPhase + Math.PI);
+    // Natural forward riding torso & head looking straight down the road
+    setRel(glbBones.Spine, 0.34);
+    setRel(glbBones.Neck, -0.20);
+    setRel(glbBones.Head, -0.10);
+    // Arms reach forward & slightly wide to grip the steering handlebars!
+    const steerReach = steerAngle * 0.16;
+    setRel(glbBones.UpperArmL, -0.92 - steerReach, 0, 0.14);
+    setRel(glbBones.ForearmL, -0.26);
+    setRel(glbBones.UpperArmR, -0.92 + steerReach, 0, -0.14);
+    setRel(glbBones.ForearmR, -0.26);
+    // Thighs straddle the top tube & pump in opposite pedal phase; knees bend cleanly onto pedals!
+    setRel(glbBones.ThighL, -1.02 - pL * 0.30, 0, 0.16);
+    setRel(glbBones.ShinL, 1.15 + pL * 0.34);
+    setRel(glbBones.ThighR, -1.02 - pR * 0.30, 0, -0.16);
+    setRel(glbBones.ShinR, 1.15 + pR * 0.34);
+  }
+
   function toggleCruise() {
     cruise = !cruise;
+    if (cruise) {
+      // Auto-mount bicycle for smooth Sunwind-style road cruising if currently on foot
+      if (!cycling) {
+        cycling = true;
+        if (bikeObj) bikeObj.visible = !activeRoomPose;
+        if (playerRoot?.userData?.shadowDisc) playerRoot.userData.shadowDisc.scale.set(0.95, 1.45, 1);
+      }
+      if (playerRoot) lockNearestAutoRoute(playerRoot.position.x, playerRoot.position.z, yaw);
+    } else {
+      cruiseRoute = null;
+      cruiseZoneLabel = '';
+    }
     syncHudButtons();
     window.requestRender?.();
   }
@@ -749,8 +1326,11 @@ export function createPlayerController({
 
   function enterPlayMode(character) {
     hideLobby();
+    // Ensure Walk camera mode is turned off so camera-modes.js can NEVER intercept W/A/S/D!
+    if (window.__cameraModes?.isWalking?.()) window.__cameraModes.setMode('orbit');
     overlookExplorer?.setVisible?.(false);
     document.activeElement?.blur?.();
+    window.focus?.();
     playing = true;
     cruise = false;
     clearInputs();
@@ -774,6 +1354,15 @@ export function createPlayerController({
     steerAngle = 0;
 
     if (playerRoot) scene.remove(playerRoot);
+    playerModel = null;
+    glbBones = null;
+    mixer = null;
+    idleAction = null;
+    walkAction = null;
+    activeAction = null;
+    avatar = null;
+    capeObj = null;
+
     playerRoot = new T.Group();
     playerRoot.name = 'active-player-character';
     playerRoot.position.set(sx, sy, sz);
@@ -784,15 +1373,76 @@ export function createPlayerController({
     playerRoot.userData.shadowDisc = shadowDisc;
     playerRoot.add(shadowDisc);
 
-    avatar = createSunwindCharacter(character.color);
-    capeObj = createBillowingCape(character.color);
-    avatar.capeMount.add(capeObj);
     bikeObj = createTouringBike();
     bikeObj.visible = cycling;
-    playerRoot.add(avatar.root, bikeObj);
+    playerRoot.add(bikeObj);
     scene.add(playerRoot);
 
-    poseCharacter(0);
+    // Load user's original 3D GLB character (hiker_round3.glb — same character as Hollywood Overlook!)
+    // Scaled accurately to 1.68m real human height (~56% of HQ's 3.0m front door, ZERO oversized chibi!)
+    new GLTFLoader().load(character.modelUrl || './assets/hiker_round3.glb', gltf => {
+      if (!playing || !playerRoot) return;
+      playerModel = gltf.scene;
+      playerModel.traverse(o => {
+        if (!o.isMesh) return;
+        o.castShadow = false;
+        o.receiveShadow = false;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) {
+          if (m?.color && m.color.r > 0.35 && m.color.r > m.color.g * 1.6 && m.color.r > m.color.b * 1.6) {
+            m.color.set(character.color);
+          }
+        }
+      });
+      playerModel.updateMatrixWorld(true);
+      const box = new T.Box3().setFromObject(playerModel);
+      const size = box.getSize(new T.Vector3());
+      const center = box.getCenter(new T.Vector3());
+      const s = 1.68 / (size.y || 1.75);
+      playerModel.scale.setScalar(s);
+      playerModel.userData.basePos = new T.Vector3(-center.x * s, -box.min.y * s, -center.z * s);
+      // Cache named skeleton bones from hiker_round3.glb (GLTFLoader strips dots: 'UpperArm.L' -> 'UpperArmL'!)
+      const findBone = n => playerModel.getObjectByName(n) || playerModel.getObjectByName(n.replace(/\./g, ''));
+      glbBones = {
+        Hips: findBone('Hips'),
+        Spine: findBone('Spine'),
+        Neck: findBone('Neck'),
+        Head: findBone('Head'),
+        UpperArmL: findBone('UpperArm.L'),
+        ForearmL: findBone('Forearm.L'),
+        UpperArmR: findBone('UpperArm.R'),
+        ForearmR: findBone('Forearm.R'),
+        ThighL: findBone('Thigh.L'),
+        ShinL: findBone('Shin.L'),
+        ThighR: findBone('Thigh.R'),
+        ShinR: findBone('Shin.R')
+      };
+      for (const b of Object.values(glbBones)) {
+        if (b) b.userData.restQuat = b.quaternion.clone();
+      }
+      syncGlbBikeMount();
+      setPlayerLayer(activeRoomPose ? 1 : 0);
+      playerRoot.add(playerModel);
+
+      if (gltf.animations?.length) {
+        mixer = new T.AnimationMixer(playerModel);
+        const idleClip = gltf.animations.find(a => /idle/i.test(a.name)) || gltf.animations[0];
+        const walkClip = gltf.animations.find(a => /walk|run/i.test(a.name)) || idleClip;
+        idleAction = mixer.clipAction(idleClip);
+        walkAction = mixer.clipAction(walkClip);
+        idleAction.play();
+        activeAction = idleAction;
+      }
+      window.requestRender?.();
+    }, undefined, () => {
+      // Fallback to articulated procedural rig only if GLB fails to load
+      if (!playing || !playerRoot || playerModel) return;
+      avatar = createSunwindCharacter(character.color);
+      capeObj = createBillowingCape(character.color);
+      avatar.capeMount.add(capeObj);
+      playerRoot.add(avatar.root);
+      poseCharacter(0);
+    });
 
     // Position perspective chase camera cleanly behind player facing +Z (south toward gate)
     chaseCam.aspect = innerWidth / innerHeight;
@@ -824,6 +1474,12 @@ export function createPlayerController({
     if (playerRoot) {
       scene.remove(playerRoot);
       playerRoot = null;
+      playerModel = null;
+      glbBones = null;
+      mixer = null;
+      idleAction = null;
+      walkAction = null;
+      activeAction = null;
       avatar = null;
       capeObj = null;
       bikeObj = null;
@@ -942,7 +1598,21 @@ export function createPlayerController({
         } else {
           curSpeed = 0;
         }
-        poseCharacter(dt);
+        if (mixer) {
+          const targetAct = movingNow ? walkAction : idleAction;
+          if (targetAct && targetAct !== activeAction) {
+            activeAction?.fadeOut(0.16);
+            targetAct.reset().fadeIn(0.16).play();
+            activeAction = targetAct;
+          }
+          mixer.update(dt * (movingNow ? 1.2 : 1.0));
+          if (playerModel?.userData?.basePos) {
+            playerModel.position.copy(playerModel.userData.basePos);
+            playerModel.rotation.set(0, 0, 0);
+          }
+        } else {
+          poseCharacter(dt);
+        }
         const nearObj = cutawayAnimator.getNearestInteriorFocus?.(playerRoot.position, 2.8);
         nearestRoomFocus = nearObj?.focus || null;
         actionPill.innerHTML = nearestRoomFocus
@@ -962,6 +1632,7 @@ export function createPlayerController({
       activeRoomPose = null;
       if (bikeObj) bikeObj.visible = cycling;
       if (capeObj) capeObj.visible = true;
+      syncGlbBikeMount();
       controls.enabled = !useChaseCam();
       if (outsideReturnPos) {
         playerRoot.position.copy(outsideReturnPos);
@@ -972,28 +1643,55 @@ export function createPlayerController({
     }
     if (cutawayAnimator?.isInspecting) { movingNow = false; return true; }
 
-    // ---- Outdoor Movement (Sunwind Bike Steering / Natural On-Foot Movement) ----
+    // ---- Outdoor Movement (Manual Bike/Foot + Sunwind-Style Main-Road Auto-Cruise!) ----
+    const manualInput = input.fwd || input.back || input.left || input.right;
+    if (manualInput && cruise) { cruise = false; cruiseRoute = null; syncHudButtons(); }
     const throttle = (input.fwd || cruise ? 1 : 0) - (input.back ? 1 : 0);
-    const turnIn = (input.left ? 1 : 0) - (input.right ? 1 : 0);
-    if (input.back && cruise) { cruise = false; syncHudButtons(); }
+    let turnIn = (input.left ? 1 : 0) - (input.right ? 1 : 0);
 
     const isChase = useChaseCam();
-    const maxSpeed = cycling ? (input.sprint ? 21 : 13.5) : (input.sprint ? 12.5 : 6.8);
+    let maxSpeed = cycling ? (input.sprint ? 20 : 12.8) : (input.sprint ? 11.5 : 6.4);
 
     if (cycling && isChase) {
-      // Intuitive Sunwind bike steering: W/Space pedals forward, S brakes/reverses, A/D steers smoothly!
-      const targetSteer = turnIn * 0.42;
-      steerAngle += (targetSteer - steerAngle) * Math.min(1, dt * 10);
+      // When Auto-Cruise is ON, lock dead-center in the right-hand lane with Stanley cross-track control (ZERO corner cutting!)
+      if (cruise) {
+        const tgt = stepAutoRouteTarget(playerRoot.position.x, playerRoot.position.z, dt);
+        if (tgt) {
+          let desiredYaw;
+          if (Math.abs(tgt.cte) > 2.2) {
+            // Smoothly merge into the right-hand lane across intersections or from lawn/opposite lane
+            desiredYaw = Math.atan2(tgt.x - playerRoot.position.x, tgt.z - playerRoot.position.z);
+          } else {
+            // Exact Stanley lane-keeping: follow upcoming road tangent + correct any lateral drift (+yaw turns left, -yaw turns right)
+            const cteSteer = Math.atan2(tgt.cte * 1.15, Math.max(2.6, Math.abs(curSpeed) * 0.42));
+            desiredYaw = tgt.roadHeading + cteSteer;
+          }
+          let err = ((desiredYaw - yaw + Math.PI) % (Math.PI * 2)) - Math.PI;
+          if (err < -Math.PI) err += Math.PI * 2;
+          turnIn = T.MathUtils.clamp(err * 2.25, -1.0, 1.0);
+          // Smoothly ease speed on 90° intersections and 180° district cul-de-sac U-turns so both tires stay on asphalt
+          maxSpeed = Math.abs(err) > 1.15
+            ? 4.6
+            : T.MathUtils.lerp(10.4, 5.8, Math.min(1, Math.abs(err) * 1.15));
+        } else {
+          maxSpeed = 9.8;
+        }
+      }
+      // Intuitive bike steering: W pedals forward, S brakes/reverses, A/D steers cleanly, release W stops smoothly!
+      const targetSteer = turnIn * 0.44;
+      steerAngle += (targetSteer - steerAngle) * Math.min(1, dt * 12);
       if (bikeObj?.userData?.steerGroup) bikeObj.userData.steerGroup.rotation.y = steerAngle;
 
       const targetSpeed = throttle > 0 ? maxSpeed : (throttle < 0 ? -4.5 : 0);
-      curSpeed += (targetSpeed - curSpeed) * Math.min(1, dt * (throttle !== 0 ? 4.5 : 3.8));
-      movingNow = Math.abs(curSpeed) > 0.15 || turnIn !== 0;
+      const rate = throttle > 0 ? (cruise ? 4.8 : 7.5) : (throttle < 0 ? 12.0 : 9.5);
+      curSpeed += (targetSpeed - curSpeed) * Math.min(1, dt * rate);
+      if (throttle === 0 && Math.abs(curSpeed) < 0.08) curSpeed = 0;
+      movingNow = Math.abs(curSpeed) > 0.12 || Math.abs(turnIn) > 0.02;
 
-      // Turn yaw smoothly (even gently when stationary so player can aim easily!)
-      const turnRate = Math.abs(curSpeed) > 0.4 ? 2.15 : 1.75;
+      // Turn yaw smoothly (tighter radius during sharp cruise turns/U-turns so cul-de-sac turns fit inside 5.2m asphalt!)
+      const turnRate = cruise ? (Math.abs(turnIn) > 0.85 ? 3.15 : 2.70) : (Math.abs(curSpeed) > 0.4 ? 2.25 : 1.85);
       const dirSign = curSpeed < -0.2 ? -1 : 1;
-      if (turnIn !== 0) {
+      if (Math.abs(turnIn) > 0.005) {
         yaw += turnIn * turnRate * dirSign * dt;
       }
       const stepDist = curSpeed * dt;
@@ -1019,6 +1717,7 @@ export function createPlayerController({
       bikeLean += (targetLean - bikeLean) * Math.min(1, dt * 8);
       if (bikeObj) bikeObj.rotation.z = bikeLean;
       if (avatar) avatar.root.rotation.z = bikeLean * 0.85;
+      if (playerModel) playerModel.rotation.z = bikeLean * 0.85;
 
       // Gently glide chase camera behind bike unless user is dragging to orbit
       if (!chaseDragging && (Math.abs(curSpeed) > 0.3 || turnIn !== 0)) {
@@ -1038,7 +1737,7 @@ export function createPlayerController({
         if (_fwd.lengthSq() < 1e-4) _fwd.set(0, 0, -1); else _fwd.normalize();
         _right.crossVectors(_fwd, activeCam.up).normalize();
         _move.set(0, 0, 0).addScaledVector(_fwd, f).addScaledVector(_right, s).normalize();
-        curSpeed += (maxSpeed - curSpeed) * Math.min(1, dt * 9);
+        curSpeed += (maxSpeed - curSpeed) * Math.min(1, dt * 10);
         const stepDist = curSpeed * dt;
         const nx = playerRoot.position.x + _move.x * stepDist;
         const nz = playerRoot.position.z + _move.z * stepDist;
@@ -1062,7 +1761,7 @@ export function createPlayerController({
         const targetYaw = Math.atan2(_move.x, _move.z);
         let diff = ((targetYaw - yaw + Math.PI) % (Math.PI * 2)) - Math.PI;
         if (diff < -Math.PI) diff += Math.PI * 2;
-        yaw += diff * Math.min(1, dt * 11);
+        yaw += diff * Math.min(1, dt * 12);
         playerRoot.rotation.y = yaw;
         if (isChase && !chaseDragging && f > 0) {
           let cDiff = ((yaw - chaseYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
@@ -1070,15 +1769,40 @@ export function createPlayerController({
           chaseYaw += cDiff * Math.min(1, dt * 2.4);
         }
       } else {
-        curSpeed += (0 - curSpeed) * Math.min(1, dt * 8);
+        curSpeed += (0 - curSpeed) * Math.min(1, dt * 12);
+        if (Math.abs(curSpeed) < 0.08) curSpeed = 0;
       }
       bikeLean += (0 - bikeLean) * Math.min(1, dt * 8);
       if (bikeObj) bikeObj.rotation.z = bikeLean;
       if (avatar) avatar.root.rotation.z = bikeLean;
+      if (playerModel) playerModel.rotation.z = bikeLean;
     }
 
-    poseCharacter(dt);
-    updateCape(dt, Math.min(1, Math.abs(curSpeed) / 15));
+    // Drive native GLB skeletal Idle/Walk animation (for hiker_round3.glb) + real seated bike pose!
+    if (mixer) {
+      const wantWalk = !cycling && movingNow;
+      const targetAct = wantWalk ? walkAction : idleAction;
+      if (targetAct && targetAct !== activeAction) {
+        activeAction?.fadeOut(0.18);
+        targetAct.reset().fadeIn(0.18).play();
+        activeAction = targetAct;
+      }
+      mixer.update(dt * (wantWalk ? (input.sprint ? 1.5 : 1.15) : 1.0));
+      if (playerModel?.userData?.basePos) {
+        if (cycling && !activeRoomPose) {
+          const base = playerModel.userData.basePos;
+          playerModel.position.set(base.x, base.y + 0.06, base.z - 0.24);
+          playerModel.rotation.x = 0;
+          poseGlbOnBike();
+        } else {
+          playerModel.position.copy(playerModel.userData.basePos);
+          playerModel.rotation.x = 0;
+        }
+      }
+    } else {
+      poseCharacter(dt);
+      updateCape(dt, Math.min(1, Math.abs(curSpeed) / 15));
+    }
     if (speedEl) speedEl.textContent = `${Math.round(Math.abs(curSpeed) * 2.4)} km/h`;
 
     // Smooth Perspective Chase Camera follow with ground-clearance guard
@@ -1116,8 +1840,8 @@ export function createPlayerController({
     const k = (e.key || '').toLowerCase();
     if (c === 'KeyW' || c === 'ArrowUp' || k === 'w' || k === 'ư') return 'fwd';
     if (c === 'KeyS' || c === 'ArrowDown' || k === 's') return 'back';
-    if (c === 'KeyA' || c === 'ArrowLeft' || k === 'a') return 'left';
-    if (c === 'KeyD' || c === 'ArrowRight' || k === 'd') return 'right';
+    if (c === 'KeyA' || c === 'ArrowLeft' || k === 'a' || k === 'ă' || k === 'â') return 'left';
+    if (c === 'KeyD' || c === 'ArrowRight' || k === 'd' || k === 'đ') return 'right';
     if (c === 'ShiftLeft' || c === 'ShiftRight' || k === 'shift') return 'sprint';
     return null;
   }
@@ -1138,13 +1862,19 @@ export function createPlayerController({
       e.preventDefault();
       e.stopImmediatePropagation();
       input[act] = true;
+      if ((act === 'fwd' || act === 'back' || act === 'left' || act === 'right') && cruise) { cruise = false; cruiseRoute = null; syncHudButtons(); }
       window.requestRender?.();
       return;
     }
     if (e.code === 'Space') {
+      // Space = Immediate Brake / Stop (NEVER accidentally starts auto-running!)
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (!e.repeat) toggleCruise();
+      cruise = false;
+      curSpeed = 0;
+      clearInputs();
+      syncHudButtons();
+      window.requestRender?.();
     } else if (e.code === 'KeyB') {
       e.preventDefault(); e.stopImmediatePropagation();
       if (!e.repeat) toggleBike();
@@ -1170,6 +1900,7 @@ export function createPlayerController({
   }, {capture: true});
 
   window.addEventListener('blur', () => { clearInputs(); chaseDragging = false; });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { clearInputs(); chaseDragging = false; } });
   window.addEventListener('resize', () => { chaseCam.aspect = innerWidth / innerHeight; chaseCam.updateProjectionMatrix(); });
 
   // Pointer-drag orbit & wheel zoom around character while in Perspective Chase mode

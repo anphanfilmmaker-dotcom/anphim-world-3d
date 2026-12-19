@@ -104,19 +104,26 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
       if (t >= edge && t <= 1 - edge) {
         const oc1_x = p.x - nx * 2.02, oc1_z = p.z - nz * 2.02;
         const oc2_x = p.x - nx * 2.16, oc2_z = p.z - nz * 2.16;
-        outerCurbVerts.push(oc1_x, rY_Out + 0.115, oc1_z, oc2_x, terrain.height(oc2_x, oc2_z) + 0.115, oc2_z);
+        // Flush elevation near the north stone promenade (z <= 16.0) so curb NEVER overlaps above the straight walkway edge!
+        const nearProm = 1 - T.MathUtils.smoothstep(oc2_z, 15.2, 16.8);
+        const curbLift = T.MathUtils.lerp(0.092, 0.070, nearProm);
+        outerCurbVerts.push(oc1_x, rY_Out + curbLift, oc1_z, oc2_x, terrain.height(oc2_x, oc2_z) + curbLift, oc2_z);
 
-        // Vỉa hè ngoài đá kem uốn cong
+        // Vỉa hè ngoài đá kem uốn cong — dừng gọn đúng mép nam lối đi bộ lát đá (z = 15.55), tuyệt đối không đè lên đường đi bộ!
         const ow1_x = p.x - nx * 2.16, ow1_z = p.z - nz * 2.16;
-        const ow2_x = p.x - nx * 3.35, ow2_z = p.z - nz * 3.35;
-        const owY1 = terrain.height(ow1_x, ow1_z) + 0.115;
-        const owY2 = terrain.height(ow2_x, ow2_z) + 0.1;
+        const rawOw2Z = p.z - nz * 3.35;
+        const owReach = (rawOw2Z < 15.58 && nz > 0.05)
+          ? Math.min(3.35, Math.max(2.16, (p.z - 15.58) / nz))
+          : 3.35;
+        const ow2_x = p.x - nx * owReach, ow2_z = p.z - nz * owReach;
+        const owY1 = terrain.height(ow1_x, ow1_z) + curbLift;
+        const owY2 = terrain.height(ow2_x, ow2_z) + T.MathUtils.lerp(0.080, 0.068, nearProm);
         outerWalkVerts.push(ow1_x, owY1, ow1_z, ow2_x, owY2, ow2_z);
 
         // Gờ bó vỉa trong ôm trọn mép trong của mặt đường
         const ic1_x = p.x + nx * 2.02, ic1_z = p.z + nz * 2.02;
         const ic2_x = p.x + nx * 2.16, ic2_z = p.z + nz * 2.16;
-        innerCurbVerts.push(ic1_x, rY_In + 0.115, ic1_z, ic2_x, terrain.height(ic2_x, ic2_z) + 0.115, ic2_z);
+        innerCurbVerts.push(ic1_x, rY_In + 0.092, ic1_z, ic2_x, terrain.height(ic2_x, ic2_z) + 0.092, ic2_z);
 
         if (stations[i + 1] <= 1 - edge) {
           const k = curbSegments * 2;

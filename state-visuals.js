@@ -54,14 +54,23 @@ class BoxBatch {
     _p.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
     this.matrices.push(new T.Matrix4().compose(_p, _q, _s.set(t, len, t)));
   }
-  build(parent) {
+  build(parent, {castShadow = false} = {}) {
     if (!this.matrices.length) return null;
     const mesh = new T.InstancedMesh(this.geometry, this.material, this.matrices.length);
-    this.matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
+    const bBox = new T.Box3();
+    const pt = new T.Vector3();
+    this.matrices.forEach((m, i) => {
+      mesh.setMatrixAt(i, m);
+      pt.setFromMatrixPosition(m);
+      bBox.expandByPoint(pt);
+    });
+    bBox.expandByScalar(2.5);
+    mesh.boundingBox = bBox;
+    mesh.boundingSphere = bBox.getBoundingSphere(new T.Sphere());
     mesh.instanceMatrix.needsUpdate = true;
-    mesh.castShadow = true;
+    mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
-    mesh.frustumCulled = false;
+    mesh.frustumCulled = true;
     parent.add(mesh);
     return mesh;
   }
@@ -479,7 +488,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
       load = new T.Mesh(unitBox, M.load);
       load.scale.set(0.62, 0.36, 0.46);
       load.position.y = -0.34;
-      load.castShadow = true;
+      load.castShadow = false;
       hook.add(load);
     }
     trolley.add(cable, hook);
@@ -517,7 +526,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     pole.build(group);
     const flag = new T.Mesh(flagGeo, material);
     flag.position.set(x + 0.04, height - 0.36, z);
-    flag.castShadow = true;
+    flag.castShadow = false;
     group.add(flag);
     animated.push(t => { flag.rotation.y = 0.22 * Math.sin(t * 2.1 + x); });
   }

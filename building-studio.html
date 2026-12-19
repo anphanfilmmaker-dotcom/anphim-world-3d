@@ -488,6 +488,96 @@
       display: flex;
       gap: 8px;
     }
+
+    /* CORNER ROUNDING WIDGET */
+    .corner-presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .corner-preset-btn {
+      flex: 1 1 auto;
+      background: #f1f5f9;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 4px 6px;
+      font-size: 9.5px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .corner-preset-btn:hover {
+      background: #e2e8f0;
+      border-color: #94a3b8;
+    }
+    .corner-preset-btn.active {
+      background: #0f766e;
+      color: #ffffff;
+      border-color: #0f766e;
+    }
+    .corner-blueprint-wrap {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      position: relative;
+      background: linear-gradient(180deg, #f8fafc 0%, #f0fdfa 100%);
+      border: 1.5px dashed #99f6e4;
+      border-radius: 10px;
+      padding: 8px;
+    }
+    .corner-node-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      padding: 6px 8px;
+      background: #ffffff;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+      text-align: left;
+    }
+    .corner-node-btn:hover {
+      border-color: #14b8a6;
+      background: #f0fdfa;
+    }
+    .corner-node-btn.active {
+      background: #fff7ed;
+      border-color: #ea580c;
+      box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.18);
+    }
+    .corner-node-label {
+      font-size: 10px;
+      font-weight: 800;
+      color: #1e293b;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .corner-node-btn.active .corner-node-label {
+      color: #c2410c;
+    }
+    .corner-node-val {
+      font-family: monospace;
+      font-size: 10px;
+      font-weight: 700;
+      color: #0f766e;
+    }
+    .corner-node-btn.active .corner-node-val {
+      color: #ea580c;
+    }
+    .corner-front-hint {
+      grid-column: 1 / -1;
+      text-align: center;
+      font-size: 9px;
+      font-weight: 800;
+      color: #64748b;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      margin-top: -2px;
+    }
     .swatch-btn {
       width: 24px;
       height: 24px;
@@ -798,6 +888,48 @@
           </div>
         </div>
 
+        <!-- Bo Góc Khối 3D (Chọn từng góc & kéo bán kính bo) -->
+        <div id="corner-round-card" style="display:flex;flex-direction:column;gap:6px;background:#ffffff;border-radius:8px;padding:8px;border:1px solid #ccfbf1;">
+          <div style="font-size:10px;font-weight:800;color:#0f766e;text-transform:uppercase;letter-spacing:0.5px;display:flex;justify-content:space-between;align-items:center;">
+            <span>🔘 Bo Góc Khối (Corner):</span>
+            <button id="btn-reset-corners" type="button" style="background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;border-radius:5px;padding:2px 6px;font-size:9px;font-weight:800;cursor:pointer;" title="Đưa cả 4 góc của khối về 0 (vuông sắc)">Xóa bo</button>
+          </div>
+          <div class="corner-presets">
+            <button type="button" class="corner-preset-btn active" data-corner-preset="all">Cả 4 góc</button>
+            <button type="button" class="corner-preset-btn" data-corner-preset="front">2 Trước</button>
+            <button type="button" class="corner-preset-btn" data-corner-preset="back">2 Sau</button>
+            <button type="button" class="corner-preset-btn" data-corner-preset="left">2 Trái</button>
+            <button type="button" class="corner-preset-btn" data-corner-preset="right">2 Phải</button>
+          </div>
+          <div class="corner-blueprint-wrap" title="Bấm chọn 1 góc (hoặc giữ Shift bấm chọn nhiều góc) — chấm cam 3D trên khối sẽ sáng đúng góc đang chọn">
+            <button type="button" class="corner-node-btn active" data-corner-key="bl">
+              <span class="corner-node-label">↖ Sau–Trái</span>
+              <span class="corner-node-val" id="val-corner-bl">0.00m</span>
+            </button>
+            <button type="button" class="corner-node-btn active" data-corner-key="br">
+              <span class="corner-node-label">↗ Sau–Phải</span>
+              <span class="corner-node-val" id="val-corner-br">0.00m</span>
+            </button>
+            <button type="button" class="corner-node-btn active" data-corner-key="fl">
+              <span class="corner-node-label">↙ Trước–Trái</span>
+              <span class="corner-node-val" id="val-corner-fl">0.00m</span>
+            </button>
+            <button type="button" class="corner-node-btn active" data-corner-key="fr">
+              <span class="corner-node-label">↘ Trước–Phải</span>
+              <span class="corner-node-val" id="val-corner-fr">0.00m</span>
+            </button>
+            <div class="corner-front-hint">▲ Mặt Sau (-Z) · Mặt Trước (+Z) ▼ · Giữ Shift chọn nhiều góc</div>
+          </div>
+          <div class="gizmo-val-row">
+            <span>Bán kính:</span>
+            <input type="range" id="rng-part-corner" min="0" max="4.0" step="0.05" value="0">
+            <div class="gizmo-input-wrap" title="Nhập chính xác bán kính bo góc (mét)">
+              <input type="number" id="num-part-corner" class="gizmo-num-input" step="0.05" min="0" value="0.00">
+              <span class="unit">m</span>
+            </div>
+          </div>
+        </div>
+
         <!-- Nút Xóa Chi Tiết & Hoàn Tác -->
         <div style="display:flex;gap:6px;">
           <button id="btn-delete-part" style="flex:1;background:#ef4444;color:#ffffff;border:none;border-radius:8px;padding:7px 10px;font-size:11px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:4px;box-shadow:0 2px 4px rgba(239,68,68,0.25);">
@@ -897,7 +1029,14 @@
     import { OrbitControls } from './vendor/OrbitControls.js';
     import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
     import { TransformControls } from './vendor/TransformControls.js';
-    import { createArchitecture } from './architecture.js?rev=v28_restored';
+    import { createArchitecture } from './architecture.js?rev=v59';
+    import {
+      applyPartCornerRounding,
+      getMaxCornerRadius,
+      getMeshCornerWorldPoints,
+      hasCornerRounding,
+      normalizeCornerRadii
+    } from './part-corner-round.js';
 
     const canSaveStudio = import.meta.env?.DEV === true;
 
@@ -944,12 +1083,51 @@
 
     // Danh sách các BoxHelper bao quanh các chi tiết đang chọn (Cyan sáng, luôn nổi bật trên nền vật thể)
     const boxHelpers = [];
+    // 3D Glowing Corner Markers on selected part (Bright Orange = active corner(s) being rounded, Soft Teal = unselected)
+    const cornerMarkerGroup = new THREE.Group();
+    cornerMarkerGroup.name = 'studio-corner-markers';
+    cornerMarkerGroup.visible = false;
+    scene.add(cornerMarkerGroup);
+    const cornerMarkerGeo = new THREE.SphereGeometry(0.18, 12, 10);
+    const cornerActiveMat = new THREE.MeshBasicMaterial({ color: 0xf97316, depthTest: false, transparent: true, opacity: 0.96 });
+    const cornerIdleMat   = new THREE.MeshBasicMaterial({ color: 0x14b8a6, depthTest: false, transparent: true, opacity: 0.65 });
+    const cornerMarkers = {};
+    ['fl', 'fr', 'bl', 'br'].forEach(k => {
+      const m = new THREE.Mesh(cornerMarkerGeo, cornerActiveMat);
+      m.renderOrder = 10000;
+      m.raycast = () => {};
+      cornerMarkerGroup.add(m);
+      cornerMarkers[k] = m;
+    });
+    let activeCornerKeys = new Set(['fl', 'fr', 'bl', 'br']);
+
+    function updateCornerMarkers() {
+      if (!selectedMesh || !selectedMesh.isMesh) {
+        cornerMarkerGroup.visible = false;
+        return;
+      }
+      const pts = getMeshCornerWorldPoints(selectedMesh);
+      if (!pts) {
+        cornerMarkerGroup.visible = false;
+        return;
+      }
+      cornerMarkerGroup.visible = true;
+      ['fl', 'fr', 'bl', 'br'].forEach(k => {
+        const m = cornerMarkers[k];
+        m.position.copy(pts[k]);
+        const isAct = activeCornerKeys.has(k);
+        m.material = isAct ? cornerActiveMat : cornerIdleMat;
+        m.scale.setScalar(isAct ? 1.25 : 0.72);
+      });
+    }
+
     function clearBoxHelpers() {
       boxHelpers.forEach(h => {
         scene.remove(h);
         if (h.geometry) h.geometry.dispose();
       });
       boxHelpers.length = 0;
+      cornerMarkerGroup.visible = false;
     }
     function updateBoxHelpers() {
       clearBoxHelpers();
@@ -962,6 +1140,7 @@
         scene.add(h);
         boxHelpers.push(h);
       });
+      updateCornerMarkers();
     }
 
     let isGizmoDragging = false;
@@ -1594,6 +1773,8 @@
           const origP = c.userData.origPos || c.position.clone();
           const origR = c.userData.origRot || c.rotation.clone();
           
+          const cornerRadii = normalizeCornerRadii(c.userData.cornerRadii);
+          const hasRounded = hasCornerRounding(cornerRadii);
           const isModified = Math.abs(c.scale.x - origS.x) > 0.001 ||
                              Math.abs(c.scale.y - origS.y) > 0.001 ||
                              Math.abs(c.scale.z - origS.z) > 0.001 ||
@@ -1603,17 +1784,20 @@
                              Math.abs(c.rotation.x - origR.x) > 0.001 ||
                              Math.abs(c.rotation.y - origR.y) > 0.001 ||
                              Math.abs(c.rotation.z - origR.z) > 0.001 ||
+                             hasRounded ||
                              c.visible === false;
           
           if (isModified) {
-            partsData.push({
+            const entry = {
               partId: c.userData.partId,
               name: getFriendlyPartName(c),
               position: { x: parseFloat(c.position.x.toFixed(3)), y: parseFloat(c.position.y.toFixed(3)), z: parseFloat(c.position.z.toFixed(3)) },
               scale: { x: parseFloat(c.scale.x.toFixed(3)), y: parseFloat(c.scale.y.toFixed(3)), z: parseFloat(c.scale.z.toFixed(3)) },
               rotation: { x: parseFloat(c.rotation.x.toFixed(3)), y: parseFloat(c.rotation.y.toFixed(3)), z: parseFloat(c.rotation.z.toFixed(3)) },
               visible: c.visible !== false
-            });
+            };
+            if (hasRounded) entry.cornerRadii = cornerRadii;
+            partsData.push(entry);
           }
         });
       }
@@ -1751,6 +1935,7 @@
             if (p.scale) mesh.scale.set(p.scale.x, p.scale.y, p.scale.z);
             if (p.rotation) mesh.rotation.set(p.rotation.x, p.rotation.y, p.rotation.z);
             if (p.visible !== undefined) mesh.visible = p.visible;
+            if (p.cornerRadii) applyPartCornerRounding(mesh, p.cornerRadii);
           }
         });
       }
@@ -1775,6 +1960,7 @@
       const isString = value => typeof value === 'string' && value.length > 0;
       const isBoolean = value => typeof value === 'boolean';
       const isVector = value => isRecord(value) && [value.x, value.y, value.z].every(Number.isFinite);
+      const isCornerRadii = value => isRecord(value) && ['fl', 'fr', 'bl', 'br'].every(k => value[k] === undefined || (Number.isFinite(value[k]) && value[k] >= 0));
       const optional = (value, validate) => value === undefined || validate(value);
 
       return isRecord(data) && Number.isInteger(data.version) && data.version >= 3 &&
@@ -1788,7 +1974,8 @@
         optional(data.modifiedParts, parts => Array.isArray(parts) && parts.every(part =>
           isRecord(part) && isString(part.partId) &&
           optional(part.position, isVector) && optional(part.scale, isVector) &&
-          optional(part.rotation, isVector) && optional(part.visible, isBoolean)));
+          optional(part.rotation, isVector) && optional(part.visible, isBoolean) &&
+          optional(part.cornerRadii, isCornerRadii)));
     }
 
     if (canSaveStudio) {
@@ -1952,6 +2139,7 @@
     function getFriendlyPartName(mesh) {
       if (!mesh) return 'Chi Tiết';
       const u = mesh.userData || {};
+      if (u.isAnPhimLogo) return '🎬 Logo Nổi 3D AN PHIM';
       if (u.isShrubHedge) return '🌿 Dải Hàng Rào Cây Bụi (Shrub Hedge)';
       if (u.isCanopy) return '🟧 Mái Đón Sảnh Chữ U (Canopy)';
       if (u.isSolar) return '☀️ Tấm Pin Mặt Trời (Solar Panel)';
@@ -2065,6 +2253,115 @@
       });
     }
 
+    function syncCornerUIToMesh(mesh) {
+      if (!mesh) return;
+      const maxR = getMaxCornerRadius(mesh);
+      const cur = normalizeCornerRadii(mesh.userData.cornerRadii);
+      const rngC = document.getElementById('rng-part-corner');
+      const numC = document.getElementById('num-part-corner');
+      if (rngC) rngC.max = maxR.toFixed(2);
+      if (numC) numC.max = maxR.toFixed(2);
+
+      ['fl', 'fr', 'bl', 'br'].forEach(k => {
+        const valEl = document.getElementById('val-corner-' + k);
+        if (valEl) valEl.textContent = (cur[k] || 0).toFixed(2) + 'm';
+        const btn = document.querySelector(`.corner-node-btn[data-corner-key="${k}"]`);
+        if (btn) btn.classList.toggle('active', activeCornerKeys.has(k));
+      });
+
+      // Highlight matching preset pill if exact match
+      const presets = {
+        all: ['fl', 'fr', 'bl', 'br'],
+        front: ['fl', 'fr'],
+        back: ['bl', 'br'],
+        left: ['fl', 'bl'],
+        right: ['fr', 'br']
+      };
+      document.querySelectorAll('.corner-preset-btn').forEach(btn => {
+        const list = presets[btn.dataset.cornerPreset] || [];
+        const match = list.length === activeCornerKeys.size && list.every(k => activeCornerKeys.has(k));
+        btn.classList.toggle('active', match);
+      });
+
+      // Set slider value to average of active corners
+      const activeArr = Array.from(activeCornerKeys);
+      const activeVal = activeArr.length ? activeArr.reduce((s, k) => s + (cur[k] || 0), 0) / activeArr.length : 0;
+      if (rngC) rngC.value = activeVal.toFixed(2);
+      if (numC && document.activeElement !== numC) numC.value = activeVal.toFixed(2);
+      updateCornerMarkers();
+    }
+
+    function applyCornerRadiusToSelected(val) {
+      if (!selectedMesh || isNaN(val) || val < 0) return;
+      const targets = selectedMeshes.length > 0 ? selectedMeshes : [selectedMesh];
+      targets.forEach(m => {
+        const maxR = getMaxCornerRadius(m);
+        const clamped = Math.max(0, Math.min(maxR, val));
+        const cur = normalizeCornerRadii(m.userData.cornerRadii);
+        activeCornerKeys.forEach(k => { cur[k] = clamped; });
+        applyPartCornerRounding(m, cur);
+      });
+      syncCornerUIToMesh(selectedMesh);
+      updateBoxHelpers();
+      measureDimensions();
+    }
+
+    // Bind Corner Selection Diagram & Preset Pills
+    document.querySelectorAll('.corner-node-btn').forEach(btn => {
+      btn.onclick = (e) => {
+        const key = btn.dataset.cornerKey;
+        if (!key) return;
+        if (e.shiftKey) {
+          if (activeCornerKeys.has(key) && activeCornerKeys.size > 1) activeCornerKeys.delete(key);
+          else activeCornerKeys.add(key);
+        } else {
+          activeCornerKeys = new Set([key]);
+        }
+        if (selectedMesh) syncCornerUIToMesh(selectedMesh);
+      };
+    });
+    document.querySelectorAll('.corner-preset-btn').forEach(btn => {
+      btn.onclick = () => {
+        const presets = {
+          all: ['fl', 'fr', 'bl', 'br'],
+          front: ['fl', 'fr'],
+          back: ['bl', 'br'],
+          left: ['fl', 'bl'],
+          right: ['fr', 'br']
+        };
+        const keys = presets[btn.dataset.cornerPreset];
+        if (keys) {
+          activeCornerKeys = new Set(keys);
+          if (selectedMesh) syncCornerUIToMesh(selectedMesh);
+        }
+      };
+    });
+    const rngCorner = document.getElementById('rng-part-corner');
+    const numCorner = document.getElementById('num-part-corner');
+    if (rngCorner) {
+      rngCorner.oninput = (e) => applyCornerRadiusToSelected(parseFloat(e.target.value));
+    }
+    if (numCorner) {
+      numCorner.oninput = (e) => {
+        const v = parseFloat(e.target.value);
+        if (!isNaN(v) && v >= 0) applyCornerRadiusToSelected(v);
+      };
+      numCorner.onchange = (e) => {
+        const v = parseFloat(e.target.value);
+        applyCornerRadiusToSelected(isNaN(v) || v < 0 ? 0 : v);
+      };
+    }
+    const btnResetCorners = document.getElementById('btn-reset-corners');
+    if (btnResetCorners) {
+      btnResetCorners.onclick = () => {
+        if (selectedMeshes.length === 0) return;
+        selectedMeshes.forEach(m => applyPartCornerRounding(m, { fl: 0, fr: 0, bl: 0, br: 0 }));
+        if (selectedMesh) syncCornerUIToMesh(selectedMesh);
+        updateBoxHelpers();
+        showToast('Đã xóa bo góc về khối vuông gốc');
+      };
+    }
+
     function syncInspectorFromMesh(mesh) {
       if (!mesh) return;
       ['x', 'y', 'z'].forEach(axis => {
@@ -2075,6 +2372,7 @@
         if (num && document.activeElement !== num) num.value = val.toFixed(2);
       });
       syncPositionToInspector(mesh);
+      syncCornerUIToMesh(mesh);
     }
 
     // Anchor Mode Buttons
@@ -2133,6 +2431,7 @@
 
       syncPositionToInspector(selectedMesh);
       boxHelpers.forEach(h => h.update());
+      updateCornerMarkers();
       measureDimensions();
     }
 
@@ -2157,6 +2456,7 @@
       if (num && document.activeElement !== num) num.value = newP.toFixed(1);
 
       boxHelpers.forEach(h => h.update());
+      updateCornerMarkers();
       measureDimensions();
     }
 
@@ -2285,6 +2585,7 @@
         mesh.scale.copy(mesh.userData.origScale);
         mesh.position.copy(mesh.userData.origPos);
         mesh.rotation.copy(mesh.userData.origRot);
+        applyPartCornerRounding(mesh, { fl: 0, fr: 0, bl: 0, br: 0 });
       });
       if (selectedMesh) {
         lastScale.copy(selectedMesh.scale);

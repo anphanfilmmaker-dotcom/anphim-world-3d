@@ -19,13 +19,110 @@ import {createCampusCirculation, sampleCirculationCurve} from './circulation.js'
 import {mergeGeometries, mergeVertices} from './vendor/BufferGeometryUtils.js';
 import {MeshBVH} from './vendor/three-mesh-bvh.module.js';
 import {districtPlan, slotFrame, slotLots, openLotCount, spineEnd, invalidateSlotFrame} from './district-layout.js';
-import {createLandmarks, landmarkClearings} from './district-landmarks.js';
+import {createLandmarks, landmarkClearings} from './district-landmarks.js?rev=8';
 import {buildDistrictJunctionsSDF} from './walkway-graph.js?rev=9';
 import {applyDistrictJunctionSDFMaterial, applyStoneGrain} from './paving-pattern.js?rev=11';
 import {getStudioModelById} from './asset-pack-extractor.js';
 import {batchStaticGroup} from './batch-static.js';
 import {createGhibliTreeParts, getGhibliBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial, getGhibliSnowPineMaterial, getGhibliPalmMaterial} from './ghibli-foliage.js';
 import {applyArchSurface} from './architecture.js';
+
+/** Procedural 512x512 rustic carved cedar wood-grain PBR texture + Sobel normal map + weathered stone base for Reserve Signposts. */
+function buildReserveSignWoodMat() {
+  if (typeof document === 'undefined') {
+    const f = new T.MeshStandardMaterial({ color: 0x7c4825, roughness: 0.82 });
+    return { woodMat: f, stoneMat: f };
+  }
+  const W = 512, H = 512;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  // Warm rich cedar wood base
+  ctx.fillStyle = '#8b5128';
+  ctx.fillRect(0, 0, W, H);
+  // Horizontal organic wood grain fibers + subtle darker growth rings
+  for (let y = 0; y < H; y += 2) {
+    const n = Math.sin(y * 0.085) * 0.5 + Math.sin(y * 0.23 + 1.4) * 0.3 + Math.sin(y * 0.51) * 0.2;
+    const tone = Math.round(n * 22);
+    ctx.fillStyle = tone > 0 ? `rgba(196, 134, 78, ${(tone / 85).toFixed(3)})` : `rgba(52, 26, 10, ${(-tone / 72).toFixed(3)})`;
+    ctx.fillRect(0, y, W, 2);
+  }
+  // Fine brushed cedar streaks & subtle knots
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 64; i++) {
+    const y0 = (i / 64) * H + ((i * 37) % 9) - 4;
+    const amp = 2.5 + ((i * 17) % 6);
+    const freq = 0.012 + ((i * 13) % 7) * 0.002;
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(42, 20, 8, 0.36)' : 'rgba(182, 118, 66, 0.24)';
+    ctx.lineWidth = 1.2 + (i % 3) * 0.9;
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 16) {
+      const yy = y0 + Math.sin(x * freq + i * 1.7) * amp;
+      if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+    }
+    ctx.stroke();
+  }
+  // 2 subtle wood knots
+  for (const [kx, ky, rx, ry] of [[148, 170, 26, 11], [372, 345, 22, 9]]) {
+    for (let r = 1.0; r > 0.15; r -= 0.22) {
+      ctx.strokeStyle = `rgba(48, 22, 8, ${(0.35 * (1.1 - r)).toFixed(2)})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(kx, ky, rx * r, ry * r, 0.08, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  const woodTex = new T.CanvasTexture(c);
+  woodTex.colorSpace = T.SRGBColorSpace;
+  woodTex.wrapS = T.RepeatWrapping;
+  woodTex.wrapT = T.RepeatWrapping;
+  woodTex.anisotropy = 8;
+  woodTex.needsUpdate = true;
+
+  // Derive Sobel tangent-space normal map from wood luminance
+  const px = ctx.getImageData(0, 0, W, H).data;
+  const norData = new Uint8Array(W * H * 4);
+  const lumAt = (x, y) => {
+    const i = ((((y % H) + H) % H) * W + (((x % W) + W) % W)) * 4;
+    return (px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114) / 255;
+  };
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const dx = (lumAt(x + 1, y) - lumAt(x - 1, y)) * 2.8;
+      const dy = (lumAt(x, y + 1) - lumAt(x, y - 1)) * 2.8;
+      const nx = -dx, ny = -dy, nz = 1.0, l = Math.hypot(nx, ny, nz) || 1;
+      const o = (y * W + x) * 4;
+      norData[o] = Math.round(((nx / l) * 0.5 + 0.5) * 255);
+      norData[o + 1] = Math.round(((ny / l) * 0.5 + 0.5) * 255);
+      norData[o + 2] = Math.round(((nz / l) * 0.5 + 0.5) * 255);
+      norData[o + 3] = 255;
+    }
+  }
+  const woodNor = new T.DataTexture(norData, W, H, T.RGBAFormat);
+  woodNor.colorSpace = T.NoColorSpace;
+  woodNor.wrapS = T.RepeatWrapping;
+  woodNor.wrapT = T.RepeatWrapping;
+  woodNor.minFilter = T.LinearMipmapLinearFilter;
+  woodNor.magFilter = T.LinearFilter;
+  woodNor.generateMipmaps = true;
+  woodNor.anisotropy = 8;
+  woodNor.needsUpdate = true;
+
+  const woodMat = new T.MeshStandardMaterial({
+    map: woodTex,
+    normalMap: woodNor,
+    normalScale: new T.Vector2(0.85, 0.85),
+    roughness: 0.78,
+    metalness: 0.04,
+    vertexColors: true
+  });
+  const stoneMat = applyArchSurface(new T.MeshStandardMaterial({
+    color: 0xc2b8a3,
+    roughness: 0.88,
+    metalness: 0.04
+  }), 'stone');
+  return { woodMat, stoneMat };
+}
 
 /** Landscape of the land, keyed by `landscape` on the topology slot. */
 const LAMP_HEAD = new T.BoxGeometry(0.34, 0.12, 0.5);
@@ -214,12 +311,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     roof: Object.assign(applyArchSurface(mat(0x5d646c), 'roof'), {userData: {cutawayShadowSide: T.FrontSide}}),
     terraceRoof: Object.assign(applyArchSurface(mat(0x5d646c).clone(), 'roof'), {userData: {cutawayShadowSide: T.BackSide}}),
     trunk: mat(0x7a5a3c),
-    rock: mat(0x8d949b, {flatShading: true}),
+    rock: mat(0x8a9198, {roughness: 0.9}),
     pole: mat(0x39424e, {roughness: 0.5, metalness: 0.5}),
     glow: new T.MeshBasicMaterial({color: 0xfff0a6}),
     // Street lamp heads: one instance per lamp, so day-night.js can put a pool of light under each at night.
     lampHead: Object.assign(new T.MeshStandardMaterial({color: 0xfff6dc, emissive: 0xfff0a6, emissiveIntensity: 0.9, roughness: 0.6}), {userData: {nightLamp: true}}),
-    snow: mat(0xffffff, {flatShading: true}),
+    snow: mat(0xf6fafe, {roughness: 0.85}),
     water: mat(0x4fb7d6, {roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.9})
   };
   // Dashes of a street running on through a junction sort after its see-through collar (renderOrder 2), which would otherwise cut them up.
@@ -513,7 +610,42 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         {m: 'ghibliPalm', g: g.canopy}
       ];
     } else if (kind === 'cactus') {
-      const body = [new T.CapsuleGeometry(0.34, 1.9, 3, 8).translate(0, 1.3, 0), new T.CapsuleGeometry(0.2, 0.7, 3, 8).translate(0.62, 1.75, 0), new T.CapsuleGeometry(0.18, 0.5, 3, 8).rotateZ(Math.PI / 2).translate(0.38, 1.3, 0), new T.CapsuleGeometry(0.2, 0.6, 3, 8).translate(-0.6, 1.35, 0), new T.CapsuleGeometry(0.18, 0.45, 3, 8).rotateZ(Math.PI / 2).translate(-0.36, 1.0, 0)];
+      // Smoothly ribbed organic Saguaro cactus (replaces faceted 8-sided low-poly capsules!)
+      const makeFlutedStem = (rBot, rTop, h, ribs = 10) => {
+        const g = new T.CylinderGeometry(rTop, rBot, h, ribs * 2, 8, false);
+        const p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+          const ang = Math.atan2(z, x);
+          const rad = Math.hypot(x, z);
+          if (rad > 0.01) {
+            const topRound = y > h * 0.42 ? Math.cos(((y - h * 0.42) / (h * 0.08 + 1e-4)) * Math.PI * 0.45) : 1.0;
+            const flute = (1 + 0.11 * Math.cos(ang * ribs)) * Math.max(0.25, topRound);
+            p.setX(i, x * flute);
+            p.setZ(i, z * flute);
+          }
+        }
+        g.computeVertexNormals();
+        return g;
+      };
+      const makeArm = (dir, yStart, reach, upH) => {
+        const curve = new T.CatmullRomCurve3([
+          new T.Vector3(0, yStart, 0),
+          new T.Vector3(dir * reach * 0.72, yStart + 0.06, 0),
+          new T.Vector3(dir * reach, yStart + 0.34, 0),
+          new T.Vector3(dir * reach * 0.96, yStart + upH, 0)
+        ]);
+        const arm = new T.TubeGeometry(curve, 14, 0.17, 12, false);
+        const cap = new T.SphereGeometry(0.17, 10, 8).translate(dir * reach * 0.96, yStart + upH, 0);
+        return [arm, cap];
+      };
+      const mainCap = new T.SphereGeometry(0.29, 12, 8).scale(1, 0.72, 1).translate(0, 2.55, 0);
+      const body = [
+        makeFlutedStem(0.26, 0.31, 2.6, 10).translate(0, 1.3, 0),
+        mainCap,
+        ...makeArm(1, 1.25, 0.64, 0.98),
+        ...makeArm(-1, 0.95, 0.58, 0.85)
+      ];
       parts = [{m: 'canopy', g: mergeGeometries(body.map(g => g.toNonIndexed()))}];
     } else {
       const g = createGhibliTreeParts('lush');
@@ -535,7 +667,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         : part.m === 'ghibliPalm' ? getGhibliPalmMaterial()
         : part.m === 'ghibliLeaf' ? getGhibliCanopyMaterial()
         : part.m === 'snow' ? M.snow
-        : mat(0xffffff, {flatShading: true});
+        : mat(0xffffff, {roughness: 0.82});
       const mesh = new T.InstancedMesh(part.g, material, spots.length);
       spots.forEach((s, i) => {
         dummy.position.set(s.u, parent.userData.groundLift?.(s.u,s.v)||0, s.v);
@@ -574,19 +706,35 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   const ground = (x, z) => x >= fine.min.x && x <= fine.max.x && z >= fine.min.z && z <= fine.max.z ? terrain.height(x, z) : terrain.designHeight(x, z);
   const landmarks = createLandmarks({batch, mat, M, signTexture, plantTrees, ground, circulation, lampHead: LAMP_HEAD});
 
+  /** Smoothly sculpted organic rock boulder (replaces faceted low-poly DodecahedronGeometry dice!). */
+  function organicRockGeo(r, sy = 0.68, seed = 1.0) {
+    const geo = mergeVertices(new T.IcosahedronGeometry(r, 2));
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const nx = x / (r || 1), ny = y / (r || 1), nz = z / (r || 1);
+      const lump = 1.0
+        + 0.13 * Math.sin(nx * 3.1 + ny * 2.4 + seed)
+        + 0.10 * Math.cos(nz * 3.5 - nx * 2.2 + seed * 1.6);
+      p.setXYZ(i, x * 1.08 * lump, y * sy * lump * (ny < 0 ? 0.50 : 0.95), z * 0.92 * lump);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  }
+
   // ---- landscape dressing; every function works in the slot's own (u, v) ----
   const DRESS = {
     grassland(b, ctx) {
       const {rand, depth} = ctx;
       for (const [at, offset] of [[0.21, 19.3], [0.47, -21.4], [0.62, 20.3], [0.86, -21.2]]) for (let i = 0; i < 35; i++) {
         const u = at * depth + (rand() - 0.5) * 16, v = offset + (rand() - 0.5) * 3;
-        b.solid(mat(rand() < 0.6 ? 0xf7d94c : 0xffffff), new T.IcosahedronGeometry(0.16, 0), u, 0.2, v);
+        b.solid(mat(rand() < 0.6 ? 0xf7d94c : 0xffffff), new T.SphereGeometry(0.15, 7, 5), u, 0.18, v);
       }
       // A windmill at the far end marks the district from the campus.
       const u = depth - 9, v = 20;
       if (!ctx.clear(u, v, 3.8)) return;
-      b.solid(mat(0xf3efe6), new T.CylinderGeometry(0.9, 1.6, 9, 8), u, 4.5, v);
-      b.solid(mat(0xb5482a), new T.ConeGeometry(1.25, 1.6, 8), u, 9.8, v);
+      b.solid(mat(0xf3efe6), new T.CylinderGeometry(0.9, 1.6, 9, 16), u, 4.5, v);
+      b.solid(mat(0xb5482a), new T.ConeGeometry(1.25, 1.6, 16), u, 9.8, v);
       for (let i = 0; i < 4; i++) b.solid(mat(0xfaf7f0), new T.BoxGeometry(0.16, 5.2, 1.0).translate(0, 2.9, 0).rotateX(i * Math.PI / 2 + 0.4), u - 1.15, 8.6, v);
     },
     'flower-hills'(b, ctx) {
@@ -595,7 +743,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         for (let row = 0; row < petals.length; row++) {
           const o = side * (19 + row * 1.65), h = 0.22 + row * 0.18, finish = Math.min(depth - 4, end - row * 1.2);
           b.strip(mat(0x7b8950), start + row, finish, o, 1.5, 0, h);
-          for (let s = start + row + 0.4; s < finish - 0.3; s += 0.65) b.solid(mat(petals[row]), new T.IcosahedronGeometry(0.2, 0), s, h + 0.1, o + (rand() - 0.5) * 0.85);
+          for (let s = start + row + 0.4; s < finish - 0.3; s += 0.65) b.solid(mat(petals[row]), new T.SphereGeometry(0.19, 8, 6), s, h + 0.1, o + (rand() - 0.5) * 0.85);
         }
       }
     },
@@ -644,20 +792,20 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     },
     'pine-forest'(b, ctx) {
       const {rand, depth} = ctx;
-      for (let i = 0; i < 22; i++) {
-        const r = 0.5 + rand() * 0.9;
-        b.solid(M.rock, new T.DodecahedronGeometry(r, 0).scale(1, 0.7, 1), 4 + rand() * (depth - 8), r * 0.3, (rand() < 0.5 ? -1 : 1) * (19.8 + rand() * 3.4));
+      for (let i = 0; i < 16; i++) {
+        const r = 0.48 + rand() * 0.85;
+        b.solid(M.rock, organicRockGeo(r, 0.68, i * 1.9), 4 + rand() * (depth - 8), r * 0.24, (rand() < 0.5 ? -1 : 1) * (19.8 + rand() * 3.4));
       }
       for (const v of [-20.6, 20.6]) for (let i = 0; i < 3; i++) for (let j = 0; j < 3 - i; j++) {
-        b.solid(M.trunk, new T.CylinderGeometry(0.26, 0.26, 3.4, 8).rotateZ(Math.PI / 2), 8, 0.28 + i * 0.46, v + (j - (2 - i) / 2) * 0.56);
+        b.solid(M.trunk, new T.CylinderGeometry(0.26, 0.26, 3.4, 10).rotateZ(Math.PI / 2), 8, 0.28 + i * 0.46, v + (j - (2 - i) / 2) * 0.56);
       }
     },
     'red-canyon'(b, ctx) {
       const {rand, depth} = ctx;
-      const stone = mat(0xb86a45, {flatShading: true});
-      for (let i = 0; i < 26; i++) {
-        const r = 0.5 + rand() * 1.1;
-        b.solid(stone, new T.DodecahedronGeometry(r, 0).scale(1, 0.75, 1), 4 + rand() * (depth - 8), r * 0.3, (rand() < 0.5 ? -1 : 1) * (19.8 + rand() * 3.4));
+      const stone = mat(0xb56d45, {roughness: 0.92});
+      for (let i = 0; i < 10; i++) {
+        const r = 0.45 + rand() * 0.85;
+        b.solid(stone, organicRockGeo(r, 0.62, i * 2.7), 6 + rand() * (depth - 12), r * 0.22, (rand() < 0.5 ? -1 : 1) * (20.2 + rand() * 3.2));
       }
     },
     'tropical-beach'(b, ctx) {
@@ -672,16 +820,16 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         if (placed.some(p => Math.hypot(x - p.x, z - p.z) < 2 * radius + 0.25)) return false;
         placed.push({x, z});
         b.box(M.pole, 0.1, 2.3, 0.1, u, 0, v);
-        b.solid(mat(color), new T.ConeGeometry(radius, 0.6, 10), u, 2.5, v);
+        b.solid(mat(color), new T.ConeGeometry(radius, 0.6, 14), u, 2.5, v);
         return true;
       };
       for (const p of parasols) if (ctx.clear(p.u, p.v, radius) && !place(p.u, p.v, p.color)) blocked.push(p);
       for (const {u, v, color} of blocked) {
         for (let d = 1; d <= 5; d++) if (place(u, v + Math.sign(v) * d, color)) break;
       }
-      for (let i = 0; i < 14; i++) {
-        const r = 0.3 + rand() * 0.5;
-        b.solid(mat(0xd9c69a, {flatShading: true}), new T.DodecahedronGeometry(r, 0).scale(1, 0.6, 1), 4 + rand() * (depth - 8), r * 0.2, (rand() < 0.5 ? -1 : 1) * (20 + rand() * 3));
+      for (let i = 0; i < 10; i++) {
+        const r = 0.28 + rand() * 0.48;
+        b.solid(mat(0xd4c096, {roughness: 0.9}), organicRockGeo(r, 0.55, i * 3.1), 4 + rand() * (depth - 8), r * 0.16, (rand() < 0.5 ? -1 : 1) * (20 + rand() * 3));
       }
     }
   };
@@ -938,7 +1086,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const lampHeads = [];
       for (let u = 16, k = 0; u < roadEnd - 4; u += 12, k++) {
         const s = road.lotSide || (k % 2 ? 1 : -1), v = s * (rw + walkWidth(s) + 0.38);
-        if (!footprint(u, v, 0.14)) continue;
+        if (!footprint(u, v, 0.75)) continue;
         b.box(M.pole, 0.14, 4.2, 0.14, u, 0.2, v);
         b.box(M.pole, 0.1, 0.1, 1.1, u, 4.3, v - s * 0.5);
         lampHeads.push([...road.map(u, v - s * 0.85), road.heading(u)]);
@@ -1214,6 +1362,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     signGroup.rotation.y = -frame.rotY + 0.62;
     group.add(signGroup);
 
+    // Shared high-res carved rustic cedar wood PBR texture + bump map for reserve signposts (replaces flat Kenney solid brown!)
+    if (!buildReserveSignWoodMat._cache) {
+      buildReserveSignWoodMat._cache = buildReserveSignWoodMat();
+    }
+    const { woodMat: reserveWoodMat, stoneMat: reserveBaseMat } = buildReserveSignWoodMat._cache;
+
     getStudioModelById('#0621').then(model => {
       if (!model) return;
       model.updateMatrixWorld(true);
@@ -1225,6 +1379,53 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       model.updateMatrixWorld(true);
       const box = new T.Box3().setFromObject(model);
       const size = box.getSize(new T.Vector3());
+
+      // Project crisp real-scale box UVs & apply rich carved cedar wood + weathered stone footing (eliminates flat plastic look!)
+      const baseCutY = box.min.y + size.y * 0.21;
+      const vTmpUv = new T.Vector3();
+      const nTmpUv = new T.Vector3();
+      model.traverse(o => {
+        if (!o.isMesh || !o.geometry?.attributes?.position) return;
+        const g = o.geometry.clone();
+        if (!g.attributes.normal) g.computeVertexNormals();
+        const pos = g.attributes.position;
+        const nor = g.attributes.normal;
+        const uvArr = new Float32Array(pos.count * 2);
+        const colArr = new Float32Array(pos.count * 3);
+        let avgY = 0;
+        for (let i = 0; i < pos.count; i++) {
+          vTmpUv.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+          nTmpUv.fromBufferAttribute(nor, i).transformDirection(o.matrixWorld);
+          avgY += vTmpUv.y;
+          const ax = Math.abs(nTmpUv.x), ay = Math.abs(nTmpUv.y), az = Math.abs(nTmpUv.z);
+          if (ay >= ax && ay >= az) {
+            uvArr[i * 2] = vTmpUv.x * 0.55;
+            uvArr[i * 2 + 1] = vTmpUv.z * 0.55;
+          } else if (ax >= az) {
+            uvArr[i * 2] = vTmpUv.z * 0.55;
+            uvArr[i * 2 + 1] = vTmpUv.y * 0.55;
+          } else {
+            uvArr[i * 2] = vTmpUv.x * 0.55;
+            uvArr[i * 2 + 1] = vTmpUv.y * 0.55;
+          }
+          // Subtle natural plank darkening at base & slight warm sunlit crown highlight
+          const hT = T.MathUtils.clamp((vTmpUv.y - box.min.y) / Math.max(0.1, size.y), 0, 1);
+          const isFoot = vTmpUv.y < baseCutY;
+          if (isFoot) {
+            colArr[i * 3] = 0.72; colArr[i * 3 + 1] = 0.68; colArr[i * 3 + 2] = 0.64;
+          } else {
+            const k = 0.88 + 0.16 * hT;
+            colArr[i * 3] = k; colArr[i * 3 + 1] = k * 0.96; colArr[i * 3 + 2] = k * 0.90;
+          }
+        }
+        g.setAttribute('uv', new T.BufferAttribute(uvArr, 2));
+        g.setAttribute('color', new T.BufferAttribute(colArr, 3));
+        o.geometry = g;
+        avgY /= Math.max(1, pos.count);
+        o.material = avgY < baseCutY ? reserveBaseMat : reserveWoodMat;
+        o.castShadow = true;
+        o.receiveShadow = true;
+      });
       signGroup.add(model);
 
       // Measure the exact 3-plank board bounds (middle-upper 36%..90% of model height) so text decals sit 100% flush on both faces.
@@ -1492,12 +1693,30 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   const districts = new Map();   // slot id -> {slot, client, group, open, key}
   let walkableStreets = [];
   const footRay = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+  const _footBox = new T.Box3();
   api.streetSurfaceHeight = (x, z) => {
-    if (!root.parent) return undefined;
-    footRay.ray.origin.set(x, 1000, z);
-    const hits = footRay.intersectObjects(walkableStreets.filter(mesh => mesh.visible && mesh.parent.visible), false);
-    const hit = hits.find(({object, face}) => object.geometry.getAttribute('walkableStreet').getX(face.a) === 1);
-    return hit?.point.y;
+    if (!root.parent || !walkableStreets.length) return undefined;
+    let bestY;
+    for (let i = 0; i < walkableStreets.length; i++) {
+      const mesh = walkableStreets[i];
+      if (!mesh.visible || !mesh.parent?.visible) continue;
+      let wb = mesh.userData._streetWorldXZ;
+      if (!wb) {
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        mesh.updateWorldMatrix(true, false);
+        _footBox.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld);
+        wb = mesh.userData._streetWorldXZ = {
+          minX: _footBox.min.x - 1, maxX: _footBox.max.x + 1,
+          minZ: _footBox.min.z - 1, maxZ: _footBox.max.z + 1
+        };
+      }
+      if (x < wb.minX || x > wb.maxX || z < wb.minZ || z > wb.maxZ) continue;
+      footRay.ray.origin.set(x, 1000, z);
+      const hits = footRay.intersectObject(mesh, false);
+      const hit = hits.find(({face}) => mesh.geometry.getAttribute('walkableStreet').getX(face.a) === 1);
+      if (hit && (bestY == null || hit.point.y > bestY)) bestY = hit.point.y;
+    }
+    return bestY;
   };
   const signs = new T.Group();
   signs.name = 'client-district-signs';
@@ -1757,8 +1976,16 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     green.receiveShadow = true;
     access.add(green);
   }
-  // Boats on the sea.
-  if (plan.boats?.length) root.add(landmarks.boats(plan.boats));
+  // Public coastal landmarks (e.g. Campus South Swimmable Beach) & boats on the sea.
+  if (plan.landmarks?.length) {
+    const pub = landmarks.build({id: 'public-coast', landmarks: plan.landmarks}, null, LANDSCAPES['tropical-beach'], mat(0x2ba8a2));
+    if (pub) root.add(pub);
+  }
+  let seaBoatsGroup = null;
+  if (plan.boats?.length) {
+    seaBoatsGroup = landmarks.boats(plan.boats);
+    root.add(seaBoatsGroup);
+  }
   // Sidewalks and a dashed centre line along the branch roads, left open where the ring or a gate road crosses.
   const branchDress = new T.Group();
   access.add(branchDress);
@@ -1837,7 +2064,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
 
     const shrubMat = mat(0x4b9445), shrubHi = mat(0x63ad51);
     for (const [ox, oz, sr, m] of [[0, 0, 0.85, shrubHi], [0.62, 0.36, 0.56, shrubMat], [-0.55, -0.32, 0.62, shrubMat], [0.22, -0.58, 0.48, shrubHi]]) {
-      const bush = new T.Mesh(new T.DodecahedronGeometry(sr, 0), m);
+      const bush = new T.Mesh(organicRockGeo(sr, 0.85, sr * 11), m);
       bush.scale.set(1, 0.78, 1);
       bush.position.set(cx + ox, y + 0.28 + sr * 0.55, cz + oz);
       bush.castShadow = bush.receiveShadow = true;
@@ -2119,7 +2346,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const cu = ((hasEndCulDeSac ? 8.2 : 4) + (f.depth - 4)) / 2;
       return (x, z) => { const [u, v] = f.toLocal(x, z); return Math.hypot(u - cu, v) <= 7.5; };
     });
-    // Round each landmark too, and along the path that leads to it.
+    // Round each landmark too (occupied districts + public coastal landmarks), and along the path that leads to it.
+    for (const mark of plan.landmarks || []) {
+      const rings = landmarkClearings(mark);
+      zones.push((x, z) => rings.some(([px, pz, r]) => Math.hypot(x - px, z - pz) <= r));
+    }
     for (const d of districts.values()) for (const mark of d.client && d.slot.landmarks || []) {
       const rings = landmarkClearings(mark);
       zones.push((x, z) => rings.some(([px, pz, r]) => Math.hypot(x - px, z - pz) <= r));
@@ -2437,6 +2668,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
     api.rebuildAccessRoads();
   };
+  api.tickBoats = (t, dt) => { seaBoatsGroup?.userData?.tick?.(t, dt); };
   if (typeof window !== 'undefined') window.__ANPHIM_DISTRICTS__ = api;
   syncJoinedRoadTangents();
   refresh();

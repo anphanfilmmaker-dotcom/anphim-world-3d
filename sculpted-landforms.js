@@ -5,7 +5,7 @@ const smooth = t => {t = Math.max(0,Math.min(1,t)); return t*t*(3-2*t);};
 const smax = (a, b, k = 2.4) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.max(a, b) + h * h * k * 0.25; };
 
 const SHELVES = [
-  {kind:'meadow', top:1.7, foot:1.1, points:[[-64,85],[-55,61],[-10,48],[51,50],[83,63],[96,91],[83,116],[48,126],[8,121],[-21,132],[-52,115]]},
+  {kind:'meadow', top:1.7, foot:1.1, points:[[-64,85],[-55,61],[-10,48],[51,50],[82,62],[93,81],[88,101],[74,116],[52,124],[18,123],[-21,132],[-52,115]]},
   {kind:'snow-mountain', top:7, foot:1.3, points:[[-82,-127],[-84,-151],[-122,-180],[-193,-164],[-229,-125],[-220,-77],[-177,-68],[-134,-87],[-100,-109]]},
   {kind:'red-canyon', top:6, foot:1.5, points:[[80,-145],[112,-174],[176,-181],[227,-161],[241,-121],[211,-91],[156,-90],[108,-100],[84,-116]]}
 ];
@@ -13,18 +13,18 @@ const SHELVES = [
 // Elliptical, rotated massifs overlap into saddles; distinct summits replace
 // Winterland's old enclosing rim. Mesas have broad benches and broken buttresses.
 const MASSIFS = [
-  ['snow-mountain',-245,-111,44,50,24,.2,'ridge'],
-  ['snow-mountain',-196,-65,28,24,14,.4,'ridge'],
-  ['snow-mountain',-83,-109,18,15,12,-.2,'ridge'],
-  ['red-canyon',164,-217,61,42,45,-.2,'mesa'],
-  ['red-canyon',238,-153,39,42,33,.4,'mesa'],
-  ['red-canyon',110,-183,26,26,27,-.1,'mesa'],
-  ['red-canyon',282,-109,23,27,24,.5,'mesa'],
-  ['red-canyon',98,-88,16,12,13,-.3,'mesa'],
-  ['film-set',-42,-342,94,58,46,.04,'ridge'],
-  ['film-set',30,-297,30,23,18,-.3,'ridge'],
-  ['pine-forest',-215,77,36,34,27,-.4,'ridge'],
-  ['pine-forest',-105,36,28,19,14,.6,'ridge'],
+  ['snow-mountain',-245,-111,48,54,28,.2,'peak'],
+  ['snow-mountain',-196,-65,32,26,17,.4,'peak'],
+  ['snow-mountain',-83,-109,21,17,14,-.2,'peak'],
+  ['red-canyon',164,-217,64,46,34,-.2,'mesa'],
+  ['red-canyon',238,-153,44,46,27,.4,'mesa'],
+  ['red-canyon',110,-183,30,28,22,-.1,'mesa'],
+  ['red-canyon',282,-109,26,30,19,.5,'mesa'],
+  ['red-canyon',98,-88,18,14,12,-.3,'mesa'],
+  ['film-set',-42,-342,96,60,48,.04,'ridge'],
+  ['film-set',30,-297,32,25,19,-.3,'ridge'],
+  ['pine-forest',-215,77,40,36,30,-.4,'peak'],
+  ['pine-forest',-105,36,30,21,15,.6,'ridge'],
   ['grassland',192,13,21,12,4.8,.2,'ridge'],
   ['flower-hills',244,99,32,16,5.2,-.3,'ridge']
 ].map(([kind,x,z,rx,rz,top,turn,form])=>({kind,x,z,rx,rz,top,turn,form,cos:Math.cos(turn),sin:Math.sin(turn)}));
@@ -69,34 +69,44 @@ export function createSculptedLandforms() {
       return {height:f.foot+(f.top-f.foot)*step,weight:smooth((d+5)/5),paint:smooth((d+8)/5)};
     }
     const dx=x-f.x,dz=z-f.z,u0=(dx*f.cos+dz*f.sin)/f.rx,v0=(-dx*f.sin+dz*f.cos)/f.rz;
-    // Two-stage domain warping (CK42BB procedural-landscapes recipe) for natural curved spurs & valleys.
-    const qx=.09*Math.sin(v0*2.6+f.x*.07)+.045*Math.cos(u0*3.3-f.z*.05);
-    const qy=.09*Math.cos(u0*2.4+f.z*.07)-.045*Math.sin(v0*3.0+f.x*.05);
-    const u=u0+qx+.04*Math.sin((v0+qy)*4.8+f.z*.09);
-    const v=v0+qy+.04*Math.cos((u0+qx)*4.5-f.x*.09);
+    // Stronger multi-stage domain warping breaks circular blobs into asymmetric mountain spurs, buttresses & gullies!
+    const warpMul = f.form==='mesa' ? 1.45 : f.form==='peak' ? 1.35 : 1.05;
+    const qx=(.10*Math.sin(v0*2.4+f.x*.07)+.055*Math.cos(u0*3.1-f.z*.05))*warpMul;
+    const qy=(.10*Math.cos(u0*2.2+f.z*.07)-.055*Math.sin(v0*2.9+f.x*.05))*warpMul;
+    const u=u0+qx+.055*Math.sin((v0+qy)*4.6+f.z*.08);
+    const v=v0+qy+.055*Math.cos((u0+qx)*4.3-f.x*.08);
     const angle=Math.atan2(v,u),r0=Math.hypot(u,v);
-    const r=f.form==='mesa'
-      ? r0*(1+.04*Math.sin(5*angle+f.x)*smooth(r0/.45))
-      : r0*(1+.05*Math.sin(5*angle+f.x)+.032*Math.sin(9*angle+f.z));
+    // Asymmetric eroded rock spurs + dendritic arroyos (kills round "wedding cake" look on mesas & round domes on peaks!)
+    const spur = f.form==='mesa'
+      ? (.14*Math.sin(3*angle+f.x*.11)+.09*Math.cos(5*angle-f.z*.09)+.05*Math.sin(8*angle+f.x*.05))*smooth(r0/.28)
+      : (.12*Math.sin(3*angle+f.x*.09)+.08*Math.cos(6*angle+f.z*.07)+.045*Math.sin(10*angle-f.x*.04))*smooth(r0/.25);
+    const r=r0*(1+spur);
     if(r>=1)return null;
     let h;
     if(f.form==='mesa') {
-      // Aspect-aware three-tier mesa bevels: keeps stepped plateau silhouette while capping cliff slope (~55-65 deg) to prevent diagonal grid sawtooth.
-      const b=Math.min(.28,Math.max(.18,(f.top/Math.min(f.rx,f.rz))*.26));
-      h=.28*smooth((1-r)/b)+.34*smooth((.72-r)/b)+.38*smooth((.42-r)/b);
+      // Authentic Utah / Monument Valley Table Mesa: broad sloping talus fan -> steep fluted cliff escarpment -> flat horizontal tabletop cap!
+      const cliffEdge = 0.56 + 0.065 * Math.sin(3 * angle + f.x * 0.09) + 0.045 * Math.cos(5 * angle - f.z * 0.07);
+      const talus = 0.34 * Math.pow(smooth((1 - r) / 0.58), 1.45);
+      const escarpment = 0.66 * smooth((cliffEdge - r) / 0.16);
+      // Vertical rain-carved cliff couloirs ONLY along the steep escarpment wall, keeping the tabletop flat & crisp
+      const gully = Math.pow(Math.abs(Math.sin(5 * angle + f.z * 0.11 + 0.5 * r)), 1.7) * 0.085 * smooth((r - 0.38) / 0.18) * (1 - smooth((r - 0.84) / 0.16));
+      const tilt = 1 + 0.045 * u - 0.035 * v;
+      h = Math.max(0, (talus + escarpment - gully) * tilt);
     } else if(f.form==='peak') {
-      // Smooth sculpted alpine shoulders with natural rounded crests instead of needle spikes.
-      h=Math.pow(smooth(1-r),1.18)*(1-.08*Math.abs(Math.sin(angle*3+.4))*smooth(r/.35));
-      const raw=f.top*h, band=raw/10, tier=Math.floor(band);
-      const ledge=10*(tier+smooth((band-tier-.35)/.45));
-      h+=(ledge-raw)/f.top*.32*smooth((r-.22)/.25);
+      // Crisp sculpted Alpine mountain massif: distinct pyramidal ridges + eroded glacial couloirs + broad foothill apron!
+      const ridgeCrest = 1 - .22 * Math.abs(Math.sin(angle * 2.5 + f.x * .08)) * smooth(r / .22);
+      const couloir = .10 * Math.pow(Math.max(0, Math.sin(angle * 5.0 - f.z * .11 + r * 1.4)), 2.0) * smooth((r - .16) / .30) * (1 - smooth((r - .82) / .18));
+      const baseSlope = Math.pow(smooth(1 - r), 1.32);
+      const sharpSpine = Math.pow(Math.max(0, 1 - r), 1.75) * ridgeCrest;
+      h = Math.max(0, baseSlope * 0.48 + sharpSpine * 0.62 - couloir);
     } else {
-      // Gentle rolling hillside ridge that merges seamlessly into surrounding terrain.
-      const rib=1+.05*Math.sin(u*4.0+v*2.4)+.03*Math.cos(u*2.6-v*3.2+f.x*.1);
-      const exp=f.kind==='film-set'?.44:1.05;
-      h=Math.pow(smooth(1-r),exp)*rib;
+      // Natural undulating ridge with sunlit spine & subtle valley creases (Hollywood Hills & rolling meadow crests!)
+      const spine = 1 + .11 * Math.sin(u * 3.2 + v * 1.8) + .06 * Math.cos(u * 4.8 - v * 3.6 + f.x * .1);
+      const valley = .07 * Math.pow(Math.max(0, Math.sin(angle * 4.0 + f.z * .09)), 2.0) * smooth((r - .25) / .4);
+      const exp = f.kind === 'film-set' ? .58 : 1.15;
+      h = Math.max(0, Math.pow(smooth(1 - r), exp) * spine - valley);
     }
-    return {height:1.2+f.top*h,weight:smooth((1-r)/(f.form==='mesa'?.32:.18))};
+    return {height:1.2+f.top*h,weight:smooth((1-r)/(f.form==='mesa'?.30:.20))};
   }
   function height(x,z,base) {
     let y=base;

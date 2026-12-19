@@ -1,41 +1,45 @@
-import {createModularRoadSystem} from './modular-roads.js?rev=18';
+import {createModularRoadSystem} from './modular-roads.js?rev=19';
 import {createHQGardens} from './hq-gardens.js?rev=66';
-import {createGamePostProcessing} from './game-postprocessing.js?rev=3';
-import {createCameraModes} from './camera-modes.js?rev=1';
+import {createGamePostProcessing} from './game-postprocessing.js?rev=4';
+import {createCameraModes} from './camera-modes.js?rev=2';
 import {batchStaticGroup, freezeStaticGroup} from './batch-static.js';
 import {createCampusEditor} from './campus-editor.js?rev=140';
 import {createLandscapePolish} from './landscape-polish.js?rev=121';
 import {createCampusGreenery} from './campus-greenery.js?rev=19';
 import {createCozyNature} from './cozy-nature.js?rev=3';
 import {createGhibliMeadow} from './ghibli-meadow.js?rev=1';
-import {ghibliWind} from './ghibli-foliage.js?rev=1';
+import {ghibliWind} from './ghibli-foliage.js';
 import {createCampusAudio} from './campus-audio.js?rev=1';
 import {createGroundDebug} from './ground-debug.js?rev=20';
 import {createPedestrianRouter} from './pedestrian-router.js?rev=20';
 import {runSpatialLint} from './spatial-lint.js?rev=1';
 import * as T from 'three';
 import {composeCapture} from './capture.js?rev=hq9';
-import {createEcosystemDesign} from './ecosystem-design.js?rev=sep_master_plan_v10';
+import {createEcosystemDesign} from './ecosystem-design.js?rev=sep_master_plan_v13';
 import {createNetwork} from './network.js?rev=21';
 import {OrbitControls} from './vendor/OrbitControls.js';
-import {createCameraDirector} from './camera-director.js?rev=5';
+import {createCameraDirector} from './camera-director.js?rev=6';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
-import {createArchitecture, applyArchSurface} from './architecture.js?rev=v57';
+import {createArchitecture, applyArchSurface, archGlassUniforms} from './architecture.js?rev=v59';
+import {applyPartCornerRounding, hasCornerRounding} from './part-corner-round.js';
 import {createAdapter, nightWindowGlow} from './materials.js?rev=10';
 import {createAssetRegistry} from './asset-registry.js?rev=8';
-import {createTerrain} from './terrain.js?rev=hq34';
+import {createTerrain} from './terrain.js?rev=hq46';
 import {createRoads} from './roads.js?rev=9';
 import {districtRoadCurve} from './road-surfaces.js?rev=2';
 import {createLandscape} from './landscape.js?rev=up4';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js?rev=median3';
 import {dataConnector} from './data-connector.js';
-import {CutawayAnimator} from './cutaway-animator.js?rev=cutaway_v34';
+import {CutawayAnimator, cutawayFloorY} from './cutaway-animator.js?rev=cutaway_v34';
+import {buildFloor, buildInterior, FLOOR_Y} from './interior-builder.js?rev=interior_v11';
+import {planOf, sectionOf} from './building-section.js?rev=section_v10';
+import {approveSection, floorHoles, holedFloor} from './floor-plans.js';
 import {CockpitHUD} from './cockpit-hud.js';
 import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
 import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
-import {createClientDistricts, restoreAccessRoadNodes} from './client-districts.js?rev=12';
+import {createClientDistricts, restoreAccessRoadNodes} from './client-districts.js?rev=14';
 import {createBuildAnimator} from './build-animator.js?rev=10';
 import {createOverlookExplorer} from './overlook-explorer.js?rev=29';
 import {createPlayerController, createPlayerGroundHeight} from './player-controller.js?rev=7';
@@ -106,7 +110,7 @@ async function main() {
       } catch (_) {}
     })),
     Promise.all([
-      fetchJSON('./physical-topology.json?rev=sep_master_plan_v21'),
+      fetchJSON('./physical-topology.json?rev=sep_master_plan_v28'),
       fetchJSON('./campus-palette.json?rev=finalPaletteV10'),
       fetchJSON('./operational-graph.json'),
       fetchJSON('./system-graph.json')
@@ -124,7 +128,8 @@ async function main() {
 
   const isMobileOrTablet = /iPad|iPhone|iPod|Android/i.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const pixelRatioCap = isMobileOrTablet ? 1.25 : 1.5;
+  // Match Sunwind Ultra DPR cap (1.25x): cuts GPU fragment fill-rate by ~31% with zero perceptible sharpness loss!
+  const pixelRatioCap = 1.25;
 
   const renderer = new T.WebGLRenderer({antialias: !isMobileOrTablet, powerPreference: 'high-performance'});
   renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap));
@@ -169,15 +174,45 @@ async function main() {
     pmrem.dispose();
   }
 
-  // Atmospheric Gradient Sky Dome (1 draw call, synced with day-night.js for Day / Dusk / Night transitions).
+  // Real 4K CC0 360° Day & Night Pure Sky Panoramas (Poly Haven — seam-free mesh rotation + no-mipmap linear filter!)
   const skyDomeUniforms = {
     uTop: {value: new T.Color(0x1672cf)},
     uHorizon: {value: new T.Color(0xa6daf7)},
     uSunColor: {value: new T.Color(0xfff4d6)},
     uSunDir: {value: new T.Vector3(...P.lighting.sunPosition).normalize()},
     uSunStrength: {value: 0.28},
-    uTime: {value: 0}
+    uTime: {value: 0},
+    uSkyMap: {value: null},
+    uSkyLoaded: {value: 0},
+    uNightMap: {value: null},
+    uNightLoaded: {value: 0}
   };
+  const skyLoader = new T.TextureLoader();
+  const configureSkyTex = tex => {
+    // Raw sRGB + generateMipmaps=false eliminates ALL 1px vertical mipmap seam artifacts at u=0/1!
+    tex.colorSpace = T.NoColorSpace;
+    tex.wrapS = T.RepeatWrapping;
+    tex.wrapT = T.ClampToEdgeWrapping;
+    tex.generateMipmaps = false;
+    tex.minFilter = T.LinearFilter;
+    tex.magFilter = T.LinearFilter;
+    return tex;
+  };
+  skyLoader.load('./assets/sky_day_puresky.jpg', tex => {
+    skyDomeUniforms.uSkyMap.value = configureSkyTex(tex);
+    skyDomeUniforms.uSkyLoaded.value = 1;
+    window.requestRender?.();
+  });
+  skyLoader.load('./assets/sky_night_puresky.jpg', tex => {
+    skyDomeUniforms.uNightMap.value = configureSkyTex(tex);
+    skyDomeUniforms.uNightLoaded.value = 1;
+    window.requestRender?.();
+  });
+  // Architectural glass reflects the SAME live sky dome (panorama, day/night strength, sun direction) — shared uniform objects, zero per-frame cost.
+  archGlassUniforms.uGlassSky = skyDomeUniforms.uSkyMap;
+  archGlassUniforms.uGlassSkyLoaded = skyDomeUniforms.uSkyLoaded;
+  archGlassUniforms.uGlassSunStrength = skyDomeUniforms.uSunStrength;
+  archGlassUniforms.uGlassSunDir = skyDomeUniforms.uSunDir;
   const skyDome = new T.Mesh(
     new T.SphereGeometry(1800, 48, 28),
     new T.ShaderMaterial({
@@ -186,123 +221,72 @@ async function main() {
       fog: false,
       uniforms: skyDomeUniforms,
       vertexShader: `varying vec3 vDir;
-        void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        varying vec2 vSkyUv;
+        void main(){
+          vDir = normalize(position);
+          vSkyUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
       fragmentShader: `varying vec3 vDir;
+        varying vec2 vSkyUv;
         uniform vec3 uTop, uHorizon, uSunColor, uSunDir;
-        uniform float uSunStrength, uTime;
-        float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-        float vnoise(vec2 p){
-          vec2 i = floor(p), f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(
-            mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-            mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
-            f.y
-          );
-        }
-        float fbm(vec2 p){
-          float a = 0.5, v = 0.0;
-          mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-          for(int i = 0; i < 5; i++){ v += a * vnoise(p); p = rot * p * 2.06 + vec2(13.7, 9.2); a *= 0.5; }
-          return v;
-        }
-        // Billowing cauliflower lobe noise (1.0 - |2*n - 1| inverted -> round cumulus puffs)
-        float billow(vec2 p){
-          float a = 0.52, v = 0.0;
-          mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-          for(int i = 0; i < 4; i++){
-            float n = vnoise(p);
-            v += a * (1.0 - abs(n * 2.0 - 1.0) * 0.72);
-            p = rot * p * 2.12 + vec2(7.3, 19.1);
-            a *= 0.48;
-          }
-          return v;
-        }
+        uniform float uSunStrength, uTime, uSkyLoaded, uNightLoaded;
+        uniform sampler2D uSkyMap, uNightMap;
         void main(){
           vec3 dir = normalize(vDir + vec3(1e-5));
-          float dayFactor = smoothstep(0.09, 0.24, uSunStrength);
-          // Vivid Ghibli azure-cobalt sky gradient (matches Sunwind deep blue zenith -> luminous pale horizon)
-          vec3 ghibliTop = mix(uTop, vec3(0.075, 0.44, 0.84), dayFactor * 0.82);
-          vec3 ghibliMid = mix(uHorizon, vec3(0.24, 0.63, 0.94), dayFactor * 0.75);
-          vec3 ghibliHor = mix(uHorizon, vec3(0.74, 0.90, 0.98), dayFactor * 0.68);
+          float dayFactor = smoothstep(0.08, 0.24, uSunStrength);
           float h = clamp(dir.y, 0.0, 1.0);
-          vec3 col = mix(ghibliHor, ghibliMid, smoothstep(0.0, 0.28, h));
-          col = mix(col, ghibliTop, smoothstep(0.22, 0.82, h));
+          // Pure continuous UV (NO fract() -> ZERO vertical seam anywhere on 360° sky!)
+          vec2 suv = vec2(vSkyUv.x, clamp(vSkyUv.y, 0.002, 0.998));
 
-          vec3 sunD = normalize(uSunDir + vec3(1e-5));
-          float d = clamp(dot(dir, sunD), 0.0, 1.0);
-          col += uSunColor * (pow(max(0.0001, d), 460.0) * 1.15 + pow(max(0.0001, d), 8.0) * uSunStrength * 0.95);
-
-          // Wrap-free 2D horizontal unit vector (ZERO atan +-PI seam anywhere on the 360° sky!)
-          vec2 hDir = normalize(dir.xz + vec2(1e-5, 0.0));
-          float drift = uTime * 0.0025;
-          float cd = cos(drift), sd = sin(drift);
-          vec2 hRot = vec2(hDir.x * cd - hDir.y * sd, hDir.x * sd + hDir.y * cd);
-
-          // 1. Diagonal painterly cirrus brush streaks across the deep cobalt upper sky
-          if (dir.y > 0.08 && dayFactor > 0.15) {
-            vec2 domeUV = dir.xz / (dir.y + 0.32);
-            vec2 cuv = vec2(domeUV.x * 1.4 + domeUV.y * 0.7 + uTime * 0.006, domeUV.y * 2.8 - domeUV.x * 0.6);
-            float streak = fbm(cuv * vec2(0.55, 1.35));
-            float cirrus = smoothstep(0.57, 0.76, streak) * smoothstep(0.08, 0.28, dir.y) * smoothstep(0.85, 0.35, dir.y);
-            col = mix(col, mix(vec3(0.86, 0.95, 1.0), vec3(1.0), 0.55), cirrus * 0.26 * dayFactor);
+          vec3 dayCol = mix(uHorizon, uTop, smoothstep(0.0, 0.72, h));
+          if (uSkyLoaded > 0.5 && dayFactor > 0.01) {
+            vec3 photo = texture2D(uSkyMap, suv).rgb;
+            // Stylize 4K sky panorama into a vivid Ghibli / Sunwind cerulean blue sky with bright fluffy clouds (less photoreal-grey!)
+            float lum = dot(photo, vec3(0.299, 0.587, 0.114));
+            float blueChroma = clamp((photo.b - photo.r) * 3.1, 0.0, 1.0);
+            float cloudMask = clamp(smoothstep(0.10, 0.68, 1.0 - blueChroma) * smoothstep(0.30, 0.66, lum), 0.0, 1.0);
+            vec3 ghibliSky = mix(vec3(0.46, 0.80, 0.99), vec3(0.11, 0.49, 0.93), smoothstep(0.02, 0.64, h));
+            vec3 cloudCol = mix(vec3(0.74, 0.86, 0.98), vec3(1.00, 0.995, 0.98), smoothstep(0.40, 0.84, lum));
+            vec3 stylized = mix(ghibliSky, cloudCol, cloudMask);
+            // Keep subtle organic texture from panorama while strongly favoring the clean vibrant blue palette
+            vec3 tintedPhoto = mix(stylized, photo * vec3(0.84, 0.98, 1.18), 0.18);
+            float horMist = 1.0 - smoothstep(-0.02, 0.085, dir.y);
+            dayCol = mix(tintedPhoto, vec3(0.66, 0.87, 0.99), horMist * 0.68);
           }
 
-          // 2. Sculpted Ghibli Cumulus Cloud Banks (wrap-free 360° towering cauliflower silhouettes!)
-          if (dir.y > -0.02) {
-            float towerHeight = 0.07 + 0.24 * pow(vnoise(hRot * 3.1 + vec2(2.7, 1.4)), 1.65)
-                              + 0.10 * vnoise(hRot * 7.8 + vec2(4.1, 6.3));
-            vec2 puffUV = hRot * 5.2 + vec2(dir.y * 3.2, dir.y * 7.4);
-            float puffs = billow(puffUV + vec2(fbm(puffUV * 0.8) * 0.45, 0.0));
-            float edgeProfile = (towerHeight - dir.y) * 3.8 + (puffs - 0.64) * 0.95;
-            float cloudMask = smoothstep(-0.02, 0.055, edgeProfile) * smoothstep(-0.01, 0.035, dir.y);
-
-            // Detached high puffy cumulus islands floating seamlessly overhead
-            vec2 domeHi = dir.xz / (dir.y + 0.45) * 1.75 + vec2(-drift * 2.4, drift * 1.1);
-            float hiBillow = billow(domeHi * 1.25) - abs(dir.y - 0.46) * 3.8 - 0.46;
-            float hiMask = smoothstep(0.0, 0.055, hiBillow) * smoothstep(0.24, 0.34, dir.y) * smoothstep(0.68, 0.48, dir.y);
-
-            float totalCloud = max(cloudMask, hiMask);
-            if (totalCloud > 0.005) {
-              vec2 sunOff = normalize(vec2(sunD.x - dir.x * 0.2, 0.85)) * 0.14;
-              float puffsLit = billow(puffUV + sunOff);
-              float heightGrad = clamp((dir.y - 0.03) / max(0.12, towerHeight), 0.0, 1.0);
-              float relief = clamp(0.45 + (puffs - puffsLit) * 2.6 + heightGrad * 0.52, 0.0, 1.0);
-              float crispLit = smoothstep(0.24, 0.78, relief);
-
-              vec3 shadowBelly = mix(vec3(0.12, 0.17, 0.28), vec3(0.56, 0.69, 0.84), dayFactor);
-              vec3 midBody     = mix(vec3(0.20, 0.26, 0.38), vec3(0.84, 0.90, 0.96), dayFactor);
-              vec3 brightCrown = mix(vec3(0.32, 0.38, 0.50), vec3(1.00, 0.995, 0.975), dayFactor);
-              vec3 cCol = mix(shadowBelly, midBody, smoothstep(0.0, 0.48, crispLit));
-              cCol = mix(cCol, brightCrown, smoothstep(0.42, 0.92, crispLit));
-              cCol += uSunColor * pow(d, 5.0) * 0.18 * dayFactor;
-              col = mix(col, cCol, totalCloud * mix(0.42, 0.97, dayFactor));
-            }
+          vec3 nightCol = mix(uHorizon, uTop, smoothstep(0.0, 0.72, h));
+          if (uNightLoaded > 0.5 && dayFactor < 0.99) {
+            vec3 nPhoto = texture2D(uNightMap, suv).rgb;
+            // The Poly Haven "night" panorama is really a bright blue twilight (median lum ~0.33).
+            // Build a true deep midnight sky and only keep its stars: pixels clearly brighter than the expected sky gradient.
+            float nl = dot(nPhoto, vec3(0.299, 0.587, 0.114));
+            float expected = mix(0.60, 0.30, smoothstep(0.0, 0.55, h));
+            float stars = smoothstep(0.10, 0.30, nl - expected) * smoothstep(0.04, 0.30, h);
+            // Procedural moon placed exactly where the panorama's moon is (measured from the image: u=0.600, v=0.838),
+            // so the disc is perfectly round and the halo is a silky gaussian - no photo grain, no stripes.
+            vec3 moonDir = normalize(vec3(0.3944, 0.8735, -0.2857));
+            float md = acos(clamp(dot(dir, moonDir), -1.0, 1.0));
+            float moonDisc = 1.0 - smoothstep(0.024, 0.030, md);
+            float moonHalo = exp(-md * md / (2.0 * 0.055 * 0.055)) * 0.42 + exp(-md / 0.22) * 0.10;
+            stars *= smoothstep(0.30, 0.55, md);                 // moonlight washes out stars (and the photo's grainy glow) near the moon
+            // Per-star twinkle (hashed per texel cell, never a continuous wave)
+            vec2 starCell = floor(suv * vec2(2048.0, 1024.0));
+            float starRnd = fract(sin(dot(starCell, vec2(12.9898, 78.233))) * 43758.5453);
+            float twinkle = 0.72 + 0.28 * sin(uTime * 2.3 + starRnd * 6.2831853);
+            vec3 deep = mix(vec3(0.050, 0.075, 0.150), vec3(0.010, 0.018, 0.050), smoothstep(0.0, 0.70, h));
+            vec3 n = deep + mix(vec3(0.016, 0.024, 0.040), nPhoto * vec3(0.030, 0.040, 0.070), smoothstep(0.30, 0.55, md));
+            n += vec3(0.86, 0.90, 1.00) * stars * twinkle * 0.95;
+            n += vec3(0.50, 0.58, 0.76) * moonHalo + vec3(0.96, 0.97, 1.0) * moonDisc;
+            float nHorMist = 1.0 - smoothstep(-0.02, 0.12, dir.y);
+            n = mix(n, vec3(0.065, 0.095, 0.185), nHorMist * 0.75);
+            nightCol = n;
           }
 
-          // 3. Distant sunlit snow-capped alpine mountain range right along the horizon (100% wrap-free 360°!)
-          if (dir.y > -0.02 && dir.y < 0.13) {
-            float ridge = 0.028 + 0.048 * pow(1.0 - abs(vnoise(hDir * 4.8 + vec2(1.3, 2.9)) * 2.0 - 1.0), 1.6)
-                        + 0.022 * (1.0 - abs(vnoise(hDir * 12.2 + vec2(3.1, 4.9)) * 2.0 - 1.0));
-            float mMask = smoothstep(ridge + 0.004, ridge - 0.003, dir.y) * smoothstep(-0.015, 0.005, dir.y);
-            if (mMask > 0.005) {
-              vec2 hTan = vec2(-hDir.y, hDir.x);
-              float slopeShade = clamp(0.5 + (vnoise((hDir + hTan * 0.025) * 12.2 + vec2(3.1, 4.9)) - vnoise(hDir * 12.2 + vec2(3.1, 4.9))) * 4.0, 0.0, 1.0);
-              vec3 mShadow = mix(vec3(0.10, 0.14, 0.24), vec3(0.68, 0.80, 0.90), dayFactor);
-              vec3 mSnow   = mix(vec3(0.22, 0.28, 0.38), vec3(0.96, 0.98, 1.00), dayFactor);
-              vec3 mCol = mix(mShadow, mSnow, smoothstep(0.25, 0.72, slopeShade + smoothstep(0.03, 0.08, dir.y) * 0.35));
-              // Soft atmospheric mist blending mountain base into horizon
-              mCol = mix(ghibliHor, mCol, smoothstep(0.0, 0.04, dir.y) * 0.72 + 0.28);
-              col = mix(col, mCol, mMask * 0.92);
-            }
-          }
-
-          // 4. Twinkling night stars
-          if (dayFactor < 0.38 && dir.y > 0.12) {
-            vec2 sp = floor(dir.xz / (dir.y + 0.1) * 145.0);
-            float st = step(0.9962, hash21(sp)) * smoothstep(0.12, 0.45, dir.y) * (1.0 - dayFactor * 2.6);
-            col += vec3(0.88, 0.94, 1.0) * st * 0.9;
-          }
+          // Smooth Day <-> Warm Sunset Dusk <-> Deep Starry Night crossfade
+          float duskAmt = sin(dayFactor * 3.14159265) * 0.45;
+          vec3 col = mix(nightCol, dayCol, dayFactor);
+          col = mix(col, col * vec3(1.12, 0.78, 0.58) + vec3(0.18, 0.08, 0.03) * (1.0 - h), duskAmt);
           gl_FragColor = vec4(col, 1.0);
         }`
     })
@@ -373,21 +357,140 @@ async function main() {
     }
     [sun.shadow.camera.left, sun.shadow.camera.right, sun.shadow.camera.bottom, sun.shadow.camera.top, sun.shadow.camera.far] = box;
   }
-  sun.shadow.normalBias = 0.035;
-  sun.shadow.bias = -0.0001;
-  sun.shadow.radius = LR.shadowRadius;
+  sun.shadow.normalBias = 0.048;
+  sun.shadow.bias = -0.00022;
+  sun.shadow.radius = 2.6;
   sun.shadow.blurSamples = LR.shadowBlurSamples;
   scene.add(sun);
+  scene.add(sun.target);
 
-  const camera = new T.OrthographicCamera(-100, 100, 50, -50, 0.1, 800);
+  // ---- Cinematic Dynamic World Shadows (Anno 1800-inspired golden-afternoon sunlight + camera-following crisp shadow frustum) ----
+  let cinematicShadowsOn = true;
+  let walkLightMix = 0, walkLightApplied = false;
+  const CINEMATIC_SUN_DIR = new T.Vector3(-135, 88, 102).normalize();
+  const BASE_SUN_DIR = new T.Vector3(...LR.sunPosition).normalize();
+  const _baseSkyCol = lightColor(LR.skyColor);
+  const _baseGroundCol = lightColor(LR.groundColor);
+  const _cinSkyCol = new T.Color('#b6dcff');
+  const _cinGroundCol = new T.Color('#778c5a');
+  const _shadowForward = new T.Vector3();
+  let lastShadowCx = 1e9, lastShadowCz = 1e9, lastShadowR = 0, lastDynamicShadowMs = 0;
+
+  function applyCinematicShadowLighting(walkMix = 0) {
+    if (cinematicShadowsOn) {
+      hemi.color.copy(_cinSkyCol);
+      hemi.groundColor.copy(_cinGroundCol);
+      hemi.intensity = LR.hemisphereIntensity * 0.62 * (1 - 0.10 * walkMix);
+      sun.intensity = LR.sunIntensity * 1.18 * (1 + 0.08 * walkMix);
+    } else {
+      hemi.color.copy(_baseSkyCol);
+      hemi.groundColor.copy(_baseGroundCol);
+      hemi.intensity = LR.hemisphereIntensity * (1 - 0.14 * walkMix);
+      sun.intensity = LR.sunIntensity * (1 + 0.14 * walkMix);
+    }
+  }
+
+  function updateDynamicShadowCamera(viewCam, walking, chaseCam, isMoving, nowMs, force = false) {
+    if (!cinematicShadowsOn) return;
+    let cx = controls.target.x, cz = controls.target.z;
+    if ((walking || chaseCam) && viewCam) {
+      viewCam.getWorldDirection(_shadowForward);
+      cx = viewCam.position.x + _shadowForward.x * 20;
+      cz = viewCam.position.z + _shadowForward.z * 20;
+    }
+    const targetR = (walking || chaseCam) ? 62 : T.MathUtils.clamp(span * 1.42, 74, 215);
+    const moved = Math.hypot(cx - lastShadowCx, cz - lastShadowCz);
+    const rChanged = Math.abs(targetR - lastShadowR) > Math.max(12, lastShadowR * 0.22);
+    const moveThreshold = Math.max(14, targetR * 0.15);
+    if (!force && moved < moveThreshold && !rChanged) return;
+    if (!force && isMoving && nowMs - lastDynamicShadowMs < 240) return;
+
+    // Texel-snap focus center so shadows NEVER shimmer or crawl while panning!
+    const texelWorld = (targetR * 2) / Math.max(shadowRes, 512);
+    const snapX = Math.round(cx / texelWorld) * texelWorld;
+    const snapZ = Math.round(cz / texelWorld) * texelWorld;
+    const dist = 260;
+    sun.target.position.set(snapX, 0, snapZ);
+    sun.target.updateMatrixWorld();
+    sun.position.set(
+      snapX + CINEMATIC_SUN_DIR.x * dist,
+      CINEMATIC_SUN_DIR.y * dist,
+      snapZ + CINEMATIC_SUN_DIR.z * dist
+    );
+    sun.shadow.camera.left = -targetR;
+    sun.shadow.camera.right = targetR;
+    sun.shadow.camera.bottom = -targetR;
+    sun.shadow.camera.top = targetR;
+    sun.shadow.camera.near = 10;
+    sun.shadow.camera.far = 620;
+    sun.shadow.camera.updateProjectionMatrix();
+    lastShadowCx = snapX;
+    lastShadowCz = snapZ;
+    lastShadowR = targetR;
+    lastDynamicShadowMs = nowMs;
+    renderer.shadowMap.needsUpdate = true;
+  }
+
+  let worldBackdropRef = null;
+  let terrainRef = null;
+  function setCinematicShadows(enabled) {
+    cinematicShadowsOn = Boolean(enabled);
+    sun.castShadow = cinematicShadowsOn;
+    const activeDir = cinematicShadowsOn ? CINEMATIC_SUN_DIR : BASE_SUN_DIR;
+    ghibliWind.uSunDir.value.copy(activeDir);
+    worldBackdropRef?.userData?.setSunDir?.(activeDir);
+    terrainRef?.setSunPosition?.(activeDir.x, activeDir.z);
+    if (worldBackdropRef) {
+      worldBackdropRef.traverse(o => {
+        if (o.userData?.worldShadowCaster) o.castShadow = cinematicShadowsOn;
+      });
+    }
+    if (!cinematicShadowsOn) {
+      sun.target.position.set(0, 0, 0);
+      sun.target.updateMatrixWorld();
+      sun.position.set(...LR.sunPosition);
+    } else {
+      updateDynamicShadowCamera(camera, false, false, false, performance.now(), true);
+    }
+    applyCinematicShadowLighting(walkLightMix || 0);
+    renderer.shadowMap.needsUpdate = true;
+    window.requestRender?.();
+  }
+  window.__setCinematicShadows = setCinematicShadows;
+
+  // Dual-projection Diorama Camera: mặc định Perspective telephoto (FOV 34°) cho chiều sâu parallax thật;
+  // chuyển mượt sang Orthographic (Bản đồ phẳng) qua nút Diorama 3D trên thanh camera hoặc ?proj=ortho.
+  const PROJ_KEY = 'anphim.world.projection';
+  const urlProj = new URLSearchParams(window.location.search).get('proj');
+  const savedProj = (() => { try { return localStorage.getItem(PROJ_KEY); } catch { return null; } })();
+  let projectionMode = (urlProj === 'ortho' || urlProj === 'diorama')
+    ? urlProj
+    : (savedProj === 'ortho' ? 'ortho' : 'diorama');
+  const DIORAMA_FOV = 34;
+  const DIORAMA_TAN = Math.tan(T.MathUtils.degToRad(DIORAMA_FOV * 0.5));
+  const dioramaDistForSpan = s => T.MathUtils.clamp(s / (2 * DIORAMA_TAN), 5, 880);
+
+  const camera = new T.PerspectiveCamera(DIORAMA_FOV, innerWidth / (innerHeight || 1), 0.8, 4200);
+  camera.left = -100; camera.right = 100; camera.top = 50; camera.bottom = -50;
+  const _perspUpdateProj = T.PerspectiveCamera.prototype.updateProjectionMatrix;
+  const _orthoUpdateProj = T.OrthographicCamera.prototype.updateProjectionMatrix;
+  camera.updateProjectionMatrix = function () {
+    if (this.isOrthographicCamera) _orthoUpdateProj.call(this);
+    else _perspUpdateProj.call(this);
+  };
+  camera.isPerspectiveCamera = projectionMode === 'diorama';
+  camera.isOrthographicCamera = projectionMode === 'ortho';
+  report.projection = projectionMode;
+
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  controls.maxPolarAngle = Math.PI * 0.48;
-  controls.minDistance = 10;
-  controls.maxDistance = 450;
+  controls.maxPolarAngle = Math.PI * 0.47;
+  controls.minDistance = 5;
+  controls.maxDistance = 900;
   controls.enablePan = true;
-  controls.screenSpacePanning = true;
-  controls.panSpeed = 1.35;
+  // Horizontal ground-plane panning (Anno 1800 style): keeps target level across the map instead of diving underground/into sky!
+  controls.screenSpacePanning = false;
+  controls.panSpeed = 1.25;
   controls.mouseButtons = {
     LEFT: T.MOUSE.ROTATE, // Chế độ xem: kéo chuột trái để xoay, click không kéo để chọn. Editor: camera-director tắt chuột trái
     MIDDLE: T.MOUSE.ROTATE, // Chuột giữa xoay góc nhìn tự do 360 độ
@@ -401,6 +504,11 @@ async function main() {
   let pointerDown;
   renderer.domElement.addEventListener('pointerdown', e => {
     if (e.button === 1) e.preventDefault();
+    // Chỉ chuột trái (button === 0) mới được chọn nhà / tương tác vật thể; chuột phải & giữa chỉ dùng di chuyển camera.
+    if (e.button !== 0) {
+      pointerDown = null;
+      return;
+    }
     // OrbitControls already received this event; do not start a pick or editor gesture.
     if (cameraTools.matches(':popover-open')) {
       pointerDown = null;
@@ -414,30 +522,71 @@ async function main() {
   let usePostPipeline = !isMobileOrTablet;
   window.__setPostProcessing = v => { usePostPipeline = !!v; window.requestRender?.(); };
   let span = 95, currentView = 'overview';
+  const _camDir = new T.Vector3();
+  function syncCameraProjection() {
+    const w = innerWidth, h = innerHeight || 1;
+    camera.aspect = w / h;
+    camera.left = -span * w / h / 2;
+    camera.right = span * w / h / 2;
+    camera.top = span / 2;
+    camera.bottom = -span / 2;
+    if (camera.isPerspectiveCamera) {
+      camera.fov = DIORAMA_FOV;
+      camera.near = 0.8;
+      camera.far = Math.max(camera.far, 4200);
+      _camDir.subVectors(camera.position, controls.target);
+      if (_camDir.lengthSq() > 1e-6) {
+        _camDir.normalize().multiplyScalar(dioramaDistForSpan(span));
+        camera.position.copy(controls.target).add(_camDir);
+      }
+    } else {
+      camera.near = -1800;
+      camera.far = Math.max(camera.far, 4200);
+    }
+    camera.updateProjectionMatrix();
+  }
+  function setProjectionMode(mode) {
+    const next = mode === 'ortho' ? 'ortho' : 'diorama';
+    projectionMode = next;
+    try { localStorage.setItem(PROJ_KEY, next); } catch (_) {}
+    camera.isPerspectiveCamera = next === 'diorama';
+    camera.isOrthographicCamera = next === 'ortho';
+    camera.zoom = 1;
+    if (next === 'ortho') {
+      _camDir.subVectors(camera.position, controls.target);
+      const len = _camDir.length();
+      if (len > 1e-3 && len < 160) {
+        camera.position.copy(controls.target).add(_camDir.multiplyScalar(160 / len));
+      }
+    }
+    syncCameraProjection();
+    report.projection = next;
+    window.requestRender?.();
+  }
+  window.__setProjectionMode = setProjectionMode;
+  window.__getProjectionMode = () => projectionMode;
+
   function size() {
     const w = innerWidth, h = innerHeight;
     renderer.setSize(w, h);
     if (postPipeline) postPipeline.resize(w, h);
-    camera.left = -span * w / h / 2;
-    camera.right = span * w / h / 2;
-    camera.top = span / 2;
-    camera.bottom = -span / 2;
-    camera.updateProjectionMatrix();
+    syncCameraProjection();
   }
   addEventListener('resize', size);
 
-  postPipeline = createGamePostProcessing(renderer, scene, camera);
+  postPipeline = createGamePostProcessing(renderer, scene, camera, {
+    shadowsDefault: cinematicShadowsOn,
+    distanceBlurDefault: !isMobileOrTablet,
+    distanceBlurStrength: 1.05,
+    onShadowsChange: (on) => setCinematicShadows(on)
+  });
   postPipeline.buildHUDControls();
+  window.__postPipeline = postPipeline;
   if (isMobileOrTablet) console.info('[Perf] Mobile/iPad profile active (shadow 1024, pixelRatio <= 1.25, direct render)');
 
   function setSpan(newSpan) {
     span = newSpan;
-    const w = innerWidth, h = innerHeight;
-    camera.left = -span * w / h / 2;
-    camera.right = span * w / h / 2;
-    camera.top = span / 2;
-    camera.bottom = -span / 2;
-    camera.updateProjectionMatrix();
+    syncCameraProjection();
   }
 
   const views = {
@@ -469,13 +618,24 @@ async function main() {
 
   let cutawayAnimator = null;
   let cameraModes = null;
+  let editor = null;
+  let playerController = null;
+  // Anno 1800 Edge-Scroll Camera Pan (mặc định BẬT — rê chuột sát mép/góc màn hình tự trượt camera mượt!)
+  let edgeScrollOn = localStorage.getItem('anphim_edge_scroll') !== '0';
+  window.__setEdgeScroll = (on) => {
+    edgeScrollOn = !!on;
+    try { localStorage.setItem('anphim_edge_scroll', edgeScrollOn ? '1' : '0'); } catch (_) {}
+  };
+  window.__getEdgeScroll = () => edgeScrollOn;
+
   const director = createCameraDirector({
     camera, controls, domElement: renderer.domElement,
     getSpan: () => span, setSpan,
     districtPads: districtGroundPads(L),
     minSpan: () => cutawayAnimator?.isInspecting ? 3.6 : 6,
-    keyboardEnabled: () => !(cutawayAnimator && cutawayAnimator.isInspecting),
-    leftDragRotates: () => !editor.isEditMode() || !!(cutawayAnimator && cutawayAnimator.isInspecting),
+    keyboardEnabled: () => !(cutawayAnimator && cutawayAnimator.isInspecting) && !editor?.isEditMode?.() && !cameraModes?.isWalking() && !playerController?.activeCamera?.(),
+    edgeScrollEnabled: () => edgeScrollOn && !(cutawayAnimator && cutawayAnimator.isInspecting) && !editor?.isEditMode?.() && !cameraModes?.isWalking() && !playerController?.activeCamera?.(),
+    leftDragRotates: () => !editor?.isEditMode?.() || !!(cutawayAnimator && cutawayAnimator.isInspecting),
     leftDragMode: () => (cameraModes && !(cutawayAnimator && cutawayAnimator.isInspecting) ? cameraModes.leftDrag() : 'rotate'),
     onUserMove: mode => { report.camera = mode; }
   });
@@ -546,7 +706,8 @@ async function main() {
       cur = cur.parent;
     }
     const m = o.material;
-    return !!(m?.userData?.nightLamp || m?.userData?.cutawayAboveSlab || m?.userData?.cutawaySlabFloor || (m?.emissiveIntensity > 0));
+    // Allow static glowing LED trims (e.g. Reserve stairs/escalators) to batch into 1 draw call; only skip dynamic nightLamp & cutaway shells!
+    return !!(m?.userData?.nightLamp || m?.userData?.cutawayAboveSlab || m?.userData?.cutawaySlabFloor);
   };
   let network = null;
 
@@ -609,8 +770,6 @@ async function main() {
             diffuseColor.rgb *= 1.0 + ${f(WASH.strokes || 0)} * (mix(roofStroke, stroke, side) - 0.5) * 2.0;
             float hue = washNoise(vWashPos * vec3(0.23, 0.17, 0.23) + 41.0);
             diffuseColor.rgb *= mix(vec3(1.0 - ${f((WASH.tint || 0) * 0.8)}, 1.0, 1.0 + ${f(WASH.tint || 0)}), vec3(1.0 + ${f(WASH.tint || 0)}, 1.0 + ${f((WASH.tint || 0) * 0.3)}, 1.0 - ${f(WASH.tint || 0)}), hue);
-            ${glass ? `float streak = sin((vWashPos.x + vWashPos.z) * 0.55 + vWashPos.y * 1.15);
-            diffuseColor.rgb += ${f(WASH.glassSheen)} * side * (smoothstep(0.72, 0.95, streak) + 0.5 * smoothstep(0.9, 0.99, sin((vWashPos.x + vWashPos.z) * 0.55 + vWashPos.y * 1.15 + 1.1)));` : ''}
           }`);
     };
     const prevKey = typeof material.customProgramCacheKey === 'function' ? material.customProgramCacheKey() : '';
@@ -639,7 +798,13 @@ async function main() {
           mergeContainer(o, false);
           continue;
         }
-        if (!o.isMesh || Array.isArray(o.material) || o.userData.noBatch) continue;
+        if (!o.isMesh || Array.isArray(o.material) || o.userData.noBatch) {
+          if (o.isMesh && o.userData?.hqFloor1Glass && !o.material?.userData?.paintedWashApplied) {
+            o.material.userData = { ...(o.material.userData || {}), paintedWashApplied: true };
+            paintedWash(o.material, true);
+          }
+          continue;
+        }
         const geo = o.geometry.clone().applyMatrix4(o.matrix);
         const n = geo.index ? geo.toNonIndexed() : geo;
         if (n !== geo) geo.dispose();
@@ -660,11 +825,12 @@ async function main() {
         const g = mergeGeometries(geos, false);
         for (const geom of geos) geom.dispose();
         if (!g) throw Error('Không merge được building');
-        const shaded = isRoot ? gradientMaterial(mat) : null;
+        const shaded = !mat.userData?.preserveVertexColors && (isRoot || container.name === 'hq-f1-solid' || container.name === 'hq-f1-hollow') ? gradientMaterial(mat) : null;
         if (shaded) paintFaceGradient(g, bounds.min.y, boundsH);
         const m = new T.Mesh(g, shaded || mat);
         if (panes.length) m.userData.windowPanes = panes;
         if (rims.length) m.userData.slabRims = rims;
+        if (mat.userData?.hqFloor1Glass) m.userData.hqFloor1Glass = true;
         m.castShadow = m.receiveShadow = true;
         container.add(m);
       }
@@ -702,6 +868,7 @@ async function main() {
     return {...view, calendar, selectedDay: buildingPanels.selectedCalendarDay(calendar).key};
   }
   async function inspector(b) {
+    setHqWalkPeek?.(false);
     if (cutawayAnimator) {
       insideBuilding = b;
       // Approved interiors get their own left/right panels; other buildings keep the old detail wing.
@@ -719,7 +886,7 @@ async function main() {
     }
     report.lastPicked = b.id;
     network?.select(b.id);
-    sync();
+    // Avoid blocking main thread with multi-MB JSON.stringify(report) on every building click
   }
   document.querySelector('#close').onclick = () => document.querySelector('#selection').hidden = true;
 
@@ -791,6 +958,9 @@ async function main() {
           if (p.scale) mesh.scale.set(p.scale.x, p.scale.y, p.scale.z);
           if (p.rotation) mesh.rotation.set(p.rotation.x, p.rotation.y, p.rotation.z);
           if (p.visible !== undefined) mesh.visible = p.visible;
+          if (p.cornerRadii && hasCornerRounding(p.cornerRadii)) {
+            applyPartCornerRounding(mesh, p.cornerRadii);
+          }
           mesh.updateMatrix();
         }
       });
@@ -829,6 +999,9 @@ async function main() {
             if (y > 5.55) p.setY(i, 5.55 + (y - 5.55) * 0.86);
           }
           m.geometry.computeVertexNormals();
+        } else if (m.isGroup && m.name === 'hq-anphim-3d-logo') {
+          m.position.y = 5.55 + (m.position.y - 5.55) * 0.86;
+          m.scale.multiplyScalar(0.86);
         }
       }
       f = A.fit(src, b.grade, L.grades);
@@ -1310,6 +1483,7 @@ async function main() {
   console.log('[STEP 6] ecosystem, polish, HQ gardens & modular roads created in parallel');
   const cozyNature = createCozyNature(scene, terrain, L, circulation);
   const campusGreenery = await createCampusGreenery(scene, L, terrain, roads, landscape, report, circulation, registry);
+  cozyNature.mountTreeGroundRings?.(campusGreenery);
   document.querySelectorAll('[data-layer]').forEach(el => {
     const key = el.dataset.layer;
     const layer = key === 'canopy' || key === 'shrubs' ? campusGreenery[key] : layers[key];
@@ -1332,7 +1506,7 @@ async function main() {
   report.pedestrianRoutes = [...opGraph.edges, ...sysGraph.edges].map(e => ({...router.route(e.source, e.target), relationId: e.id, type: e.type}));
   network = createNetwork(scene, P, L, buildingObjects, opGraph, sysGraph, report, sync, router);
   console.log('[STEP 8] network created');
-  const editor = await createCampusEditor({ scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks, nativeGreenerySources: campusGreenery.assetSources });
+  editor = await createCampusEditor({ scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks, nativeGreenerySources: campusGreenery.assetSources });
   window.__campusEditor = editor;
   console.log('[STEP 9] campus editor created');
 
@@ -1487,7 +1661,6 @@ async function main() {
   // Campus-view frame: resource bar, missions, world-anchored building card, quick jump
   const frameBuildings = () => [...L.buildings, {...L.schedule, kind: 'facility'}, ...marketingRoom, ...clientDistricts.buildings];
   clientDistricts.onChange = () => { anchorCache.clear(); cockpitFrame.setBuildings(frameBuildings()); syncDistrictRoads(); markShadowsDirty(); };
-  let playerController = null;
   const overlookExplorer = createOverlookExplorer({scene, terrain});
   overlookExplorer.clearOverlappingTrees();
   window.__overlookExplorer = overlookExplorer;
@@ -1623,6 +1796,8 @@ async function main() {
   playerController = createPlayerController({
     scene,
     terrain,
+    roads,
+    L,
     backdropLand: worldBackdrop.getObjectByName('world-land'),
     camera,
     controls,
@@ -1644,9 +1819,11 @@ async function main() {
     homeView: views.overview,
     recentre: () => view('overview'),
     playerController,
+    getProjectionMode: () => projectionMode,
+    setProjectionMode,
     collidables: () => [...buildingObjects.values()].filter(o => o?.visible),
     isEditing: () => editor.isEditMode() || !!cutawayAnimator?.isInspecting,
-    onChange: mode => { if (mode === 'walk') { cockpitFrame.setHovered(null); clientDistricts.setHoveredPlot?.(null); } }
+    onChange: mode => { if (mode === 'walk') { cockpitFrame.setHovered(null); clientDistricts.setHoveredPlot?.(null); setHoveredBuildingOutline(null); } }
   });
   window.__cameraModes = cameraModes;
   const ghibliMeadow = createGhibliMeadow({
@@ -1720,9 +1897,10 @@ async function main() {
     }
   });
 
-  // Pointer picking
+  // Pointer picking (chỉ chuột trái button === 0; chuột phải chỉ dùng di chuyển/xoay camera)
   const ray = new T.Raycaster(), mouse = new T.Vector2();
   renderer.domElement.addEventListener('pointerup', e => {
+    if (e.button !== 0) return;
     if (editor && editor.isEditMode()) return;
     if (!pointerDown || Math.hypot(e.clientX - pointerDown[0], e.clientY - pointerDown[1]) > 5) return;
     const rect = renderer.domElement.getBoundingClientRect();
@@ -1773,13 +1951,115 @@ async function main() {
     }
   });
 
-  // Hover: NEW empty lots/areas and non-facility project buildings show hover feedback; central campus facility zones stay clean
+  // ---- Anno 1800-Style True Screen-Space Hover Silhouette Stroke (ZERO geometry cloning, ZERO facade blotches, 0 idle cost!) ----
+  const hoverOutlineGroupCache = new WeakMap();
+  const hoverOutlineProxyMat = new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide, fog: false, toneMapped: false });
+  const hoverOutlineHolder = new T.Group();
+  hoverOutlineHolder.name = 'building-hover-outline-holder';
+  hoverOutlineHolder.visible = false;
+  hoverOutlineHolder.raycast = () => {};
+  if (postPipeline?.outlineScene) postPipeline.outlineScene.add(hoverOutlineHolder);
+
+  const _outlineInvHost = new T.Matrix4();
+  const _outlineRelMat = new T.Matrix4();
+  function isEffectivelyVisible(obj, stopAt) {
+    let cur = obj;
+    while (cur) {
+      if (!cur.visible) return false;
+      if (cur === stopAt) break;
+      cur = cur.parent;
+    }
+    return true;
+  }
+  function getOutlineGroupForBuilding(host) {
+    let grp = hoverOutlineGroupCache.get(host);
+    if (grp) return grp;
+    host.updateMatrixWorld(true);
+    _outlineInvHost.copy(host.matrixWorld).invert();
+    grp = new T.Group();
+    grp.raycast = () => {};
+    let meshCount = 0;
+    host.traverse(o => {
+      if (!o.isMesh || o.isInstancedMesh || !o.geometry) return;
+      if (!isEffectivelyVisible(o, host)) return;
+      if (o.userData?.isFootprint) return;
+      const nm = (o.name || '').toLowerCase();
+      if (nm.includes('entry-socket') || nm.includes('shadow') || nm.includes('label') || nm.includes('hover') || nm.includes('outline') || nm.includes('ground') || nm.includes('lot-')) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      if (mats.every(m => m && m.transparent && m.opacity < 0.35)) return;
+      // Zero geometry cloning: share exact GPU geometry buffer directly in the 1-building silhouette mask scene!
+      const m = new T.Mesh(o.geometry, hoverOutlineProxyMat);
+      _outlineRelMat.multiplyMatrices(_outlineInvHost, o.matrixWorld);
+      _outlineRelMat.decompose(m.position, m.quaternion, m.scale);
+      m.frustumCulled = false;
+      m.castShadow = false;
+      m.receiveShadow = false;
+      m.raycast = () => {};
+      grp.add(m);
+      meshCount++;
+    });
+    if (!meshCount) return null;
+    hoverOutlineGroupCache.set(host, grp);
+    return grp;
+  }
+
+  let hoveredBuildingHost = null;
+  let hoverOutlineActiveGroup = null;
+  let hoverOutlineAlpha = 0;
+  function setHoveredBuildingOutline(host) {
+    if (host === hoveredBuildingHost) return;
+    hoveredBuildingHost = host || null;
+    document.body.dataset.hoverOutline = hoveredBuildingHost ? (hoveredBuildingHost.name || hoveredBuildingHost.userData?.buildingId || 'building') : '';
+    if (hoveredBuildingHost) {
+      const grp = getOutlineGroupForBuilding(hoveredBuildingHost);
+      if (grp) {
+        if (hoverOutlineActiveGroup && hoverOutlineActiveGroup !== grp) {
+          hoverOutlineHolder.remove(hoverOutlineActiveGroup);
+        }
+        if (hoverOutlineActiveGroup !== grp) {
+          hoverOutlineHolder.add(grp);
+          hoverOutlineActiveGroup = grp;
+        }
+        hoveredBuildingHost.updateMatrixWorld(true);
+        hoveredBuildingHost.matrixWorld.decompose(hoverOutlineHolder.position, hoverOutlineHolder.quaternion, hoverOutlineHolder.scale);
+        hoverOutlineHolder.updateMatrixWorld(true);
+        hoverOutlineHolder.visible = true;
+      }
+      window.requestRender?.();
+    } else if (hoverOutlineAlpha > 0.005) {
+      window.requestRender?.();
+    }
+  }
+  window.__setHoveredBuildingOutline = setHoveredBuildingOutline;
+
+  function tickBuildingHoverOutline(viewCam, dtSec, blocked) {
+    const target = (!blocked && hoveredBuildingHost && hoverOutlineActiveGroup) ? 1 : 0;
+    const prev = hoverOutlineAlpha;
+    if (Math.abs(target - hoverOutlineAlpha) > 0.002) {
+      hoverOutlineAlpha += (target - hoverOutlineAlpha) * Math.min(1, dtSec * 14);
+      if (Math.abs(target - hoverOutlineAlpha) < 0.004) hoverOutlineAlpha = target;
+    }
+    if (hoverOutlineAlpha <= 0.002) {
+      hoverOutlineHolder.visible = false;
+      postPipeline?.setHoverOutlineOpacity?.(0);
+      return Math.abs(hoverOutlineAlpha - prev) > 0.0005;
+    }
+    hoverOutlineHolder.visible = true;
+    postPipeline?.setHoverOutlineOpacity?.(hoverOutlineAlpha * 0.96);
+    return Math.abs(hoverOutlineAlpha - prev) > 0.0005;
+  }
+
+  // Hover: NEW empty lots/areas and non-facility project buildings show hover feedback; every building gets crisp Anno-style 3D stroke!
   let hoverAt = 0;
   renderer.domElement.addEventListener('pointermove', e => {
     if (e.buttons || performance.now() - hoverAt < 60) return;
     hoverAt = performance.now();
-    if (editor.isEditMode() || cameraModes?.isWalking() || playerController?.activeCamera?.()) return;
+    if (editor.isEditMode() || cameraModes?.isWalking() || playerController?.activeCamera?.()) {
+      setHoveredBuildingOutline(null);
+      return;
+    }
     let hoveredTarget = null;
+    let hoveredHost = null;
     if (!cutawayAnimator.isInspecting) {
       const rect = renderer.domElement.getBoundingClientRect();
       mouse.set((e.clientX - rect.left) / rect.width * 2 - 1, -(e.clientY - rect.top) / rect.height * 2 + 1);
@@ -1788,8 +2068,12 @@ async function main() {
       let cur = o;
       while (cur && !cur.userData.binding && !cur.userData.newLotSlot && !cur.userData.newClientSlot) cur = cur.parent;
       hoveredTarget = cur?.userData.newLotSlot || cur?.userData.newClientSlot || cur?.userData.binding || null;
+      if (hoveredTarget && hoveredTarget.lotNumber == null && hoveredTarget.kind !== 'new-client') {
+        hoveredHost = buildingObjects.get(hoveredTarget.hostId || hoveredTarget.id) || cur || null;
+      }
     }
     cockpitFrame.setHovered(hoveredTarget);
+    setHoveredBuildingOutline(hoveredHost);
     clientDistricts.setHoveredPlot?.(hoveredTarget && (hoveredTarget.lotNumber != null || hoveredTarget.kind === 'new-client') ? hoveredTarget.id : null);
     let overFocus = false;
     if (cutawayAnimator.isInspecting) {
@@ -1802,6 +2086,7 @@ async function main() {
   });
   renderer.domElement.addEventListener('pointerleave', () => {
     cockpitFrame.setHovered(null);
+    setHoveredBuildingOutline(null);
     clientDistricts.setHoveredPlot?.(null);
   });
 
@@ -2004,8 +2289,204 @@ async function main() {
   scene.traverse(o => {
     if (o.name?.startsWith('landmarks:') || o.name?.startsWith('scenery:')) freezeStaticGroup(o);
   });
+  // Smart World Shadow Culler: keep crisp shadows on ALL real buildings, bridges, hero trees & landmarks across the map;
+  // disable castShadow only on tiny sub-1.05m props, signs, and decorative ground clutter so shadow pass stays ultra-fast!
+  {
+    const sb = new T.Box3(), sz = new T.Vector3(), sc = new T.Vector3();
+    scene.updateMatrixWorld(true);
+    scene.traverse(o => {
+      if (!o.isMesh || !o.castShadow) return;
+      if (o.isInstancedMesh || o.userData?.worldShadowCaster) return;
+      if (o.name?.includes('sign') || o.parent?.name?.includes('sign') || o.parent?.name?.startsWith('scenery:')) {
+        o.castShadow = false;
+        return;
+      }
+      sb.setFromObject(o);
+      if (!isFinite(sb.min.x)) return;
+      sb.getSize(sz);
+      sb.getCenter(sc);
+      const maxDim = Math.max(sz.x, sz.y, sz.z);
+      const distFromCampus = Math.hypot(sc.x, sc.z);
+      if (maxDim < 1.05 || distFromCampus > 680) o.castShadow = false;
+    });
+  }
+  worldBackdropRef = worldBackdrop;
+  terrainRef = terrain;
+  setCinematicShadows(cinematicShadowsOn);
   keepRendering();
   markShadowsDirty();
+
+  // ---- Walk-Mode HQ Floor-1 Smooth Fade-In/Fade-Out Window Peek (ZERO-POP shader fade on exact glass shader!) ----
+  let hqWalkInterior = null;
+  let hqWalkLights = [];
+  let hqWalkPeekOn = false;
+  let hqWalkPeekAlpha = 0;
+  let hqWalkParts = null;
+  let hqWalkClearGlassMat = null;
+
+  function buildHqWalkGlassMat(origMat) {
+    if (hqWalkClearGlassMat) return hqWalkClearGlassMat;
+    // Clone exact HQ glass + reapply applyArchSurface('glass') & paintedWash(true) with FrontSide + per-pane depth sort -> ZERO pop!
+    const m = origMat.clone();
+    m.transparent = true;
+    m.opacity = 1.0;
+    m.depthWrite = false;
+    m.side = T.FrontSide;
+    m.userData = { ...origMat.userData, archSurfaceApplied: null, paintedWashApplied: true, uGlassWalkFade: { value: 0.0 } };
+    applyArchSurface(m, 'glass');
+    paintedWash(m, true);
+    const prevKey = typeof m.customProgramCacheKey === 'function' ? m.customProgramCacheKey() : '';
+    m.customProgramCacheKey = () => prevKey + '|hq-walk-clear';
+    m.needsUpdate = true;
+    hqWalkClearGlassMat = m;
+    return m;
+  }
+
+  // Exact local-space footprints [minX, maxX, minZ, maxZ] of HQ's 3 Floor-1 wings (Left Wing, Lobby, Right Wing)
+  // so fade distance measures TRUE meters to the actual glass pane in front of the player (not bloated outer AABB!).
+  const HQ_F1_WINGS = [
+    [-12.65, 1.10, -10.15, 7.98],  // Left Wing
+    [-4.95, 3.65, 2.20, 9.30],     // Entrance Lobby
+    [1.10, 12.76, -10.15, 10.98],  // Right Wing
+  ];
+  const _hqCamLocal = new T.Vector3();
+
+  function resolveHqWalkParts() {
+    if (hqWalkParts) return hqWalkParts;
+    const host = buildingObjects.get('bld:facility:hq');
+    if (!host) return null;
+    const f1Solid = host.getObjectByName('hq-f1-solid');
+    const f1Hollow = host.getObjectByName('hq-f1-hollow');
+    const f1GlassMeshes = [];
+    host.traverse(o => {
+      if (o.isMesh && (o.userData?.hqFloor1Glass || o.material?.userData?.hqFloor1Glass)) {
+        if (!o.userData._origGlassMat) o.userData._origGlassMat = o.material;
+        f1GlassMeshes.push(o);
+      }
+    });
+    if (!f1Solid || !f1Hollow || !f1GlassMeshes.length) return null;
+    host.updateMatrixWorld(true);
+    const clearMat = buildHqWalkGlassMat(f1GlassMeshes[0].userData._origGlassMat);
+    hqWalkParts = {host, binding: host.userData?.binding, f1Solid, f1Hollow, f1GlassMeshes, clearMat};
+    return hqWalkParts;
+  }
+
+  function ensureHqWalkInterior(parts) {
+    if (hqWalkInterior) return hqWalkInterior;
+    const {host, binding} = parts;
+    // Measure intact HQ section BEFORE hiding f1Solid so Cutaway & Walk peek share exact same cached section!
+    const section = approveSection(sectionOf(host), 'bld:facility:hq');
+    const plan = planOf(section, 0);
+    if (!plan) return null;
+    const level = section.floors[0].y;
+    const clearance = section.floors[0].top - level;
+    const approved = section.approved?.[0];
+    const holes = floorHoles(approved, false);
+    const view = binding ? insideView(binding) : {type: 'hq', id: 'bld:facility:hq', title: 'AN PHIM HQ', connected: false, agents: []};
+
+    const group = new T.Group();
+    group.name = 'hq-walk-f1-interior';
+    group.position.set(section.pos.x, 0, section.pos.z);
+    group.rotation.y = section.rot;
+
+    const ground = buildFloor(holedFloor(plan.geometry, holes, approved?.bridges), view.type, {authored: !!plan.layout, wood: plan.generated});
+    ground.position.y = cutawayFloorY(section, 0);
+    group.add(ground);
+
+    if (plan.layout) {
+      const things = buildInterior(view, {
+        hx: 0, hz: 0, turn: 0,
+        layout: plan.layout,
+        nextLayout: section.floors[1]?.layout,
+        floor: 0,
+        clearance
+      });
+      things.position.set(0, ground.position.y + 0.01 - FLOOR_Y, 0);
+      group.add(things);
+      group.userData.update = things.userData.update;
+    }
+
+    // Soft warm showroom lighting inside Floor 1 (centered away from perimeter glass to avoid specular hotspots!)
+    hqWalkLights = [];
+    for (const [lx, lz] of [[-0.6, 2.0], [-4.2, -1.8], [4.4, 1.5]]) {
+      const lamp = new T.PointLight(0xfff1dc, 0, 15, 1.6);
+      lamp.position.set(lx, level + Math.min(clearance - 0.35, 2.35), lz);
+      group.add(lamp);
+      hqWalkLights.push(lamp);
+    }
+
+    group.traverse(o => {
+      o.layers.set(0);
+      o.raycast = () => {};
+    });
+    group.visible = false;
+    scene.add(group);
+    hqWalkInterior = group;
+    return hqWalkInterior;
+  }
+
+  function applyHqWalkPeekVisual(parts, alpha) {
+    const active = alpha > 0.004;
+    if (active) ensureHqWalkInterior(parts);
+    if (active !== hqWalkPeekOn) {
+      hqWalkPeekOn = active;
+      parts.f1Solid.visible = !active;
+      parts.f1Hollow.visible = active;
+      for (const gm of parts.f1GlassMeshes) {
+        gm.material = active ? parts.clearMat : gm.userData._origGlassMat;
+      }
+      if (hqWalkInterior) hqWalkInterior.visible = active;
+    }
+    if (active) {
+      // Gentle power ease-in curve: whisper-soft transition starting at 4.2m -> max 60% clarity at 0.5m nose-to-glass!
+      const s = Math.pow(alpha, 1.85);
+      if (parts.clearMat?.userData?.uGlassWalkFade) {
+        parts.clearMat.userData.uGlassWalkFade.value = s;
+      }
+      for (const lamp of hqWalkLights) lamp.intensity = 11 * s;
+    }
+  }
+
+  function setHqWalkPeek(enable) {
+    if (enable) return; // continuous proximity fade is driven by updateHqWalkPeek(dt)
+    hqWalkPeekAlpha = 0;
+    const parts = resolveHqWalkParts();
+    if (parts) applyHqWalkPeekVisual(parts, 0);
+    window.requestRender?.();
+  }
+
+  function updateHqWalkPeek(walking, chaseCam, inEdit, viewCam, dt, nowSec) {
+    const parts = resolveHqWalkParts();
+    if (!parts) return false;
+    // Immediately turn off outside Walk mode (Orbit/Pan/Character/Editor/Cutaway)
+    if (!walking || chaseCam || inEdit || cutawayAnimator?.isInspecting) {
+      if (hqWalkPeekAlpha > 0 || hqWalkPeekOn) {
+        hqWalkPeekAlpha = 0;
+        applyHqWalkPeekVisual(parts, 0);
+        return true;
+      }
+      return false;
+    }
+    // True meter distance to the closest actual HQ Floor-1 glass wing (Left Wing, Entrance Lobby, Right Wing):
+    // >= 4.2m away (out by lamp post / forecourt) -> 0 (100% opaque); 4.2m -> 0.5m smoothly eases opacity 100% -> 60%!
+    _hqCamLocal.copy(viewCam.position);
+    parts.host.worldToLocal(_hqCamLocal);
+    let minLocalDist = Infinity;
+    for (const [x0, x1, z0, z1] of HQ_F1_WINGS) {
+      const dx = Math.max(x0 - _hqCamLocal.x, 0, _hqCamLocal.x - x1);
+      const dz = Math.max(z0 - _hqCamLocal.z, 0, _hqCamLocal.z - z1);
+      const d = Math.hypot(dx, dz);
+      if (d < minLocalDist) minLocalDist = d;
+    }
+    const edgeDist = minLocalDist * (parts.host.scale.x || 1);
+    const target = T.MathUtils.clamp((4.2 - edgeDist) / (4.2 - 0.5), 0, 1);
+    const prev = hqWalkPeekAlpha;
+    hqWalkPeekAlpha += (target - hqWalkPeekAlpha) * Math.min(1, dt * 6.5);
+    if (Math.abs(target - hqWalkPeekAlpha) < 0.002) hqWalkPeekAlpha = target;
+    applyHqWalkPeekVisual(parts, hqWalkPeekAlpha);
+    if (hqWalkPeekOn && hqWalkInterior?.userData?.update) hqWalkInterior.userData.update(nowSec);
+    return Math.abs(hqWalkPeekAlpha - prev) > 0.0005;
+  }
 
   const frameTimes = [];
   let previous = performance.now();
@@ -2037,6 +2518,10 @@ async function main() {
     cozyNature?.tick(now * 0.001);
     overlookExplorer?.tick?.(now * 0.001);
     const viewCam = chaseCam || (walking ? cameraModes.walkCamera : camera);
+    const dtFrame = Math.min((now - previous) / 1000, 0.05);
+    clientDistricts.tickBoats?.(now * 0.001, dtFrame);
+    // Walk-Mode ONLY HQ Floor-1 Smooth Proximity Fade-In/Fade-Out (within 4.8m of HQ sảnh/glass!)
+    const hqPeekMoving = updateHqWalkPeek(walking, chaseCam, inEdit, viewCam, dtFrame, now * 0.001);
     ghibliMeadow?.tick(now * 0.001, viewCam, !!(walking || chaseCam), !!cutawayAnimator?.isInspecting);
     if (scene.fog) {
       const dHolly = Math.hypot(viewCam.position.x - (-42), viewCam.position.z - (-336));
@@ -2055,16 +2540,52 @@ async function main() {
     terrain?.tick?.(now * 0.001);
     worldBackdrop?.userData?.tick?.(now * 0.001, dayNight.amount);
     const skyMoving = dayNight.tick(now);
+    // Cinematic golden-afternoon contrast in daytime views (keeps Cinematic Shadows crisp & syncs Walk mode!)
+    if (!skyMoving && dayNight.amount < 0.02) {
+      const targetMix = (walking || chaseCam) && !cutawayAnimator?.isInspecting ? 1 : 0;
+      if (Math.abs(walkLightMix - targetMix) > 0.002 || walkLightApplied !== (targetMix > 0)) {
+        walkLightMix += (targetMix - walkLightMix) * 0.12;
+        if (Math.abs(walkLightMix - targetMix) < 0.004) walkLightMix = targetMix;
+        applyCinematicShadowLighting(walkLightMix);
+        walkLightApplied = walkLightMix > 0.001;
+      }
+    }
     skyDomeUniforms.uTime.value = now * 0.001;
+    // Gentle seam-free cloud drift by rotating the sky sphere itself (ZERO UV fract() seam!)
+    skyDome.rotation.y = now * 0.0000028;
+    // Keep skyDome centered around perspective camera (Walk/Character or Diorama) so user never clips outside the sky sphere!
+    if (walking || chaseCam) {
+      skyDome.position.set(viewCam.position.x, 0, viewCam.position.z);
+      skyDome.scale.setScalar(0.355);
+    } else if (camera.isPerspectiveCamera) {
+      skyDome.position.set(viewCam.position.x, 0, viewCam.position.z);
+      skyDome.scale.setScalar(1);
+    } else if (skyDome.scale.x !== 1 || skyDome.position.x !== 0 || skyDome.position.z !== 0) {
+      skyDome.position.set(0, 0, 0);
+      skyDome.scale.setScalar(1);
+    }
     const fwEl = document.getElementById('ap-film-wash'); if (fwEl) fwEl.style.opacity = (inEdit || cutawayAnimator?.isInspecting || dayNight.amount > 0.5) ? '0' : '1';
     const playerMoving = playerController?.tick?.(Math.min((now - previous) / 1000, 0.05));
     const walkMoving = cameraModes?.tick?.(Math.min((now - previous) / 1000, 0.05)) === true;
-    const insideTransition = !!cutawayAnimator?.isTransitioning?.();
-    if (skyMoving || insideTransition || inEdit || (buildMoving && now - lastShadowUpdate >= 180) || (!walking && !chaseCam && statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
+    const insideShadowDirty = !!cutawayAnimator?.consumeShadowDirty?.();
+    // Follow camera smoothly with crisp texel-snapped shadow frustum (zero shadow re-render when rotating in place!)
+    if (dayNight.amount < 0.02 && !cutawayAnimator?.isInspecting) {
+      updateDynamicShadowCamera(viewCam, walking, chaseCam, cameraMoving, now, false);
+    }
+    // Sync Distance Blur focal distance to the live camera-to-subject distance (subject stays razor-sharp, far distance blurs!)
+    if (postPipeline) {
+      const focusDist = (walking || chaseCam)
+        ? 26
+        : (camera.isOrthographicCamera ? Math.max(120, viewCam.position.distanceTo(controls.target)) : viewCam.position.distanceTo(controls.target));
+      postPipeline.setFocusDistance(focusDist);
+    }
+    // Never interrupt active camera rotation with periodic background crane shadow rebuilds!
+    if (skyMoving || insideShadowDirty || inEdit || (buildMoving && now - lastShadowUpdate >= 180) || (!cameraMoving && !walking && !chaseCam && statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
       renderer.shadowMap.needsUpdate = true;
       lastShadowUpdate = now;
     }
-    const active = skyMoving || cameraMoving || networkMoving || biomesMoving || plotHoverMoving || buildMoving || insideMoving || playerMoving || walkMoving || now < activeUntil;
+    const outlineMoving = tickBuildingHoverOutline(viewCam, Math.min((now - previous) / 1000, 0.05), inEdit || walking || !!chaseCam || !!cutawayAnimator?.isInspecting);
+    const active = skyMoving || cameraMoving || networkMoving || biomesMoving || plotHoverMoving || buildMoving || insideMoving || playerMoving || walkMoving || hqPeekMoving || outlineMoving || now < activeUntil;
     if (active || now - lastRender >= IDLE_RENDER_MS) {
       lastRender = now;
       clientMapLabels.update({span, enabled: !inEdit && !cutawayAnimator.isInspecting && !walking && !chaseCam});

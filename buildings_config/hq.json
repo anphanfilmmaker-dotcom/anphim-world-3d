@@ -1,7 +1,7 @@
 {
   "buildingType": "hq",
   "version": 3,
-  "savedAt": "2026-11-16T12:13:45.444Z",
+  "savedAt": "20:48:28 17/12/2026",
   "colors": {
     "glassColor": "#2D8781",
     "accentColor": "#ED8038"
@@ -17,7 +17,213 @@
     "towerScale": 1,
     "podiumScale": 1
   },
-  "modifiedParts": [],
-  "deletedPartIds": [],
-  "deletedParts": []
+  "modifiedParts": [
+    {
+      "partId": "hq_part_42",
+      "name": "🧱 Khối Nhà Điều Hành Kỹ Thuật",
+      "position": {
+        "x": 12.76,
+        "y": 2.95,
+        "z": -6.6
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_63",
+      "name": "🧱 Khối Nhà Điều Hành Kỹ Thuật",
+      "position": {
+        "x": -7.825,
+        "y": 5.75,
+        "z": -10.146
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_98",
+      "name": "🧱 Khối Nhà Điều Hành Kỹ Thuật",
+      "position": {
+        "x": -1.6,
+        "y": 25.55,
+        "z": -3.9
+      },
+      "scale": {
+        "x": 1.09,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_172",
+      "name": "🏢 Tháp Kính Nghiêng Biểu Tượng",
+      "position": {
+        "x": 0.796,
+        "y": 0,
+        "z": 2.209
+      },
+      "scale": {
+        "x": 0.868,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_173",
+      "name": "🧱 Khối Nhà Điều Hành Kỹ Thuật",
+      "position": {
+        "x": 4.199,
+        "y": 17.65,
+        "z": -2.65
+      },
+      "scale": {
+        "x": 1.152,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_174",
+      "name": "🧱 Khối Nhà Điều Hành Kỹ Thuật",
+      "position": {
+        "x": 6.28,
+        "y": 15.3,
+        "z": -9.88
+      },
+      "scale": {
+        "x": 1.166,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_422",
+      "name": "🧱 Khối Nhà Điều Hành Kỹ Thuật",
+      "position": {
+        "x": -8.475,
+        "y": 2.885,
+        "z": 7.899
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_429",
+      "name": "🧱 Khối Nhà Điều Hành Kỹ Thuật",
+      "position": {
+        "x": -0.65,
+        "y": 4.625,
+        "z": 9.7
+      },
+      "scale": {
+        "x": 1.05,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_431",
+      "name": "🧱 Khối Nhà Điều Hành Kỹ Thuật",
+      "position": {
+        "x": 3.2,
+        "y": 4.112,
+        "z": 10.349
+      },
+      "scale": {
+        "x": 1,
+        "y": 0.2,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    }
+  ],
+  "deletedPartIds": [
+    "hq_part_434",
+    "hq_part_9",
+    "hq_part_10",
+    "hq_part_11",
+    "hq_part_436",
+    "hq_part_444",
+    "hq_part_1",
+    "hq_part_441",
+    "hq_part_26",
+    "hq_part_13",
+    "hq_part_460",
+    "hq_part_467",
+    "hq_part_64",
+    "hq_part_43",
+    "hq_part_46",
+    "hq_part_435",
+    "hq_part_440",
+    "hq_part_439",
+    "hq_part_437",
+    "hq_part_28"
+  ],
+  "deletedParts": [
+    "🧱 Khối Nhà Điều Hành Kỹ Thuật",
+    "🏛️ Bậc Đá Tam Cấp & Bệ Apron",
+    "🏢 Tháp Kính Nghiêng Biểu Tượng"
+  ]
 }

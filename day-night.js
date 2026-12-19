@@ -107,18 +107,71 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
     const key = heads.length + ':' + heads.reduce((s, {p}) => s + p.x * 3 + p.y * 5 + p.z * 7, 0).toFixed(1);
     if (key === lampKey) return;
     lampKey = key;
-    for (const mesh of [pools, halos]) if (mesh) { group.remove(mesh); mesh.dispose(); }
+    for (const mesh of [pools, halos]) if (mesh) { group.remove(mesh); if (mesh.geometry && mesh.geometry !== haloGeometry) mesh.geometry.dispose(); mesh.dispose?.(); }
     pools = halos = null;
     if (!heads.length) return;
-    pools = new T.InstancedMesh(poolGeometry, poolMaterial, heads.length);
+
+    // Build ONE merged terrain-draped 4x4 grid mesh for all light pools (1 draw call!) so pools hug K87K snow slopes,
+    // Film Studio hills, and raised Campus stone walkways seamlessly with ZERO flat-plane clipping.
+    const SEG = 4, VPR = SEG + 1, VERTS_PER_POOL = VPR * VPR, INDS_PER_POOL = SEG * SEG * 6;
+    const pos = new Float32Array(heads.length * VERTS_PER_POOL * 3);
+    const uvs = new Float32Array(heads.length * VERTS_PER_POOL * 2);
+    const idx = new Uint32Array(heads.length * INDS_PER_POOL);
     halos = new T.InstancedMesh(haloGeometry, haloMaterial, heads.length);
     const m = new T.Matrix4();
+
     heads.forEach(({p, tall}, i) => {
-      // A tall street lantern lights a wide pool, a low path lamp a small one, on the ground at its foot.
-      const radius = T.MathUtils.clamp(tall * 2.1, 3.4, 7.5), halo = T.MathUtils.clamp(tall * 0.8, 1.5, 2.8);
-      pools.setMatrixAt(i, m.makeScale(radius, 1, radius).setPosition(p.x, p.y - tall + 0.2, p.z));
+      const centerG = groundHeight(p.x, p.z);
+      const onDeckOrBridge = (p.y - centerG) > 4.6;
+      const nearWater = centerG < 0.35;
+      // Slightly tighter pool on bridges/shorelines so light doesn't spill off bridge edges into open air
+      const radius = T.MathUtils.clamp(tall * 2.05, 3.2, 7.2) * (onDeckOrBridge ? 0.58 : nearWater ? 0.72 : 1.0);
+      const halo = T.MathUtils.clamp(tall * 0.78, 1.45, 2.7);
+      const baseFootY = p.y - tall + 0.18;
+
+      const vBase = i * VERTS_PER_POOL;
+      for (let rz = 0; rz <= SEG; rz++) {
+        const vzNorm = rz / SEG;
+        const wz = p.z + (vzNorm * 2 - 1) * radius;
+        for (let rx = 0; rx <= SEG; rx++) {
+          const vxNorm = rx / SEG;
+          const wx = p.x + (vxNorm * 2 - 1) * radius;
+          const vi = vBase + rz * VPR + rx;
+          let wy;
+          if (onDeckOrBridge) {
+            wy = baseFootY;
+          } else {
+            const g = groundHeight(wx, wz);
+            // Clamp wild cliff/water drops so pools stay smooth near bridge abutments & curbs
+            wy = Math.max(g, centerG - 1.2) + 0.16;
+          }
+          pos[vi * 3] = wx;
+          pos[vi * 3 + 1] = wy;
+          pos[vi * 3 + 2] = wz;
+          uvs[vi * 2] = vxNorm;
+          uvs[vi * 2 + 1] = vzNorm;
+        }
+      }
+      let iOff = i * INDS_PER_POOL;
+      for (let rz = 0; rz < SEG; rz++) {
+        for (let rx = 0; rx < SEG; rx++) {
+          const a = vBase + rz * VPR + rx;
+          const b = a + 1;
+          const c = a + VPR;
+          const d = c + 1;
+          idx[iOff++] = a; idx[iOff++] = c; idx[iOff++] = b;
+          idx[iOff++] = b; idx[iOff++] = c; idx[iOff++] = d;
+        }
+      }
       halos.setMatrixAt(i, m.makeScale(halo, halo, halo).setPosition(p.x, p.y, p.z));
     });
+
+    const drapedGeo = new T.BufferGeometry();
+    drapedGeo.setAttribute('position', new T.BufferAttribute(pos, 3));
+    drapedGeo.setAttribute('uv', new T.BufferAttribute(uvs, 2));
+    drapedGeo.setIndex(new T.BufferAttribute(idx, 1));
+    pools = new T.Mesh(drapedGeo, poolMaterial);
+
     for (const mesh of [pools, halos]) {
       mesh.frustumCulled = false;
       mesh.raycast = () => {};                 // never picked by the inspector or the editor

@@ -165,10 +165,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{
   outline:2px solid var(--cf-accent-hi);outline-offset:2px;
   box-shadow:0 0 0 4px rgba(247,148,29,.28)!important}
 .cf-chip,.cf-panel{
-  background:var(--cf-bg);background-image:var(--cf-glass);
+  background:rgba(18,26,32,.93);background-image:var(--cf-glass);
   border:1px solid var(--cf-line);border-radius:18px;
   box-shadow:inset 0 1px 0 var(--cf-line-hi),inset 0 -1px 0 rgba(255,255,255,.05),0 14px 36px rgba(0,0,0,.34),0 2px 8px rgba(0,0,0,.18);
-  backdrop-filter:blur(12px) saturate(160%);-webkit-backdrop-filter:blur(12px) saturate(160%);
   pointer-events:auto;text-shadow:0 1px 1px rgba(0,0,0,.28)}
 .cf-ico{flex:none}
 .cf-top{z-index:2;position:absolute;top:var(--cf-pad);left:var(--cf-pad);right:calc(var(--cf-pad) + var(--cf-aside,0px));height:var(--cf-top);display:flex;gap:8px;align-items:center}
