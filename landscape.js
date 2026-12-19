@@ -89,23 +89,29 @@ export async function createLandscape(scene,P,L,terrain,paths,adapter,layers,rep
    familyPoints[p.garden?i%3:i%4].push(p);
  }
 
- for(const [i,url] of [nature+'tree_oak.glb',nature+'tree_detailed.glb',nature+'tree_default.glb','./models/anphim_basic_scene/tree.glb'].entries()){
-   const model=await registry.load(url,'tree');
-   registry.instance(model,familyPoints[i],layers.canopy,terrain);
- }
+ const treeUrls = [nature+'tree_oak.glb', nature+'tree_detailed.glb', nature+'tree_default.glb', './models/anphim_basic_scene/tree.glb'];
+ const activeTreeLoads = treeUrls
+   .map((url, i) => familyPoints[i].length ? registry.load(url, 'tree').then(model => ({ model, pts: familyPoints[i] })) : null)
+   .filter(Boolean);
 
  // Đã gỡ bỏ các bụi tròn extraBush trong Campus để lối đi bộ sạch thoáng.
  const extraBush=[];
 
  const riverRocks=rocks.filter(p=>Math.abs(p.z-terrain.riverZ(p.x))>terrain.riverR(p.x));
- registry.instance(await registry.load(nature+'rock_largeA.glb','rock'),riverRocks.map(p=>({...p,h:.35+p.h*.6,yaw:rand()*6.28})),layers.groundcover,terrain);
-
  const grass=[];
  for(let i=0;i<160;i++){
    const x=-95+rand()*190,z=terrain.riverZ(x)+(i%2?1:-1)*(terrain.riverR(x)+1.6+rand()*4);
    if(clear(x,z,0.8)) grass.push({x,z,h:.2+rand()*.3,yaw:rand()*6.28});
  }
- registry.instance(await registry.load(nature+'grass_large.glb','tree'),grass,layers.groundcover,terrain);
+
+ const [loadedTrees, rockModel, grassModel] = await Promise.all([
+   Promise.all(activeTreeLoads),
+   riverRocks.length ? registry.load(nature+'rock_largeA.glb','rock') : Promise.resolve(null),
+   grass.length ? registry.load(nature+'grass_large.glb','tree') : Promise.resolve(null)
+ ]);
+ for (const { model, pts } of loadedTrees) registry.instance(model, pts, layers.canopy, terrain);
+ if (rockModel) registry.instance(rockModel, riverRocks.map(p=>({...p,h:.35+p.h*.6,yaw:rand()*6.28})), layers.groundcover, terrain);
+ if (grassModel) registry.instance(grassModel, grass, layers.groundcover, terrain);
 
  report.landscape={
    zones:['Central Plaza','Administrative Garden','Finance Garden','Internal Creative Garden','IT Landscape','Forest Buffer','Riverside'],

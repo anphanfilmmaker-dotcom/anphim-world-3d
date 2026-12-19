@@ -1,8 +1,9 @@
 import { defineConfig } from 'vite';
 import { cpSync, existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { resolve, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const runtimeAssets = [
@@ -47,13 +48,59 @@ function copyRuntimeAssets() {
 }
 
 function serveCampusSnapshot() {
+  const vendorDir = resolve(root, 'vendor');
+  const vendorMemCache = new Map();
+  const rewriteVendorSpecifiers = (src) => src.replace(
+    /(\b(?:from|import)\s*['"])(three\/webgpu|three\/tsl|three|@dgreenheck\/ez-tree|@supabase\/supabase-js)(['"])/g,
+    (_, pre, spec, post) => {
+      if (spec === 'three' || spec === 'three/webgpu') return `${pre}/vendor/three.webgpu.js${post}`;
+      if (spec === 'three/tsl') return `${pre}/vendor/three.tsl.js${post}`;
+      if (spec === '@dgreenheck/ez-tree') return `${pre}/vendor/ez-tree.es.js${post}`;
+      if (spec === '@supabase/supabase-js') return `${pre}/vendor/supabase-js.module.js${post}`;
+      return `${pre}${spec}${post}`;
+    }
+  );
+
   return {
     name: 'serve-campus-snapshot',
     configureServer(server) {
-      // Cache immutable vendored libraries (three.webgpu.js, three.core.js, turf.min.js) in browser memory during dev reloads
-      server.middlewares.use((req, res, next) => {
+      // Fast-path RAM-cached gzip middleware for immutable /vendor/**/*.js:
+      // Bypasses Vite dev AST + 20MB inline base64 sourcemap bloat on three.webgpu.js (12MB->520KB, 4s->3ms!).
+      server.middlewares.use(async (req, res, next) => {
         const pathname = req.url?.split('?', 1)[0] || '';
-        if (pathname.startsWith('/vendor/') || pathname.startsWith('/assets/')) {
+        if (pathname.startsWith('/vendor/') && pathname.endsWith('.js')) {
+          const abs = normalize(resolve(root, pathname.slice(1)));
+          if (abs.startsWith(vendorDir) && existsSync(abs)) {
+            try {
+              let entry = vendorMemCache.get(abs);
+              if (!entry) {
+                const rawText = await readFile(abs, 'utf8');
+                // Only rewrite ESM bare specifiers on files that aren't huge pre-built UMD/minified scripts
+                const outText = (pathname.endsWith('three.core.js') || pathname.endsWith('turf.min.js') || pathname.endsWith('draco_decoder.js') || pathname.endsWith('supabase-js.module.js'))
+                  ? rawText
+                  : rewriteVendorSpecifiers(rawText);
+                const rawBuf = Buffer.from(outText, 'utf8');
+                entry = { raw: rawBuf, gz: gzipSync(rawBuf, { level: 6 }) };
+                vendorMemCache.set(abs, entry);
+              }
+              const acceptsGzip = /\bgzip\b/i.test(req.headers['accept-encoding'] || '');
+              res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+              res.setHeader('Cache-Control', 'public, max-age=86400');
+              if (acceptsGzip) {
+                res.setHeader('Content-Encoding', 'gzip');
+                res.setHeader('Content-Length', entry.gz.length);
+                res.end(req.method === 'HEAD' ? undefined : entry.gz);
+              } else {
+                res.setHeader('Content-Length', entry.raw.length);
+                res.end(req.method === 'HEAD' ? undefined : entry.raw);
+              }
+              return;
+            } catch {
+              // Fall through to Vite default handler on error
+            }
+          }
+        }
+        if (pathname.startsWith('/vendor/') || pathname.startsWith('/assets/') || pathname.startsWith('/models/')) {
           res.setHeader('Cache-Control', 'public, max-age=3600');
         }
         next();

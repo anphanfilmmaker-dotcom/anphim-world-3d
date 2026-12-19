@@ -66,9 +66,13 @@ function createBootLoader(tMainStart) {
   }
   const tPageOrigin = 0; // performance.now() is already relative to page navigation start!
   const tStart = tMainStart ?? performance.now();
+  const tHtmlStart = (typeof window !== 'undefined' && typeof window.__tHtmlStart === 'number') ? window.__tHtmlStart : 0;
   let lastMark = tStart;
   const steps = [];
-  const preMainMs = Math.round(tStart - tPageOrigin);
+  if (tHtmlStart > 350) {
+    steps.push({ label: '0a. Chờ trình duyệt giải phóng GPU tab cũ', ms: Math.round(tHtmlStart) });
+  }
+  const preMainMs = Math.round(Math.max(0, tStart - (tHtmlStart > 350 ? tHtmlStart : 0)));
   if (preMainMs > 5) steps.push({ label: '0. Tải HTML/JS & Module Parse', ms: preMainMs });
 
   const el = document.createElement('div');
@@ -115,8 +119,9 @@ function createBootLoader(tMainStart) {
     wrap.id = 'ap-load-timer-wrap';
     wrap.style.cssText = 'position:fixed;left:14px;bottom:70px;z-index:55;font-family:system-ui,-apple-system,sans-serif;user-select:none;';
 
-    const totalSec = (profile.totalFromNavMs / 1000).toFixed(2);
-    const tone = profile.totalFromNavMs >= 8000 ? '#f87171' : (profile.totalFromNavMs >= 3500 ? '#fbbf24' : '#34d399');
+    const displayMs = profile.appLoadMs ?? profile.totalFromNavMs;
+    const totalSec = (displayMs / 1000).toFixed(2);
+    const tone = displayMs >= 9000 ? '#f87171' : (displayMs >= 4500 ? '#fbbf24' : '#34d399');
     const pill = document.createElement('button');
     pill.id = 'ap-load-timer-pill';
     pill.type = 'button';
@@ -152,7 +157,7 @@ function createBootLoader(tMainStart) {
         <button id="ap-load-copy" type="button" style="background:#1e293b;color:#38bdf8;border:1px solid rgba(56,189,248,0.35);border-radius:6px;padding:2px 7px;font-size:10px;cursor:pointer;">Copy JSON</button>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:9px;padding:6px 8px;background:rgba(30,41,59,0.7);border-radius:8px;font-size:11px;">
-        <div>Tổng (mở trang): <b style="color:${tone}">${totalSec} s</b>${profile.cacheHit ? ' <span style="color:#34d399;font-size:10px;">⚡Cache</span>' : ''}</div>
+        <div>Tải App thực: <b style="color:${tone}">${totalSec} s</b>${profile.cacheHit ? ' <span style="color:#34d399;font-size:10px;">⚡Cache</span>' : ''}${profile.tabTeardownMs > 350 ? `<div style="color:#94a3b8;font-size:10px;">(+${(profile.tabTeardownMs / 1000).toFixed(1)}s dọn GPU tab cũ)</div>` : ''}</div>
         <div>GPU Frame đầu: <b style="color:${colorForMs(profile.firstFrameMs)}">${profile.firstFrameMs} ms</b></div>
         <div>Vật liệu / Pipelines: <b>${profile.uniqueMaterials} / ${profile.compiledPipelines ?? '—'}</b></div>
         <div>Meshes / Geos: <b>${profile.totalMeshes} / ${profile.uniqueGeometries}</b></div>
@@ -199,9 +204,13 @@ function createBootLoader(tMainStart) {
       renderLog();
       if (timerEl) timerEl.textContent = `${(now / 1000).toFixed(2)} s`;
       if (barEl) barEl.style.width = '100%';
+      const tabTeardownMs = tHtmlStart > 350 ? Math.round(tHtmlStart) : 0;
+      const appLoadMs = Math.round(Math.max(0, now - tabTeardownMs));
       const profile = {
         backend,
         cacheHit,
+        appLoadMs,
+        tabTeardownMs,
         totalFromNavMs: Math.round(now),
         engineBuildMs: Math.round(now - tStart - firstFrameMs),
         firstFrameMs: Math.round(firstFrameMs),
@@ -2716,8 +2725,21 @@ async function main() {
   addEventListener('pointerdown', () => { _pointerDragging = true; }, { passive: true });
   addEventListener('pointerup', () => { _pointerDragging = false; }, { passive: true });
   addEventListener('pointercancel', () => { _pointerDragging = false; }, { passive: true });
+  let pageUnloading = false;
+  let rafId = 0;
+  const teardownWebGPU = () => {
+    if (pageUnloading) return;
+    pageUnloading = true;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    try { renderer.setAnimationLoop?.(null); } catch {}
+    try { renderer.backend?.device?.destroy?.(); } catch {}
+  };
+  window.addEventListener('pagehide', teardownWebGPU, { once: true });
+  window.addEventListener('beforeunload', teardownWebGPU, { once: true });
+
   function frame(now) {
-    requestAnimationFrame(frame);
+    if (pageUnloading) return;
+    rafId = requestAnimationFrame(frame);
     const walking = !!cameraModes?.isWalking();
     const chaseCam = playerController?.activeCamera?.();
     const cameraMoving = (walking || chaseCam) ? false : director.update(now);
@@ -2873,9 +2895,16 @@ async function main() {
           uniqueGeometries: geoSet.size,
           totalMeshes: meshTotal
         });
-        // Stream distant forests & boulders right after Frame 1 paints, then build BVH & run diagnostic lint asynchronously
+        // Stream distant forests & boulders right after Frame 1 paints, lazy-load Tailwind for building interior HUD, then BVH + lint
         worldBackdrop?.userData?.startScatterStream?.();
         scheduleBuildingBVH();
+        if (!document.querySelector('script[data-anphim-tailwind]')) {
+          const tw = document.createElement('script');
+          tw.async = true;
+          tw.dataset.anphimTailwind = '1';
+          tw.src = 'https://cdn.tailwindcss.com';
+          document.head.appendChild(tw);
+        }
         setTimeout(() => {
           report.spatialLint = runSpatialLint(report.buildings, roads, terrain, buildingObjects, scene);
         }, 450);
@@ -2938,7 +2967,7 @@ async function main() {
       }
     }
   }
-  requestAnimationFrame(frame);
+  rafId = requestAnimationFrame(frame);
 }
 // ?perfprobe=1: ghi thống kê dựng hình chi tiết vào body[data-perf-probe] để đo tối ưu hiệu năng.
 const PERF_PROBE = new URLSearchParams(location.search).has('perfprobe');

@@ -6,54 +6,7 @@ export async function createLandscapePolish(scene, P, L, terrain, roads, registr
   root.name = 'campus-landscape-polish-step2';
   scene.add(root);
 
-  const nature = './assets/v23/kenney_nature-kit/';
-
-  // Nạp bộ models 3D thực tế theo yêu cầu của Sếp (City Free Pack & Nature Kit)
-  let modelPineTall = null, modelPineRound = null, modelOak = null;
-  let modelGarden = null, modelTree2 = null, modelTree6 = null;
-  let modelBushSmall = null, modelBushDetailed = null, modelBush = null;
-
-  try {
-    [modelPineTall, modelPineRound, modelOak, modelGarden, modelTree2, modelTree6, modelBushSmall, modelBushDetailed, modelBush] = await Promise.all([
-      registry.load(nature + 'tree_pineTallA.glb', 'tree').catch(() => null),
-      registry.load(nature + 'tree_pineRoundA.glb', 'tree').catch(() => null),
-      registry.load(nature + 'tree_oak.glb', 'tree').catch(() => null),
-      registry.load('./assets/city-pack/garden1.glb', 'garden').catch(() => null),
-      registry.load('./assets/city-pack/tree2.glb', 'tree').catch(() => null),
-      registry.load('./assets/city-pack/tree6.glb', 'tree').catch(() => null),
-      registry.load('./assets/city-pack/plant_bushSmall.glb', 'shrub').catch(() => null),
-      registry.load('./assets/city-pack/plant_bushDetailed.glb', 'shrub').catch(() => null),
-      registry.load('./assets/city-pack/plant_bush.glb', 'shrub').catch(() => null)
-    ]);
-  } catch (err) {
-    console.warn('[POLISH] Error loading 3D foliage models:', err);
-  }
-
-  function placeModel(model, x, z, scale = 1.0, yaw = 0, parent = root, yOffset = 0.06) {
-    if (!model) return null;
-    const g = new T.Group();
-    const clone = model.clone(true);
-    const b = new T.Box3().setFromObject(clone);
-    const c = b.getCenter(new T.Vector3());
-    const minY = b.min.y;
-
-    clone.position.set(-c.x * scale, -minY * scale, -c.z * scale);
-    clone.scale.setScalar(scale);
-    const isSmallFoliage = (model === modelBushSmall || model === modelBushDetailed || model === modelBush || model === modelGarden);
-    clone.traverse(child => {
-      if (child.isMesh) {
-        child.castShadow = !isSmallFoliage;
-        child.receiveShadow = true;
-      }
-    });
-    g.add(clone);
-
-    const y = terrain.height(x, z) + yOffset;
-    g.position.set(x, y, z);
-    g.rotation.y = yaw;
-    parent.add(g);
-    return g;
-  }
+  // Rooftop planters below use procedural geometry only (removed 9 unused GLB downloads that were never placed).
 
   // 1. MATERIALS
   const bushMat1 = new T.MeshStandardMaterial({
