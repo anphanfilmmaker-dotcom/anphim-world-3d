@@ -360,7 +360,7 @@ export function createBoatWakeMaterialTSL(hullLen, wakeLen, hullBeam, wakeW) {
     const lat = abs(vUv.y.sub(0.5)).mul(2.0);
 
     const activeLen = mix(0.26, 0.96, s);
-    const fadeBack = smoothstep(activeLen, activeLen.mul(0.14), distBack).mul(smoothstep(0.0, 0.035, distBack));
+    const fadeBack = float(1.0).sub(smoothstep(activeLen.mul(0.14), activeLen, distBack)).mul(smoothstep(0.0, 0.035, distBack));
 
     const armPos = uBeamFrac.mul(0.42).add(distBack.mul(mix(0.55, 0.92, s)));
     const armWidth = mix(0.055, 0.115, distBack);
@@ -377,8 +377,8 @@ export function createBoatWakeMaterialTSL(hullLen, wakeLen, hullBeam, wakeW) {
     const behindStern = max(0.0, distBack.sub(sternStart));
     const sternMask = smoothstep(sternStart.sub(0.04), sternStart.add(0.05), distBack);
     const trailHalfW = uBeamFrac.mul(float(0.48).add(behindStern.mul(mix(0.55, 1.15, s))));
-    const centerBand = smoothstep(trailHalfW, trailHalfW.mul(0.18), lat);
-    const sternFade = smoothstep(activeLen, sternStart.add(0.03), distBack);
+    const centerBand = float(1.0).sub(smoothstep(trailHalfW.mul(0.18), trailHalfW, lat));
+    const sternFade = float(1.0).sub(smoothstep(sternStart.add(0.03), max(activeLen, sternStart.add(0.05)), distBack));
     const propFoam = centerBand.mul(sternMask).mul(sternFade).mul(float(0.45).add(foamTex.mul(0.55))).mul(smoothstep(0.05, 0.85, s)).mul(0.88);
 
     const hullU = distBack.sub(uHullFrac.mul(0.5)).div(max(0.05, uHullFrac.mul(0.52)));

@@ -193,7 +193,7 @@ export function attachKoiSwimTSL(material, uTime) {
   const mat = ensureNodeMaterial(material);
   composePositionNode(mat, (pos) => Fn(() => {
     const kPhase = pos.x.mul(1.3).add(pos.z.mul(1.1));
-    const tailWeight = smoothstep(0.32, -0.58, positionGeometry.z);
+    const tailWeight = float(1.0).sub(smoothstep(-0.58, 0.32, positionGeometry.z));
     const waveX = sin(uTime.mul(7.2).add(kPhase).sub(positionGeometry.z.mul(7.5)))
       .mul(float(0.018).add(tailWeight.mul(tailWeight).mul(0.14)));
     return vec3(pos.x.add(waveX), pos.y, pos.z);
