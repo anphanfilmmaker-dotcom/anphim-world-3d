@@ -1607,7 +1607,7 @@ async function main() {
   bootLoader.mark('4. Công trình trụ sở (Buildings)', 50, 'Đang dựng cảnh quan & sân vườn...');
   const landscape = await createLandscape(scene, P, L, terrain, roads.paths, adapter, layers, report, registry, V23, circulation);
   console.log('[STEP 5] landscape created');
-  await Promise.all([
+  const [, , , modularRoadRoot] = await Promise.all([
     createEcosystemDesign(scene, P, L, terrain, roads, registry, layers, report, A),
     createLandscapePolish(scene, P, L, terrain, roads, registry, layers, report, A),
     createHQGardens(scene, terrain, roads, L, report),
@@ -2895,8 +2895,9 @@ async function main() {
           uniqueGeometries: geoSet.size,
           totalMeshes: meshTotal
         });
-        // Stream distant forests & boulders right after Frame 1 paints, lazy-load Tailwind for building interior HUD, then BVH + lint
+        // Stream distant forests & boulders + GLB streetlamps right after Frame 1 paints, lazy-load Tailwind for building interior HUD, then BVH + lint
         worldBackdrop?.userData?.startScatterStream?.();
+        modularRoadRoot?.userData?.startGlbUpgrade?.();
         scheduleBuildingBVH();
         if (!document.querySelector('script[data-anphim-tailwind]')) {
           const tw = document.createElement('script');

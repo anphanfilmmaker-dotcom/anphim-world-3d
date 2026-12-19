@@ -646,72 +646,80 @@ export async function createModularRoadSystem(scene, terrain, roads) {
       return wrapper;
     };
 
-    Promise.all([
-      getStudioModelById('#059', { addEntrySocket: false }).then(m => m || getStudioModelById('#123', { addEntrySocket: false })),
-      getStudioModelById('#122', { addEntrySocket: false }).then(m => m || getStudioModelById('#061', { addEntrySocket: false })),
-      loadGLBProto('./assets/city-pack/streetLight.glb'),
-      loadGLBProto('./models/kit/traffic_light_2.glb')
-    ]).then(([boulevardGlb, parkGlb, bundledLamp, trafficLight]) => {
-      const normalizeTraffic = (proto, targetH) => {
-        if (!proto) return null;
-        proto.updateMatrixWorld(true);
-        const box = new T.Box3().setFromObject(proto);
-        const h = box.getSize(new T.Vector3()).y || 1;
-        proto.scale.multiplyScalar(targetH / h);
-        proto.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-        return proto;
-      };
-      const blProto = attachNightBulb(boulevardGlb || bundledLamp, 4.6);
-      const plProto = attachNightBulb(parkGlb || (bundledLamp ? bundledLamp.clone(true) : null), 3.9);
-      const tlProto = normalizeTraffic(trafficLight, 4.8);
-      if (!blProto && !plProto) return;
+    roadRoot.userData.startGlbUpgrade = () => {
+      if (roadRoot.userData._glbStarted) return;
+      roadRoot.userData._glbStarted = true;
+      // Avoid downloading the 66.6MB neighbourhood_city_modular_lowpoly.glb pack just for 1 lamp!
+      // Both #123 (boulevard black streetlamp) & #122 (park globe lamp) share the tiny 2.9MB maha_props.glb pack.
+      Promise.all([
+        getStudioModelById('#123', { addEntrySocket: false }),
+        getStudioModelById('#122', { addEntrySocket: false }),
+        loadGLBProto('./assets/city-pack/streetLight.glb'),
+        loadGLBProto('./models/kit/traffic_light_2.glb')
+      ]).then(([boulevardGlb, parkGlb, bundledLamp, trafficLight]) => {
+        const normalizeTraffic = (proto, targetH) => {
+          if (!proto) return null;
+          proto.updateMatrixWorld(true);
+          const box = new T.Box3().setFromObject(proto);
+          const h = box.getSize(new T.Vector3()).y || 1;
+          proto.scale.multiplyScalar(targetH / h);
+          proto.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+          return proto;
+        };
+        const blProto = attachNightBulb(boulevardGlb || bundledLamp, 4.6);
+        const plProto = attachNightBulb(parkGlb || (bundledLamp ? bundledLamp.clone(true) : null), 3.9);
+        const tlProto = normalizeTraffic(trafficLight, 4.8);
+        if (!blProto && !plProto) return;
 
-      for (let i = 0; i < lanternLampData.length; i++) {
-        const l = lanternLampData[i];
-        const isHQGate = Math.abs(l.x) < 15.0 && l.z > 18.0 && l.z < 33.0;
-        const proto = (isHQGate && plProto) ? plProto : (blProto || plProto);
-        if (!proto) continue;
-        const inst = proto.clone(true);
-        inst.position.set(l.x, l.y, l.z);
-        inst.rotation.y = l.rotY;
-        glbStreetFurniture.add(inst);
-      }
-
-      // Symmetric Traffic Lights at main Campus Ring gateway & VistaX west junction (with glowing green/red lenses)
-      if (tlProto) {
-        const greenLensMat = new T.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 1.8, roughness: 0.2 });
-        const redLensMat = new T.MeshStandardMaterial({ color: 0xf87171, emissive: 0xef4444, emissiveIntensity: 1.6, roughness: 0.2 });
-        const lensGeo = new T.SphereGeometry(0.085, 8, 8);
-        const trafficPlacements = [
-          { x: -12.6, z: 40.8, rotY: Math.PI, green: true },
-          { x:  12.6, z: 40.8, rotY: Math.PI, green: true },
-          { x: -47.0, z: 19.6, rotY: -Math.PI / 2, green: false },
-          { x: -47.0, z: 10.4, rotY: -Math.PI / 2, green: false }
-        ];
-        for (const tp of trafficPlacements) {
-          const tl = tlProto.clone(true);
-          tl.position.set(tp.x, terrain.height(tp.x, tp.z), tp.z);
-          tl.rotation.y = tp.rotY;
-          const lens = new T.Mesh(lensGeo, tp.green ? greenLensMat : redLensMat);
-          lens.position.set(0, tp.green ? 3.85 : 4.25, 0.28);
-          lens.userData.noBatch = true;
-          tl.add(lens);
-          glbStreetFurniture.add(tl);
+        for (let i = 0; i < lanternLampData.length; i++) {
+          const l = lanternLampData[i];
+          const isHQGate = Math.abs(l.x) < 15.0 && l.z > 18.0 && l.z < 33.0;
+          const proto = (isHQGate && plProto) ? plProto : (blProto || plProto);
+          if (!proto) continue;
+          const inst = proto.clone(true);
+          inst.position.set(l.x, l.y, l.z);
+          inst.rotation.y = l.rotY;
+          glbStreetFurniture.add(inst);
         }
-      }
 
-      // Gộp các cột đèn/đèn giao thông tĩnh theo vật liệu: hàng trăm lượt vẽ còn vài lượt (bóng đèn giữ riêng).
-      batchStaticGroup(glbStreetFurniture);
+        // Symmetric Traffic Lights at main Campus Ring gateway & VistaX west junction (with glowing green/red lenses)
+        if (tlProto) {
+          const greenLensMat = new T.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 1.8, roughness: 0.2 });
+          const redLensMat = new T.MeshStandardMaterial({ color: 0xf87171, emissive: 0xef4444, emissiveIntensity: 1.6, roughness: 0.2 });
+          const lensGeo = new T.SphereGeometry(0.085, 8, 8);
+          const trafficPlacements = [
+            { x: -12.6, z: 40.8, rotY: Math.PI, green: true },
+            { x:  12.6, z: 40.8, rotY: Math.PI, green: true },
+            { x: -47.0, z: 19.6, rotY: -Math.PI / 2, green: false },
+            { x: -47.0, z: 10.4, rotY: -Math.PI / 2, green: false }
+          ];
+          for (const tp of trafficPlacements) {
+            const tl = tlProto.clone(true);
+            tl.position.set(tp.x, terrain.height(tp.x, tp.z), tp.z);
+            tl.rotation.y = tp.rotY;
+            const lens = new T.Mesh(lensGeo, tp.green ? greenLensMat : redLensMat);
+            lens.position.set(0, tp.green ? 3.85 : 4.25, 0.28);
+            lens.userData.noBatch = true;
+            tl.add(lens);
+            glbStreetFurniture.add(tl);
+          }
+        }
 
-      // Hide simple placeholder cylinders once real GLB models are mounted
-      poleInst.visible = false;
-      headInst.visible = false;
-      capInst.visible = false;
-    }).catch(() => {});
+        // Gộp các cột đèn/đèn giao thông tĩnh theo vật liệu: hàng trăm lượt vẽ còn vài lượt (bóng đèn giữ riêng).
+        batchStaticGroup(glbStreetFurniture);
+
+        // Hide simple placeholder cylinders once real GLB models are mounted
+        poleInst.visible = false;
+        headInst.visible = false;
+        capInst.visible = false;
+        window.markShadowsDirty?.();
+        window.requestRender?.();
+      }).catch(() => {});
+
+      // 4. Biển báo giới hạn tốc độ 100 km/h (#146) lùi an toàn ngoài vỉa hè (non-blocking post-first-frame!)
+      placeProp('#146', -9.0, 29.5, 0, 1.0).then(() => window.requestRender?.()).catch(() => {});
+    };
   }
-
-  // 4. Biển báo giới hạn tốc độ 100 km/h (#146) lùi an toàn ngoài vỉa hè
-  await placeProp('#146', -9.0, 29.5, 0, 1.0);
 
   // =========================================================================
   // 3. HÀNG RÀO THẤP & HÀNG CÂY DỌC MÉP ĐƯỜNG ĐÔNG (EAST VERGE INSTANCED BUFFER)
