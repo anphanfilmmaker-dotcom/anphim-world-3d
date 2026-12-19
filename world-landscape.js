@@ -20,6 +20,7 @@ import {createGhibliTreeParts, getGhibliBarkMaterial, getGhibliCanopyMaterial, g
 import {uniform} from 'three/tsl';
 import {createOceanRiverWaterTSL} from './tsl-shaders/tsl-water.js';
 import {attachSimpleWindTSL, attachWetRockTSL} from './tsl-shaders/tsl-nature.js';
+import {idbPutBlob} from './terrain-cache.js';
 
 const smooth = t => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 const hash = (i, j) => {
@@ -842,42 +843,138 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
 }
 
 /** The land past the campus ground, the sea, the river's upper course and the forests. */
-export function createWorldBackdrop({scene, terrain, camera, controls, circulation, reach = 2000}) {
+export function createWorldBackdrop({scene, terrain, camera, controls, circulation, reach = 2000, cacheBundle = null, deferScatter = false, onScatterReady = null}) {
   const world = terrain.world, group = new T.Group();
   group.name = 'world-backdrop';
   scene.add(group);
   if (!world || !terrain.seam) return group;
   const box = new T.Box3().setFromBufferAttribute(new T.BufferAttribute(terrain.basePosArray, 3)), x0 = box.min.x, x1 = box.max.x, z0 = box.min.z, z1 = box.max.z;
   const within=(x,z,m)=>x>x0+m&&x<x1-m&&z>z0+m&&z<z1-m;
+  const ground = (x, z) => within(x, z, 0) ? terrain.height(x, z) : terrain.designHeight(x, z);
 
-  const geo=buildBackdropGrid(terrain,reach,hash),pos=geo.attributes.position.array,col=geo.attributes.color.array;
-  terrain.seam.shade(geo.attributes.position, geo.attributes.normal);
-  world.paint(pos, col, geo.attributes.normal.array, terrain.materials[0].color);
+  const DEPTH_RES = 192, DEPTH_MIN_X = -340, DEPTH_MAX_X = 360, DEPTH_MIN_Z = -340, DEPTH_MAX_Z = 360;
+  const DEPTH_MIN_VAL = -2.0, DEPTH_MAX_VAL = 12.0;
+  const WAVE_RES = 128;
+
+  const cachedB = cacheBundle?.backdrop;
+  const backdropCacheHit = !!(
+    cachedB &&
+    cachedB.landPos?.length > 0 &&
+    cachedB.landNor?.length === cachedB.landPos.length &&
+    cachedB.landCol?.length === cachedB.landPos.length &&
+    cachedB.landUv?.length > 0 &&
+    cachedB.landIdx?.length > 0 &&
+    cachedB.depthBytes?.length === DEPTH_RES * DEPTH_RES * 4 &&
+    cachedB.waveBytes?.length === WAVE_RES * WAVE_RES * 4
+  );
+
+  let geo, depthBytes, waveBytes;
+  if (backdropCacheHit) {
+    geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(cachedB.landPos), 3));
+    geo.setAttribute('normal', new T.Float32BufferAttribute(new Float32Array(cachedB.landNor), 3));
+    geo.setAttribute('color', new T.Float32BufferAttribute(new Float32Array(cachedB.landCol), 3));
+    geo.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(cachedB.landUv), 2));
+    geo.setIndex(new T.BufferAttribute(new Uint32Array(cachedB.landIdx), 1));
+    depthBytes = new Uint8Array(cachedB.depthBytes);
+    waveBytes = new Uint8Array(cachedB.waveBytes);
+  } else {
+    geo = buildBackdropGrid(terrain, reach, hash);
+    const pos = geo.attributes.position.array, col = geo.attributes.color.array;
+    terrain.seam.shade(geo.attributes.position, geo.attributes.normal);
+    world.paint(pos, col, geo.attributes.normal.array, terrain.materials[0].color);
+
+    // Pre-bake ultra-lightweight 192x192 shoreline depth map (144KB VRAM)
+    depthBytes = new Uint8Array(DEPTH_RES * DEPTH_RES * 4);
+    for (let j = 0; j < DEPTH_RES; j++) {
+      const wz = DEPTH_MIN_Z + (j + 0.5) / DEPTH_RES * (DEPTH_MAX_Z - DEPTH_MIN_Z);
+      for (let i = 0; i < DEPTH_RES; i++) {
+        const wx = DEPTH_MIN_X + (i + 0.5) / DEPTH_RES * (DEPTH_MAX_X - DEPTH_MIN_X);
+        const d = SEA_LEVEL - ground(wx, wz);
+        const norm = Math.max(0, Math.min(1, (d - DEPTH_MIN_VAL) / (DEPTH_MAX_VAL - DEPTH_MIN_VAL)));
+        const bVal = Math.round(norm * 255);
+        const idx = (j * DEPTH_RES + i) * 4;
+        depthBytes[idx] = depthBytes[idx + 1] = depthBytes[idx + 2] = bVal;
+        depthBytes[idx + 3] = 255;
+      }
+    }
+
+    // Bake seamless tileable 128x128 multi-directional Phillips/Gerstner ocean wave map
+    const WAVE_MASK = WAVE_RES - 1;
+    const waveH = new Float32Array(WAVE_RES * WAVE_RES);
+    const WAVE_SPECTRUM = [
+      [1, 0, 0.22, 0.4], [0, 1, 0.19, 2.1], [1, 1, 0.17, 4.3], [1, -1, 0.16, 1.2],
+      [2, 1, 0.14, 5.1], [-1, 2, 0.13, 3.0], [2, -1, 0.12, 0.8], [3, 1, 0.095, 2.7],
+      [-2, 3, 0.090, 4.9], [3, -2, 0.085, 1.6], [1, 3, 0.082, 5.8], [-3, 2, 0.075, 3.6],
+      [4, 1, 0.060, 0.5], [-1, 4, 0.058, 2.4], [4, -3, 0.052, 4.1], [3, 4, 0.048, 1.9],
+      [-5, 2, 0.040, 3.3], [2, -5, 0.038, 5.5]
+    ];
+    const TWO_PI = Math.PI * 2;
+    let wMin = Infinity, wMax = -Infinity;
+    for (let j = 0; j < WAVE_RES; j++) {
+      const v = j / WAVE_RES;
+      for (let i = 0; i < WAVE_RES; i++) {
+        const u = i / WAVE_RES;
+        let h = 0;
+        for (let k = 0; k < WAVE_SPECTRUM.length; k++) {
+          const [kx, kz, amp, ph] = WAVE_SPECTRUM[k];
+          const s = 0.5 + 0.5 * Math.sin(TWO_PI * (kx * u + kz * v) + ph);
+          h += amp * s * Math.sqrt(s);
+        }
+        waveH[j * WAVE_RES + i] = h;
+        if (h < wMin) wMin = h;
+        if (h > wMax) wMax = h;
+      }
+    }
+    const wSpan = Math.max(1e-4, wMax - wMin);
+    for (let idx = 0; idx < waveH.length; idx++) waveH[idx] = (waveH[idx] - wMin) / wSpan;
+    waveBytes = new Uint8Array(WAVE_RES * WAVE_RES * 4);
+    for (let j = 0; j < WAVE_RES; j++) {
+      const jm = (j - 1 + WAVE_RES) & WAVE_MASK, jp = (j + 1) & WAVE_MASK;
+      for (let i = 0; i < WAVE_RES; i++) {
+        const im = (i - 1 + WAVE_RES) & WAVE_MASK, ip = (i + 1) & WAVE_MASK;
+        const hC = waveH[j * WAVE_RES + i];
+        const dx = (waveH[j * WAVE_RES + ip] - waveH[j * WAVE_RES + im]) * 4.75;
+        const dz = (waveH[jp * WAVE_RES + i] - waveH[jm * WAVE_RES + i]) * 4.75;
+        const ridge = Math.pow(Math.max(0, (hC - 0.36) / 0.64), 1.85);
+        const o = (j * WAVE_RES + i) * 4;
+        waveBytes[o]     = Math.max(0, Math.min(255, Math.round((dx * 0.5 + 0.5) * 255)));
+        waveBytes[o + 1] = Math.max(0, Math.min(255, Math.round((dz * 0.5 + 0.5) * 255)));
+        waveBytes[o + 2] = Math.max(0, Math.min(255, Math.round(hC * 255)));
+        waveBytes[o + 3] = Math.max(0, Math.min(255, Math.round(ridge * 255)));
+      }
+    }
+
+    if (cacheBundle?.fingerprint) {
+      const snapPos = new Float32Array(geo.attributes.position.array);
+      const snapNor = new Float32Array(geo.attributes.normal.array);
+      const snapCol = new Float32Array(geo.attributes.color.array);
+      const snapUv = new Float32Array(geo.attributes.uv.array);
+      const snapIdx = new Uint32Array(geo.index.array);
+      const snapDepth = new Uint8Array(depthBytes);
+      const snapWave = new Uint8Array(waveBytes);
+      setTimeout(() => {
+        idbPutBlob(`backdrop:${cacheBundle.fingerprint}`, {
+          landPos: snapPos,
+          landNor: snapNor,
+          landCol: snapCol,
+          landUv: snapUv,
+          landIdx: snapIdx,
+          depthBytes: snapDepth,
+          waveBytes: snapWave
+        });
+      }, 280);
+    }
+  }
+
   const land = new T.Mesh(geo, terrain.materials[0]);
   land.name = 'world-land';
   land.userData.worldShadowCaster = true;
   land.castShadow = true;
   land.receiveShadow = true;
+  land.raycast = () => {};
   group.add(land);
 
-  // Pre-bake ultra-lightweight 192x192 shoreline depth map (144KB VRAM, ~3ms once at boot, 1 texture fetch/px = 60fps!)
-  // Encodes waterDepth = SEA_LEVEL - ground(x, z) across [-340..360, -340..360] mapped from [-2.0m..+12.0m] -> [0..255].
-  const ground = (x, z) => within(x, z, 0) ? terrain.height(x, z) : terrain.designHeight(x, z);
-  const DEPTH_RES = 192, DEPTH_MIN_X = -340, DEPTH_MAX_X = 360, DEPTH_MIN_Z = -340, DEPTH_MAX_Z = 360;
-  const DEPTH_MIN_VAL = -2.0, DEPTH_MAX_VAL = 12.0;
-  const depthBytes = new Uint8Array(DEPTH_RES * DEPTH_RES * 4);
-  for (let j = 0; j < DEPTH_RES; j++) {
-    const wz = DEPTH_MIN_Z + (j + 0.5) / DEPTH_RES * (DEPTH_MAX_Z - DEPTH_MIN_Z);
-    for (let i = 0; i < DEPTH_RES; i++) {
-      const wx = DEPTH_MIN_X + (i + 0.5) / DEPTH_RES * (DEPTH_MAX_X - DEPTH_MIN_X);
-      const d = SEA_LEVEL - ground(wx, wz);
-      const norm = Math.max(0, Math.min(1, (d - DEPTH_MIN_VAL) / (DEPTH_MAX_VAL - DEPTH_MIN_VAL)));
-      const bVal = Math.round(norm * 255);
-      const idx = (j * DEPTH_RES + i) * 4;
-      depthBytes[idx] = depthBytes[idx + 1] = depthBytes[idx + 2] = bVal;
-      depthBytes[idx + 3] = 255;
-    }
-  }
   const depthTex = new T.DataTexture(depthBytes, DEPTH_RES, DEPTH_RES, T.RGBAFormat);
   depthTex.minFilter = T.LinearFilter;
   depthTex.magFilter = T.LinearFilter;
@@ -885,56 +982,6 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   depthTex.wrapT = T.ClampToEdgeWrapping;
   depthTex.needsUpdate = true;
 
-  // Bake a 100% seamless tileable 128x128 multi-directional Phillips/Gerstner ocean wave map ONCE at boot (~2ms, 64KB VRAM!)
-  // R,G = 3D wave slope normal (dH/dx, dH/dz), B = wave height, A = sharpened crest ridge mask (for organic broken whitecaps!).
-  // Sampled at 3 irrational cross-rotated scales with hardware mipmaps -> rich tactile ocean waves at EVERY zoom with ZERO tiling & 60fps!
-  const WAVE_RES = 128;
-  const WAVE_MASK = WAVE_RES - 1;
-  const waveH = new Float32Array(WAVE_RES * WAVE_RES);
-  // 18 non-aligned integer-frequency wave trains (broad swells + crossing chop + fine ripples -> zero grid/stripes!)
-  const WAVE_SPECTRUM = [
-    [1, 0, 0.22, 0.4], [0, 1, 0.19, 2.1], [1, 1, 0.17, 4.3], [1, -1, 0.16, 1.2],
-    [2, 1, 0.14, 5.1], [-1, 2, 0.13, 3.0], [2, -1, 0.12, 0.8], [3, 1, 0.095, 2.7],
-    [-2, 3, 0.090, 4.9], [3, -2, 0.085, 1.6], [1, 3, 0.082, 5.8], [-3, 2, 0.075, 3.6],
-    [4, 1, 0.060, 0.5], [-1, 4, 0.058, 2.4], [4, -3, 0.052, 4.1], [3, 4, 0.048, 1.9],
-    [-5, 2, 0.040, 3.3], [2, -5, 0.038, 5.5]
-  ];
-  const TWO_PI = Math.PI * 2;
-  let wMin = Infinity, wMax = -Infinity;
-  for (let j = 0; j < WAVE_RES; j++) {
-    const v = j / WAVE_RES;
-    for (let i = 0; i < WAVE_RES; i++) {
-      const u = i / WAVE_RES;
-      let h = 0;
-      for (let k = 0; k < WAVE_SPECTRUM.length; k++) {
-        const [kx, kz, amp, ph] = WAVE_SPECTRUM[k];
-        const s = 0.5 + 0.5 * Math.sin(TWO_PI * (kx * u + kz * v) + ph);
-        // Trochoidal ocean profile: s * sqrt(s) (~s^1.5) avoids costly Math.pow inside inner loop!
-        h += amp * s * Math.sqrt(s);
-      }
-      waveH[j * WAVE_RES + i] = h;
-      if (h < wMin) wMin = h;
-      if (h > wMax) wMax = h;
-    }
-  }
-  const wSpan = Math.max(1e-4, wMax - wMin);
-  for (let idx = 0; idx < waveH.length; idx++) waveH[idx] = (waveH[idx] - wMin) / wSpan;
-  const waveBytes = new Uint8Array(WAVE_RES * WAVE_RES * 4);
-  for (let j = 0; j < WAVE_RES; j++) {
-    const jm = (j - 1 + WAVE_RES) & WAVE_MASK, jp = (j + 1) & WAVE_MASK;
-    for (let i = 0; i < WAVE_RES; i++) {
-      const im = (i - 1 + WAVE_RES) & WAVE_MASK, ip = (i + 1) & WAVE_MASK;
-      const hC = waveH[j * WAVE_RES + i];
-      const dx = (waveH[j * WAVE_RES + ip] - waveH[j * WAVE_RES + im]) * 4.75;
-      const dz = (waveH[jp * WAVE_RES + i] - waveH[jm * WAVE_RES + i]) * 4.75;
-      const ridge = Math.pow(Math.max(0, (hC - 0.36) / 0.64), 1.85);
-      const o = (j * WAVE_RES + i) * 4;
-      waveBytes[o]     = Math.max(0, Math.min(255, Math.round((dx * 0.5 + 0.5) * 255)));
-      waveBytes[o + 1] = Math.max(0, Math.min(255, Math.round((dz * 0.5 + 0.5) * 255)));
-      waveBytes[o + 2] = Math.max(0, Math.min(255, Math.round(hC * 255)));
-      waveBytes[o + 3] = Math.max(0, Math.min(255, Math.round(ridge * 255)));
-    }
-  }
   const waveTex = new T.DataTexture(waveBytes, WAVE_RES, WAVE_RES, T.RGBAFormat);
   waveTex.wrapS = T.RepeatWrapping;
   waveTex.wrapT = T.RepeatWrapping;
@@ -960,10 +1007,11 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   sea.position.y = SEA_LEVEL;
   sea.receiveShadow = true;
   sea.name = 'world-sea';
+  sea.raycast = () => {};
   group.add(sea);
   if (stream) stream.visible = false;
 
-  // Forests: one instanced mesh per tree shape, thinning out with distance.
+  // Forests & Coastal Boulders: supports IndexedDB binary cache + non-blocking progressive post-frame streaming!
   const tint = (g, hex) => {
     const c = new T.Color(hex);
     g = g.index ? g.toNonIndexed() : g;
@@ -971,211 +1019,293 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     g.setAttribute('color', new T.BufferAttribute(new Float32Array(g.attributes.position.count * 3).map((_, i) => [c.r, c.g, c.b][i % 3]), 3));
     return g;
   };
-  const cone = (r, h, y) => new T.ConeGeometry(r, h, 6).translate(0, y + h / 2, 0), trunk = h => tint(new T.CylinderGeometry(0.16, 0.24, h, 5).translate(0, h / 2, 0), 0x6a4a30);
-  const shapes = {
-    conifer: mergeGeometries([trunk(1.2), tint(cone(1.4, 2.4, 0.9), 0xffffff), tint(cone(1.0, 2.0, 2.3), 0xffffff), tint(cone(0.6, 1.5, 3.5), 0xffffff)]),
-    round: mergeGeometries([trunk(1.7), tint(new T.IcosahedronGeometry(1.5, 1).translate(0, 2.9, 0), 0xffffff), tint(new T.IcosahedronGeometry(1.0, 0).translate(0.8, 2.3, 0.3), 0xffffff)])
+
+  let scatterMounted = false;
+  let scatterStarted = false;
+
+  const packSpots = (list) => {
+    const arr = new Float32Array(list.length * 6);
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i], o = i * 6;
+      arr[o] = s.x; arr[o + 1] = s.y; arr[o + 2] = s.z;
+      arr[o + 3] = s.s; arr[o + 4] = s.r; arr[o + 5] = s.color;
+    }
+    return arr;
   };
-  const spots = {conifer: [], snowconifer: [], round: []};
-  const plant = (lo, hi, step, skip) => {
-    for (let x = -hi; x <= hi; x += step) for (let z = -hi; z <= hi; z += step) {
-      if (Math.max(Math.abs(x), Math.abs(z)) < lo) continue;
-      const i = Math.round(x / step), j = Math.round(z / step), px = x + (hash(i, j + 91) - 0.5) * step, pz = z + (hash(i + 57, j) - 0.5) * step;
-      if (skip(px, pz) || rectGap(px, pz, world.campus) < 14 || world.onPad(px, pz, 2, false) || world.onRoad(px, pz, 4) || Math.abs(pz - terrain.riverZ(px)) < 11) continue;
-      // Keep ALL client district plots (including empty/fenced NEW CLIENT reserve lots!) 100% clean of stray forest trees!
-      if (world.onPad(px, pz, 2.5, true)) continue;
-      const g = world.growth(px, pz);
-      if (!g || hash(i + 13, j + 29) > g.density) continue;
-      const scale = 0.8 + hash(i + 3, j + 71) * 0.7 + (lo ? 0.5 : 0);
-      if (circulation && !circulation.clear(px, pz, scale * 1.8)) continue;
-      const y = ground(px, pz);
-      if (y < 1.2 || y > 60 || Math.abs(ground(px + 2, pz) - y) > 2.6 || Math.abs(ground(px, pz + 2) - y) > 2.6) continue;
-      const radius = 1.5 * scale;
-      if (world.onBeach(px, pz, y) || [[radius, 0], [-radius, 0], [0, radius], [0, -radius]].some(([dx, dz]) =>
-        world.onBeach(px + dx, pz + dz, ground(px + dx, pz + dz)))) continue;
-      // Keep the entire Campus & its surrounding lowland perimeter 100% free of pine/conifer trees (pines stay on snow-mountain & northern hills!)
-      if (g.kind === 'conifer' && rectGap(px, pz, world.campus) < 78 && pz > -88 && g.biome !== 'snow-mountain') continue;
-      // Here and there a tree in blossom among the green ones; conifers in snow-mountain get heavy snow blanket!
-      const pink = hash(i + 77, j + 19) < g.blossom;
-      const isSnowZone = g.biome === 'snow-mountain';
-      const bucket = pink ? 'round' : (isSnowZone && g.kind === 'conifer') ? 'snowconifer' : g.kind;
-      spots[bucket].push({x: px, y, z: pz, s: scale, r: hash(i + 7, j + 5), color: pink ? BLOSSOM[Math.floor(hash(i + 41, j + 2) * BLOSSOM.length)] : g.colors[Math.floor(hash(i + 41, j + 2) * g.colors.length)]});
+  const unpackSpots = (arr) => {
+    const n = (arr.length / 6) | 0, out = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const o = i * 6;
+      out[i] = { x: arr[o], y: arr[o + 1], z: arr[o + 2], s: arr[o + 3], r: arr[o + 4], color: arr[o + 5] | 0 };
     }
+    return out;
   };
-  // Boulders: along the sea shore, the lagoon and the river, out in the shallows, and loose on the mountains.
-  const rocks = [];
-  for (let x = -300; x <= 330; x += 4.5) for (let z = -300; z <= 300; z += 4.5) {
-    const i = Math.round(x / 4.5), j = Math.round(z / 4.5), px = x + (hash(i + 9, j + 61) - 0.5) * 4.5, pz = z + (hash(i + 83, j + 4) - 0.5) * 4.5;
-    if (rectGap(px, pz, world.campus) < 16 || world.onPad(px, pz, 3) || world.onRoad(px, pz, 3.5) || world.onBeach(px, pz, 1.5)) continue;
-    const y = ground(px, pz), river = Math.abs(pz - terrain.riverZ(px)), chance = hash(i + 15, j + 37);
-    if (Math.abs(ground(px + 2, pz) - y) > 2.0 || Math.abs(ground(px, pz + 2) - y) > 2.0) continue;
-    const shore = y > -1.3 && y < 1.1 && (river < 9 ? chance < 0.2 : world.isSea(px, pz) && chance < 0.34), g = !shore && y > 4 && y < 70 ? world.growth(px, pz) : null;
-    if (!shore && !(g?.rocky && chance < 0.08)) continue;
-    // Keep steep Red Canyon mesa walls & flat valley clean of polka-dot orange pebbles (only sparse grounded rocks at flat foothills)
-    if (!shore && g?.biome === 'red-canyon') {
-      if (chance > 0.018 || Math.abs(ground(px + 2, pz) - y) > 0.55 || Math.abs(ground(px, pz + 2) - y) > 0.55) continue;
+  const packRocks = (list) => {
+    const arr = new Float32Array(list.length * 7);
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i], o = i * 7;
+      arr[o] = s.x; arr[o + 1] = s.y; arr[o + 2] = s.z;
+      arr[o + 3] = s.s; arr[o + 4] = s.r; arr[o + 5] = s.tone;
+      arr[o + 6] = s.colors === RED_STONE ? 1 : 0;
     }
-    const big = hash(i + 51, j + 8);
-    const scale = shore ? 0.7 + big * big * 2.2 : 0.7 + big * 1.8;
-    if (circulation && !circulation.clear(px, pz, scale * 1.2)) continue;
-    rocks.push({x: px, y: Math.max(y, shore ? -0.5 : y), z: pz, s: scale, r: hash(i + 2, j + 67), tone: hash(i + 19, j + 73), colors:g?.biome==='red-canyon'?RED_STONE:STONE});
-  }
-  // Outside the two ring-road corridors and off every road of the campus ground.
-  plant(0, 300, 4.4, (x, z) => Math.abs(x) < 70 && z > -70 && z < 56);
-  plant(300, 640, 17, () => false);
-  const dummy = new T.Object3D(), c = new T.Color();
-  const forestWindUniforms = {uTime: uniform(0)};
-  const leaf = new T.MeshStandardNodeMaterial({roughness: 0.88, vertexColors: true, flatShading: true});
-  // GPU wind sway for instanced world forests in TSL (zero CPU overhead, base stays planted at y=0).
-  const windLeaf = attachSimpleWindTSL(leaf.clone(), forestWindUniforms.uTime, {
-    phaseScaleX: 0.14, phaseScaleZ: 0.11, freqA: 1.25, freqB: 0.95, ampX: 0.032, ampZ: 0.022, heightStart: 0.9, heightFull: 3.0
-  });
-  const barkMat = getGhibliBarkMaterial();
-  const ghibliLeafMat = getGhibliCanopyMaterial();
-  const ghibliPineMat = getGhibliPineMaterial();
-  const ghibliSnowPineMat = getGhibliSnowPineMaterial();
-  const whiteCol = new T.Color(0xffffff);
-  for (const [kind, fullList] of Object.entries(spots)) {
-    if (!fullList.length) continue;
-    const isSnowConifer = kind === 'snowconifer';
-    const isPine = kind === 'conifer';
-    // Broadleaf forest trees are split across the 4 seeded silhouette archetypes so neighbouring trees never look cloned
-    const nVar = isPine || isSnowConifer ? 1 : 4;
-    for (let fv = 0; fv < nVar; fv++) {
-    const list = nVar === 1 ? fullList : fullList.filter(s => Math.floor(s.r * 977) % nVar === fv);
-    if (!list.length) continue;
-    // Use ultra-light distant forest LOD + skip shadow pass on distant background woods (>70m)
-    const {trunk, canopy} = createGhibliTreeParts(isSnowConifer ? 'snowpine' : isPine ? 'pine' : 'lush', {distant: true, variant: fv});
-    if (trunk) {
-      const tm = new T.InstancedMesh(trunk, barkMat, list.length);
-      list.forEach((s, i) => {
-        dummy.position.set(s.x, s.y - 0.1, s.z);
-        dummy.rotation.y = s.r * Math.PI * 2;
-        dummy.scale.set(s.s, s.s * (0.9 + (s.r * 7.13 % 1) * 0.25), s.s);
-        dummy.updateMatrix();
-        tm.setMatrixAt(i, dummy.matrix);
-      });
-      tm.name = 'world-forest-' + kind + '-trunks' + (nVar > 1 ? '-v' + fv : '');
-      tm.castShadow = false;
-      tm.receiveShadow = true;
-      group.add(tm);
+    return arr;
+  };
+  const unpackRocks = (arr) => {
+    const n = (arr.length / 7) | 0, out = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const o = i * 7;
+      out[i] = { x: arr[o], y: arr[o + 1], z: arr[o + 2], s: arr[o + 3], r: arr[o + 4], tone: arr[o + 5], colors: arr[o + 6] > 0.5 ? RED_STONE : STONE };
     }
-    const cMat = isSnowConifer ? ghibliSnowPineMat : isPine ? ghibliPineMat : ghibliLeafMat;
-    const mesh = new T.InstancedMesh(canopy, cMat, list.length);
-    list.forEach((s, i) => {
-      dummy.position.set(s.x, s.y - 0.1, s.z);
-      dummy.rotation.y = s.r * Math.PI * 2;
-      dummy.scale.set(s.s, s.s * (0.9 + (s.r * 7.13 % 1) * 0.25), s.s);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-      c.setHex(s.color);
-      // Keep pink blossoms & snowy alpine pines bright; lift green conifers so they stay fresh emerald
-      const isPink = c.r > c.g * 1.15;
-      if (isSnowConifer) c.copy(whiteCol);
-      else if (isPink) c.lerp(whiteCol, 0.25);
-      else c.lerp(whiteCol, isPine ? 0.84 : 0.72);
-      mesh.setColorAt(i, c);
-    });
-    mesh.name = 'world-forest-' + kind + (nVar > 1 ? '-v' + fv : '');
-    mesh.userData.worldShadowCaster = true;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-    }
-  }
+    return out;
+  };
 
-  if (rocks.length) {
-    // Smooth organically sculpted coastal boulders (replaces faceted low-poly dodecahedron dice!) — still 1 single InstancedMesh draw call!
-    const rockMat = attachWetRockTSL(
-      new T.MeshStandardNodeMaterial({roughness: 0.86, metalness: 0.04, vertexColors: true, flatShading: false}),
-      SEA_LEVEL,
-      { coastalBoulders: true }
-    );
+  const mountForestAndRocks = (spots, rocks) => {
+    if (scatterMounted) return;
+    scatterMounted = true;
+    const dummy = new T.Object3D(), c = new T.Color();
+    const barkMat = getGhibliBarkMaterial();
+    const ghibliLeafMat = getGhibliCanopyMaterial();
+    const ghibliPineMat = getGhibliPineMaterial();
+    const ghibliSnowPineMat = getGhibliSnowPineMaterial();
+    const whiteCol = new T.Color(0xffffff);
 
-    // Build smooth weathered river/coastal boulder geometry with flat stable seated base (0 faceted polygon edges!)
-    const rawRock = mergeVertices(new T.IcosahedronGeometry(1, 2));
-    const rp = rawRock.attributes.position;
-    for (let i = 0; i < rp.count; i++) {
-      let vx = rp.getX(i), vy = rp.getY(i), vz = rp.getZ(i);
-      const lump = 1.0
-        + 0.14 * Math.sin(vx * 3.1 + vy * 2.4 + 0.6)
-        + 0.11 * Math.cos(vz * 3.5 - vx * 2.2 + 1.4)
-        + 0.07 * Math.sin((vx + vz) * 4.8 + vy * 3.2);
-      vx *= lump * 1.06;
-      vz *= lump * 0.90;
-      vy *= lump * (vy < 0 ? 0.44 : 0.64);
-      rp.setXYZ(i, vx, vy + 0.22, vz);
-    }
-    rawRock.computeVertexNormals();
-    const rockGeo = tint(rawRock, 0xffffff);
-
-    // Add 1-2 smaller companion pebbles tucked snugly beside larger shore boulders for organic clusters!
-    const allRocks = [];
-    for (let idx = 0; idx < rocks.length; idx++) {
-      const s = rocks[idx];
-      allRocks.push(s);
-      if (s.s > 1.05 && s.y < 1.2) {
-        const ang = s.r * Math.PI * 2;
-        const dist = s.s * 0.82;
-        const cx = s.x + Math.cos(ang) * dist, cz = s.z + Math.sin(ang) * dist;
-        allRocks.push({
-          x: cx, y: Math.max(ground(cx, cz), -0.45), z: cz,
-          s: s.s * (0.42 + s.tone * 0.22),
-          r: (s.r + 0.37) % 1, tone: (s.tone + 0.43) % 1, colors: s.colors
-        });
+    for (const [kind, fullList] of Object.entries(spots)) {
+      if (!fullList.length) continue;
+      const isSnowConifer = kind === 'snowconifer';
+      const isPine = kind === 'conifer';
+      const nVar = isPine || isSnowConifer ? 1 : 4;
+      for (let fv = 0; fv < nVar; fv++) {
+        const list = nVar === 1 ? fullList : fullList.filter(s => Math.floor(s.r * 977) % nVar === fv);
+        if (!list.length) continue;
+        const {trunk, canopy} = createGhibliTreeParts(isSnowConifer ? 'snowpine' : isPine ? 'pine' : 'lush', {distant: true, variant: fv});
+        if (trunk) {
+          const tm = new T.InstancedMesh(trunk, barkMat, list.length);
+          for (let i = 0; i < list.length; i++) {
+            const s = list[i];
+            dummy.position.set(s.x, s.y - 0.1, s.z);
+            dummy.rotation.set(0, s.r * Math.PI * 2, 0);
+            dummy.scale.set(s.s, s.s * (0.9 + (s.r * 7.13 % 1) * 0.25), s.s);
+            dummy.updateMatrix();
+            tm.setMatrixAt(i, dummy.matrix);
+          }
+          tm.name = 'world-forest-' + kind + '-trunks' + (nVar > 1 ? '-v' + fv : '');
+          tm.castShadow = false;
+          tm.receiveShadow = true;
+          tm.raycast = () => {};
+          group.add(tm);
+        }
+        const cMat = isSnowConifer ? ghibliSnowPineMat : isPine ? ghibliPineMat : ghibliLeafMat;
+        const mesh = new T.InstancedMesh(canopy, cMat, list.length);
+        for (let i = 0; i < list.length; i++) {
+          const s = list[i];
+          dummy.position.set(s.x, s.y - 0.1, s.z);
+          dummy.rotation.set(0, s.r * Math.PI * 2, 0);
+          dummy.scale.set(s.s, s.s * (0.9 + (s.r * 7.13 % 1) * 0.25), s.s);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+          c.setHex(s.color);
+          const isPink = c.r > c.g * 1.15;
+          if (isSnowConifer) c.copy(whiteCol);
+          else if (isPink) c.lerp(whiteCol, 0.25);
+          else c.lerp(whiteCol, isPine ? 0.84 : 0.72);
+          mesh.setColorAt(i, c);
+        }
+        mesh.name = 'world-forest-' + kind + (nVar > 1 ? '-v' + fv : '');
+        mesh.userData.worldShadowCaster = true;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.raycast = () => {};
+        group.add(mesh);
       }
     }
 
-    const mesh = new T.InstancedMesh(rockGeo, rockMat, allRocks.length);
-    allRocks.forEach((s, i) => {
-      dummy.position.set(s.x, s.y - 0.14, s.z);
-      dummy.rotation.set((s.tone - 0.5) * 0.28, s.r * Math.PI * 2, (s.r - 0.5) * 0.28);
-      dummy.scale.set(s.s * (0.85 + s.tone * 0.42), s.s * (0.65 + s.r * 0.38), s.s * (0.88 + (1 - s.tone) * 0.35));
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-      mesh.setColorAt(i, c.setHex(s.colors[Math.floor(s.tone * s.colors.length)]));
-    });
-    mesh.name = 'world-rocks';
-    // Boulders stand in the shallows, where client-districts.js clears the trees away.
-    mesh.userData.shoreline = true;
-    mesh.userData.worldShadowCaster = true;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-  }
+    if (rocks.length) {
+      const rockMat = attachWetRockTSL(
+        new T.MeshStandardNodeMaterial({roughness: 0.86, metalness: 0.04, vertexColors: true, flatShading: false}),
+        SEA_LEVEL,
+        { coastalBoulders: true }
+      );
+      const rawRock = mergeVertices(new T.IcosahedronGeometry(1, 2));
+      const rp = rawRock.attributes.position;
+      for (let i = 0; i < rp.count; i++) {
+        let vx = rp.getX(i), vy = rp.getY(i), vz = rp.getZ(i);
+        const lump = 1.0
+          + 0.14 * Math.sin(vx * 3.1 + vy * 2.4 + 0.6)
+          + 0.11 * Math.cos(vz * 3.5 - vx * 2.2 + 1.4)
+          + 0.07 * Math.sin((vx + vz) * 4.8 + vy * 3.2);
+        vx *= lump * 1.06;
+        vz *= lump * 0.90;
+        vy *= lump * (vy < 0 ? 0.44 : 0.64);
+        rp.setXYZ(i, vx, vy + 0.22, vz);
+      }
+      rawRock.computeVertexNormals();
+      const rockGeo = tint(rawRock, 0xffffff);
 
-  // A few low-poly clouds over the far mountains, the canyon rim, the open sea and the southern woods, each more
-  // than 110 m from the campus and every district.
-  const puffs = [];
-  for (const [n, [cx, cz]] of [[-250, -250], [-150, -310], [215, -280], [330, -215], [415, 60], [330, 240], [130, 310], [20, 345], [-295, 255], [-305, 30]].entries()) {
-    const size = 8 + hash(n + 29, 13) * 7, cy = 55 + hash(n + 41, 7) * 20;
-    for (let k = 0; k < 5; k++) {
-      const r = size * (k ? 0.45 + hash(n + 5, k + 53) * 0.35 : 1);
-      puffs.push(new T.IcosahedronGeometry(r, 0).scale(1.25, 0.62, 1).rotateY(hash(n + 61, k + 3) * 6).translate(cx + (k ? (hash(n + 7, k + 31) - 0.5) * size * 2.6 : 0), cy + (k ? -size * 0.16 : 0), cz + (k ? (hash(n + 13, k + 71) - 0.5) * size * 1.3 : 0)));
+      const allRocks = [];
+      for (let idx = 0; idx < rocks.length; idx++) {
+        const s = rocks[idx];
+        allRocks.push(s);
+        if (s.s > 1.05 && s.y < 1.2) {
+          const ang = s.r * Math.PI * 2;
+          const dist = s.s * 0.82;
+          const cx = s.x + Math.cos(ang) * dist, cz = s.z + Math.sin(ang) * dist;
+          allRocks.push({
+            x: cx, y: Math.max(ground(cx, cz), -0.45), z: cz,
+            s: s.s * (0.42 + s.tone * 0.22),
+            r: (s.r + 0.37) % 1, tone: (s.tone + 0.43) % 1, colors: s.colors
+          });
+        }
+      }
+
+      const mesh = new T.InstancedMesh(rockGeo, rockMat, allRocks.length);
+      for (let i = 0; i < allRocks.length; i++) {
+        const s = allRocks[i];
+        dummy.position.set(s.x, s.y - 0.14, s.z);
+        dummy.rotation.set((s.tone - 0.5) * 0.28, s.r * Math.PI * 2, (s.r - 0.5) * 0.28);
+        dummy.scale.set(s.s * (0.85 + s.tone * 0.42), s.s * (0.65 + s.r * 0.38), s.s * (0.88 + (1 - s.tone) * 0.35));
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+        mesh.setColorAt(i, c.setHex(s.colors[Math.floor(s.tone * s.colors.length)]));
+      }
+      mesh.name = 'world-rocks';
+      mesh.userData.shoreline = true;
+      mesh.userData.worldShadowCaster = true;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.raycast = () => {};
+      group.add(mesh);
     }
-  }
-  const clouds = new T.Mesh(mergeGeometries(puffs), new T.MeshStandardMaterial({color: 0xffffff, roughness: 1, flatShading: true, fog: false, transparent: true}));
-  clouds.name = 'world-clouds';
-  // Replaced by crisp Ghibli cumulus sky dome shader in main.js (avoid flat low-poly cloud blocks)
-  clouds.visible = false;
-  // Seen from low down a cloud would hang in front of the land behind it, so the clouds fade out as the camera drops below about 30 degrees.
-  const look = new T.Vector3();
-  // Drawn after the water, and with no depth once faded out, so that a faded cloud leaves no hole in what lies behind it.
-  clouds.renderOrder = 2;
-  clouds.onBeforeRender = (renderer, scene, cam) => {
-    const k = smooth((-cam.getWorldDirection(look).y - 0.42) / 0.1);
-    clouds.material.opacity = k;
-    clouds.material.depthWrite = k > 0.02;
+    onScatterReady?.();
   };
-  group.add(clouds);
 
-  // Scenery only: nothing here can be picked, so the Studio never selects or bulldozes the far land.
-  group.traverse(o => { o.raycast = () => {}; });
+  const computeAndMountScatter = (asyncChunked = false) => {
+    if (scatterStarted) return;
+    scatterStarted = true;
+    const cachedS = cacheBundle?.scatter;
+    if (cachedS?.conifer && cachedS?.snowconifer && cachedS?.round && cachedS?.rocks) {
+      const mountCached = () => {
+        const t0 = performance.now();
+        mountForestAndRocks({
+          conifer: unpackSpots(cachedS.conifer),
+          snowconifer: unpackSpots(cachedS.snowconifer),
+          round: unpackSpots(cachedS.round)
+        }, unpackRocks(cachedS.rocks));
+        console.log(`[WorldBackdrop] Restored cached forests & boulders in ${Math.round(performance.now() - t0)}ms`);
+      };
+      if (asyncChunked && typeof requestAnimationFrame === 'function') requestAnimationFrame(mountCached);
+      else mountCached();
+      return;
+    }
+
+    const spots = {conifer: [], snowconifer: [], round: []};
+    const rocks = [];
+    const tScatter0 = performance.now();
+
+    const plantRow = (x, lo, hi, step, skip) => {
+      for (let z = -hi; z <= hi; z += step) {
+        if (Math.max(Math.abs(x), Math.abs(z)) < lo) continue;
+        const i = Math.round(x / step), j = Math.round(z / step), px = x + (hash(i, j + 91) - 0.5) * step, pz = z + (hash(i + 57, j) - 0.5) * step;
+        if (skip(px, pz) || rectGap(px, pz, world.campus) < 14 || world.onPad(px, pz, 2, false) || world.onRoad(px, pz, 4) || Math.abs(pz - terrain.riverZ(px)) < 11) continue;
+        if (world.onPad(px, pz, 2.5, true)) continue;
+        const g = world.growth(px, pz);
+        if (!g || hash(i + 13, j + 29) > g.density) continue;
+        const scale = 0.8 + hash(i + 3, j + 71) * 0.7 + (lo ? 0.5 : 0);
+        if (circulation && !circulation.clear(px, pz, scale * 1.8)) continue;
+        const y = ground(px, pz);
+        if (y < 1.2 || y > 60 || Math.abs(ground(px + 2, pz) - y) > 2.6 || Math.abs(ground(px, pz + 2) - y) > 2.6) continue;
+        const radius = 1.5 * scale;
+        if (world.onBeach(px, pz, y) || [[radius, 0], [-radius, 0], [0, radius], [0, -radius]].some(([dx, dz]) =>
+          world.onBeach(px + dx, pz + dz, ground(px + dx, pz + dz)))) continue;
+        if (g.kind === 'conifer' && rectGap(px, pz, world.campus) < 78 && pz > -88 && g.biome !== 'snow-mountain') continue;
+        const pink = hash(i + 77, j + 19) < g.blossom;
+        const isSnowZone = g.biome === 'snow-mountain';
+        const bucket = pink ? 'round' : (isSnowZone && g.kind === 'conifer') ? 'snowconifer' : g.kind;
+        spots[bucket].push({x: px, y, z: pz, s: scale, r: hash(i + 7, j + 5), color: pink ? BLOSSOM[Math.floor(hash(i + 41, j + 2) * BLOSSOM.length)] : g.colors[Math.floor(hash(i + 41, j + 2) * g.colors.length)]});
+      }
+    };
+
+    const rockRow = (x) => {
+      const i = Math.round(x / 4.5);
+      for (let z = -300; z <= 300; z += 4.5) {
+        const j = Math.round(z / 4.5);
+        // Fast pre-reject: both shore (<0.34) and rocky (<0.08) require chance < 0.34 (skips 66% of terrain queries, 100% bit-identical!)
+        const chance = hash(i + 15, j + 37);
+        if (chance >= 0.34) continue;
+        const px = x + (hash(i + 9, j + 61) - 0.5) * 4.5, pz = z + (hash(i + 83, j + 4) - 0.5) * 4.5;
+        if (rectGap(px, pz, world.campus) < 16 || world.onPad(px, pz, 3) || world.onRoad(px, pz, 3.5) || world.onBeach(px, pz, 1.5)) continue;
+        const y = ground(px, pz), river = Math.abs(pz - terrain.riverZ(px));
+        if (Math.abs(ground(px + 2, pz) - y) > 2.0 || Math.abs(ground(px, pz + 2) - y) > 2.0) continue;
+        const shore = y > -1.3 && y < 1.1 && (river < 9 ? chance < 0.2 : world.isSea(px, pz) && chance < 0.34), g = !shore && y > 4 && y < 70 ? world.growth(px, pz) : null;
+        if (!shore && !(g?.rocky && chance < 0.08)) continue;
+        if (!shore && g?.biome === 'red-canyon') {
+          if (chance > 0.018 || Math.abs(ground(px + 2, pz) - y) > 0.55 || Math.abs(ground(px, pz + 2) - y) > 0.55) continue;
+        }
+        const big = hash(i + 51, j + 8);
+        const scale = shore ? 0.7 + big * big * 2.2 : 0.7 + big * 1.8;
+        if (circulation && !circulation.clear(px, pz, scale * 1.2)) continue;
+        rocks.push({x: px, y: Math.max(y, shore ? -0.5 : y), z: pz, s: scale, r: hash(i + 2, j + 67), tone: hash(i + 19, j + 73), colors: g?.biome === 'red-canyon' ? RED_STONE : STONE});
+      }
+    };
+
+    const finishScatter = () => {
+      mountForestAndRocks(spots, rocks);
+      console.log(`[WorldBackdrop] Streamed ${spots.conifer.length + spots.snowconifer.length + spots.round.length} trees & ${rocks.length} rocks in ${Math.round(performance.now() - tScatter0)}ms`);
+      if (cacheBundle?.fingerprint) {
+        const packed = {
+          conifer: packSpots(spots.conifer),
+          snowconifer: packSpots(spots.snowconifer),
+          round: packSpots(spots.round),
+          rocks: packRocks(rocks)
+        };
+        setTimeout(() => idbPutBlob(`scatter:${cacheBundle.fingerprint}`, packed), 200);
+      }
+    };
+
+    const skipInner = (x, z) => Math.abs(x) < 70 && z > -70 && z < 56;
+    const skipNone = () => false;
+
+    if (!asyncChunked || typeof requestAnimationFrame !== 'function') {
+      for (let x = -300; x <= 300; x += 4.4) plantRow(x, 0, 300, 4.4, skipInner);
+      for (let x = -640; x <= 640; x += 17) plantRow(x, 300, 640, 17, skipNone);
+      for (let x = -300; x <= 330; x += 4.5) rockRow(x);
+      finishScatter();
+      return;
+    }
+
+    // Progressive chunked scatter across animation frames (14ms budget/frame -> 0 UI stall!)
+    const phases = [
+      { kind: 'plant', x: -300, end: 300, step: 4.4, lo: 0, hi: 300, skip: skipInner },
+      { kind: 'plant', x: -640, end: 640, step: 17, lo: 300, hi: 640, skip: skipNone },
+      { kind: 'rock', x: -300, end: 330, step: 4.5 }
+    ];
+    let pIdx = 0;
+    const stepChunk = () => {
+      const budgetEnd = performance.now() + 14;
+      while (pIdx < phases.length && performance.now() < budgetEnd) {
+        const ph = phases[pIdx];
+        if (ph.x > ph.end) { pIdx++; continue; }
+        if (ph.kind === 'plant') plantRow(ph.x, ph.lo, ph.hi, ph.step, ph.skip);
+        else rockRow(ph.x);
+        ph.x += ph.step;
+      }
+      if (pIdx < phases.length) {
+        requestAnimationFrame(stepChunk);
+      } else {
+        finishScatter();
+      }
+    };
+    requestAnimationFrame(stepChunk);
+  };
+
+  if (!deferScatter) {
+    computeAndMountScatter(false);
+  }
+  group.userData.startScatterStream = () => computeAndMountScatter(true);
+  group.userData.isScatterReady = () => scatterMounted;
 
   // The view reaches the far mountains, and the camera stays over the land that is drawn in full.
   if (camera) {
     camera.far = Math.max(camera.far, reach * 2);
-    // An orthographic view low over the land would otherwise cut away the hills behind the camera.
     if (camera.isOrthographicCamera) camera.near = -reach * 1.5;
     camera.updateProjectionMatrix();
   }
@@ -1194,9 +1324,6 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   group.userData.tick = (t, nightAmt = 0) => {
     waterUniforms.uTime.value = t;
     waterUniforms.uNight.value = nightAmt;
-    forestWindUniforms.uTime.value = t;
-    clouds.position.x = Math.sin(t * 0.018) * 28;
-    clouds.position.z = Math.cos(t * 0.014) * 16;
   };
   return group;
 }

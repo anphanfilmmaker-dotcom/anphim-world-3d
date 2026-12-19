@@ -27,6 +27,7 @@ import {getStudioModelById} from './asset-pack-extractor.js';
 import {batchStaticGroup} from './batch-static.js';
 import {createGhibliTreeParts, getGhibliBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial, getGhibliSnowPineMaterial, getGhibliPalmMaterial} from './ghibli-foliage.js';
 import {applyArchSurface} from './architecture.js';
+import {idbPutBlob} from './terrain-cache.js';
 
 /** Procedural 512x512 rustic carved cedar wood-grain PBR texture + Sobel normal map + weathered stone base for Reserve Signposts. */
 function buildReserveSignWoodMat() {
@@ -34,7 +35,7 @@ function buildReserveSignWoodMat() {
     const f = new T.MeshStandardMaterial({ color: 0x7c4825, roughness: 0.82 });
     return { woodMat: f, stoneMat: f };
   }
-  const W = 512, H = 512;
+  const W = 256, H = 256;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const ctx = c.getContext('2d');
@@ -43,31 +44,31 @@ function buildReserveSignWoodMat() {
   ctx.fillRect(0, 0, W, H);
   // Horizontal organic wood grain fibers + subtle darker growth rings
   for (let y = 0; y < H; y += 2) {
-    const n = Math.sin(y * 0.085) * 0.5 + Math.sin(y * 0.23 + 1.4) * 0.3 + Math.sin(y * 0.51) * 0.2;
+    const n = Math.sin(y * 0.17) * 0.5 + Math.sin(y * 0.46 + 1.4) * 0.3 + Math.sin(y * 1.02) * 0.2;
     const tone = Math.round(n * 22);
     ctx.fillStyle = tone > 0 ? `rgba(196, 134, 78, ${(tone / 85).toFixed(3)})` : `rgba(52, 26, 10, ${(-tone / 72).toFixed(3)})`;
     ctx.fillRect(0, y, W, 2);
   }
   // Fine brushed cedar streaks & subtle knots
   ctx.lineCap = 'round';
-  for (let i = 0; i < 64; i++) {
-    const y0 = (i / 64) * H + ((i * 37) % 9) - 4;
-    const amp = 2.5 + ((i * 17) % 6);
-    const freq = 0.012 + ((i * 13) % 7) * 0.002;
+  for (let i = 0; i < 48; i++) {
+    const y0 = (i / 48) * H + ((i * 37) % 5) - 2;
+    const amp = 1.5 + ((i * 17) % 4);
+    const freq = 0.024 + ((i * 13) % 7) * 0.004;
     ctx.strokeStyle = i % 3 === 0 ? 'rgba(42, 20, 8, 0.36)' : 'rgba(182, 118, 66, 0.24)';
-    ctx.lineWidth = 1.2 + (i % 3) * 0.9;
+    ctx.lineWidth = 0.9 + (i % 3) * 0.5;
     ctx.beginPath();
-    for (let x = 0; x <= W; x += 16) {
+    for (let x = 0; x <= W; x += 8) {
       const yy = y0 + Math.sin(x * freq + i * 1.7) * amp;
       if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
     }
     ctx.stroke();
   }
   // 2 subtle wood knots
-  for (const [kx, ky, rx, ry] of [[148, 170, 26, 11], [372, 345, 22, 9]]) {
+  for (const [kx, ky, rx, ry] of [[74, 85, 13, 5.5], [186, 172, 11, 4.5]]) {
     for (let r = 1.0; r > 0.15; r -= 0.22) {
       ctx.strokeStyle = `rgba(48, 22, 8, ${(0.35 * (1.1 - r)).toFixed(2)})`;
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.ellipse(kx, ky, rx * r, ry * r, 0.08, 0, Math.PI * 2);
       ctx.stroke();
@@ -270,7 +271,7 @@ export function restoreAccessRoadNodes(L, storage) {
   return baseline;
 }
 
-export function createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, initialAccessRoads = restoreAccessRoadNodes(L), circulation = createCampusCirculation({paths: []}, L)}) {
+export function createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, initialAccessRoads = restoreAccessRoadNodes(L), circulation = createCampusCirculation({paths: []}, L), cacheBundle = null}) {
   const plan = districtPlan(L);
   const root = new T.Group();
   root.name = 'client-districts';
@@ -279,19 +280,75 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   const api = {root, districts: [], buildings: [], streetSpines: [], onChange: null, refresh: () => {}, clearLand: () => {}, dispose: () => scene.remove(root)};
   if (!plan) return api;
   const tpl = plan.template;
-  let backdropGeometry, backdropTree;
-  const down = new T.Ray(new T.Vector3(), new T.Vector3(0, -1, 0));
+  let backdropGeometry, backdropSampler;
   const prepareStreetGround = (geometry = scene.getObjectByName('world-land')?.geometry) => {
     if (geometry !== backdropGeometry) {
       backdropGeometry = geometry;
-      backdropTree = geometry ? new MeshBVH(geometry, {indirect: true}) : null;
+      if (!geometry?.attributes?.position) { backdropSampler = null; return; }
+      // Fast 8m local spatial-grid sampler restricted strictly to district bounds outside `fine`
+      // (~12ms instead of ~1,100ms building a full 280k-triangle MeshBVH over the 4km ocean/mountain backdrop!).
+      const pos = geometry.attributes.position.array;
+      const idx = geometry.index?.array;
+      const triCount = idx ? (idx.length / 3) | 0 : (pos.length / 9) | 0;
+      const CELL = 8, MIN_X = -340, MAX_X = 360, MIN_Z = -340, MAX_Z = 340;
+      const fx0 = fine.min.x, fx1 = fine.max.x, fz0 = fine.min.z, fz1 = fine.max.z;
+      const grid = new Map();
+      for (let t = 0; t < triCount; t++) {
+        const i0 = (idx ? idx[t * 3] : t * 3) * 3;
+        const i1 = (idx ? idx[t * 3 + 1] : t * 3 + 1) * 3;
+        const i2 = (idx ? idx[t * 3 + 2] : t * 3 + 2) * 3;
+        const ax = pos[i0], az = pos[i0 + 2];
+        const bx = pos[i1], bz = pos[i1 + 2];
+        const cx = pos[i2], cz = pos[i2 + 2];
+        const tMaxX = Math.max(ax, bx, cx), tMinX = Math.min(ax, bx, cx);
+        if (tMaxX < MIN_X || tMinX > MAX_X) continue;
+        const tMaxZ = Math.max(az, bz, cz), tMinZ = Math.min(az, bz, cz);
+        if (tMaxZ < MIN_Z || tMinZ > MAX_Z) continue;
+        // Skip triangles strictly inside the fine Studio grid (already handled by terrain.height in O(1))
+        if (tMinX >= fx0 && tMaxX <= fx1 && tMinZ >= fz0 && tMaxZ <= fz1) continue;
+        const gx0 = Math.floor(tMinX / CELL), gx1 = Math.floor(tMaxX / CELL);
+        const gz0 = Math.floor(tMinZ / CELL), gz1 = Math.floor(tMaxZ / CELL);
+        for (let gz = gz0; gz <= gz1; gz++) {
+          for (let gx = gx0; gx <= gx1; gx++) {
+            const k = (gx + 512) * 1024 + (gz + 512);
+            let bucket = grid.get(k);
+            if (!bucket) { bucket = []; grid.set(k, bucket); }
+            bucket.push(i0, i1, i2);
+          }
+        }
+      }
+      backdropSampler = (x, z) => {
+        const k = (Math.floor(x / CELL) + 512) * 1024 + (Math.floor(z / CELL) + 512);
+        const bucket = grid.get(k);
+        if (!bucket) return undefined;
+        for (let b = 0; b < bucket.length; b += 3) {
+          const i0 = bucket[b], i1 = bucket[b + 1], i2 = bucket[b + 2];
+          const ax = pos[i0], az = pos[i0 + 2];
+          const v0x = pos[i2] - ax, v0z = pos[i2 + 2] - az;
+          const v1x = pos[i1] - ax, v1z = pos[i1 + 2] - az;
+          const v2x = x - ax, v2z = z - az;
+          const d00 = v0x * v0x + v0z * v0z;
+          const d01 = v0x * v1x + v0z * v1z;
+          const d02 = v0x * v2x + v0z * v2z;
+          const d11 = v1x * v1x + v1z * v1z;
+          const d12 = v1x * v2x + v1z * v2z;
+          const denom = d00 * d11 - d01 * d01;
+          if (Math.abs(denom) < 1e-9) continue;
+          const inv = 1 / denom;
+          const u = (d11 * d02 - d01 * d12) * inv;
+          const v = (d00 * d12 - d01 * d02) * inv;
+          if (u >= -1e-4 && v >= -1e-4 && u + v <= 1.0001) {
+            return pos[i0 + 1] + u * (pos[i2 + 1] - pos[i0 + 1]) + v * (pos[i1 + 1] - pos[i0 + 1]);
+          }
+        }
+        return undefined;
+      };
     }
   };
   const streetGround = (x, z) => {
-    if (backdropTree && (x < fine.min.x || z < fine.min.z || x > fine.max.x || z > fine.max.z)) {
-      down.origin.set(x, 1000, z);
-      const hit = backdropTree.raycastFirst(down);
-      if (hit) return hit.point.y;
+    if (backdropSampler && (x < fine.min.x || z < fine.min.z || x > fine.max.x || z > fine.max.z)) {
+      const y = backdropSampler(x, z);
+      if (y !== undefined) return y;
     }
     return terrain.height(x, z);
   };
@@ -1439,7 +1496,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const plankH = Math.max(0.9, pSize.y * 0.94);
       const plankHalfThick = (plankWideX ? pSize.z : pSize.x) * 0.5;
       for (const s of [-1, 1]) {
-        const labelMesh = board('reserve-wood:' + slot.label + ':' + s, plankW, plankH, 128, (ctx, w, h) => {
+        const labelMesh = board('reserve-wood:' + slot.label, plankW, plankH, 128, (ctx, w, h) => {
           ctx.clearRect(0, 0, w, h);
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
@@ -2263,14 +2320,48 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         bridgeRects.push({ ax: a[0], az: a[1], ux: dx / len, uz: dz / len, len, halfW: r.width / 2 + tpl.sidewalkWidth + 0.5 });
       }
     }
-    const juncPatches = buildDistrictJunctionsSDF(juncRoadDefs, {
-      sampleY: roadHeight,
-      sidewalkW: tpl.sidewalkWidth,
-      lift: APPROACH_LIFT + 0.014,
-      filletK: 1.85,
-      patchHalf: 10.5,
-      bridgeRects
-    });
+    const juncSig = JSON.stringify({ r: juncRoadDefs.map(d => [d.id, d.points, d.width]), b: bridgeRects });
+    const cachedJ = cacheBundle?.juncSdf;
+    let juncPatches;
+    if (cachedJ && cachedJ.juncSig === juncSig && Array.isArray(cachedJ.patches)) {
+      juncPatches = cachedJ.patches.map(p => {
+        const sdfTexture = new T.DataTexture(new Uint8Array(p.sdfBytes), p.texSize, p.texSize, T.RGBAFormat, T.UnsignedByteType);
+        sdfTexture.minFilter = T.LinearFilter;
+        sdfTexture.magFilter = T.LinearFilter;
+        sdfTexture.wrapS = T.ClampToEdgeWrapping;
+        sdfTexture.wrapT = T.ClampToEdgeWrapping;
+        sdfTexture.generateMipmaps = false;
+        sdfTexture.flipY = false;
+        sdfTexture.needsUpdate = true;
+        const geometry = new T.BufferGeometry();
+        geometry.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(p.pos), 3));
+        geometry.setAttribute('normal', new T.Float32BufferAttribute(new Float32Array(p.nor), 3));
+        geometry.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(p.uv), 2));
+        geometry.setIndex(new T.BufferAttribute(new Uint32Array(p.idx), 1));
+        return { geometry, sdfTexture, sdfRange: p.sdfRange };
+      });
+    } else {
+      juncPatches = buildDistrictJunctionsSDF(juncRoadDefs, {
+        sampleY: roadHeight,
+        sidewalkW: tpl.sidewalkWidth,
+        lift: APPROACH_LIFT + 0.014,
+        filletK: 1.85,
+        patchHalf: 10.5,
+        bridgeRects
+      });
+      if (cacheBundle?.fingerprint && juncPatches.length) {
+        const snapPatches = juncPatches.map(p => ({
+          texSize: p.sdfTexture.image.width,
+          sdfRange: p.sdfRange,
+          sdfBytes: new Uint8Array(p.sdfTexture.image.data),
+          pos: new Float32Array(p.geometry.attributes.position.array),
+          nor: new Float32Array(p.geometry.attributes.normal.array),
+          uv: new Float32Array(p.geometry.attributes.uv.array),
+          idx: new Uint32Array(p.geometry.index.array)
+        }));
+        setTimeout(() => idbPutBlob(`juncSdf:${cacheBundle.fingerprint}`, { juncSig, patches: snapPatches }), 350);
+      }
+    }
     for (const patch of juncPatches) {
       const jMat = M.asphalt.clone();
       applyDistrictJunctionSDFMaterial(jMat, patch.sdfTexture, patch.sdfRange, M.walk.color.getHex(), 0xb9bec4);

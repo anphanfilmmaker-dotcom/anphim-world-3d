@@ -53,6 +53,8 @@ import {createCampusCirculation} from './circulation.js';
 import {uniform} from 'three/tsl';
 import {createSkyDomeTSL} from './tsl-shaders/tsl-sky.js';
 import {applyPaintedWashTSL} from './tsl-shaders/tsl-architecture.js';
+import {optimizeSceneMaterialsAndPipelines} from './tsl-shaders/tsl-optimizer.js';
+import {preloadCampusBinaryCache} from './terrain-cache.js';
 import {CSMShadowNode} from './vendor/csm/CSMShadowNode.js';
 import {ClusteredLighting} from './vendor/lighting/ClusteredLighting.js';
 
@@ -150,7 +152,7 @@ function createBootLoader(tMainStart) {
         <button id="ap-load-copy" type="button" style="background:#1e293b;color:#38bdf8;border:1px solid rgba(56,189,248,0.35);border-radius:6px;padding:2px 7px;font-size:10px;cursor:pointer;">Copy JSON</button>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:9px;padding:6px 8px;background:rgba(30,41,59,0.7);border-radius:8px;font-size:11px;">
-        <div>Tổng (mở trang): <b style="color:${tone}">${totalSec} s</b></div>
+        <div>Tổng (mở trang): <b style="color:${tone}">${totalSec} s</b>${profile.cacheHit ? ' <span style="color:#34d399;font-size:10px;">⚡Cache</span>' : ''}</div>
         <div>GPU Frame đầu: <b style="color:${colorForMs(profile.firstFrameMs)}">${profile.firstFrameMs} ms</b></div>
         <div>Vật liệu / Pipelines: <b>${profile.uniqueMaterials} / ${profile.compiledPipelines ?? '—'}</b></div>
         <div>Meshes / Geos: <b>${profile.totalMeshes} / ${profile.uniqueGeometries}</b></div>
@@ -188,7 +190,7 @@ function createBootLoader(tMainStart) {
       if (nextLabel && stepEl) stepEl.textContent = nextLabel;
       console.log(`[BOOT] ${label}: ${ms}ms (t=${Math.round(now)}ms)`);
     },
-    finishFirstFrame({ backend = 'webgpu', firstFrameMs = 0, uniqueMaterials = 0, compiledPipelines = 0, uniqueGeometries = 0, totalMeshes = 0 } = {}) {
+    finishFirstFrame({ backend = 'webgpu', firstFrameMs = 0, uniqueMaterials = 0, compiledPipelines = 0, uniqueGeometries = 0, totalMeshes = 0, cacheHit = false } = {}) {
       if (finished) return;
       finished = true;
       clearInterval(tickTimer);
@@ -199,6 +201,7 @@ function createBootLoader(tMainStart) {
       if (barEl) barEl.style.width = '100%';
       const profile = {
         backend,
+        cacheHit,
         totalFromNavMs: Math.round(now),
         engineBuildMs: Math.round(now - tStart - firstFrameMs),
         firstFrameMs: Math.round(firstFrameMs),
@@ -302,10 +305,11 @@ async function main() {
 
   bootLoader.setProgress(22, 'Khởi tạo WebGPU & tải dữ liệu Supabase song song...');
 
-  // Nạp song song WebGPURenderer.init() + toàn bộ JSON + Supabase Live DB ngay từ t=0 (0 waterfall!)
+  // Nạp song song WebGPURenderer.init() + JSON + IndexedDB Binary Cache + Supabase Live DB ngay từ t=0 (0 waterfall!)
   const staticBuildingConfigs = {};
   const step1Times = {};
   const tS1 = performance.now();
+  let campusCache = null;
   const [, , [L, P, opGraph, sysGraph]] = await Promise.all([
     renderer.init().then(r => { step1Times.rendererInitMs = Math.round(performance.now() - tS1); return r; }),
     Promise.all(['hq', 'telegram', 'bank', 'vault', 'hermes', 'database', 'oracle'].map(async b => {
@@ -319,7 +323,12 @@ async function main() {
       fetchJSON('./campus-palette.json?rev=finalPaletteV10'),
       fetchJSON('./operational-graph.json'),
       fetchJSON('./system-graph.json')
-    ]).then(r => { step1Times.jsonMs = Math.round(performance.now() - tS1); return r; }),
+    ]).then(async r => {
+      step1Times.jsonMs = Math.round(performance.now() - tS1);
+      campusCache = await preloadCampusBinaryCache(r[0], r[1]);
+      step1Times.idbCacheMs = campusCache?.preloadMs ?? 0;
+      return r;
+    }),
     dataConnector.load().then(r => { step1Times.dbMs = Math.round(performance.now() - tS1); return r; })
   ]);
   report.step1Breakdown = step1Times;
@@ -824,7 +833,7 @@ async function main() {
   const V23 = await fetchJSON('./assets-manifest.json?rev=local-v23');
   const A = createArchitecture(P), adapter = createAdapter(P), registry = createAssetRegistry(adapter, report);
   const initialAccessRoads = restoreAccessRoadNodes(L);
-  const terrain = createTerrain(scene, P, L);
+  const terrain = createTerrain(scene, P, L, campusCache);
   bootLoader.mark('2. Dựng địa hình (Terrain + Splatmap)', 30, 'Đang dựng đường giao thông...');
   const roads = await createRoads(scene, P, L, terrain, adapter, report);
   const circulation = createCampusCirculation(roads, L);
@@ -1628,26 +1637,33 @@ async function main() {
   report.pedestrianRoutes = [...opGraph.edges, ...sysGraph.edges].map(e => ({...router.route(e.source, e.target), relationId: e.id, type: e.type}));
   network = createNetwork(scene, P, L, buildingObjects, opGraph, sysGraph, report, sync, router);
   console.log('[STEP 8] network created');
-  editor = await createCampusEditor({ scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks, nativeGreenerySources: campusGreenery.assetSources });
+  editor = await createCampusEditor({ scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks, nativeGreenerySources: campusGreenery.assetSources, cacheBundle: campusCache });
   window.__campusEditor = editor;
   bootLoader.mark('7. Mạng lưới & Campus Editor', 78, 'Đang dựng các Quận khách hàng & Núi biển...');
   console.log('[STEP 9] campus editor created');
 
-  // P1: Run Spatial Lint
-  const spatialLintResult = runSpatialLint(report.buildings, roads, terrain, buildingObjects, scene);
-  report.spatialLint = spatialLintResult;
-
-  // --- AAA URBAN PLANNING ENFORCEMENT (1 lần dựng xong + 1 lần chốt sau backdrop, bỏ 4 lần setTimeout gây giật) ---
+  // --- AAA URBAN PLANNING ENFORCEMENT (1 lần sau districts + 1 lần chốt sau khi rừng viễn cảnh stream xong) ---
   const urbanEngine = createUrbanPlanningEngine(L, terrain);
-  urbanEngine.enforceUrbanSpatialClearance(scene);
   window.__urbanEngine = urbanEngine;
 
+  let overlookExplorerRef = null;
   // Client districts around the ring road: land from the topology, clients and projects from the data (đã nạp song song).
-  const clientDistricts = createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, initialAccessRoads, circulation});
-  const worldBackdrop = createWorldBackdrop({scene, terrain, camera, controls, circulation});
+  const clientDistricts = createClientDistricts({scene, terrain, L, dataConnector, buildingObjects, clickable, initialAccessRoads, circulation, cacheBundle: campusCache});
+  const worldBackdrop = createWorldBackdrop({
+    scene, terrain, camera, controls, circulation,
+    cacheBundle: campusCache,
+    deferScatter: true,
+    onScatterReady: () => {
+      clientDistricts.clearLand();
+      overlookExplorerRef?.clearOverlappingTrees?.();
+      urbanEngine.enforceUrbanSpatialClearance(scene);
+      markShadowsDirty();
+      window.requestRender?.();
+    }
+  });
   clientDistricts.clearLand();
   urbanEngine.enforceUrbanSpatialClearance(scene);
-  bootLoader.mark('8. Quận khách hàng & Núi biển xa', 88, 'Đang tối ưu BVH & BatchedMesh...');
+  bootLoader.mark('8. Quận khách hàng & Núi biển xa', 88, 'Đang tối ưu vật liệu, Pipeline & HUD...');
   markShadowsDirty();
   window.__clientDistricts = clientDistricts;
   const clientMapLabels = createClientMapLabels({
@@ -1736,6 +1752,9 @@ async function main() {
   }
   dataConnector.subscribe(refreshInside);
 
+  // Deduplicate identical materials & normalize WebGPU pipeline flags BEFORE dayNight scans lamps/windows!
+  optimizeSceneMaterialsAndPipelines(scene);
+
   // Day and night: sky, sun and sky light, lamps, clustered point lights, and windows (day-night.js)
   const dayNight = createDayNight({
     scene, sun, hemi, palette: P, groundHeight: terrain.height, windowGlow: nightWindowGlow, skyDomeUniforms,
@@ -1788,6 +1807,7 @@ async function main() {
   const frameBuildings = () => [...L.buildings, {...L.schedule, kind: 'facility'}, ...marketingRoom, ...clientDistricts.buildings];
   clientDistricts.onChange = () => { anchorCache.clear(); cockpitFrame.setBuildings(frameBuildings()); syncDistrictRoads(); markShadowsDirty(); };
   const overlookExplorer = createOverlookExplorer({scene, terrain});
+  overlookExplorerRef = overlookExplorer;
   overlookExplorer.clearOverlappingTrees();
   window.__overlookExplorer = overlookExplorer;
   const buildAnimator = createBuildAnimator({
@@ -2433,20 +2453,22 @@ async function main() {
   ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'click', 'input', 'change', 'resize']
     .forEach(type => addEventListener(type, keepRendering, {capture: true, passive: true}));
   window.requestRender = keepRendering;
-  // GPU-batch eligible static scenery/prop groups via THREE.BatchedMesh (1 draw call + per-object frustum culling)
-  // before shader pre-compilation so WebGPU/WebGL2 pipelines warm cleanly without frame hitches.
+  // Final WebGPU material dedup pass (catches overlookExplorer/playerController/ghibliMeadow) BEFORE static batching!
+  report.sceneAudit = optimizeSceneMaterialsAndPipelines(scene);
+  // Static geometry merge (`useBatchedMesh: false`) avoids creating separate WebGPU BatchedMesh pipelines
+  // per prop bucket (three.webgpu.js hashes `_matricesTexture.uuid`), slashing first-frame shader compiles!
   {
     let propBatches = 0;
     const hqGardens = scene.getObjectByName('HQ-final-art-pass-gardens-smooth');
-    if (hqGardens) propBatches += batchStaticGroup(hqGardens, { useBatchedMesh: true, minBatchSize: 4 });
+    if (hqGardens) propBatches += batchStaticGroup(hqGardens, { useBatchedMesh: false, minBatchSize: 2 });
     scene.traverse(o => {
       if (o.name?.startsWith('landmarks:') || o.name?.startsWith('scenery:')) {
-        propBatches += batchStaticGroup(o, { useBatchedMesh: true, minBatchSize: 4 });
+        propBatches += batchStaticGroup(o, { useBatchedMesh: false, minBatchSize: 2 });
       }
     });
     report.batchedPropGroups = propBatches;
   }
-  bootLoader.mark('9. Tối ưu BVH, BatchedMesh & HUD', 95, 'Đang biên dịch Shader TSL & vẽ khung hình đầu...');
+  bootLoader.mark('9. Tối ưu Vật liệu, Pipeline & HUD', 95, 'Đang biên dịch Shader TSL & vẽ khung hình đầu...');
   const bootMs = Math.round(performance.now() - tBoot0);
   report.bootMs = bootMs;
   document.body.dataset.backend = report.backend;
@@ -2844,13 +2866,19 @@ async function main() {
         });
         bootLoader.finishFirstFrame({
           backend: report.backend,
+          cacheHit: !!(campusCache?.terrain),
           firstFrameMs,
           uniqueMaterials: matSet.size,
           compiledPipelines: renderer._nodes?.nodeBuilderCache?.size ?? 0,
           uniqueGeometries: geoSet.size,
           totalMeshes: meshTotal
         });
+        // Stream distant forests & boulders right after Frame 1 paints, then build BVH & run diagnostic lint asynchronously
+        worldBackdrop?.userData?.startScatterStream?.();
         scheduleBuildingBVH();
+        setTimeout(() => {
+          report.spatialLint = runSpatialLint(report.buildings, roads, terrain, buildingObjects, scene);
+        }, 450);
       }
       cockpitFrame?.updateAnchor?.();
     }

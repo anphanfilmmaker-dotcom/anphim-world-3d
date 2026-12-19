@@ -51,6 +51,7 @@ export function ensureNodeMaterial(mat, { basic = false } = {}) {
   }
   nm.transparent = !!mat.transparent;
   nm.opacity = typeof mat.opacity === 'number' ? mat.opacity : 1;
+  nm.visible = mat.visible !== undefined ? mat.visible : true;
   nm.alphaTest = mat.alphaTest || 0;
   nm.depthWrite = mat.depthWrite !== undefined ? mat.depthWrite : true;
   nm.depthTest = mat.depthTest !== undefined ? mat.depthTest : true;

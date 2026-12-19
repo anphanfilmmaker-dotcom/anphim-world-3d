@@ -35,7 +35,8 @@ const BANNER = {
 const UP = new T.Vector3(0, 1, 0);
 const _m = new T.Matrix4(), _q = new T.Quaternion(), _p = new T.Vector3(), _s = new T.Vector3(), _d = new T.Vector3();
 
-/** Collects boxes, then bakes them into one InstancedMesh per material. */
+/** Collects static boxes and bakes them into ONE plain merged THREE.Mesh per material.
+ *  Avoids spawning 160+ tiny WebGPU InstancedMesh pipelines (three.webgpu.js hashes object.uuid per InstancedMesh!). */
 class BoxBatch {
   constructor(geometry, material) {
     this.geometry = geometry;
@@ -55,19 +56,53 @@ class BoxBatch {
     this.matrices.push(new T.Matrix4().compose(_p, _q, _s.set(t, len, t)));
   }
   build(parent, {castShadow = false} = {}) {
-    if (!this.matrices.length) return null;
-    const mesh = new T.InstancedMesh(this.geometry, this.material, this.matrices.length);
-    const bBox = new T.Box3();
-    const pt = new T.Vector3();
-    this.matrices.forEach((m, i) => {
-      mesh.setMatrixAt(i, m);
-      pt.setFromMatrixPosition(m);
-      bBox.expandByPoint(pt);
-    });
-    bBox.expandByScalar(2.5);
-    mesh.boundingBox = bBox;
-    mesh.boundingSphere = bBox.getBoundingSphere(new T.Sphere());
-    mesh.instanceMatrix.needsUpdate = true;
+    const count = this.matrices.length;
+    if (!count) return null;
+    const srcPos = this.geometry.attributes.position.array;
+    const srcNor = this.geometry.attributes.normal.array;
+    const srcUv = this.geometry.attributes.uv?.array;
+    const srcIdx = this.geometry.index?.array;
+    const vCount = this.geometry.attributes.position.count;
+    const iCount = srcIdx ? srcIdx.length : vCount;
+    const totalVerts = count * vCount;
+    const pos = new Float32Array(totalVerts * 3);
+    const nor = new Float32Array(totalVerts * 3);
+    const uv = srcUv ? new Float32Array(totalVerts * 2) : null;
+    const idx = totalVerts > 65535 ? new Uint32Array(count * iCount) : new Uint16Array(count * iCount);
+    const nMat = new T.Matrix3();
+    const tv = new T.Vector3();
+    const tn = new T.Vector3();
+
+    for (let k = 0; k < count; k++) {
+      const m = this.matrices[k];
+      nMat.getNormalMatrix(m);
+      const vBase = k * vCount;
+      for (let v = 0; v < vCount; v++) {
+        const s3 = v * 3, d3 = (vBase + v) * 3;
+        tv.set(srcPos[s3], srcPos[s3 + 1], srcPos[s3 + 2]).applyMatrix4(m);
+        pos[d3] = tv.x; pos[d3 + 1] = tv.y; pos[d3 + 2] = tv.z;
+        tn.set(srcNor[s3], srcNor[s3 + 1], srcNor[s3 + 2]).applyMatrix3(nMat).normalize();
+        nor[d3] = tn.x; nor[d3 + 1] = tn.y; nor[d3 + 2] = tn.z;
+      }
+      if (uv && srcUv) uv.set(srcUv, vBase * 2);
+      const iBase = k * iCount;
+      if (srcIdx) {
+        for (let j = 0; j < iCount; j++) idx[iBase + j] = srcIdx[j] + vBase;
+      } else {
+        for (let j = 0; j < iCount; j++) idx[iBase + j] = j + vBase;
+      }
+    }
+
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
+    if (uv) geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+    geo.setIndex(new T.BufferAttribute(idx, 1));
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+
+    const mesh = new T.Mesh(geo, this.material);
+    mesh.userData.ownGeometry = true;
     mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
     mesh.frustumCulled = true;
@@ -246,7 +281,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
   renderer.localClippingEnabled = true;
 
   const unitBox = new T.BoxGeometry(1, 1, 1);
-  const std = (color, extra = {}) => new T.MeshStandardMaterial({color, roughness: 0.75, metalness: 0.1, ...extra});
+  const std = (color, extra = {}) => new T.MeshStandardNodeMaterial({color, roughness: 0.75, metalness: 0.1, emissiveIntensity: 0, ...extra});
   const M = {
     scaffold: std(COLORS.scaffold),
     plank: std(COLORS.plank),
@@ -256,11 +291,13 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     weight: std(COLORS.weight, {roughness: 0.95}),
     load: std(COLORS.load),
     pole: std(COLORS.pole, {metalness: 0.4}),
-    beaconOn: new T.MeshBasicMaterial({color: 0xff3b30}),
+    beaconOn: new T.MeshBasicNodeMaterial({color: 0xff3b30}),
     beaconOff: std(0x5a1f1c),
-    pulse: new T.MeshBasicMaterial({color: 0xff3b30, transparent: true, opacity: 0.6, depthWrite: false}),
+    pulse: new T.MeshBasicNodeMaterial({color: 0xff3b30, transparent: true, opacity: 0.6, depthWrite: false}),
+    mote: new T.MeshBasicNodeMaterial({color: 0xffd27d, transparent: true, opacity: 0.72}),
     flag: Object.fromEntries(Object.entries(COLORS.flag).map(([k, c]) => [k, std(c, {side: T.DoubleSide, roughness: 0.9})]))
   };
+  const sharedMoteGeo = new T.BoxGeometry(0.11, 0.11, 0.11);
   const beaconGeo = new T.SphereGeometry(0.11, 12, 8);
   const flagGeo = new T.PlaneGeometry(1, 0.6, 8, 1).translate(0.5, 0, 0);
   const planeGeo = new T.PlaneGeometry(1, 1);
@@ -281,7 +318,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
     return textures.get(key);
   };
   const sign = (tex, w, h, side = T.FrontSide) => {
-    const mesh = new T.Mesh(planeGeo, new T.MeshBasicMaterial({map: tex, side, toneMapped: false}));
+    const mesh = new T.Mesh(planeGeo, new T.MeshBasicNodeMaterial({map: tex, side, toneMapped: false}));
     mesh.scale.set(w, h, 1);
     mesh.userData.ownMaterial = true;
     return mesh;
@@ -295,6 +332,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
   const disposeGroup = group => {
     group.traverse(o => {
       if (o.userData.ownMaterial) o.material.dispose();
+      if (o.userData.ownGeometry) o.geometry?.dispose();
       if (o.isInstancedMesh) o.dispose();
     });
     group.removeFromParent();
@@ -590,10 +628,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
       }
       // Rising subtle construction dust motes & warm work-sparks around the active build level
       if (working && partBuilt) {
-        const moteGeo = new T.BoxGeometry(0.11, 0.11, 0.11);
-        const moteMat = new T.MeshBasicMaterial({color: 0xffd27d, transparent: true, opacity: 0.72});
-        const motes = new T.InstancedMesh(moteGeo, moteMat, 10);
-        motes.userData.ownMaterial = true;
+        const motes = new T.InstancedMesh(sharedMoteGeo, M.mote, 10);
         motes.frustumCulled = false;
         inner.add(motes);
         const md = new T.Object3D();

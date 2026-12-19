@@ -51,52 +51,55 @@ export function applyWalkwayRibbonPavingTSL(material, borderColor = '#f2eee0', p
   if (!material || material.userData?.walkwayRibbonPaving) return material;
   const mat = ensureNodeMaterial(material);
   mat.userData.walkwayRibbonPaving = true;
-  const borderCol = hexToLinearVec3(borderColor, 0xf2eee0);
+  const borderKey = String(borderColor ?? '#f2eee0');
 
-  composeColorNode(mat, (baseCol) => Fn(() => {
-    const wUv = uv();
-    const wxz = positionWorld.xz;
-    const edgeDist = min(wUv.x, float(1.0).sub(wUv.x));
-    const curbW = float(0.13);
-    const aaEdge = max(fwidth(edgeDist), 0.004);
-    const inInner = smoothstep(curbW.sub(aaEdge), curbW.add(aaEdge), edgeDist);
+  composeColorNodeCached(mat, `paving:ribbon:${borderKey}`, (baseCol) => {
+    const borderCol = hexToLinearVec3(borderColor, 0xf2eee0);
+    return Fn(() => {
+      const wUv = uv();
+      const wxz = positionWorld.xz;
+      const edgeDist = min(wUv.x, float(1.0).sub(wUv.x));
+      const curbW = float(0.13);
+      const aaEdge = max(fwidth(edgeDist), 0.004);
+      const inInner = smoothstep(curbW.sub(aaEdge), curbW.add(aaEdge), edgeDist);
 
-    const fw = fwidth(wxz.x).add(fwidth(wxz.y));
-    const detailFade = clamp(float(1.0).sub(fw.mul(4.5)), 0.0, 1.0);
-    const cloud = tslNoise2(wxz.mul(0.75)).mul(0.62).add(tslNoise2(wxz.mul(2.1)).mul(0.38));
-    const medGrain = tslNoise2(wxz.mul(11.5));
-    const fineSpeck = tslNoise2(wxz.mul(34.0));
-    const microDot = tslHash21Sin(floor(wxz.mul(48.0)));
-    const stoneTex = float(0.955)
-      .add(cloud.sub(0.5).mul(0.075))
-      .add(medGrain.sub(0.5).mul(0.085).mul(clamp(float(0.35).add(detailFade.mul(0.65)), 0.0, 1.0)))
-      .add(fineSpeck.sub(0.5).mul(0.095).mul(detailFade))
-      .add(microDot.sub(0.5).mul(0.070).mul(detailFade));
+      const fw = fwidth(wxz.x).add(fwidth(wxz.y));
+      const detailFade = clamp(float(1.0).sub(fw.mul(4.5)), 0.0, 1.0);
+      const cloud = tslNoise2(wxz.mul(0.75)).mul(0.62).add(tslNoise2(wxz.mul(2.1)).mul(0.38));
+      const medGrain = tslNoise2(wxz.mul(11.5));
+      const fineSpeck = tslNoise2(wxz.mul(34.0));
+      const microDot = tslHash21Sin(floor(wxz.mul(48.0)));
+      const stoneTex = float(0.955)
+        .add(cloud.sub(0.5).mul(0.075))
+        .add(medGrain.sub(0.5).mul(0.085).mul(clamp(float(0.35).add(detailFade.mul(0.65)), 0.0, 1.0)))
+        .add(fineSpeck.sub(0.5).mul(0.095).mul(detailFade))
+        .add(microDot.sub(0.5).mul(0.070).mul(detailFade));
 
-    const curbV = wUv.y.div(0.42);
-    const aaCurbV = max(fwidth(curbV), 0.005);
-    const curbJoint = smoothstep(float(0.43).sub(aaCurbV), float(0.43).add(aaCurbV), abs(fract(curbV).sub(0.5)))
-      .mul(clamp(float(1.0).sub(aaCurbV.mul(2.2)), 0.0, 1.0));
-    const curbStoneId = tslHash21Sin(vec2(floor(curbV), step(0.5, wUv.x).mul(7.0)));
+      const curbV = wUv.y.div(0.42);
+      const aaCurbV = max(fwidth(curbV), 0.005);
+      const curbJoint = smoothstep(float(0.43).sub(aaCurbV), float(0.43).add(aaCurbV), abs(fract(curbV).sub(0.5)))
+        .mul(clamp(float(1.0).sub(aaCurbV.mul(2.2)), 0.0, 1.0));
+      const curbStoneId = tslHash21Sin(vec2(floor(curbV), step(0.5, wUv.x).mul(7.0)));
 
-    const cPos = clamp(edgeDist.div(curbW), 0.0, 1.0);
-    const outerDrop = smoothstep(0.0, 0.34, cPos);
-    const topCrown = float(1.0).add(smoothstep(0.25, 0.55, cPos).mul(float(1.0).sub(smoothstep(0.75, 1.0, cPos))).mul(0.04));
-    const curbRelief = mix(0.66, 1.0, outerDrop).mul(topCrown);
+      const cPos = clamp(edgeDist.div(curbW), 0.0, 1.0);
+      const outerDrop = smoothstep(0.0, 0.34, cPos);
+      const topCrown = float(1.0).add(smoothstep(0.25, 0.55, cPos).mul(float(1.0).sub(smoothstep(0.75, 1.0, cPos))).mul(0.04));
+      const curbRelief = mix(0.66, 1.0, outerDrop).mul(topCrown);
 
-    const curbCol = borderCol
-      .mul(mix(1.0, stoneTex, 0.70))
-      .mul(float(0.93).add(curbStoneId.mul(0.12)))
-      .mul(float(1.0).sub(curbJoint.mul(0.30)))
-      .mul(curbRelief);
-    const innerCol = baseCol.mul(stoneTex);
+      const curbCol = borderCol
+        .mul(mix(1.0, stoneTex, 0.70))
+        .mul(float(0.93).add(curbStoneId.mul(0.12)))
+        .mul(float(1.0).sub(curbJoint.mul(0.30)))
+        .mul(curbRelief);
+      const innerCol = baseCol.mul(stoneTex);
 
-    const dCurb = edgeDist.sub(curbW).div(0.010);
-    const innerSeam = exp(dCurb.mul(dCurb).negate()).mul(0.30);
-    const dCast = max(0.0, edgeDist.sub(curbW)).div(0.028);
-    const innerCast = exp(dCast.mul(dCast).negate()).mul(step(curbW, edgeDist)).mul(0.16);
-    return mix(curbCol, innerCol, inInner).mul(float(1.0).sub(innerSeam).sub(innerCast));
-  })());
+      const dCurb = edgeDist.sub(curbW).div(0.010);
+      const innerSeam = exp(dCurb.mul(dCurb).negate()).mul(0.30);
+      const dCast = max(0.0, edgeDist.sub(curbW)).div(0.028);
+      const innerCast = exp(dCast.mul(dCast).negate()).mul(step(curbW, edgeDist)).mul(0.16);
+      return mix(curbCol, innerCol, inInner).mul(float(1.0).sub(innerSeam).sub(innerCast));
+    })();
+  });
   return mat;
 }
 
@@ -395,7 +398,7 @@ export function applyDistrictJunctionSDFMaterialTSL(material, sdfTexture, sdfRan
     return smoothstep(0.02, 0.45, t.b);
   })();
 
-  composeRoughnessNode(mat, (baseR) => Fn(() => {
+  composeRoughnessNodeCached(mat, 'paving:juncRough', (baseR) => Fn(() => {
     const rWear = tslNoise2(positionWorld.xz.mul(0.32));
     const rFine = tslNoise2(positionWorld.xz.mul(8.5));
     return clamp(baseR.add(rWear.sub(0.5).mul(0.22)).add(rFine.sub(0.5).mul(0.12)), 0.52, 0.98);
@@ -409,8 +412,10 @@ export function applyDistrictJunctionSDFMaterialTSL(material, sdfTexture, sdfRan
  */
 export function applyLandingWalkBlendTSL(material, walkColor) {
   const mat = ensureNodeMaterial(material);
-  const uLandingColor = uniform(walkColor.clone ? walkColor.clone() : new T.Color(walkColor));
-  composeColorNode(mat, (baseCol) => {
+  const col = walkColor?.isColor ? walkColor : new T.Color(walkColor ?? 0xdca658);
+  const key = `paving:landing:${col.getHexString()}`;
+  composeColorNodeCached(mat, key, (baseCol) => {
+    const uLandingColor = vec3(col.r, col.g, col.b);
     const landingMix = attribute('landingMix', 'float');
     return mix(baseCol, uLandingColor, landingMix);
   });

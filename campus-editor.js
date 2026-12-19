@@ -11,6 +11,7 @@ import { RING_SURFACE_HALF_WIDTH } from './road-surfaces.js?rev=1';
 import { districtPlan } from './district-layout.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { getStudioModelById, loadStudioCatalog } from './asset-pack-extractor.js?rev=146';
+import { idbPutBlob } from './terrain-cache.js';
 import {
   computeBoundsTree,
   disposeBoundsTree
@@ -53,7 +54,8 @@ export async function createCampusEditor({
   router = null,
   network = null,
   onWalkwaysRebuilt = null,
-  nativeGreenerySources = new Map()
+  nativeGreenerySources = new Map(),
+  cacheBundle = null
 }) {
   let editModeActive = false;
   let activeTab = 'buildings'; // 'buildings' | 'props' | 'foliage' | 'roads' | 'terrain' | 'bulldoze'
@@ -1412,9 +1414,8 @@ export async function createCampusEditor({
     return lines;
   }
 
-  let gridHelper = buildTerrainGridObject(gridStep);
-  gridHelper.visible = false;
-  scene.add(gridHelper);
+  // Lazy-build the 3D terrain coordinate grid + 104 CanvasTexture coordinate sprites ONLY when Grid/Editor is toggled ON!
+  let gridHelper = null;
 
   function rebuildTerrainGrid() {
     const wasVisible = gridHelper ? gridHelper.visible : gridVisible;
@@ -1507,13 +1508,14 @@ export async function createCampusEditor({
   function setGridState({ visible = null, snap = null, step = null }) {
     if (step !== null && !isNaN(step) && step > 0) {
       gridStep = step;
-      rebuildTerrainGrid();
+      if (gridVisible || gridHelper) rebuildTerrainGrid();
       transformControls.setTranslationSnap(gridSnapEnabled ? gridStep : null);
       const sel = document.querySelector('#sel-grid-step');
       if (sel) sel.value = String(step);
     }
     if (visible !== null) {
       gridVisible = visible;
+      if (visible && !gridHelper) rebuildTerrainGrid();
       if (gridHelper) gridHelper.visible = visible;
       gridLabelsGroup.visible = visible;
       const hudBtn = document.querySelector('#btn-toggle-grid-hud');
@@ -2099,16 +2101,64 @@ export async function createCampusEditor({
         const hqStairClip = hqStair
           ? { cross: hqStair.cross, start: hqStair.start, end: hqStair.end, width: hqStair.width }
           : null;
-        const sdfNet = buildWalkwaySDFNetwork(allWalks, {
-          sampleY: sampleGroundSurfaceY,
-          sampleNormal: computeTerrainUpwardNormal,
-          hqStairClip,
-          plaza: { cx: 0, cz: 6.0, w: 14.4, d: 8.0, r: 1.35 },
-          roadYOffset: 0.082,
-          texSize: 512,
-          filletK: 0.58,
-          sdfRange: 1.6
+        const walkSig = JSON.stringify({
+          w: allWalks.map(p => [p.id, p.width, p.points]),
+          st: hqStairClip
         });
+        const cachedSdf = cacheBundle?.walkSdf;
+        let sdfNet = null;
+        if (
+          cachedSdf &&
+          cachedSdf.walkSig === walkSig &&
+          cachedSdf.sdfBytes?.length === 512 * 512 * 4 &&
+          cachedSdf.pos?.length > 0 &&
+          cachedSdf.idx?.length > 0
+        ) {
+          const sdfTexture = new T.DataTexture(new Uint8Array(cachedSdf.sdfBytes), 512, 512, T.RGBAFormat);
+          sdfTexture.minFilter = T.LinearFilter;
+          sdfTexture.magFilter = T.LinearFilter;
+          sdfTexture.wrapS = T.ClampToEdgeWrapping;
+          sdfTexture.wrapT = T.ClampToEdgeWrapping;
+          sdfTexture.generateMipmaps = false;
+          sdfTexture.flipY = false;
+          sdfTexture.needsUpdate = true;
+          const geometry = new T.BufferGeometry();
+          geometry.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(cachedSdf.pos), 3));
+          geometry.setAttribute('normal', new T.Float32BufferAttribute(new Float32Array(cachedSdf.nor), 3));
+          geometry.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(cachedSdf.uv), 2));
+          geometry.setIndex(new T.BufferAttribute(new Uint32Array(cachedSdf.idx), 1));
+          sdfNet = { geometry, sdfTexture, sdfRange: cachedSdf.sdfRange ?? 1.6 };
+        } else {
+          sdfNet = buildWalkwaySDFNetwork(allWalks, {
+            sampleY: sampleGroundSurfaceY,
+            sampleNormal: computeTerrainUpwardNormal,
+            hqStairClip,
+            plaza: { cx: 0, cz: 6.0, w: 14.4, d: 8.0, r: 1.35 },
+            roadYOffset: 0.082,
+            texSize: 512,
+            filletK: 0.58,
+            sdfRange: 1.6
+          });
+          if (sdfNet && cacheBundle?.fingerprint && sdfNet.sdfTexture?.image?.data) {
+            const snapBytes = new Uint8Array(sdfNet.sdfTexture.image.data);
+            const snapPos = new Float32Array(sdfNet.geometry.attributes.position.array);
+            const snapNor = new Float32Array(sdfNet.geometry.attributes.normal.array);
+            const snapUv = new Float32Array(sdfNet.geometry.attributes.uv.array);
+            const snapIdx = new Uint32Array(sdfNet.geometry.index.array);
+            const snapRange = sdfNet.sdfRange;
+            setTimeout(() => {
+              idbPutBlob(`walkSdf:${cacheBundle.fingerprint}`, {
+                walkSig,
+                sdfBytes: snapBytes,
+                pos: snapPos,
+                nor: snapNor,
+                uv: snapUv,
+                idx: snapIdx,
+                sdfRange: snapRange
+              });
+            }, 300);
+          }
+        }
         if (sdfNet) {
           applyWalkwaySDFMaterial(roadMaterials.campusWalkSDF, sdfNet.sdfTexture, sdfNet.sdfRange, '#b3ac9a');
           const wm = new T.Mesh(sdfNet.geometry, roadMaterials.campusWalkSDF);
@@ -2198,8 +2248,10 @@ export async function createCampusEditor({
     }
     onWalkwaysRebuilt?.();
     rebuildNativeWalkwaysAndCourtsMeshes();
-    rebuildNativeSurfaceHandles();
-    renderRoadsDynamicList();
+    if (!opts.isInitialBoot || editModeActive) {
+      rebuildNativeSurfaceHandles();
+      renderRoadsDynamicList();
+    }
     if (!opts.isInitialBoot) {
       if (router && typeof router.rebuild === 'function' && roads && roads.paths) {
         router.rebuild(roads.paths, terrain.surfaceHeight || terrain.height);
@@ -4742,21 +4794,25 @@ export async function createCampusEditor({
     return { ok: true };
   }
 
-  // Auto-restore on startup & immediately build smooth 3D Ribbon Walkways (with lighter-yellow borders) + Smooth Courts
+  // Auto-restore on startup & immediately build smooth 3D Ribbon Walkways + Smooth Courts (avoid double SDF rebuild!)
+  let didInitialSurfaceRebuild = false;
   try {
     const cached = localStorage.getItem(STORAGE_KEY);
     if (cached) {
       await restoreStudioState(JSON.parse(cached));
+      didInitialSurfaceRebuild = true;
     }
   } catch (e) {
     console.warn('[Editor] Auto-restore warning:', e);
   }
 
   // Safety Auto-Heal: ensure native walkways and courts are NEVER 0 or hidden on load
+  let didAutoHeal = false;
   if (roads && roads.paths) {
     const activeWalkCount = roads.paths.filter(p => p.class === 1 && !p.hidden).length;
     if (activeWalkCount === 0 && initialNativeWalks.length > 0) {
       console.warn('[Editor] Auto-healing missing walkways...');
+      didAutoHeal = true;
       for (let i = roads.paths.length - 1; i >= 0; i--) {
         if (roads.paths[i].class === 1) roads.paths.splice(i, 1);
       }
@@ -4778,6 +4834,7 @@ export async function createCampusEditor({
     const activeCourtsCount = terrain.courts.filter(c => !c.hidden).length;
     if (activeCourtsCount === 0 && initialNativeCourts.length > 0) {
       console.warn('[Editor] Auto-healing missing courts...');
+      didAutoHeal = true;
       terrain.courts.length = 0;
       for (const ic of initialNativeCourts) {
         terrain.courts.push({ ...ic });
@@ -4790,7 +4847,9 @@ export async function createCampusEditor({
   nativeCourtsSmoothGroup.visible = true;
   roadsGroup.visible = true;
 
-  rebuildTerrainSurfaces({ isInitialBoot: true });
+  if (!didInitialSurfaceRebuild || didAutoHeal) {
+    rebuildTerrainSurfaces({ isInitialBoot: true });
+  }
 
   // =========================================================================
   // 10. UNIFIED AGENT API (window.CampusAgentAPI)
@@ -7742,6 +7801,9 @@ export async function createCampusEditor({
       controls.mouseButtons.RIGHT = T.MOUSE.PAN;
       document.body.style.cursor = 'default';
     } else {
+      // Lazy-build native handles & studio catalog on first entry into Edit Mode
+      ensureStudioCatalogPopulated();
+      rebuildNativeSurfaceHandles();
       // Automatically turn on the 3D Terrain Grid when entering Edit Mode!
       setGridState({ visible: true });
       switchTab(activeTab);
@@ -8901,52 +8963,57 @@ agentAPI.placeGridRoadTile = (gx, gz, type, stepSize) => placeGridRoadTile(gx, g
     btn.addEventListener('click', () => viewFn?.(btn.dataset.quickView));
   });
 
-  // 6. Tự động nạp toàn bộ 146 Models Chuẩn Hóa vào Dropdown Props & Foliage của SimCity Studio Editor
-  loadStudioCatalog().then(catalog => {
-    if (!Array.isArray(catalog) || catalog.length === 0) return;
-    const propSelect = document.querySelector('#sel-prop-type');
-    const foliageSelect = document.querySelector('#sel-foliage-type');
+  // 6. Lazy-load 146 Studio Models vào Dropdown Props & Foliage khi mở Editor (không chặn boot!)
+  let studioCatalogLoaded = false;
+  function ensureStudioCatalogPopulated() {
+    if (studioCatalogLoaded) return;
+    studioCatalogLoaded = true;
+    loadStudioCatalog().then(catalog => {
+      if (!Array.isArray(catalog) || catalog.length === 0) return;
+      const propSelect = document.querySelector('#sel-prop-type');
+      const foliageSelect = document.querySelector('#sel-foliage-type');
 
-    if (propSelect) {
-      const groups = [
-        { key: 'shop_building', label: '🏬 Kiến Trúc & Tiệm (Studio 146 Models)' },
-        { key: 'vehicle', label: '🚗 Phương Tiện & Xe Cộ (Studio 146 Models)' },
-        { key: 'street_prop', label: '🪑 Tiện Ích Vỉa Hè (Studio 146 Models)' },
-        { key: 'traffic_safety', label: '🚧 An Toàn Thi Công (Studio 146 Models)' },
-        { key: 'lighting', label: '💡 Đèn & Kỹ Thuật (Studio 146 Models)' },
-        { key: 'road', label: '🛣️ Đường & Vỉa Hè Modular (Studio 146 Models)' },
-        { key: 'terrain', label: '⛰️ Tinh Chỉnh Terrain (Block, Dốc, Vách Đá)' }
-      ];
-      for (const g of groups) {
-        const items = catalog.filter(it => it.catKey === g.key);
-        if (!items.length) continue;
-        const og = document.createElement('optgroup');
-        og.label = g.label;
-        for (const it of items) {
-          const opt = document.createElement('option');
-          opt.value = it.id;
-          opt.textContent = `${it.id} · ${it.title} (${it.dims})`;
-          og.appendChild(opt);
+      if (propSelect) {
+        const groups = [
+          { key: 'shop_building', label: '🏬 Kiến Trúc & Tiệm (Studio 146 Models)' },
+          { key: 'vehicle', label: '🚗 Phương Tiện & Xe Cộ (Studio 146 Models)' },
+          { key: 'street_prop', label: '🪑 Tiện Ích Vỉa Hè (Studio 146 Models)' },
+          { key: 'traffic_safety', label: '🚧 An Toàn Thi Công (Studio 146 Models)' },
+          { key: 'lighting', label: '💡 Đèn & Kỹ Thuật (Studio 146 Models)' },
+          { key: 'road', label: '🛣️ Đường & Vỉa Hè Modular (Studio 146 Models)' },
+          { key: 'terrain', label: '⛰️ Tinh Chỉnh Terrain (Block, Dốc, Vách Đá)' }
+        ];
+        for (const g of groups) {
+          const items = catalog.filter(it => it.catKey === g.key);
+          if (!items.length) continue;
+          const og = document.createElement('optgroup');
+          og.label = g.label;
+          for (const it of items) {
+            const opt = document.createElement('option');
+            opt.value = it.id;
+            opt.textContent = `${it.id} · ${it.title} (${it.dims})`;
+            og.appendChild(opt);
+          }
+          propSelect.appendChild(og);
         }
-        propSelect.appendChild(og);
       }
-    }
 
-    if (foliageSelect) {
-      const landItems = catalog.filter(it => it.catKey === 'landscape');
-      if (landItems.length) {
-        const og = document.createElement('optgroup');
-        og.label = '🌳 Cảnh Quan & Cây Xanh (Studio 146 Models)';
-        for (const it of landItems) {
-          const opt = document.createElement('option');
-          opt.value = it.id;
-          opt.textContent = `${it.id} · ${it.title} (${it.dims})`;
-          og.appendChild(opt);
+      if (foliageSelect) {
+        const landItems = catalog.filter(it => it.catKey === 'landscape');
+        if (landItems.length) {
+          const og = document.createElement('optgroup');
+          og.label = '🌳 Cảnh Quan & Cây Xanh (Studio 146 Models)';
+          for (const it of landItems) {
+            const opt = document.createElement('option');
+            opt.value = it.id;
+            opt.textContent = `${it.id} · ${it.title} (${it.dims})`;
+            og.appendChild(opt);
+          }
+          foliageSelect.appendChild(og);
         }
-        foliageSelect.appendChild(og);
       }
-    }
-  }).catch(() => {});
+    }).catch(() => {});
+  }
 
   window.campusEditor = editorInstance;
   window.connectedCampusEditor = editorInstance;
