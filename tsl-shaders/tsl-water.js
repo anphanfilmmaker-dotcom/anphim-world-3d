@@ -348,109 +348,100 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const swimmerFoam = smoothstep(0.42, 0.72, collarNoise.mul(collarBand).add(collarBand.mul(0.32))).mul(0.70).mul(swimActive);
 
     const viewDirW = normalize(cameraPosition.sub(positionWorld));
+    // Calmer, silkier ocean macro surface (subtle gentle swells instead of noisy chop!)
     const waveN = normalize(vec3(
-      mix(oceanSlope.x.mul(0.62), flowA.sub(0.5).mul(0.18).add(flowB.sub(0.5).mul(0.14)), riverMask).add(swimSlope.x),
+      mix(oceanSlope.x.mul(0.40), flowA.sub(0.5).mul(0.16).add(flowB.sub(0.5).mul(0.12)), riverMask).add(swimSlope.x),
       1.0,
-      mix(oceanSlope.y.mul(0.62), flowB.sub(0.5).mul(0.20).sub(flowA.sub(0.5).mul(0.10)), riverMask).add(swimSlope.y)
+      mix(oceanSlope.y.mul(0.40), flowB.sub(0.5).mul(0.18).sub(flowA.sub(0.5).mul(0.08)), riverMask).add(swimSlope.y)
     ));
-    // Distance-attenuated specular normal (prevents far-ocean aliasing sparkle; silky horizon reflection!)
-    const specAA = mix(float(1.0), float(0.38), smoothstep(95.0, 380.0, camDistW));
-    const sparkWaveN = normalize(vec3(fineSlope.x.mul(0.74).mul(specAA).add(swimSlope.x), 1.0, fineSlope.y.mul(0.74).mul(specAA).add(swimSlope.y)));
+    // Crisp micro-facet normal dedicated to diamond sun-glitter sparkles along the sun reflection corridor
+    const specAA = mix(float(1.0), float(0.48), smoothstep(140.0, 520.0, camDistW));
+    const sparkWaveN = normalize(vec3(fineSlope.x.mul(0.86).mul(specAA).add(swimSlope.x), 1.0, fineSlope.y.mul(0.86).mul(specAA).add(swimSlope.y)));
     const reflDir = reflect(viewDirW.negate(), waveN);
 
-    // Physical Schlick Fresnel (F0 = 0.02): crystal-clear transparent straight down -> liquid mirror toward horizon!
+    // Physical Schlick Fresnel (F0 = 0.02): deep calm ocean straight down -> silver-blue sheen toward horizon!
     const ndv = clamp(dot(waveN, viewDirW), 0.0, 1.0);
-    const fres = float(0.025).add(float(0.975).mul(pow(max(0.0001, float(1.0).sub(ndv)), 4.6)));
+    const fres = float(0.022).add(float(0.978).mul(pow(max(0.0001, float(1.0).sub(ndv)), 4.8)));
 
-    // Crisp sunlit Mediterranean sky + subtle soft cloud hint (no milky blotches on open ocean!)
+    // Calm, photographic sky reflection (rich slate-cerulean, never over-bright!)
     const skyElev = clamp(reflDir.y, 0.0, 1.0);
-    const horizonSky = mix(vec3(0.68, 0.89, 0.99), vec3(0.045, 0.075, 0.145), uNight);
-    const zenithSky = mix(vec3(0.10, 0.54, 0.92), vec3(0.015, 0.032, 0.075), uNight);
-    const mieSun = pow(max(dot(reflDir, uSunDir), 0.0), 7.5).mul(float(1.0).sub(uNight.mul(0.82)));
-    const baseSkyRefl = mix(horizonSky, zenithSky, pow(skyElev, 0.55)).add(vec3(0.38, 0.34, 0.24).mul(mieSun).mul(0.48));
+    const horizonSky = mix(vec3(0.54, 0.70, 0.84), vec3(0.038, 0.065, 0.125), uNight);
+    const zenithSky = mix(vec3(0.075, 0.28, 0.52), vec3(0.012, 0.026, 0.062), uNight);
+    const mieSun = pow(max(dot(reflDir, uSunDir), 0.0), 10.0).mul(float(1.0).sub(uNight.mul(0.82)));
+    const baseSkyRefl = mix(horizonSky, zenithSky, pow(skyElev, 0.58)).add(vec3(0.48, 0.45, 0.38).mul(mieSun).mul(0.55));
     const cloudUV = reflDir.xz.div(max(0.28, abs(reflDir.y)).add(0.32)).mul(0.36).add(vec2(uTime.mul(0.005), curTone.mul(0.04)));
-    const cloudSoft = smoothstep(0.50, 0.84, tslFbm4(cloudUV)).mul(float(1.0).sub(uNight.mul(0.78)));
-    const cloudReflCol = mix(vec3(0.95, 0.98, 1.0), vec3(0.22, 0.28, 0.42), uNight);
-    const skyReflCol = mix(baseSkyRefl, cloudReflCol, cloudSoft.mul(mix(0.16, 0.52, riverMask)));
+    const cloudSoft = smoothstep(0.54, 0.86, tslFbm4(cloudUV)).mul(float(1.0).sub(uNight.mul(0.78)));
+    const cloudReflCol = mix(vec3(0.84, 0.90, 0.96), vec3(0.18, 0.24, 0.36), uNight);
+    const skyReflCol = mix(baseSkyRefl, cloudReflCol, cloudSoft.mul(mix(0.10, 0.42, riverMask)));
 
     // Depth-Gated Screen-Space Underwater Refraction (NEVER pulls above-water boats/rocks into the water!)
     const surfDepth = linearDepth();
     const rawBgDepth = linearDepth(viewportDepthTexture(screenUV));
-    const refrStrength = mix(0.018, 0.006, riverMask).mul(float(1.0).sub(smoothstep(0.5, 6.0, waterDepth))).mul(detailW);
+    const refrStrength = mix(0.016, 0.006, riverMask).mul(float(1.0).sub(smoothstep(0.5, 5.5, waterDepth))).mul(detailW);
     const candUV = clamp(screenUV.add(waveN.xz.mul(refrStrength)), vec2(0.002), vec2(0.998));
     const candDepth = linearDepth(viewportDepthTexture(candUV));
     const validRefr = step(surfDepth, candDepth);
     const refrUV = mix(screenUV, candUV, validRefr);
     const refrBg = viewportSharedTexture(refrUV).rgb;
 
-    // 5-Band Physical Bathymetric Depth Gradient (Crystal shallow aqua -> Turquoise cove -> Mediterranean azure -> Deep Cobalt -> Abyssal Offshore Navy!)
+    // Continuous C-infinity Exponential Beer-Lambert Depth Gradient (ZERO stepped bands or sharp depth cutoffs!)
     const beerAbsorb = vec3(
-      exp(waterDepth.mul(-0.52)),
-      exp(waterDepth.mul(-0.17)),
-      exp(waterDepth.mul(-0.08))
+      exp(waterDepth.mul(-0.56)),
+      exp(waterDepth.mul(-0.20)),
+      exp(waterDepth.mul(-0.10))
     );
     const dayScale = mix(float(1.0), float(0.16), uNight);
-    // Subtle organic contour warp across the mid-depth shelf so shallow-to-deep color bands flow naturally
-    const shelfNoise = tslNoise2(wp.mul(0.022).add(3.7)).sub(0.5).mul(1.35);
-    const effDepth = max(0.0, waterDepth.add(shelfNoise.mul(smoothstep(1.2, 4.0, waterDepth))));
-    // Progressive offshore abyssal deepening as distance from the island rises (180m -> 780m)
+    const shelfNoise = tslNoise2(wp.mul(0.018).add(3.7)).sub(0.5).mul(1.1);
+    const effDepth = max(0.0, waterDepth.add(shelfNoise.mul(float(1.0).sub(exp(waterDepth.mul(-0.45))))));
     const islandDist = length(wp.sub(vec2(80.0, 10.0)));
-    const offshoreAbyss = smoothstep(190.0, 720.0, islandDist).mul(smoothstep(3.5, 7.5, waterDepth));
+    // Smoothly add offshore depth as distance from island increases -> 100% seamless continuous darkening toward horizon
+    const totalDepth = effDepth.add(max(0.0, islandDist.sub(95.0)).mul(0.015));
 
-    const aquaShallow = vec3(0.070, 0.68, 0.72).mul(dayScale);   // Band 1: 0..1.4m sunlit sandy shallows
-    const turqCove    = vec3(0.024, 0.50, 0.66).mul(dayScale);   // Band 2: 1.4..3.4m tropical cove shelf
-    const azureMid    = vec3(0.015, 0.29, 0.58).mul(dayScale);   // Band 3: 3.4..6.5m continental drop-off
-    const cobaltDeep  = vec3(0.008, 0.145, 0.39).mul(dayScale);  // Band 4: 6.5..10.5m deep open sea
-    const abyssalNavy = vec3(0.004, 0.068, 0.22).mul(dayScale);  // Band 5: far offshore abyssal ocean
+    const shallowCol = vec3(0.044, 0.42, 0.49).mul(dayScale);  // Natural calm coastal aqua-teal
+    const midCol     = vec3(0.016, 0.20, 0.36).mul(dayScale);  // Rich calm slate-cerulean sea
+    const deepCol    = vec3(0.005, 0.082, 0.195).mul(dayScale);// Deep calm offshore ocean navy
 
-    const b12 = mix(aquaShallow, turqCove, smoothstep(0.6, 2.5, effDepth));
-    const b23 = mix(b12, azureMid, smoothstep(2.2, 5.2, effDepth));
-    const b34 = mix(b23, cobaltDeep, smoothstep(4.8, 9.2, effDepth));
-    const deepVaried = mix(b34, b34.mul(vec3(0.86, 0.94, 1.06)), smoothstep(0.20, 0.80, curTone));
-    const deepScatter = mix(deepVaried, abyssalNavy, offshoreAbyss.mul(0.82));
+    const tShallowToMid = float(1.0).sub(exp(totalDepth.mul(-0.34)));
+    const tMidToDeep    = float(1.0).sub(exp(totalDepth.mul(-0.10)));
+    const depthCol0 = mix(shallowCol, midCol, tShallowToMid);
+    const depthCol1 = mix(depthCol0, deepCol, tMidToDeep);
+    const deepScatter = mix(depthCol1, depthCol1.mul(vec3(0.88, 0.94, 1.04)), smoothstep(0.20, 0.80, curTone));
 
-    // Refracted seabed tinted by Beer-Lambert optical transmission + crisp dancing sunlit Voronoi caustics!
-    const litSeabed = refrBg.mul(beerAbsorb).add(vec3(0.46, 0.94, 0.88).mul(causticWeb).mul(0.58));
-    const opticalVis = exp(waterDepth.mul(-0.29)).mul(smoothstep(0.01, 0.16, waterDepth)).mul(detailW);
-    const oceanVolume = mix(deepScatter, litSeabed, clamp(opticalVis, 0.0, 0.94));
+    // Refracted seabed tinted by Beer-Lambert optical transmission + gentle sunlit caustics in shallow water
+    const litSeabed = refrBg.mul(beerAbsorb).add(vec3(0.36, 0.78, 0.76).mul(causticWeb).mul(0.45));
+    const opticalVis = exp(waterDepth.mul(-0.34)).mul(smoothstep(0.01, 0.16, waterDepth)).mul(detailW);
+    const oceanVolume = mix(deepScatter, litSeabed, clamp(opticalVis, 0.0, 0.90));
 
-    // Dual-Component Sunlit Azure/Turquoise Subsurface Scattering through wave ridges (clean silky ripple definition from afar!)
+    // Restrained, natural wave-crest subsurface tint (keeps ocean deep & calm rather than glowing neon!)
     const ndl = clamp(dot(waveN, uSunDir), 0.0, 1.0);
-    const backScatter = pow(clamp(dot(viewDirW, uSunDir.negate().add(waveN.mul(0.62))), 0.0, 1.0), 3.4);
-    const grazingScatter = pow(max(0.0001, float(1.0).sub(ndv)), 2.2).mul(0.42);
-    const crestMaskSSS = smoothstep(0.34, 0.84, waveHeight.mul(0.65).add(gCrest.mul(0.35)));
-    const sssStrength = crestMaskSSS.mul(float(0.28).add(backScatter.mul(1.45)).add(grazingScatter)).mul(float(1.0).sub(uNight.mul(0.88)));
-    const sssTint = mix(vec3(0.06, 0.72, 0.76), vec3(0.04, 0.46, 0.72), smoothstep(1.5, 5.5, waterDepth));
-    const sssCol = sssTint.mul(sssStrength).mul(float(0.45).add(nearDetail.mul(0.55)));
-    const oceanShaded = oceanVolume.mul(mix(0.76, 1.24, ndl)).add(sssCol);
-
-    // Keep open ocean clean & silky like Mediterranean sea (subtle lacy whitecap hints ONLY close up, zero far blotches!)
-    const streakUV = rot1.mul(wp.mul(vec2(0.14, 0.52))).add(vec2(uTime.mul(0.055), uTime.mul(-0.025)));
-    const windStreak = smoothstep(0.48, 0.88, tslNoise2(streakUV));
-    const crestFoam = smoothstep(0.80, 0.96, waveHeight.add(wFine.b.mul(0.14)))
-      .mul(float(0.35).add(windStreak.mul(0.55)))
-      .mul(smoothstep(2.0, 5.4, waterDepth)).mul(coastMask).mul(nearDetail).mul(float(1.0).sub(uNight.mul(0.72)));
-    const oceanCol = mix(oceanShaded, vec3(0.95, 0.995, 1.0), clamp(crestFoam.mul(0.42), 0.0, 0.55));
+    const backScatter = pow(clamp(dot(viewDirW, uSunDir.negate().add(waveN.mul(0.55))), 0.0, 1.0), 3.6);
+    const crestMaskSSS = smoothstep(0.42, 0.88, waveHeight.mul(0.65).add(gCrest.mul(0.35)));
+    const sssStrength = crestMaskSSS.mul(float(0.12).add(backScatter.mul(0.75))).mul(float(1.0).sub(uNight.mul(0.88)));
+    const sssTint = mix(vec3(0.03, 0.42, 0.48), vec3(0.015, 0.24, 0.38), tShallowToMid);
+    const sssCol = sssTint.mul(sssStrength).mul(float(0.30).add(nearDetail.mul(0.40)));
+    const oceanCol = oceanVolume.mul(mix(0.78, 1.16, ndl)).add(sssCol);
 
     // Inland South River shading
-    const riverDeep = vec3(0.05, 0.24, 0.22).mul(dayScale);
-    const riverMid = vec3(0.10, 0.36, 0.30).mul(dayScale);
+    const riverDeep = vec3(0.04, 0.21, 0.20).mul(dayScale);
+    const riverMid = vec3(0.08, 0.32, 0.28).mul(dayScale);
     const riverCol = mix(mix(riverDeep, riverMid, smoothstep(0.20, 0.78, bankFrac)), litSeabed, 0.45);
-    const riverRefl = mix(skyReflCol, vec3(0.08, 0.22, 0.14).mul(dayScale), smoothstep(0.48, 0.94, bankFrac).mul(0.52));
+    const riverRefl = mix(skyReflCol, vec3(0.07, 0.19, 0.13).mul(dayScale), smoothstep(0.48, 0.94, bankFrac).mul(0.52));
 
     const baseWater = mix(oceanCol, riverCol, riverMask);
     const activeRefl = mix(skyReflCol, riverRefl, riverMask);
-    const reflW = clamp(fres.mul(mix(0.38, 0.88, smoothstep(0.10, 1.8, waterDepth))), 0.04, 0.84);
+    const reflW = clamp(fres.mul(mix(0.32, 0.72, smoothstep(0.10, 2.0, waterDepth))), 0.03, 0.66);
     const col = mix(baseWater, activeRefl, reflW).toVar();
 
-    // Dual-Lobe Crisp GGX-style Sun Specular + Silky Far-Ocean Ripple Sheen
+    // Photographic Sun-Glitter Corridor: hundreds of crisp silver-white diamond sparkles dancing strictly along the sun reflection path!
     const halfOcean = normalize(uSunDir.add(viewDirW));
     const ndhMain = max(dot(waveN, halfOcean), 0.0);
     const ndhFine = max(dot(sparkWaveN, halfOcean), 0.0);
-    const sunHalo = pow(ndhMain, 20.0).mul(0.32);
-    const sunMirror = pow(ndhFine, 220.0).mul(1.85).mul(smoothstep(0.35, 0.78, wFine.b.mul(0.50).add(wRipA.b.mul(0.50))));
-    const sunCol = mix(vec3(0.96, 0.98, 1.0), vec3(0.65, 0.78, 0.96), uNight);
-    col.addAssign(sunCol.mul(sunHalo.add(sunMirror)).mul(coastMask).mul(float(1.0).sub(uNight.mul(0.84))).mul(smoothstep(0.08, 0.55, waterDepth)));
+    const glitterFacet = smoothstep(0.32, 0.74, wFine.b.mul(0.52).add(wRipB.b.mul(0.48)));
+    const sunPathHalo = pow(ndhMain, 26.0).mul(0.45);
+    const sunMidShimmer = pow(ndhFine, 130.0).mul(1.85).mul(float(0.45).add(glitterFacet.mul(0.55)));
+    const sunDiamondSparkle = pow(ndhFine, 520.0).mul(6.8).mul(glitterFacet);
+    const sunCol = mix(vec3(1.0, 0.98, 0.93), vec3(0.65, 0.78, 0.96), uNight);
+    col.addAssign(sunCol.mul(sunPathHalo.add(sunMidShimmer).add(sunDiamondSparkle)).mul(coastMask).mul(float(1.0).sub(uNight.mul(0.84))).mul(smoothstep(0.08, 0.55, waterDepth)));
 
     // Organic Staggered Genshin/BotW Coastal Surf Waves (NO uniform parallel contour lines!
     // Waves arrive in natural, irregular spatial sets with varying thickness, frothy cellular breaks & calm turquoise gaps!)
