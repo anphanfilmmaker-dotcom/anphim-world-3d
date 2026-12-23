@@ -1396,6 +1396,21 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const sides = road.lotSide ? [road.lotSide] : [-1, 1];
     const [lotW, lotD] = tpl.lotSize, accent = mat(land.accent), rand = seeded(slot.id);
     const zone = circulation.zone(slot.id);
+    // Register every lot/cottage & landmark footprint of this district in Layer 2 (Buildings) BEFORE Pass 2 plants any trees,
+    // so NO tree from ANY district, East Island park, or World Forest can ever clip a house wall or roof!
+    circulation.removeBuildings?.(slot.id);
+    const bldZone = circulation.buildingZone?.(slot.id);
+    if (bldZone) {
+      for (const lot of lots) {
+        const [lwx, lwz] = frame.toWorld(lot.u, lot.v);
+        const turn = Math.atan2(-lot.tv, lot.tu);
+        bldZone.box(lwx, lwz, lotW + 1.6, lotD + 1.6, frame.rotY + turn);
+      }
+      if (slot.landscape === 'grassland') {
+        const [wwx, wwz] = frame.toWorld(...road.map(depth - 9, 20));
+        bldZone.disk(wwx, wwz, 5.2);
+      }
+    }
     const free = (u, v, r) => circulation.clear(...frame.toWorld(u, v), r);
     const path = (points, width) => zone.path(points.map(p => frame.toWorld(...p)), width);
     const disk = (u, v, r) => zone.disk(...frame.toWorld(u, v), r);
@@ -2640,6 +2655,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       let d = districts.get(slot.id);
       if (!d || d.key !== key) {
         circulation.remove(slot.id);
+        circulation.removeBuildings?.(slot.id);
+        circulation.releaseTrees?.('district:' + slot.id);
         if (d) {
           for (const hit of d.newPlotHits || []) {
             const idx = clickable ? clickable.indexOf(hit) : -1;
@@ -3307,7 +3324,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const e = r.points[r.points.length - 1];
       return Math.hypot(x - e[0], z - e[1]) <= 8.5;
     });
-    const taken = (x, z, wet = false, placed = false) => zones.some(inside => inside(x, z)) || (!placed && signs.some(inside => inside(x, z))) || onRoad(x, z) || onCulDeSac(x, z) || (!wet && terrain.world?.isSea(x, z) && terrain.height(x, z) < 0.6);
+    const taken = (x, z, wet = false, placed = false) => zones.some(inside => inside(x, z)) || (!placed && signs.some(inside => inside(x, z))) || (!placed && !wet && circulation?.clearOfBuildings && !circulation.clearOfBuildings(x, z, 3.6)) || onRoad(x, z) || onCulDeSac(x, z) || (!wet && terrain.world?.isSea(x, z) && terrain.height(x, z) < 0.6);
     const m = new T.Matrix4(), w = new T.Matrix4(), p = new T.Vector3(), gone = new T.Matrix4().makeScale(0, 0, 0);
     const mine = o => {
       for (let q = o; q; q = q.parent) if (q === root || q.name === 'state-visuals' || q.userData.binding) return true;
@@ -3646,6 +3663,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     d.key = '';
     refresh();
     dressBranches();
+    buildEastIslandParkTrees();
+    clearLand();
     api.onAccessRoadsRebuilt?.();
     return true;
   };

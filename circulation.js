@@ -53,9 +53,52 @@ export function createCirculation() {
     }
     scopes.delete(scope);
   };
-  // Global O(1) spatial hash grid preventing ANY two trees across Campus, Districts, East Island & World Forest from overlapping canopies!
+  // Layer 2: Buildings & Lots spatial exclusion (Roads lead -> Buildings follow roads -> Trees never touch Roads or Buildings)
+  const bBins = new Map(), bScopes = new Map();
+  const bInsert = (scope, keys, gap) => {
+    const entry = {keys, gap};
+    if (!bScopes.has(scope)) bScopes.set(scope, []);
+    bScopes.get(scope).push(entry);
+    for (const key of keys) {
+      if (!bBins.has(key)) bBins.set(key, new Set());
+      bBins.get(key).add(entry);
+    }
+  };
+  const clearOfBuildings = (x, z, r = 0) => buckets(x - r, z - r, x + r, z + r).every(key => {
+    for (const e of bBins.get(key) || []) if (e.gap(x, z) <= r) return false;
+    return true;
+  });
+  function buildingZone(scope) {
+    return {
+      disk(x, z, radius) {
+        bInsert(scope, buckets(x - radius, z - radius, x + radius, z + radius), (a, b) => Math.hypot(a - x, b - z) - radius);
+      },
+      box(x, z, width, depth, yaw = 0) {
+        const c = Math.cos(yaw), s = Math.sin(yaw), w = width / 2, d = depth / 2;
+        const hx = Math.abs(c) * w + Math.abs(s) * d, hz = Math.abs(s) * w + Math.abs(c) * d;
+        bInsert(scope, buckets(x - hx, z - hz, x + hx, z + hz), (a, b) => {
+          const dx = a - x, dz = b - z;
+          return Math.hypot(Math.max(0, Math.abs(dx * c - dz * s) - w), Math.max(0, Math.abs(dx * s + dz * c) - d));
+        });
+      }
+    };
+  }
+  const removeBuildings = scope => {
+    for (const entry of bScopes.get(scope) || []) for (const key of entry.keys) {
+      const bin = bBins.get(key);
+      if (bin) {
+        bin.delete(entry);
+        if (!bin.size) bBins.delete(key);
+      }
+    }
+    bScopes.delete(scope);
+  };
+  // Layer 3: Global O(1) spatial hash grid for trees enforcing ALL 3 rules atomically:
+  // (1) Never on roads/trails, (2) Never touching buildings/lots, (3) Never overlapping another tree's canopy!
   const treeCell = 8, treeBins = new Map(), treeScopes = new Map();
   const claimTree = (x, z, r = 2.8, scope = 'world') => {
+    if (!clear(x, z, Math.max(1.6, r * 0.78))) return false;
+    if (!clearOfBuildings(x, z, r + 1.15)) return false;
     const pad = r + 5.5;
     for (let i = Math.floor((x - pad) / treeCell); i <= Math.floor((x + pad) / treeCell); i++) {
       for (let j = Math.floor((z - pad) / treeCell); j <= Math.floor((z + pad) / treeCell); j++) {
@@ -90,7 +133,7 @@ export function createCirculation() {
     }
     treeScopes.delete(scope);
   };
-  return {zone, clear, remove, claimTree, releaseTrees};
+  return {zone, clear, remove, buildingZone, clearOfBuildings, removeBuildings, claimTree, releaseTrees};
 }
 
 export function sampleCirculationCurve(curve, spacing = 0.8) {
@@ -121,6 +164,13 @@ export function createCampusCirculation(roads, L) {
   };
   circulation.walkRevision = () => walkRevision;
   circulation.syncCampusWalks();
+  const campusBldZone = circulation.buildingZone('campus-buildings');
+  for (const b of L?.buildings || []) {
+    if (!b || !Number.isFinite(b.x) || !Number.isFinite(b.z)) continue;
+    const bw = Number(b.w || b.width || 10) + 1.4;
+    const bd = Number(b.d || b.depth || 10) + 1.4;
+    campusBldZone.box(b.x, b.z, bw, bd, Number(b.rotY || b.rotation || 0));
+  }
   const plan = districtPlan(L);
   if (!plan) return circulation;
   const outside = circulation.zone('district-approaches'), sidewalk = plan.template.sidewalkWidth;

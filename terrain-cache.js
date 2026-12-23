@@ -12,7 +12,7 @@
 
 const DB_NAME = 'anphim_campus_binary_cache_v1';
 const STORE_NAME = 'blobs';
-export const TERRAIN_CACHE_SCHEMA = 'v3.15-20261223-tree-collision-grid';
+export const TERRAIN_CACHE_SCHEMA = 'v3.16-20261223-hierarchical-constraints';
 
 function fnv1a(str, seed) {
   let h = seed >>> 0;
