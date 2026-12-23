@@ -1638,6 +1638,8 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
             bucket = 'conifer';
           }
         }
+        const treeR = (bucket === 'cactus' ? 1.4 : bucket === 'round' ? 2.85 : 2.15) * scale;
+        if (circulation?.claimTree && !circulation.claimTree(px, pz, treeR, 'world-forest')) continue;
         spots[bucket].push({x: px, y, z: pz, s: scale, r: hash(i + 7, j + 5), color: pink ? BLOSSOM[Math.floor(hash(i + 41, j + 2) * BLOSSOM.length)] : g.colors[Math.floor(hash(i + 41, j + 2) * g.colors.length)]});
         // Add Sonoran dry grass tufts & sagebrush scrub bushes around every Red Canyon cactus!
         if (bucket === 'cactus') {

@@ -715,8 +715,20 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
     return (treeParts[kind] = parts);
   }
+  const _treeWorldPos = new T.Vector3();
   function plantTrees(parent, kind, colors, spots) {
     if (!spots.length) return;
+    // Enforce global canopy-to-canopy collision clearance across ALL districts, East Island park & World Forest
+    if (circulation?.claimTree) {
+      parent.updateMatrixWorld(true);
+      const scope = parent.name || 'district-trees';
+      const rBase = kind === 'palm' ? 3.2 : kind === 'cactus' ? 1.4 : (kind === 'pine' || kind === 'snowpine') ? 2.15 : 2.85;
+      spots = spots.filter(s => {
+        _treeWorldPos.set(s.u, 0, s.v).applyMatrix4(parent.matrixWorld);
+        return circulation.claimTree(_treeWorldPos.x, _treeWorldPos.z, rBase * (s.s || 1), scope);
+      });
+      if (!spots.length) return;
+    }
     const dummy = new T.Object3D(), tint = new T.Color(), whiteCol = new T.Color(0xffffff);
     // Unify ALL walkable district trees ('round', 'pine', 'snowpine' — VistaX, 9KOLOR, Inverse, Film Studio, K87K...) onto hardware-instanced ez-tree!
     // Keep only sandy-beach coconut 'palm' (CleverGroup / coastal beach landmarks) and desert 'cactus' (F35STORY canyon) on their biome silhouettes.
@@ -1855,7 +1867,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         const [pu, pv] = road.map(u, v), jitter = [(rand() - 0.5) * 0.9, (rand() - 0.5) * 0.9, rand(), s * (0.82 + rand() * 0.4)];
         const x = pu + jitter[0], z = pv + jitter[1];
         const radius = jitter[3] * (land.tree === 'palm' ? PALM_RADIUS : 1.8);
-        if (!road.clear(u, v) || road.land(x, z) > 0 || !free(x, z, radius) || spots.some(t => Math.hypot(t.u - x, t.v - z) < 1.35)) return;
+        if (!road.clear(u, v) || road.land(x, z) > 0 || !free(x, z, radius) || spots.some(t => Math.hypot(t.u - x, t.v - z) < 4.6)) return;
         if (isSunwindCountry && !eastIslandTrailClear(...frame.toWorld(x, z), 3.4)) return;
         if (lots.some(l => {
           const dx = x - l.u, dz = z - l.v;
@@ -3463,6 +3475,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   let eastIslandParkGroup = null;
   function buildEastIslandParkTrees() {
     if (eastIslandParkGroup) {
+      circulation?.releaseTrees?.('east-island-park-trees');
       release(eastIslandParkGroup);
       root.remove(eastIslandParkGroup);
       eastIslandParkGroup = null;

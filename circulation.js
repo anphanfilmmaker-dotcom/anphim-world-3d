@@ -53,7 +53,44 @@ export function createCirculation() {
     }
     scopes.delete(scope);
   };
-  return {zone, clear, remove};
+  // Global O(1) spatial hash grid preventing ANY two trees across Campus, Districts, East Island & World Forest from overlapping canopies!
+  const treeCell = 8, treeBins = new Map(), treeScopes = new Map();
+  const claimTree = (x, z, r = 2.8, scope = 'world') => {
+    const pad = r + 5.5;
+    for (let i = Math.floor((x - pad) / treeCell); i <= Math.floor((x + pad) / treeCell); i++) {
+      for (let j = Math.floor((z - pad) / treeCell); j <= Math.floor((z + pad) / treeCell); j++) {
+        const list = treeBins.get(`${i}:${j}`);
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          const t = list[k];
+          const minD = r + t.r;
+          const dx = x - t.x, dz = z - t.z;
+          if (dx * dx + dz * dz < minD * minD) return false;
+        }
+      }
+    }
+    const key = `${Math.floor(x / treeCell)}:${Math.floor(z / treeCell)}`;
+    const entry = { x, z, r, key };
+    if (!treeBins.has(key)) treeBins.set(key, []);
+    treeBins.get(key).push(entry);
+    if (!treeScopes.has(scope)) treeScopes.set(scope, []);
+    treeScopes.get(scope).push(entry);
+    return true;
+  };
+  const releaseTrees = scope => {
+    const list = treeScopes.get(scope);
+    if (!list) return;
+    for (const entry of list) {
+      const bin = treeBins.get(entry.key);
+      if (bin) {
+        const idx = bin.indexOf(entry);
+        if (idx >= 0) bin.splice(idx, 1);
+        if (!bin.length) treeBins.delete(entry.key);
+      }
+    }
+    treeScopes.delete(scope);
+  };
+  return {zone, clear, remove, claimTree, releaseTrees};
 }
 
 export function sampleCirculationCurve(curve, spacing = 0.8) {
