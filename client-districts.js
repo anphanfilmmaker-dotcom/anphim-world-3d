@@ -1816,7 +1816,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
           coresInst.setMatrixAt(i, sDummy.matrix);
           facesInst.setMatrixAt(i, sDummy.matrix);
           if (sq.hlEntry) {
-            sq.hlEntry.signInst = { idx: i, x: sq.x, y: sq.y, z: sq.z, ry: sq.ry, meshes: [coresInst, facesInst] };
+            sq.hlEntry.signInst = { idx: i, x: sq.x, y: sq.y, z: sq.z, ry: sq.ry, parentRotY: frame.rotY || 0, meshes: [coresInst, facesInst] };
           }
         });
         coresInst.instanceMatrix.needsUpdate = true;
@@ -2091,7 +2091,10 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
           labelMesh.position.set(pCenter.x + s * (plankHalfThick + 0.03), pCenter.y, pCenter.z);
           labelMesh.rotation.y = s * Math.PI / 2;
         }
+        signGroup.userData.frontYawOffset = plankWideX ? 0 : -Math.PI / 2;
+        signGroup.userData.parentRotY = frame.rotY || 0;
         signGroup.add(labelMesh);
+        _lastSignCamX = 1e9;
       }
     }).catch(err => console.warn('[ReserveSignpost] Failed loading #0621:', err));
 
@@ -3328,9 +3331,16 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
   };
   const _hoverSignDummy = new T.Object3D();
-  api.tickHover = (t = 0) => {
+  const _signWorldPos = new T.Vector3();
+  let _lastSignCamX = 1e9, _lastSignCamZ = 1e9;
+  api.tickHover = (t = 0, camPos = null) => {
     let moving = false;
     const pulse = 0.88 + 0.12 * Math.sin(t * 4.5);
+    const camMoved = !!(camPos && (Math.abs(camPos.x - _lastSignCamX) > 0.12 || Math.abs(camPos.z - _lastSignCamZ) > 0.12));
+    if (camMoved) {
+      _lastSignCamX = camPos.x;
+      _lastSignCamZ = camPos.z;
+    }
     for (const o of hoverOverlays.values()) {
       const diff = o.target - o.cur;
       if (Math.abs(diff) > 0.005) {
@@ -3350,8 +3360,22 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         }
         if (o.target > 0) moving = true;
       }
-      if (o.signGroup) o.signGroup.position.y = o.signBaseY + o.cur * 0.22;
-      if (o.signInst && (vis || Math.abs(diff) > 0.005)) {
+      if (o.signGroup) {
+        o.signGroup.position.y = o.signBaseY + o.cur * 0.22;
+        if (camMoved) {
+          o.signGroup.getWorldPosition(_signWorldPos);
+          const worldYaw = Math.atan2(camPos.x - _signWorldPos.x, camPos.z - _signWorldPos.z);
+          const parentRotY = o.signGroup.userData.parentRotY ?? o.signGroup.parent?.rotation?.y ?? 0;
+          const frontOff = o.signGroup.userData.frontYawOffset || 0;
+          o.signGroup.rotation.y = worldYaw - parentRotY + frontOff;
+        }
+      }
+      if (o.signInst && (camMoved || vis || Math.abs(diff) > 0.005)) {
+        if (camMoved && o.signInst.meshes?.[0]) {
+          _signWorldPos.set(o.signInst.x, o.signInst.y, o.signInst.z).applyMatrix4(o.signInst.meshes[0].matrixWorld);
+          const worldYaw = Math.atan2(camPos.x - _signWorldPos.x, camPos.z - _signWorldPos.z);
+          o.signInst.ry = worldYaw - (o.signInst.parentRotY || 0);
+        }
         _hoverSignDummy.position.set(o.signInst.x, o.signInst.y + o.cur * 0.22, o.signInst.z);
         _hoverSignDummy.rotation.set(0, o.signInst.ry, 0);
         _hoverSignDummy.scale.set(1, 1, 1);

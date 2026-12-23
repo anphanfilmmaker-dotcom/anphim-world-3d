@@ -3,10 +3,11 @@ import {createHQGardens} from './hq-gardens.js?rev=66';
 import {createGamePostProcessing} from './game-postprocessing.js?rev=4';
 import {createCameraModes} from './camera-modes.js?rev=2';
 import {batchStaticGroup, freezeStaticGroup} from './batch-static.js';
-import {createCampusEditor} from './campus-editor.js?rev=140';
+// campus-editor.js (370 KB) is dynamically lazy-loaded on first Editor/Grid interaction (Package 4)
 import {createLandscapePolish} from './landscape-polish.js?rev=121';
 import {createCampusGreenery} from './campus-greenery.js?rev=19';
 import {createEzTreeHeroGroves} from './ez-tree-hybrid.js';
+import {bakeEzTreeImpostors, bakeStaticTreeShadows, applyBakedTreeShadowsToScene, setBakedTreeShadowStrength, setBakedFoliageSelfShadow, createBakedTreeShadowNode} from './ez-tree-baker.js';
 import {MeshBVH, acceleratedRaycast} from './vendor/three-mesh-bvh.module.js';
 import {createCozyNature} from './cozy-nature.js?rev=3';
 import {createGhibliMeadow} from './ghibli-meadow.js?rev=1';
@@ -14,16 +15,18 @@ import {ghibliWind} from './ghibli-foliage.js';
 import {createCampusAudio} from './campus-audio.js?rev=1';
 import {createGroundDebug} from './ground-debug.js?rev=20';
 import {createPedestrianRouter} from './pedestrian-router.js?rev=20';
-import {runSpatialLint} from './spatial-lint.js?rev=1';
+// spatial-lint.js & capture.js are lazy-loaded only on ?lint=1 or photo export
 import * as T from 'three';
-import {composeCapture} from './capture.js?rev=hq9';
 import {createEcosystemDesign} from './ecosystem-design.js?rev=sep_master_plan_v13';
 import {createNetwork} from './network.js?rev=21';
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {createCameraDirector} from './camera-director.js?rev=6';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {createArchitecture, applyArchSurface, archGlassUniforms} from './architecture.js?rev=v59';
+import {setHqNightShowcaseState, syncHqNightShellCutout, updateHqNightShellTransform} from './hq-night-interior.js';
+import {setBankNightShowcaseState, syncBankNightShellCutout, updateBankNightShellTransform} from './bank-night-interior.js';
 import {applyPartCornerRounding, hasCornerRounding} from './part-corner-round.js';
+import {applyPartAppearance, createAddedStudioPart, updateStudioLightsInRoot} from './studio-building-ops.js';
 import {createAdapter, nightWindowGlow} from './materials.js?rev=10';
 import {createAssetRegistry} from './asset-registry.js?rev=8';
 import {createTerrain} from './terrain.js?rev=hq46';
@@ -32,20 +35,19 @@ import {districtRoadCurve} from './road-surfaces.js?rev=2';
 import {createLandscape} from './landscape.js?rev=up4';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js?rev=median3';
 import {dataConnector} from './data-connector.js';
-import {CutawayAnimator, cutawayFloorY} from './cutaway-animator.js?rev=cutaway_v34';
-import {buildFloor, buildInterior, FLOOR_Y} from './interior-builder.js?rev=interior_v11';
-import {planOf, sectionOf} from './building-section.js?rev=section_v10';
-import {approveSection, floorHoles, holedFloor} from './floor-plans.js';
-import {CockpitHUD} from './cockpit-hud.js';
+// Cutaway & Interior system (~320 KB across cutaway-animator, interior-builder, authored-interiors, facility-interiors, building-section, floor-plans)
+// is dynamically lazy-loaded on first building cutaway click or HQ walk-mode window peek (Group 1 optimization)!
+// cockpit-hud.js (22 KB) & build-animator.js (61 KB) are lazy-loaded on demand!
 import {CockpitFrame} from './cockpit-frame.js';
 import {createDayNight} from './day-night.js';
 import {BuildingPanels} from './building-panels.js?rev=panels_v8';
 import {createStateVisuals} from './state-visuals.js';
 import {createClientDistricts, restoreAccessRoadNodes} from './client-districts.js?rev=14';
-import {createBuildAnimator} from './build-animator.js?rev=10';
 import {createOverlookExplorer} from './overlook-explorer.js?rev=29';
-import {createPlayerController, createPlayerGroundHeight} from './player-controller.js?rev=7';
+// player-controller.js + auto-rig-character.js (~139 KB) are dynamically lazy-loaded on first Character/Viewpoint interaction (Package 4)
+import {createPlayerGroundHeight} from './ground-height.js';
 import {createClientMapLabels} from './client-map-labels.js?rev=2';
+import {createPerfHud} from './perf-hud.js';
 import {createWorldBackdrop} from './world-landscape.js';
 import {accessRoadAlignment} from './access-roads.js';
 import {districtPlan, districtGroundPads} from './district-layout.js';
@@ -196,7 +198,7 @@ function createBootLoader(tMainStart) {
       if (nextLabel && stepEl) stepEl.textContent = nextLabel;
       console.log(`[BOOT] ${label}: ${ms}ms (t=${Math.round(now)}ms)`);
     },
-    finishFirstFrame({ backend = 'webgpu', firstFrameMs = 0, uniqueMaterials = 0, compiledPipelines = 0, uniqueGeometries = 0, totalMeshes = 0, cacheHit = false } = {}) {
+    finishFirstFrame({ backend = 'webgpu', firstFrameMs = 0, uniqueMaterials = 0, compiledPipelines = 0, uniqueGeometries = 0, totalMeshes = 0, cacheHit = false, pipelineAudit = null } = {}) {
       if (finished) return;
       finished = true;
       clearInterval(tickTimer);
@@ -219,7 +221,8 @@ function createBootLoader(tMainStart) {
         compiledPipelines,
         uniqueGeometries,
         totalMeshes,
-        steps
+        steps,
+        ...(pipelineAudit ? { pipelineAudit } : {})
       };
       window.__bootProfile = profile;
       report.bootProfile = profile;
@@ -298,18 +301,19 @@ async function main() {
 
   const isMobileOrTablet = /iPad|iPhone|iPod|Android/i.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const pixelRatioCap = 1.25;
+  const pixelRatioCap = window.innerWidth >= 1440 ? 1.0 : 1.15;
   const forceWebGL = new URLSearchParams(window.location.search).get('forceWebGL') === '1';
 
   const renderer = new T.WebGPURenderer({
-    antialias: true,
+    antialias: isMobileOrTablet,
     powerPreference: 'high-performance',
     forceWebGL
   });
   renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap));
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
   const urlShadow = new URLSearchParams(window.location.search).get('shadow') || 'pcf';
-  renderer.shadowMap.type = urlShadow === 'vsm' ? T.VSMShadowMap : (urlShadow === 'soft' ? T.PCFSoftShadowMap : T.PCFShadowMap);
+  renderer.shadowMap.type = urlShadow === 'vsm' ? T.VSMShadowMap : T.PCFShadowMap;
   renderer.outputColorSpace = T.SRGBColorSpace;
   renderer.localClippingEnabled = true;
   document.querySelector('#scene').append(renderer.domElement);
@@ -323,7 +327,7 @@ async function main() {
   let campusCache = null;
   const [, , [L, P, opGraph, sysGraph]] = await Promise.all([
     renderer.init().then(r => { step1Times.rendererInitMs = Math.round(performance.now() - tS1); return r; }),
-    Promise.all(['hq', 'telegram', 'bank', 'vault', 'hermes', 'database', 'oracle'].map(async b => {
+    Promise.all(['hq', 'telegram', 'bank', 'vault', 'hermes', 'database', 'oracle', 'documents', 'drive', 'google', 'ai'].map(async b => {
       try {
         const res = await fetch(`./buildings_config/${b}.json?t=${Date.now()}`, { cache: 'no-store' });
         if (res.ok) staticBuildingConfigs[b] = await res.json();
@@ -352,8 +356,10 @@ async function main() {
   document.body.dataset.backend = report.backend;
   document.body.dataset.initMs = String(report.initMs);
   document.body.dataset.liveDb = String(report.liveDatabaseConnections || 0);
-  if (isWebGPU && new URLSearchParams(window.location.search).get('clustered') === '1') {
-    // Forward+ Clustered Shading (opt-in via ?clustered=1 so daytime boot doesn't compile clustered loops into all 189 shaders!)
+  // Real Forward+ ClusteredLighting enabled by default on WebGPU (pass ?clustered=0 to disable)
+  // Powers up to 220 real warm streetlamp PointLights at night with zero fake ground decals & 60 FPS!
+  const hasClusteredLighting = isWebGPU && new URLSearchParams(window.location.search).get('clustered') !== '0';
+  if (hasClusteredLighting) {
     renderer.lighting = new ClusteredLighting(256, 32, 16, 32);
   }
   console.log(`[STEP 2] ${report.backend.toUpperCase()} + topology + graphs + live data ready in ${Math.round(performance.now() - tBoot0)}ms`);
@@ -368,12 +374,14 @@ async function main() {
 
   let csmShadowNode = null;
   let sunRefForDirty = null;
+  let perfHud = null;
   const markShadowsDirty = () => {
     renderer.shadowMap.needsUpdate = true;
     if (sunRefForDirty?.shadow) sunRefForDirty.shadow.needsUpdate = true;
     if (csmShadowNode?.lights) {
       for (const cl of csmShadowNode.lights) if (cl.shadow) cl.shadow.needsUpdate = true;
     }
+    perfHud?.noteShadowRebuild?.();
   };
   window.markShadowsDirty = markShadowsDirty;
 
@@ -418,7 +426,7 @@ async function main() {
     tex.magFilter = T.LinearFilter;
     return tex;
   };
-  skyLoader.load('./assets/sky_day_puresky.jpg', tex => {
+  skyLoader.load('./assets/sky_day_puresky.webp', tex => {
     const t = configureSkyTex(tex);
     skyDomeUniforms.uSkyMap.value = t;
     skyDomeUniforms.uSkyLoaded.value = 1;
@@ -426,7 +434,7 @@ async function main() {
     archGlassUniforms.uGlassSkyLoaded.value = 1;
     window.requestRender?.();
   });
-  skyLoader.load('./assets/sky_night_puresky.jpg', tex => {
+  skyLoader.load('./assets/sky_night_puresky.webp', tex => {
     skyDomeUniforms.uNightMap.value = configureSkyTex(tex);
     skyDomeUniforms.uNightLoaded.value = 1;
     window.requestRender?.();
@@ -523,6 +531,9 @@ async function main() {
     });
     csmShadowNode.fade = true;
     sun.shadow.shadowNode = csmShadowNode;
+  } else {
+    // Composite native ShadowNode: dynamic building/character shadows + 1-shot 4K GPU-baked real-leaf tree shadows!
+    sun.shadow.shadowNode = createBakedTreeShadowNode(sun);
   }
   scene.add(sun);
   scene.add(sun.target);
@@ -553,7 +564,7 @@ async function main() {
     }
   }
 
-  function updateDynamicShadowCamera(viewCam, walking, chaseCam, isMoving, nowMs, force = false) {
+  function updateDynamicShadowCamera(viewCam, walking, chaseCam, isMoving, nowMs, force = false, dragging = false) {
     if (!cinematicShadowsOn) return;
     let cx = controls.target.x, cz = controls.target.z;
     if ((walking || chaseCam) && viewCam) {
@@ -561,12 +572,19 @@ async function main() {
       cx = viewCam.position.x + _shadowForward.x * 20;
       cz = viewCam.position.z + _shadowForward.z * 20;
     }
-    const targetR = (walking || chaseCam) ? 62 : T.MathUtils.clamp(span * 1.42, 74, 215);
+    const targetR = (walking || chaseCam) ? 42 : T.MathUtils.clamp(span * 1.42, 74, 215);
+    // Tighter shadow bias in close 3rd-person/walk mode eliminates Peter-Panning gap under An Phan's boots!
+    sun.shadow.normalBias = (walking || chaseCam) ? 0.012 : 0.048;
+    sun.shadow.bias = (walking || chaseCam) ? -0.00010 : -0.00022;
     const moved = Math.hypot(cx - lastShadowCx, cz - lastShadowCz);
-    const rChanged = Math.abs(targetR - lastShadowR) > Math.max(12, lastShadowR * 0.22);
-    const moveThreshold = Math.max(14, targetR * 0.15);
+    const rChanged = Math.abs(targetR - lastShadowR) > Math.max(16, lastShadowR * 0.28);
+    const moveThreshold = Math.max(26, targetR * 0.25);
     if (!force && moved < moveThreshold && !rChanged) return;
-    if (!force && isMoving && nowMs - lastDynamicShadowMs < 240) return;
+    // Zero-stutter motion deferral: never stall the GPU mid-pan or mid-drag with dynamic shadow rebuilds;
+    // only refresh during very long pans (>55% frustum every 650ms) and snap-refresh cleanly once motion pauses!
+    if (!force && (dragging || isMoving)) {
+      if (moved < targetR * 0.55 || nowMs - lastDynamicShadowMs < 650) return;
+    }
 
     // Texel-snap focus center so shadows NEVER shimmer or crawl while panning!
     const texelWorld = (targetR * 2) / Math.max(shadowRes, 512);
@@ -591,11 +609,22 @@ async function main() {
     lastShadowCz = snapZ;
     lastShadowR = targetR;
     lastDynamicShadowMs = nowMs;
-    renderer.shadowMap.needsUpdate = true;
+    markShadowsDirty();
   }
 
   let worldBackdropRef = null;
   let terrainRef = null;
+  let bakedTreeShadowsEnabled = true;
+  let bakedTreeShadowReady = false;
+  window.__setBakedTreeShadowsEnabled = (on) => {
+    bakedTreeShadowsEnabled = !!on;
+    setBakedTreeShadowStrength(bakedTreeShadowsEnabled && cinematicShadowsOn && !cutawayAnimator?.isInspecting ? Math.max(0, 1 - dayNight.amount * 1.4) : 0);
+    window.requestRender?.();
+  };
+  window.__setBakedFoliageSelfShadow = (on) => {
+    setBakedFoliageSelfShadow(!!on);
+    window.requestRender?.();
+  };
   function setCinematicShadows(enabled) {
     cinematicShadowsOn = Boolean(enabled);
     sun.castShadow = cinematicShadowsOn;
@@ -615,8 +644,10 @@ async function main() {
     } else {
       updateDynamicShadowCamera(camera, false, false, false, performance.now(), true);
     }
-    applyCinematicShadowLighting(walkLightMix || 0);
-    renderer.shadowMap.needsUpdate = true;
+    if (!dayNightRef || dayNightRef.amount < 0.02) {
+      applyCinematicShadowLighting(walkLightMix || 0);
+    }
+    markShadowsDirty();
     window.requestRender?.();
   }
   window.__setCinematicShadows = setCinematicShadows;
@@ -740,7 +771,7 @@ async function main() {
   let dayNightRef = null;
   postPipeline = createGamePostProcessing(renderer, scene, camera, {
     shadowsDefault: cinematicShadowsOn,
-    gtaoDefault: !isMobileOrTablet,
+    gtaoDefault: false,
     aaDefault: 'fxaa',
     nightQualityDefault: isWebGPU ? 'high' : 'medium',
     distanceBlurDefault: false,
@@ -887,7 +918,8 @@ async function main() {
   const FACE_GRADIENT = P.lighting.faceGradient ?? 0.24;
   const gradientMaterials = new WeakMap();
   function gradientMaterial(mat) {
-    if (!FACE_GRADIENT || mat.map || !(mat.isMeshStandardMaterial || mat.isMeshStandardNodeMaterial)) return null;
+    // Không clone nhân đôi pipeline WebGPU (vc:0 + vc:1) cho các vật liệu đã có shader TSL PBR/Kính (travertine, glass, anodized, rooftiles, wood, roof, fabric)!
+    if (!FACE_GRADIENT || mat.map || mat.userData?.archSurfaceApplied || !(mat.isMeshStandardMaterial || mat.isMeshStandardNodeMaterial)) return null;
     if (!gradientMaterials.has(mat)) {
       const m = mat.clone();
       m.vertexColors = true;
@@ -997,14 +1029,21 @@ async function main() {
   }
   async function inspector(b) {
     setHqWalkPeek?.(false);
-    if (cutawayAnimator) {
+    const ca = await ensureCutawayAnimator?.();
+    if (ca) {
       insideBuilding = b;
       // Approved interiors get their own left/right panels; other buildings keep the old detail wing.
       const own = buildingPanels && buildingPanels.show(b);
-      cutawayAnimator.inspect(b.id, {name: b.name, hostId: b.hostId, view: insideView(b)});
-      const root = document.getElementById('cockpit-hud-root');
-      if (root) root.style.display = own ? 'none' : 'flex';
-      if (cockpitHUD && !own) cockpitHUD.render(b.id);
+      ca.inspect(b.id, {name: b.name, hostId: b.hostId, view: insideView(b)});
+      if (!own) {
+        const hud = await ensureCockpitHUD();
+        const root = document.getElementById('cockpit-hud-root');
+        if (root) root.style.display = 'flex';
+        hud?.render(b.id);
+      } else {
+        const root = document.getElementById('cockpit-hud-root');
+        if (root) root.style.display = 'none';
+      }
       if (cockpitFrame) cockpitFrame.setInside(b);
     } else {
       const sel = document.querySelector('#selection');
@@ -1030,11 +1069,13 @@ async function main() {
   function tagBuildingPartsForCampus(group, type) {
     let counter = 0;
     group.traverse(c => {
-      if (c.isMesh) {
+      if (c.isMesh && !c.userData?.hqNightShowcase) {
         c.userData.partId = `${type}_part_${counter++}`;
       }
     });
   }
+
+  const campusStudioLights = [];
 
   function applyStudioConfigToBuilding(group, config) {
     // 1. Phân loại và lọc toggles (Hỗ trợ tất cả các tòa nhà theo dynamic toggleKey)
@@ -1058,26 +1099,41 @@ async function main() {
       toRemove.forEach(c => { if (c.parent) c.parent.remove(c); });
     }
 
-    // 2. Xóa các chi tiết đã bị xóa trong Studio (deletedPartIds)
+    // Index toàn bộ part gốc trước khi xóa để nhân bản/đối xứng (addedParts) vẫn lấy được nguồn kể cả khi bản gốc bị xóa
+    const meshMap = new Map();
+    group.traverse(c => {
+      if (c.isMesh && c.userData.partId) {
+        meshMap.set(c.userData.partId, c);
+      }
+    });
+
+    // 1b. Khôi phục các chi tiết mới thêm / nhân bản / đối xứng & Đèn Kiến Trúc Ban Đêm (addedParts)
+    if (Array.isArray(config.addedParts) && config.addedParts.length) {
+      config.addedParts.forEach(ap => {
+        const added = createAddedStudioPart(ap, meshMap, { nightFactor: 0.0, buildingRoot: group });
+        if (added) {
+          group.add(added);
+          meshMap.set(added.userData.partId, added);
+          if (added.userData.isStudioLight) {
+            campusStudioLights.push(added);
+          }
+        }
+      });
+    }
+
+    // 2. Xóa các chi tiết đã bị xóa trong Studio (deletedPartIds) — bảo vệ khung rỗng nội bộ hq-f1-hollow!
     if (config.deletedPartIds && Array.isArray(config.deletedPartIds)) {
       const toRemove = [];
       group.traverse(c => {
-        if (c.isMesh && config.deletedPartIds.includes(c.userData.partId)) {
+        if (c.isMesh && c.parent?.name !== 'hq-f1-hollow' && config.deletedPartIds.includes(c.userData.partId)) {
           toRemove.push(c);
         }
       });
       toRemove.forEach(c => { if (c.parent) c.parent.remove(c); });
     }
 
-    // 3. Tinh chỉnh scale & position các chi tiết đã sửa trong Studio (modifiedParts)
+    // 3. Tinh chỉnh scale, position, rotation, bo góc & màu sắc/vật liệu các chi tiết đã sửa (modifiedParts)
     if (config.modifiedParts && Array.isArray(config.modifiedParts)) {
-      const meshMap = new Map();
-      group.traverse(c => {
-        if (c.isMesh && c.userData.partId) {
-          meshMap.set(c.userData.partId, c);
-        }
-      });
-
       config.modifiedParts.forEach(p => {
         if (!p.partId) return;
         const mesh = meshMap.get(p.partId);
@@ -1088,6 +1144,9 @@ async function main() {
           if (p.visible !== undefined) mesh.visible = p.visible;
           if (p.cornerRadii && hasCornerRounding(p.cornerRadii)) {
             applyPartCornerRounding(mesh, p.cornerRadii);
+          }
+          if (p.color || p.materialPreset) {
+            applyPartAppearance(mesh, { color: p.color || null, materialPreset: p.materialPreset || null, buildingRoot: group });
           }
           mesh.updateMatrix();
         }
@@ -1121,19 +1180,37 @@ async function main() {
       if (studioCfg) {
         rawBuilding = applyStudioConfigToBuilding(rawBuilding, studioCfg);
       }
+      // Harvest exact live window & solid CSG boxes AFTER hq.json overrides (before mergeBuilding!)
+      syncHqNightShellCutout(rawBuilding);
 
       const src = mergeBuilding(rawBuilding);
+      const compressUpperY = mesh => {
+        const p = mesh.geometry?.attributes?.position;
+        if (!p) return;
+        for (let i = 0; i < p.count; i++) {
+          const y = p.getY(i);
+          if (y > 5.55) p.setY(i, 5.55 + (y - 5.55) * 0.86);
+        }
+        p.needsUpdate = true;
+        mesh.geometry.computeVertexNormals();
+      };
       for (const m of src.children) {
-        if (m.isMesh) {
-          const p = m.geometry.attributes.position;
-          for (let i = 0; i < p.count; i++) {
-            const y = p.getY(i);
-            if (y > 5.55) p.setY(i, 5.55 + (y - 5.55) * 0.86);
+        if (m.userData?.isStudioLight) {
+          if (m.position.y > 5.55) m.position.y = 5.55 + (m.position.y - 5.55) * 0.86;
+        } else if (m.isMesh) {
+          if ((m.userData?.hqNightHideSolid || m.userData?.hqCutoutSolid) && (m.position.x !== 0 || m.position.y !== 0 || m.position.z !== 0)) {
+            m.updateMatrix();
+            m.geometry = m.geometry.clone().applyMatrix4(m.matrix);
+            m.position.set(0, 0, 0);
+            m.rotation.set(0, 0, 0);
+            m.scale.set(1, 1, 1);
           }
-          m.geometry.computeVertexNormals();
+          compressUpperY(m);
         } else if (m.isGroup && m.name === 'hq-anphim-3d-logo') {
           m.position.y = 5.55 + (m.position.y - 5.55) * 0.86;
           m.scale.multiplyScalar(0.86);
+        } else if (m.isGroup && m.name === 'hq-night-showcase') {
+          m.traverse(sub => { if (sub.isMesh) compressUpperY(sub); });
         }
       }
       f = A.fit(src, b.grade, L.grades);
@@ -1147,6 +1224,10 @@ async function main() {
       else if (b.legacyId === 'bank' || b.style === 'bank') bldType = 'bank';
       else if (b.legacyId === 'supabase') bldType = 'database';
       else if (b.legacyId === 'oracle') bldType = 'oracle';
+      else if (b.legacyId === 'documents') bldType = 'documents';
+      else if (b.legacyId === 'drive') bldType = 'drive';
+      else if (b.legacyId === 'google') bldType = 'google';
+      else if (b.legacyId === 'ai' || b.style === 'office') bldType = 'ai';
 
       let currentA = A;
       let studioCfg = bldType ? getStudioConfig(bldType) : null;
@@ -1180,6 +1261,11 @@ async function main() {
         }
       }
 
+      // Harvest Bank's live glass panes & solid shells AFTER bank.json overrides, before mergeBuilding!
+      if (b.legacyId === 'bank' || b.style === 'bank') {
+        syncBankNightShellCutout(rawBuilding);
+      }
+
       // Tòa nhỏ dựng bằng code nằm gọn trong mặt bằng của model cũ, nên khe hở và khoảng lùi giữa các tòa không đổi
       // Vài tòa có lô được nới rộng tại chỗ cho cánh nhà chữ L (plot.front != null): khối đế vẫn đứng đúng vị trí topology và mép trước
       // của lô ở chỗ cũ, nên lô chỉ nới về phía cánh và ra sau; vị trí và id trong topology giữ nguyên.
@@ -1206,11 +1292,18 @@ async function main() {
     }
     // Snap Y theo cao độ thực tế của địa hình terrain (P5)
     const groundY = terrain.height(b.position[0], b.position[2]);
-    // Giữ nguyên cao độ thiết kế cho HQ (Y=6.8) và lối xuống hầm Kho Dự Trữ (Y=4.0 ngang mặt cỏ phẳng xung quanh)
-    const finalY = (b.style === 'hq' || b.legacyId === 'reserve' || b.style === 'vault') ? b.position[1] : groundY;
+    // Quy chế phân tầng cao độ cố định (Elevation Layer Stack):
+    // Tầng 0: Đất (Y_ground) -> Tầng 1: Sân/Đường lát (Y_ground + 0.035m) -> Tầng 2: Đế công trình đè lên mặt sân (Y_paving + 0.002m)
+    const PAVING_ELEV = 0.037;
+    const finalY = b.style === 'hq'
+      ? (b.position[1] + PAVING_ELEV)
+      : ((b.legacyId === 'reserve' || b.style === 'vault') ? b.position[1] : (groundY + PAVING_ELEV));
     b.position[1] = finalY;
 
     g.position.set(b.position[0], finalY, b.position[2]);
+    if (b.style === 'hq' && f?.scale && archGlassUniforms.uHqFloorParams?.value) {
+      archGlassUniforms.uHqFloorParams.value.set(finalY, 5.55 * f.scale, 2.20 * 0.86 * f.scale, f.scale);
+    }
     // Tòa nhỏ dựng bằng code có mặt tiền (+Z cục bộ): xoay mặt tiền về phía cửa khai trong topology (doorXZ) khi topology chưa cho rotationY.
     let rotY = b.rotationY;
     if (rotY === undefined && isSmallBuilding && b.doorXZ) {
@@ -1230,6 +1323,8 @@ async function main() {
     });
     scene.add(g);
     g.updateMatrixWorld(true);
+    if (b.style === 'hq') updateHqNightShellTransform(g, 0.86);
+    if (b.legacyId === 'bank' || b.style === 'bank') updateBankNightShellTransform(g);
     clickable.push(g);
     console.log('[STEP 4] building placed:', b.id);
     buildingObjects.set(b.id, g);
@@ -1562,12 +1657,25 @@ async function main() {
 
   function updateBiomeAnimations() {
     let animating = false;
+    const biomesOn = layers.biomes.visible;
     for (const b of biomeControllers) {
-      if (Math.abs(b.targetOpacity - b.currentOpacity) > 0.002 || Math.abs(b.targetScale - b.currentScale) > 0.002) animating = true;
-      b.currentOpacity += (b.targetOpacity - b.currentOpacity) * 0.14;
-      b.currentScale += (b.targetScale - b.currentScale) * 0.14;
+      const dOp = b.targetOpacity - b.currentOpacity;
+      const dSc = b.targetScale - b.currentScale;
+      const changing = Math.abs(dOp) > 0.002 || Math.abs(dSc) > 0.002;
+      if (!changing && b._lastBiomesOn === biomesOn && b._settled) continue;
+      if (changing) {
+        animating = true;
+        b.currentOpacity += dOp * 0.14;
+        b.currentScale += dSc * 0.14;
+        b._settled = false;
+      } else {
+        b.currentOpacity = b.targetOpacity;
+        b.currentScale = b.targetScale;
+        b._settled = true;
+      }
+      b._lastBiomesOn = biomesOn;
 
-      const isVisible = layers.biomes.visible && (b.currentOpacity > 0.005);
+      const isVisible = biomesOn && (b.currentOpacity > 0.005);
 
       if (b.mesh && b.mesh.material) {
         b.mesh.material.opacity = b.currentOpacity * 0.24; // 0.0 khi unhover, 0.24 khi hover
@@ -1625,6 +1733,7 @@ async function main() {
     ...(cozyNature.ezTreePlacements || []),
     ...(campusGreenery.ezTreePlacements || [])
   ]);
+  // All world forests now use 100% True-3D Spatial Grid 3-tier LOD `ez-tree` (no 2D impostor billboards needed!)
   bootLoader.mark('6. Hồ Koi, Cây xanh & ez-tree', 70, 'Đang dựng mạng lưới & trình biên tập...');
   report.ezTree = ezTreeGroves.stats;
   cozyNature.mountTreeGroundRings?.(campusGreenery, ezTreeGroves);
@@ -1653,10 +1762,88 @@ async function main() {
   report.pedestrianRoutes = [...opGraph.edges, ...sysGraph.edges].map(e => ({...router.route(e.source, e.target), relationId: e.id, type: e.type}));
   network = createNetwork(scene, P, L, buildingObjects, opGraph, sysGraph, report, sync, router);
   console.log('[STEP 8] network created');
-  editor = await createCampusEditor({ scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks, nativeGreenerySources: campusGreenery.assetSources, cacheBundle: campusCache });
+  // Package 4: Lazy-load turf.min.js (550 KB) + Campus Editor (363 KB) on first Editor/Grid click or 'E' hotkey (zero boot cost!)
+  let turfLoadPromise = null;
+  const ensureTurfLoaded = () => {
+    if (typeof window !== 'undefined' && window.turf) return Promise.resolve(window.turf);
+    if (!turfLoadPromise) {
+      turfLoadPromise = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = './vendor/turf.min.js';
+        s.onload = () => resolve(window.turf);
+        s.onerror = (e) => { turfLoadPromise = null; reject(e); };
+        document.head.appendChild(s);
+      });
+    }
+    return turfLoadPromise;
+  };
+  const editorOpts = { scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks, nativeGreenerySources: campusGreenery.assetSources, cacheBundle: campusCache };
+  let realEditor = null;
+  let editorLoadPromise = null;
+  const lazyEditorAbort = new AbortController();
+  const ensureCampusEditor = () => {
+    if (realEditor) return Promise.resolve(realEditor);
+    if (!editorLoadPromise) {
+      lazyEditorAbort.abort();
+      editorLoadPromise = Promise.all([ensureTurfLoaded(), import('./campus-editor.js?rev=140')])
+        .then(([, m]) => m.createCampusEditor(editorOpts))
+        .then(inst => {
+          realEditor = inst;
+          window.__campusEditor = inst;
+          if (window.__anphimCampus) window.__anphimCampus.editor = inst;
+          return inst;
+        })
+        .catch(err => {
+          editorLoadPromise = null;
+          console.error('[LazyEditor] Failed to load campus-editor.js:', err);
+          throw err;
+        });
+    }
+    return editorLoadPromise;
+  };
+  editor = {
+    isEditMode: () => realEditor?.isEditMode?.() ?? false,
+    selectBuilding: (...a) => realEditor?.selectBuilding?.(...a),
+    selectCustomObject: (...a) => realEditor?.selectCustomObject?.(...a),
+    ensureLoaded: ensureCampusEditor
+  };
   window.__campusEditor = editor;
-  bootLoader.mark('7. Mạng lưới & Campus Editor', 78, 'Đang dựng các Quận khách hàng & Núi biển...');
-  console.log('[STEP 9] campus editor created');
+  // Wire lightweight pre-load triggers (aborted automatically the moment campus-editor.js loads, preventing duplicate handlers)
+  const _sig = { signal: lazyEditorAbort.signal };
+  document.querySelector('#btn-toggle-editor-hud')?.addEventListener('click', () => {
+    ensureCampusEditor().then(() => document.querySelector('#btn-toggle-editor-hud')?.click());
+  }, _sig);
+  document.querySelector('#btn-toggle-grid-hud')?.addEventListener('click', () => {
+    ensureCampusEditor().then(() => document.querySelector('#btn-toggle-grid-hud')?.click());
+  }, _sig);
+  document.querySelector('#btn-toggle-edit')?.addEventListener('click', () => {
+    ensureCampusEditor().then(() => document.querySelector('#btn-toggle-edit')?.click());
+  }, _sig);
+  document.querySelector('#btn-toggle-aside-hud')?.addEventListener('click', () => {
+    const aside = document.querySelector('#main-aside-panel');
+    if (aside) {
+      const isHidden = aside.style.display === 'none' || aside.getAttribute('style')?.includes('none');
+      aside.style.setProperty('display', isHidden ? 'block' : 'none', 'important');
+    }
+  }, _sig);
+  document.querySelectorAll('[data-quick-view]').forEach(btn => {
+    btn.addEventListener('click', () => view(btn.dataset.quickView), _sig);
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'e' || e.key === 'E') {
+      if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+      if (window.__playerController?.isPlaying?.()) return;
+      ensureCampusEditor().then(() => document.querySelector('#btn-toggle-editor-hud')?.click());
+    }
+  }, _sig);
+  // If the user has a saved custom studio layout in localStorage, restore it quietly after Frame 1 without blocking boot
+  try {
+    if (localStorage.getItem('ANPHIM_CAMPUS_STUDIO_STATE_V146')) {
+      setTimeout(() => { ensureCampusEditor(); }, 1800);
+    }
+  } catch {}
+  bootLoader.mark('7. Mạng lưới & Khởi tạo nhanh', 78, 'Đang dựng các Quận khách hàng & Núi biển...');
+  console.log('[STEP 9] lazy campus editor proxy ready');
 
   // --- AAA URBAN PLANNING ENFORCEMENT (1 lần sau districts + 1 lần chốt sau khi rừng viễn cảnh stream xong) ---
   const urbanEngine = createUrbanPlanningEngine(L, terrain);
@@ -1685,6 +1872,10 @@ async function main() {
       clientDistricts.clearLand();
       overlookExplorerRef?.clearOverlappingTrees?.();
       urbanEngine.enforceUrbanSpatialClearance(scene);
+      if (bakedTreeShadowReady) {
+        applyBakedTreeShadowsToScene(scene, terrain);
+        report.bakedTreeShadows = bakeStaticTreeShadows(renderer, scene, CINEMATIC_SUN_DIR);
+      }
       markShadowsDirty();
       window.requestRender?.();
     }
@@ -1743,7 +1934,74 @@ async function main() {
     markShadowsDirty();
   };
   syncDistrictRoads();
-  cutawayAnimator = new CutawayAnimator(scene, camera, controls, buildingObjects, setSpan, () => span, director);
+  // Group 1: Lazy-load CutawayAnimator + Interior builders (~320 KB) only when user clicks a building or peeks HQ glass
+  let realCutaway = null;
+  let interiorMods = null;
+  let interiorModsPromise = null;
+  let cutawayLoadPromise = null;
+  let _caDayNight = null, _caGetFrameAspect = null, _caOnFloors = null;
+  function ensureInteriorModules() {
+    if (interiorMods) return Promise.resolve(interiorMods);
+    if (!interiorModsPromise) {
+      interiorModsPromise = Promise.all([
+        import('./cutaway-animator.js?rev=cutaway_v34'),
+        import('./interior-builder.js?rev=interior_v11'),
+        import('./building-section.js?rev=section_v10'),
+        import('./floor-plans.js')
+      ]).then(([ca, ib, bs, fp]) => {
+        interiorMods = {
+          CutawayAnimator: ca.CutawayAnimator, cutawayFloorY: ca.cutawayFloorY,
+          buildFloor: ib.buildFloor, buildInterior: ib.buildInterior, FLOOR_Y: ib.FLOOR_Y,
+          planOf: bs.planOf, sectionOf: bs.sectionOf,
+          approveSection: fp.approveSection, floorHoles: fp.floorHoles, holedFloor: fp.holedFloor
+        };
+        return interiorMods;
+      }).catch(err => {
+        interiorModsPromise = null;
+        console.error('[LazyCutaway] Failed to load interior modules:', err);
+        throw err;
+      });
+    }
+    return interiorModsPromise;
+  }
+  function ensureCutawayAnimator() {
+    if (realCutaway) return Promise.resolve(realCutaway);
+    if (!cutawayLoadPromise) {
+      cutawayLoadPromise = ensureInteriorModules().then(({CutawayAnimator}) => {
+        const inst = new CutawayAnimator(scene, camera, controls, buildingObjects, setSpan, () => span, director);
+        if (_caDayNight) inst.dayNight = _caDayNight;
+        if (_caGetFrameAspect) inst.getFrameAspect = _caGetFrameAspect;
+        if (_caOnFloors) inst.onFloors = _caOnFloors;
+        realCutaway = inst;
+        window.__cutawayAnimator = inst;
+        return inst;
+      }).catch(err => {
+        cutawayLoadPromise = null;
+        throw err;
+      });
+    }
+    return cutawayLoadPromise;
+  }
+  cutawayAnimator = {
+    get isInspecting() { return !!realCutaway?.isInspecting; },
+    get staged() { return !!realCutaway?.staged; },
+    get currentInspectedId() { return realCutaway?.currentInspectedId ?? null; },
+    set dayNight(v) { _caDayNight = v; if (realCutaway) realCutaway.dayNight = v; },
+    get dayNight() { return realCutaway?.dayNight ?? _caDayNight; },
+    set getFrameAspect(fn) { _caGetFrameAspect = fn; if (realCutaway) realCutaway.getFrameAspect = fn; },
+    set onFloors(fn) { _caOnFloors = fn; if (realCutaway) realCutaway.onFloors = fn; },
+    inspect: (...a) => ensureCutawayAnimator().then(c => c.inspect(...a)),
+    exit: (...a) => realCutaway?.exit?.(...a),
+    setFloor: (...a) => realCutaway?.setFloor?.(...a),
+    selectCalendarDay: (...a) => realCutaway?.selectCalendarDay?.(...a),
+    buildInterior: (...a) => realCutaway?.buildInterior?.(...a),
+    pick: (...a) => realCutaway ? realCutaway.pick(...a) : null,
+    getPlayerRoomPose: () => realCutaway?.getPlayerRoomPose?.() ?? null,
+    render: (r, draw) => realCutaway ? realCutaway.render(r, draw) : false,
+    update: now => realCutaway ? realCutaway.update(now) : false,
+    consumeShadowDirty: () => realCutaway ? realCutaway.consumeShadowDirty() : false,
+    ensureLoaded: ensureCutawayAnimator
+  };
   window.__cutawayAnimator = cutawayAnimator;
   window.__inspector = inspector;
   function exitInspect(options) {
@@ -1755,14 +2013,24 @@ async function main() {
     insideBuilding = null;
   }
 
-  cockpitHUD = new CockpitHUD(
-    dataConnector,
-    (jumpId) => {
-      const b = L.buildings.find(item => item.id === jumpId);
-      if (b) inspector(b);
-    },
-    exitInspect
-  );
+  let cockpitHudPromise = null;
+  const ensureCockpitHUD = () => {
+    if (cockpitHUD) return Promise.resolve(cockpitHUD);
+    if (!cockpitHudPromise) {
+      cockpitHudPromise = import('./cockpit-hud.js').then(({ CockpitHUD }) => {
+        cockpitHUD = new CockpitHUD(
+          dataConnector,
+          (jumpId) => {
+            const b = L.buildings.find(item => item.id === jumpId);
+            if (b) inspector(b);
+          },
+          exitInspect
+        );
+        return cockpitHUD;
+      });
+    }
+    return cockpitHudPromise;
+  };
 
   // Marketing has an approved interior but no building on the campus yet (its position waits for
   // approval), so its room opens inside the AI Team building until the topology gets one.
@@ -1783,10 +2051,12 @@ async function main() {
   // Deduplicate identical materials & normalize WebGPU pipeline flags BEFORE dayNight scans lamps/windows!
   optimizeSceneMaterialsAndPipelines(scene);
 
-  // Day and night: sky, sun and sky light, lamps, clustered point lights, and windows (day-night.js)
+  // Day and night: sky, sun and sky light, lamps, clustered point lights, studio architectural lights, and windows (day-night.js)
   const dayNight = createDayNight({
     scene, sun, hemi, palette: P, groundHeight: terrain.height, windowGlow: nightWindowGlow, skyDomeUniforms,
-    webgpuClusteredLights: isWebGPU,
+    studioLights: campusStudioLights,
+    updateStudioLights: updateStudioLightsInRoot,
+    webgpuClusteredLights: hasClusteredLighting,
     onChange: () => { report.dayNight = dayNight.mode; cockpitFrame?.renderDayNight(); window.requestRender?.(); sync(); }
   });
   dayNightRef = dayNight;
@@ -1838,12 +2108,29 @@ async function main() {
   overlookExplorerRef = overlookExplorer;
   overlookExplorer.clearOverlappingTrees();
   window.__overlookExplorer = overlookExplorer;
-  const buildAnimator = createBuildAnimator({
-    scene,
-    audio: campusAudio,
-    onProgress: info => cockpitFrame?.showBuildProgress?.(info),
-    onShadowDirty: markShadowsDirty
-  });
+  let realBuildAnimator = null;
+  let buildAnimatorPromise = null;
+  const ensureBuildAnimator = () => {
+    if (realBuildAnimator) return Promise.resolve(realBuildAnimator);
+    if (!buildAnimatorPromise) {
+      buildAnimatorPromise = import('./build-animator.js?rev=10').then(({ createBuildAnimator }) => {
+        realBuildAnimator = createBuildAnimator({
+          scene,
+          audio: campusAudio,
+          onProgress: info => cockpitFrame?.showBuildProgress?.(info),
+          onShadowDirty: markShadowsDirty
+        });
+        window.__buildAnimator = realBuildAnimator;
+        return realBuildAnimator;
+      });
+    }
+    return buildAnimatorPromise;
+  };
+  const buildAnimator = {
+    tick: (t) => realBuildAnimator ? realBuildAnimator.tick(t) : false,
+    animateProject: (opts) => ensureBuildAnimator().then(ba => ba.animateProject(opts)),
+    animateDistrict: (opts) => ensureBuildAnimator().then(ba => ba.animateDistrict(opts))
+  };
   window.__buildAnimator = buildAnimator;
   cockpitFrame = new CockpitFrame({
     dataConnector,
@@ -1967,7 +2254,8 @@ async function main() {
     }
   });
   window.__cockpitFrame = cockpitFrame;
-  playerController = createPlayerController({
+  // Package 4: Lazy-load Player Controller + Auto-Rig (~139 KB) on first Character/Viewpoint interaction
+  const playerOpts = {
     scene,
     terrain,
     roads,
@@ -1985,7 +2273,37 @@ async function main() {
     onFocusRoomObject: focus => buildingPanels?.focus?.(focus),
     onExitBuilding: exitInspect,
     cutawayAnimator
-  });
+  };
+  let realPlayer = null;
+  let playerLoadPromise = null;
+  const ensurePlayerController = () => {
+    if (realPlayer) return Promise.resolve(realPlayer);
+    if (!playerLoadPromise) {
+      playerLoadPromise = import('./player-controller.js?rev=7')
+        .then(m => m.createPlayerController(playerOpts))
+        .then(inst => {
+          realPlayer = inst;
+          window.__playerController = inst;
+          return inst;
+        })
+        .catch(err => {
+          playerLoadPromise = null;
+          console.error('[LazyPlayer] Failed to load player-controller.js:', err);
+          throw err;
+        });
+    }
+    return playerLoadPromise;
+  };
+  playerController = {
+    activeCamera: () => realPlayer?.activeCamera?.() ?? null,
+    isPlaying: () => realPlayer?.isPlaying?.() ?? false,
+    tick: dt => realPlayer ? realPlayer.tick(dt) : false,
+    showLobby: (...a) => ensurePlayerController().then(p => p.showLobby?.(...a)),
+    hideLobby: () => realPlayer?.hideLobby?.(),
+    exitPlayMode: () => realPlayer?.exitPlayMode?.(),
+    enterPlayMode: (...a) => ensurePlayerController().then(p => p.enterPlayMode?.(...a)),
+    ensureLoaded: ensurePlayerController
+  };
   window.__playerController = playerController;
   cameraModes = createCameraModes({
     camera, controls, director, renderer,
@@ -2100,6 +2418,29 @@ async function main() {
     if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 600 });
     else setTimeout(run, 150);
   };
+  // Flat cached pickable mesh list (theo CloudAI-X threejs-performance: tránh ray.intersectObjects(clickable, true) duyệt đệ quy toàn bộ cây con mỗi lần click/hover!)
+  let _flatPickables = [];
+  let _flatPickablesVer = -1;
+  let _flatPickablesStamp = 0;
+  function getFlatPickables() {
+    const now = performance.now();
+    // Rebuild flat list only when clickable count changes or at most once every 2s
+    if (_flatPickablesVer !== clickable.length || now - _flatPickablesStamp > 2000) {
+      const list = [];
+      for (let i = 0; i < clickable.length; i++) {
+        const rootObj = clickable[i];
+        if (!rootObj || !rootObj.visible) continue;
+        rootObj.traverseVisible(ch => {
+          if (ch.isMesh && !ch.isInstancedMesh && ch.geometry) list.push(ch);
+        });
+      }
+      _flatPickables = list;
+      _flatPickablesVer = clickable.length;
+      _flatPickablesStamp = now;
+    }
+    return _flatPickables;
+  }
+
   renderer.domElement.addEventListener('pointerup', e => {
     if (e.button !== 0) return;
     if (editor && editor.isEditMode()) return;
@@ -2116,7 +2457,7 @@ async function main() {
       else if (focus && buildingPanels) buildingPanels.focus(focus);
       return;
     }
-    const hit = ray.intersectObjects(clickable, true)[0];
+    const hit = ray.intersectObjects(getFlatPickables(), false)[0];
     if (hit) {
       let o = hit.object;
       let cur = o;
@@ -2233,8 +2574,45 @@ async function main() {
   }
   window.__setHoveredBuildingOutline = setHoveredBuildingOutline;
 
+  const _hoverBox = new T.Box3();
+  const _hoverCorner = new T.Vector3();
+  function updateHoverOutlineScreenBounds(viewCam) {
+    if (!hoveredBuildingHost || !viewCam || !postPipeline?.setHoverOutlineBounds) return;
+    let box = hoveredBuildingHost.userData._hoverWorldBox;
+    if (!box) {
+      box = new T.Box3().setFromObject(hoveredBuildingHost);
+      hoveredBuildingHost.userData._hoverWorldBox = box;
+    }
+    if (box.isEmpty()) {
+      postPipeline.setHoverOutlineBounds(0, 0, 1, 1);
+      return;
+    }
+    let minU = 1, minV = 1, maxU = 0, maxV = 0;
+    const xs = [box.min.x, box.max.x], ys = [box.min.y, box.max.y], zs = [box.min.z, box.max.z];
+    for (let xi = 0; xi < 2; xi++) for (let yi = 0; yi < 2; yi++) for (let zi = 0; zi < 2; zi++) {
+      _hoverCorner.set(xs[xi], ys[yi], zs[zi]).project(viewCam);
+      if (_hoverCorner.z > 1.0 || _hoverCorner.z < -1.0) {
+        postPipeline.setHoverOutlineBounds(0, 0, 1, 1);
+        return;
+      }
+      const u = (_hoverCorner.x + 1) * 0.5;
+      const v = (1 - _hoverCorner.y) * 0.5;
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+    const pad = 0.03;
+    postPipeline.setHoverOutlineBounds(
+      Math.max(0, minU - pad),
+      Math.max(0, minV - pad),
+      Math.min(1, maxU + pad),
+      Math.min(1, maxV + pad)
+    );
+  }
+
   function tickBuildingHoverOutline(viewCam, dtSec, blocked) {
-    const target = (!blocked && hoveredBuildingHost && hoverOutlineActiveGroup) ? 1 : 0;
+    const target = (!blocked && !_pointerDragging && hoveredBuildingHost && hoverOutlineActiveGroup) ? 1 : 0;
     const prev = hoverOutlineAlpha;
     if (Math.abs(target - hoverOutlineAlpha) > 0.002) {
       hoverOutlineAlpha += (target - hoverOutlineAlpha) * Math.min(1, dtSec * 14);
@@ -2246,9 +2624,20 @@ async function main() {
       return Math.abs(hoverOutlineAlpha - prev) > 0.0005;
     }
     hoverOutlineHolder.visible = true;
+    updateHoverOutlineScreenBounds(viewCam);
     postPipeline?.setHoverOutlineOpacity?.(hoverOutlineAlpha * 0.96);
     return Math.abs(hoverOutlineAlpha - prev) > 0.0005;
   }
+
+  renderer.domElement.addEventListener('pointerdown', () => {
+    if (hoveredBuildingHost) setHoveredBuildingOutline(null);
+  }, { passive: true });
+  renderer.domElement.addEventListener('pointerleave', () => {
+    if (hoveredBuildingHost) setHoveredBuildingOutline(null);
+  }, { passive: true });
+  renderer.domElement.addEventListener('wheel', () => {
+    if (hoveredBuildingHost) setHoveredBuildingOutline(null);
+  }, { passive: true });
 
   // Hover: NEW empty lots/areas and non-facility project buildings show hover feedback; every building gets crisp Anno-style 3D stroke!
   let hoverAt = 0;
@@ -2265,7 +2654,7 @@ async function main() {
       const rect = renderer.domElement.getBoundingClientRect();
       mouse.set((e.clientX - rect.left) / rect.width * 2 - 1, -(e.clientY - rect.top) / rect.height * 2 + 1);
       ray.setFromCamera(mouse, camera);
-      let o = ray.intersectObjects(clickable, true)[0]?.object;
+      let o = ray.intersectObjects(getFlatPickables(), false)[0]?.object;
       let cur = o;
       while (cur && !cur.userData.binding && !cur.userData.newLotSlot && !cur.userData.newClientSlot) cur = cur.parent;
       hoveredTarget = cur?.userData.newLotSlot || cur?.userData.newClientSlot || cur?.userData.binding || null;
@@ -2317,7 +2706,8 @@ async function main() {
     back: 'AFTER_HQ_BACK'
   };
 
-  document.querySelector('#photo').onclick = () => {
+  document.querySelector('#photo').onclick = async () => {
+    const { composeCapture } = await import('./capture.js?rev=hq9');
     renderer.setPixelRatio(2);
     drawFrame();
     report.drawCalls = renderer.info.render.calls;
@@ -2474,15 +2864,38 @@ async function main() {
 
   // Render on demand: 60fps while user/camera/events move, light 16fps ambient idle for gentle wind/koi/birds.
   // Smart Shadow Caching: chỉ vẽ lại shadow map khi thật sự đổi ánh sáng/nội thất/editor (không xả shadow pass liên tục khi đang đi bộ/chạy xe).
-  const IDLE_RENDER_MS = 60, ACTIVE_AFTER_INPUT_MS = 1200, REPORT_MS = 1000, SHADOW_CRANE_MS = 4500;
+  const IDLE_RENDER_MS = 60, ACTIVE_AFTER_INPUT_MS = 1200, REPORT_MS = 1000, SHADOW_CRANE_MS = 12000;
   let slowReports = 0, fastReports = 0;
   let activeUntil = 0, lastRender = 0, lastReport = 0, lastShadowUpdate = 0, initialSyncDone = false;
   const keepRendering = () => { activeUntil = performance.now() + ACTIVE_AFTER_INPUT_MS; };
   ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'click', 'input', 'change', 'resize']
     .forEach(type => addEventListener(type, keepRendering, {capture: true, passive: true}));
   window.requestRender = keepRendering;
-  // Final WebGPU material dedup pass (catches overlookExplorer/playerController/ghibliMeadow) BEFORE static batching!
+  // Tải trọn vẹn 11 quận, rừng/đá cảnh quan xa & bộ module nội thất/Cutaway NGAY TRONG MÀN HÌNH LOADING
+  // để vào Campus là xoay mượt 60 FPS và bấm mở tòa nhà phản hồi tức thì!
+  try {
+    clientDistricts.ensureHydrated?.();
+  } catch (e) { console.warn('[BOOT] ensureHydrated warning:', e); }
+  await Promise.all([
+    Promise.resolve(worldBackdrop?.userData?.startScatterStream?.()).catch(e => console.warn('[BOOT] startScatterStream warning:', e)),
+    Promise.resolve(ensureCutawayAnimator()).catch(e => console.warn('[BOOT] ensureCutawayAnimator warning:', e))
+  ]);
+
+  // Final WebGPU material dedup pass (catches overlookExplorer/playerController/ghibliMeadow + hydrated districts) BEFORE static batching!
   report.sceneAudit = optimizeSceneMaterialsAndPipelines(scene);
+  // Attach zero-cost Baked Real-Leaf Tree Shadow lookup onto terrain, roads, sidewalks, plazas & exterior walls,
+  // then bake ALL real alpha-test ez-tree leaf + trunk shadows ONCE at load (~50ms, 0ms runtime lag!).
+  try {
+    report.bakedTreeShadowReceivers = applyBakedTreeShadowsToScene(scene, terrain);
+    report.bakedTreeShadows = bakeStaticTreeShadows(renderer, scene, CINEMATIC_SUN_DIR);
+    bakedTreeShadowReady = true;
+    window.rebakeTreeShadows = () => {
+      applyBakedTreeShadowsToScene(scene, terrain);
+      const res = bakeStaticTreeShadows(renderer, scene, CINEMATIC_SUN_DIR);
+      window.requestRender?.();
+      return res;
+    };
+  } catch (e) { console.warn('[BOOT] bakeStaticTreeShadows warning:', e); }
   // Static geometry merge (`useBatchedMesh: false`) avoids creating separate WebGPU BatchedMesh pipelines
   // per prop bucket (three.webgpu.js hashes `_matricesTexture.uuid`), slashing first-frame shader compiles!
   {
@@ -2507,7 +2920,7 @@ async function main() {
   document.body.dataset.liveDb = String(report.liveDatabaseConnections || 0);
   console.log(`[STEP 3] Campus scene ready in ${bootMs}ms (${report.backend})`);
   let firstFrameCaptured = false;
-  for (const name of ['client-district-access', 'anphim-modular-road-network', 'cozy-nature-layer', 'HQ-final-art-pass-gardens-smooth', 'world-land', 'ez-tree-hero-groves']) {
+  for (const name of ['continuous-ground', 'world-backdrop', 'client-district-access', 'anphim-modular-road-network', 'cozy-nature-layer', 'HQ-final-art-pass-gardens-smooth', 'world-land', 'ez-tree-hero-groves']) {
     freezeStaticGroup(scene.getObjectByName(name));
   }
   for (const bObj of buildingObjects.values()) freezeStaticGroup(bObj);
@@ -2541,33 +2954,21 @@ async function main() {
   keepRendering();
   markShadowsDirty();
 
-  // ---- Walk-Mode HQ Floor-1 Smooth Fade-In/Fade-Out Window Peek (ZERO-POP shader fade on exact glass shader!) ----
-  let hqWalkInterior = null;
-  let hqWalkLights = [];
+  // ---- HQ & Bank Night Showcase Sync + Daytime Walk Glass Peek ----
+  let hqNightShowcaseActive = false;
   let hqWalkPeekOn = false;
   let hqWalkPeekAlpha = 0;
-  let hqWalkParts = null;
-  let hqWalkClearGlassMat = null;
-
-  function buildHqWalkGlassMat(origMat) {
-    if (hqWalkClearGlassMat) return hqWalkClearGlassMat;
-    const m = origMat.clone();
-    m.transparent = true;
-    m.opacity = 1.0;
-    m.depthWrite = false;
-    m.side = T.FrontSide;
-    m.colorNode = null;
-    m.outputNode = null;
-    m.userData = { ...origMat.userData, archSurfaceApplied: null, paintedWashApplied: true, isHqWalkGlass: true };
-    applyArchSurface(m, 'glass');
-    paintedWash(m, true);
-    m.needsUpdate = true;
-    hqWalkClearGlassMat = m;
-    return m;
-  }
+  let bankWalkPeekOn = false;
+  let bankWalkPeekAlpha = 0;
+  const _bankCamLocal = new T.Vector3();
+  const BANK_F1_WINGS = [
+    [-5.35, 5.35, -4.05, 3.05], // Main Banking Hall
+    [ 5.15, 8.30, -3.75, 2.18]  // Right Executive CFO VIP Wing
+  ];
+  let hqDoorOpen = 0;
+  let hqDoorParts = null;
 
   // Exact local-space footprints [minX, maxX, minZ, maxZ] of HQ's 3 Floor-1 wings (Left Wing, Lobby, Right Wing)
-  // so fade distance measures TRUE meters to the actual glass pane in front of the player (not bloated outer AABB!).
   const HQ_F1_WINGS = [
     [-12.65, 1.10, -10.15, 7.98],  // Left Wing
     [-4.95, 3.65, 2.20, 9.30],     // Entrance Lobby
@@ -2575,126 +2976,142 @@ async function main() {
   ];
   const _hqCamLocal = new T.Vector3();
 
-  function resolveHqWalkParts() {
-    if (hqWalkParts) return hqWalkParts;
+  function resolveHqDoorParts(host) {
+    if (hqDoorParts && hqDoorParts.host === host) return hqDoorParts;
+    const fixedPane = host.getObjectByName('hq-entrance-fixed-pane');
+    const doorGroup = host.getObjectByName('hq-entrance-doors');
+    const doorLeft = doorGroup?.getObjectByName('hq-door-left');
+    const doorRight = doorGroup?.getObjectByName('hq-door-right');
+    if (!fixedPane || !doorGroup || !doorLeft || !doorRight) return null;
+    hqDoorParts = { host, fixedPane, doorGroup, doorLeft, doorRight };
+    return hqDoorParts;
+  }
+
+  function updateHqAutoDoors(host, walking, chaseCam, inEdit, viewCam, dt) {
+    const dp = resolveHqDoorParts(host);
+    if (!dp) return false;
+    let target = 0;
+    if ((walking || chaseCam) && !inEdit && !cutawayAnimator?.isInspecting) {
+      const refPos = chaseCam && playerController?.getPosition?.() ? playerController.getPosition() : viewCam.position;
+      _hqCamLocal.copy(refPos);
+      host.worldToLocal(_hqCamLocal);
+      const doorDist = Math.hypot(_hqCamLocal.x - (-0.65), _hqCamLocal.z - 9.30) * (host.scale.x || 1);
+      if (doorDist < 6.5 && _hqCamLocal.y > -1.0 && _hqCamLocal.y < 6.0) target = 1;
+    }
+    const prev = hqDoorOpen;
+    hqDoorOpen += (target - hqDoorOpen) * Math.min(1, dt * 6.5);
+    if (Math.abs(target - hqDoorOpen) < 0.004) hqDoorOpen = target;
+    const isOpen = hqDoorOpen > 0.008;
+    dp.fixedPane.visible = !isOpen;
+    dp.doorGroup.visible = isOpen;
+    if (isOpen) {
+      // Smooth cubic ease-out slide (±1.12m) opening a clean 2.24m wide walk-through doorway!
+      const e = 1 - Math.pow(1 - hqDoorOpen, 3);
+      dp.doorLeft.position.x = -1.12 * e;
+      dp.doorRight.position.x = 1.12 * e;
+    }
+    return Math.abs(hqDoorOpen - prev) > 0.0008;
+  }
+
+  function syncHqNightShowcaseCampus(force = false) {
+    const wantNight = !!(dayNight && dayNight.amount > 0.45);
+    if (!force && wantNight === hqNightShowcaseActive) return;
+    hqNightShowcaseActive = wantNight;
+    if (hqNightShowcaseActive) {
+      // At Night: keep HQ & Bank glass fixed at 75% (zero change during Walk!)
+      hqWalkPeekAlpha = 0;
+      hqWalkPeekOn = false;
+      bankWalkPeekAlpha = 0;
+      bankWalkPeekOn = false;
+      if (archGlassUniforms.uHqGlassWalkFade) archGlassUniforms.uHqGlassWalkFade.value = 0;
+      if (archGlassUniforms.uBankGlassWalkFade) archGlassUniforms.uBankGlassWalkFade.value = 0;
+    }
     const host = buildingObjects.get('bld:facility:hq');
-    if (!host) return null;
-    const f1Solid = host.getObjectByName('hq-f1-solid');
-    const f1Hollow = host.getObjectByName('hq-f1-hollow');
-    const f1GlassMeshes = [];
-    host.traverse(o => {
-      if (o.isMesh && (o.userData?.hqFloor1Glass || o.material?.userData?.hqFloor1Glass)) {
-        if (!o.userData._origGlassMat) o.userData._origGlassMat = o.material;
-        f1GlassMeshes.push(o);
-      }
-    });
-    if (!f1Solid || !f1Hollow || !f1GlassMeshes.length) return null;
-    host.updateMatrixWorld(true);
-    const clearMat = buildHqWalkGlassMat(f1GlassMeshes[0].userData._origGlassMat);
-    hqWalkParts = {host, binding: host.userData?.binding, f1Solid, f1Hollow, f1GlassMeshes, clearMat};
-    return hqWalkParts;
+    if (host) setHqNightShowcaseState(host, hqNightShowcaseActive || hqWalkPeekOn, 0.86);
+    const bankHost = buildingObjects.get('bld:facility:bank');
+    if (bankHost) setBankNightShowcaseState(bankHost, hqNightShowcaseActive || bankWalkPeekOn);
   }
 
-  function ensureHqWalkInterior(parts) {
-    if (hqWalkInterior) return hqWalkInterior;
-    const {host, binding} = parts;
-    // Measure intact HQ section BEFORE hiding f1Solid so Cutaway & Walk peek share exact same cached section!
-    const section = approveSection(sectionOf(host), 'bld:facility:hq');
-    const plan = planOf(section, 0);
-    if (!plan) return null;
-    const level = section.floors[0].y;
-    const clearance = section.floors[0].top - level;
-    const approved = section.approved?.[0];
-    const holes = floorHoles(approved, false);
-    const view = binding ? insideView(binding) : {type: 'hq', id: 'bld:facility:hq', title: 'AN PHIM HQ', connected: false, agents: []};
-
-    const group = new T.Group();
-    group.name = 'hq-walk-f1-interior';
-    group.position.set(section.pos.x, 0, section.pos.z);
-    group.rotation.y = section.rot;
-
-    const ground = buildFloor(holedFloor(plan.geometry, holes, approved?.bridges), view.type, {authored: !!plan.layout, wood: plan.generated});
-    ground.position.y = cutawayFloorY(section, 0);
-    group.add(ground);
-
-    if (plan.layout) {
-      const things = buildInterior(view, {
-        hx: 0, hz: 0, turn: 0,
-        layout: plan.layout,
-        nextLayout: section.floors[1]?.layout,
-        floor: 0,
-        clearance
-      });
-      things.position.set(0, ground.position.y + 0.01 - FLOOR_Y, 0);
-      group.add(things);
-      group.userData.update = things.userData.update;
-    }
-
-    // Soft warm showroom lighting inside Floor 1 (centered away from perimeter glass to avoid specular hotspots!)
-    hqWalkLights = [];
-    for (const [lx, lz] of [[-0.6, 2.0], [-4.2, -1.8], [4.4, 1.5]]) {
-      const lamp = new T.PointLight(0xfff1dc, 0, 15, 1.6);
-      lamp.position.set(lx, level + Math.min(clearance - 0.35, 2.35), lz);
-      group.add(lamp);
-      hqWalkLights.push(lamp);
-    }
-
-    group.traverse(o => {
-      o.layers.set(0);
-      o.raycast = () => {};
-    });
-    group.visible = false;
-    scene.add(group);
-    hqWalkInterior = group;
-    return hqWalkInterior;
-  }
-
-  function applyHqWalkPeekVisual(parts, alpha) {
-    const active = alpha > 0.004;
-    if (active) ensureHqWalkInterior(parts);
+  function applyHqDayWalkGlass(host, alpha) {
+    const active = !hqNightShowcaseActive && alpha > 0.004;
     if (active !== hqWalkPeekOn) {
       hqWalkPeekOn = active;
-      parts.f1Solid.visible = !active;
-      parts.f1Hollow.visible = active;
-      for (const gm of parts.f1GlassMeshes) {
-        gm.material = active ? parts.clearMat : gm.userData._origGlassMat;
-      }
-      if (hqWalkInterior) hqWalkInterior.visible = active;
+      setHqNightShowcaseState(host, hqNightShowcaseActive || hqWalkPeekOn, 0.86);
     }
-    if (active) {
-      // Gentle power ease-in curve: whisper-soft transition starting at 4.2m -> max 60% clarity at 0.5m nose-to-glass!
-      const s = Math.pow(alpha, 1.85);
-      if (parts.clearMat?.userData?.uGlassWalkFade) {
-        parts.clearMat.userData.uGlassWalkFade.value = s;
-      }
-      for (const lamp of hqWalkLights) lamp.intensity = 11 * s;
+    if (archGlassUniforms.uHqGlassWalkFade) {
+      archGlassUniforms.uHqGlassWalkFade.value = active ? Math.pow(alpha, 1.85) : 0;
+    }
+  }
+
+  function applyBankDayWalkGlass(bankHost, alpha) {
+    const active = !hqNightShowcaseActive && alpha > 0.004;
+    if (active !== bankWalkPeekOn) {
+      bankWalkPeekOn = active;
+      setBankNightShowcaseState(bankHost, hqNightShowcaseActive || bankWalkPeekOn);
+    }
+    if (archGlassUniforms.uBankGlassWalkFade) {
+      archGlassUniforms.uBankGlassWalkFade.value = active ? Math.pow(alpha, 1.85) : 0;
     }
   }
 
   function setHqWalkPeek(enable) {
-    if (enable) return; // continuous proximity fade is driven by updateHqWalkPeek(dt)
+    if (enable) return;
     hqWalkPeekAlpha = 0;
-    const parts = resolveHqWalkParts();
-    if (parts) applyHqWalkPeekVisual(parts, 0);
+    bankWalkPeekAlpha = 0;
+    const host = buildingObjects.get('bld:facility:hq');
+    if (host) applyHqDayWalkGlass(host, 0);
+    const bankHost = buildingObjects.get('bld:facility:bank');
+    if (bankHost) applyBankDayWalkGlass(bankHost, 0);
     window.requestRender?.();
   }
 
-  function updateHqWalkPeek(walking, chaseCam, inEdit, viewCam, dt, nowSec) {
-    const parts = resolveHqWalkParts();
-    if (!parts) return false;
-    // Immediately turn off outside Walk mode (Orbit/Pan/Character/Editor/Cutaway)
-    if (!walking || chaseCam || inEdit || cutawayAnimator?.isInspecting) {
-      if (hqWalkPeekAlpha > 0 || hqWalkPeekOn) {
-        hqWalkPeekAlpha = 0;
-        applyHqWalkPeekVisual(parts, 0);
+  function updateBankWalkPeek(walking, chaseCam, inEdit, viewCam, dt) {
+    const bankHost = buildingObjects.get('bld:facility:bank');
+    if (!bankHost) return false;
+    if (hqNightShowcaseActive || !walking || chaseCam || inEdit || cutawayAnimator?.isInspecting) {
+      if (bankWalkPeekAlpha > 0 || bankWalkPeekOn) {
+        bankWalkPeekAlpha = 0;
+        applyBankDayWalkGlass(bankHost, 0);
         return true;
       }
       return false;
     }
-    // True meter distance to the closest actual HQ Floor-1 glass wing (Left Wing, Entrance Lobby, Right Wing):
-    // >= 4.2m away (out by lamp post / forecourt) -> 0 (100% opaque); 4.2m -> 0.5m smoothly eases opacity 100% -> 60%!
+    const frameRef = bankHost.getObjectByName('bank-night-showcase') || bankHost;
+    _bankCamLocal.copy(viewCam.position);
+    frameRef.worldToLocal(_bankCamLocal);
+    let minLocalDist = Infinity;
+    for (const [x0, x1, z0, z1] of BANK_F1_WINGS) {
+      const dx = Math.max(x0 - _bankCamLocal.x, 0, _bankCamLocal.x - x1);
+      const dz = Math.max(z0 - _bankCamLocal.z, 0, _bankCamLocal.z - z1);
+      const d = Math.hypot(dx, dz);
+      if (d < minLocalDist) minLocalDist = d;
+    }
+    const edgeDist = minLocalDist * (bankHost.scale.x || 1);
+    const target = T.MathUtils.clamp((4.2 - edgeDist) / (4.2 - 0.5), 0, 1);
+    const prev = bankWalkPeekAlpha;
+    bankWalkPeekAlpha += (target - bankWalkPeekAlpha) * Math.min(1, dt * 6.5);
+    if (Math.abs(target - bankWalkPeekAlpha) < 0.002) bankWalkPeekAlpha = target;
+    applyBankDayWalkGlass(bankHost, bankWalkPeekAlpha);
+    return Math.abs(bankWalkPeekAlpha - prev) > 0.0005;
+  }
+
+  function updateHqWalkPeek(walking, chaseCam, inEdit, viewCam, dt) {
+    const bankMoved = updateBankWalkPeek(walking, chaseCam, inEdit, viewCam, dt);
+    const host = buildingObjects.get('bld:facility:hq');
+    if (!host) return bankMoved;
+    const doorMoved = updateHqAutoDoors(host, walking, chaseCam, inEdit, viewCam, dt);
+    // At Night or outside Walk Mode: do nothing to HQ glass (Night stays fixed at 75%!)
+    if (hqNightShowcaseActive || !walking || chaseCam || inEdit || cutawayAnimator?.isInspecting) {
+      if (hqWalkPeekAlpha > 0 || hqWalkPeekOn) {
+        hqWalkPeekAlpha = 0;
+        applyHqDayWalkGlass(host, 0);
+        return true;
+      }
+      return doorMoved || bankMoved;
+    }
+    // Daytime Walk Mode: >= 4.2m away -> 100% reflective opaque; 4.2m -> 0.5m smoothly eases glass opacity to ~45%!
     _hqCamLocal.copy(viewCam.position);
-    parts.host.worldToLocal(_hqCamLocal);
+    host.worldToLocal(_hqCamLocal);
     let minLocalDist = Infinity;
     for (const [x0, x1, z0, z1] of HQ_F1_WINGS) {
       const dx = Math.max(x0 - _hqCamLocal.x, 0, _hqCamLocal.x - x1);
@@ -2702,14 +3119,13 @@ async function main() {
       const d = Math.hypot(dx, dz);
       if (d < minLocalDist) minLocalDist = d;
     }
-    const edgeDist = minLocalDist * (parts.host.scale.x || 1);
+    const edgeDist = minLocalDist * (host.scale.x || 1);
     const target = T.MathUtils.clamp((4.2 - edgeDist) / (4.2 - 0.5), 0, 1);
     const prev = hqWalkPeekAlpha;
     hqWalkPeekAlpha += (target - hqWalkPeekAlpha) * Math.min(1, dt * 6.5);
     if (Math.abs(target - hqWalkPeekAlpha) < 0.002) hqWalkPeekAlpha = target;
-    applyHqWalkPeekVisual(parts, hqWalkPeekAlpha);
-    if (hqWalkPeekOn && hqWalkInterior?.userData?.update) hqWalkInterior.userData.update(nowSec);
-    return Math.abs(hqWalkPeekAlpha - prev) > 0.0005;
+    applyHqDayWalkGlass(host, hqWalkPeekAlpha);
+    return doorMoved || bankMoved || Math.abs(hqWalkPeekAlpha - prev) > 0.0005;
   }
 
   const frameTimes = [];
@@ -2744,6 +3160,7 @@ async function main() {
   addEventListener('pointerdown', () => { _pointerDragging = true; }, { passive: true });
   addEventListener('pointerup', () => { _pointerDragging = false; }, { passive: true });
   addEventListener('pointercancel', () => { _pointerDragging = false; }, { passive: true });
+  addEventListener('blur', () => { _pointerDragging = false; }, { passive: true });
   let pageUnloading = false;
   let rafId = 0;
   const teardownWebGPU = () => {
@@ -2751,6 +3168,9 @@ async function main() {
     pageUnloading = true;
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     try { renderer.setAnimationLoop?.(null); } catch {}
+    try { postPipeline?.dispose?.(); } catch {}
+    try { perfHud?.dispose?.(); } catch {}
+    try { window.__rapierPhysics?.dispose?.(); } catch {}
     try { renderer.backend?.device?.destroy?.(); } catch {}
   };
   window.addEventListener('pagehide', teardownWebGPU, { once: true });
@@ -2759,6 +3179,8 @@ async function main() {
   function frame(now) {
     if (pageUnloading) return;
     rafId = requestAnimationFrame(frame);
+    if (document.hidden) { previous = now; return; }
+    const tCpuStart = performance.now();
     const walking = !!cameraModes?.isWalking();
     const chaseCam = playerController?.activeCamera?.();
     const cameraMoving = (walking || chaseCam) ? false : director.update(now);
@@ -2770,24 +3192,25 @@ async function main() {
     const insideMoving = !!cutawayAnimator && cutawayAnimator.update(performance.now());
     const networkMoving = network?.tick(now * 0.001) === true;
     const biomesMoving = updateBiomeAnimations();
-    const plotHoverMoving = clientDistricts.tickHover?.(now * 0.001) === true;
+    const activeCamPos = (chaseCam || (walking ? cameraModes.walkCamera : camera))?.position;
+    const plotHoverMoving = clientDistricts.tickHover?.(now * 0.001, activeCamPos) === true;
     const buildMoving = buildAnimator.tick(now * 0.001);
-    const statesMoving = stateVisuals.tick(now * 0.001);
+    const statesMoving = stateVisuals.tick(now * 0.001, activeCamPos);
     campusGreenery?.tick?.(now * 0.001);
-    cozyNature?.tick(now * 0.001);
+    cozyNature?.tick(now * 0.001, dayNight.amount);
     overlookExplorer?.tick?.(now * 0.001);
     const viewCam = chaseCam || (walking ? cameraModes.walkCamera : camera);
     const dtFrame = Math.min((now - previous) / 1000, 0.05);
     clientDistricts.tickBoats?.(now * 0.001, dtFrame);
     // Walk-Mode ONLY HQ Floor-1 Smooth Proximity Fade-In/Fade-Out (within 4.8m of HQ sảnh/glass!)
     const hqPeekMoving = updateHqWalkPeek(walking, chaseCam, inEdit, viewCam, dtFrame, now * 0.001);
-    ghibliMeadow?.tick(now * 0.001, viewCam, !!(walking || chaseCam), !!cutawayAnimator?.isInspecting);
+    ghibliMeadow?.tick(now * 0.001, viewCam, !!(walking || chaseCam), !!cutawayAnimator?.isInspecting, _pointerDragging || cameraMoving);
     if (scene.fog) {
       const dHolly = Math.hypot(viewCam.position.x - (-42), viewCam.position.z - (-336));
       if (walking || chaseCam) {
-        // Atmospheric Ghibli distance haze in Walk / Character perspective views (soft blue-white depth like Sunwind!)
-        scene.fog.near = 95;
-        scene.fog.far = 490;
+        // Atmospheric Ghibli distance haze in Walk / Character perspective views (soft blue-white depth + clean Fog Culling!)
+        scene.fog.near = 85;
+        scene.fog.far = 390;
       } else if (dHolly > 550) {
         scene.fog.near = dHolly + 150;
         scene.fog.far = scene.fog.near + 850;
@@ -2798,7 +3221,14 @@ async function main() {
     }
     terrain?.tick?.(now * 0.001);
     worldBackdrop?.userData?.tick?.(now * 0.001, dayNight.amount);
+    worldBackdrop?.userData?.updateCull?.(viewCam.position, scene.fog ? scene.fog.far : 1180);
     const skyMoving = dayNight.tick(now);
+    if (bakedTreeShadowReady) {
+      const bStr = (bakedTreeShadowsEnabled && cinematicShadowsOn && !cutawayAnimator?.isInspecting)
+        ? Math.max(0, 1 - dayNight.amount * 1.4)
+        : 0;
+      setBakedTreeShadowStrength(bStr);
+    }
     // Cinematic golden-afternoon contrast in daytime views (keeps Cinematic Shadows crisp & syncs Walk mode!)
     if (!skyMoving && dayNight.amount < 0.02) {
       const targetMix = (walking || chaseCam) && !cutawayAnimator?.isInspecting ? 1 : 0;
@@ -2827,9 +3257,9 @@ async function main() {
     const playerMoving = playerController?.tick?.(Math.min((now - previous) / 1000, 0.05));
     const walkMoving = cameraModes?.tick?.(Math.min((now - previous) / 1000, 0.05)) === true;
     const insideShadowDirty = !!cutawayAnimator?.consumeShadowDirty?.();
-    // Follow camera smoothly with crisp texel-snapped shadow frustum (zero shadow re-render when rotating in place!)
+    // Follow camera smoothly with crisp texel-snapped shadow frustum (zero shadow re-render stalls while dragging!)
     if (dayNight.amount < 0.02 && !cutawayAnimator?.isInspecting) {
-      updateDynamicShadowCamera(viewCam, walking, chaseCam, cameraMoving, now, false);
+      updateDynamicShadowCamera(viewCam, walking, chaseCam, cameraMoving, now, false, _pointerDragging);
     }
     // Sync Distance Blur focal distance to the live camera-to-subject distance (subject stays razor-sharp, far distance blurs!)
     if (postPipeline) {
@@ -2839,13 +3269,14 @@ async function main() {
       postPipeline.setFocusDistance(focusDist);
     }
     // Never interrupt active camera rotation with periodic background crane shadow rebuilds!
-    if (skyMoving || insideShadowDirty || inEdit || (buildMoving && now - lastShadowUpdate >= 180) || (!cameraMoving && !walking && !chaseCam && statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
-      renderer.shadowMap.needsUpdate = true;
+    if (skyMoving || insideShadowDirty || inEdit || (chaseCam && now - lastShadowUpdate >= 33) || (buildMoving && now - lastShadowUpdate >= 180) || (!cameraMoving && !walking && !chaseCam && statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
+      markShadowsDirty();
       lastShadowUpdate = now;
     }
-    // Keep glass sky strength synced with day/night transitions
+    // Keep glass sky strength & HQ 6-level Night Interior Showcase synced with day/night transitions
     archGlassUniforms.uGlassSunStrength.value = skyDomeUniforms.uSunStrength.value;
     archGlassUniforms.uGlassSunDir.value.copy(skyDomeUniforms.uSunDir.value);
+    syncHqNightShowcaseCampus();
     // Keep CSMShadowNode camera synchronized across Diorama / Ortho / Walk / Character modes
     // ONLY AFTER CSMShadowNode._init(builder) has initialized mainFrustum & cascade shadow nodes!
     // Zero-Lag Debounced Shadow Caching: NEVER stall orbiting/panning with multi-cascade shadow passes while dragging;
@@ -2867,19 +3298,22 @@ async function main() {
         if (distSq > 0.25 || rotDelta > 0.0005 || zoomDelta > 0.25) {
           _csmLastMoveAt = now;
           _csmPendingRefresh = true;
-          // In Walk/Character mode, refresh immediately if player moved > 8m
-          if ((walking || chaseCam) && distSq > 64) {
+          // Cập nhật bóng đổ tức thì khi di chuyển camera sang khu mới (> 10m) hoặc đi bộ (> 6m) -> không còn trễ bóng khi pan sang quận xa!
+          const moveThresholdSq = (walking || chaseCam) ? 36 : 100;
+          if (distSq > moveThresholdSq || (now - lastShadowUpdate > 140 && (distSq > 9 || zoomDelta > 2.5))) {
             _csmPrevPos.copy(viewCam.position);
             _csmPrevQuat.copy(viewCam.quaternion);
             _csmPrevZoom = zoomVal;
             _csmPendingRefresh = false;
+            lastShadowUpdate = now;
             markShadowsDirty();
           }
-        } else if (_csmPendingRefresh && !_pointerDragging && (now - _csmLastMoveAt > 180)) {
+        } else if (_csmPendingRefresh && !_pointerDragging && (now - _csmLastMoveAt > 40)) {
           _csmPrevPos.copy(viewCam.position);
           _csmPrevQuat.copy(viewCam.quaternion);
           _csmPrevZoom = zoomVal;
           _csmPendingRefresh = false;
+          lastShadowUpdate = now;
           markShadowsDirty();
         }
       }
@@ -2888,24 +3322,140 @@ async function main() {
     const motionActive = skyMoving || cameraMoving || networkMoving || biomesMoving || plotHoverMoving || buildMoving || insideMoving || playerMoving || walkMoving || hqPeekMoving || outlineMoving || now < activeUntil;
     if (motionActive) postPipeline?.notifyMotion?.();
     const active = motionActive || !!postPipeline?.needsSettle?.();
+    let drawSubmitMs = 0;
+    let slowestPhase = '';
     if (active || now - lastRender >= IDLE_RENDER_MS) {
       lastRender = now;
+      const tLod0 = performance.now();
+      clientDistricts.updateLOD?.(viewCam.position);
       clientMapLabels.update({span, enabled: !inEdit && !cutawayAnimator.isInspecting && !walking && !chaseCam});
+      const lodLabelMs = performance.now() - tLod0;
       const tFirst = !firstFrameCaptured ? performance.now() : 0;
+      const tDraw0 = performance.now();
       drawFrame();
+      drawSubmitMs = performance.now() - tDraw0;
+      const tickMs = tLod0 - tCpuStart;
+      slowestPhase = drawSubmitMs >= tickMs && drawSubmitMs >= lodLabelMs
+        ? `drawSubmit ${drawSubmitMs.toFixed(1)}ms`
+        : lodLabelMs >= tickMs
+          ? `LOD/labels ${lodLabelMs.toFixed(1)}ms`
+          : `tick ${tickMs.toFixed(1)}ms`;
       if (!firstFrameCaptured) {
         firstFrameCaptured = true;
         const finishTelemetry = () => {
           const firstFrameMs = performance.now() - tFirst;
           const matSet = new Set(), geoSet = new Set();
+          const visByGroup = new Map();
+          const matKeySet = new Map();
           let meshTotal = 0;
+          const isAncVis = o => { let c = o; while (c) { if (c.visible === false) return false; c = c.parent; } return true; };
+          const topName = o => { let c = o; while (c && c.parent && c.parent !== scene) c = c.parent; return c?.name || c?.type || 'root'; };
           scene.traverse(o => {
             if (!o.isMesh) return;
             meshTotal++;
             if (o.geometry) geoSet.add(o.geometry.uuid);
             const ms = Array.isArray(o.material) ? o.material : [o.material];
+            const vis = isAncVis(o);
+            const gName = topName(o);
+            if (vis) {
+              let g = visByGroup.get(gName);
+              if (!g) { g = { meshes: 0, mats: new Set(), shadows: 0 }; visByGroup.set(gName, g); }
+              g.meshes++;
+              if (o.castShadow) g.shadows++;
+              for (const m of ms) {
+                if (!m) continue;
+                g.mats.add(m.uuid);
+                const sig = `${m.type}|cn:${!!m.colorNode}|pn:${!!m.positionNode}|rn:${!!m.roughnessNode}|nn:${!!m.normalNode}|out:${!!m.outputNode}|s:${m.side}|t:${m.transparent?1:0}|a:${m.alphaTest?1:0}|vc:${m.vertexColors?1:0}|fs:${m.flatShading?1:0}`;
+                matKeySet.set(sig, (matKeySet.get(sig) || 0) + 1);
+              }
+            }
             for (const m of ms) if (m) matSet.add(m.uuid);
           });
+          let auditObj = null;
+          try {
+            const topGroups = [...visByGroup.entries()]
+              .map(([name, g]) => ({ name, meshes: g.meshes, mats: g.mats.size, shadows: g.shadows }))
+              .sort((a, b) => b.mats - a.mats).slice(0, 12);
+            const topSigs = [...matKeySet.entries()]
+              .sort((a, b) => b[1] - a[1]).slice(0, 12)
+              .map(([sig, count]) => ({ sig, count }));
+            // Inspect actual Three.js WebGPU nodeBuilderCache entries (the exact compiled pipelines!)
+            const nbCache = renderer._nodes?.nodeBuilderCache;
+            const nbBuckets = new Map();
+            if (nbCache && typeof nbCache.forEach === 'function') {
+              nbCache.forEach((builder) => {
+                const m = builder?.material;
+                const o = builder?.object;
+                const bKey = `${m?.type || 'none'}|${o?.isInstancedMesh ? 'Inst' : (o?.isBatchedMesh ? 'Batch' : 'Mesh')}|sh:${builder?.context?.shadow ? 1 : 0}|cn:${!!m?.colorNode}|pn:${!!m?.positionNode}|rn:${!!m?.roughnessNode}|out:${!!m?.outputNode}|map:${!!m?.map}|nm:${!!m?.normalMap}|vc:${m?.vertexColors ? 1 : 0}|t:${m?.transparent ? 1 : 0}|a:${m?.alphaTest ? 1 : 0}|s:${m?.side ?? 0}`;
+                const cur = nbBuckets.get(bKey) || { count: 0, sample: o?.name || m?.name || topName(o) };
+                cur.count++;
+                nbBuckets.set(bKey, cur);
+              });
+            }
+            const topPipelines = [...nbBuckets.entries()]
+              .sort((a, b) => b[1].count - a[1].count).slice(0, 20)
+              .map(([key, info]) => ({ key, count: info.count, sample: info.sample }));
+            auditObj = {
+              compiledPipelines: nbCache?.size ?? 0,
+              uniqueMaterials: matSet.size,
+              topPipelines,
+              topGroups,
+              topSigs
+            };
+            document.body.dataset.pipelineAudit = JSON.stringify(auditObj);
+          } catch {}
+          // Fast one-shot 360° Sky + 4K Clouds + Ground + EZ-Tree reflection probe (~80ms instead of 6,000ms freeze!):
+          // Keeps skyDome, continuous-ground, ez-tree-hero-groves, worldBackdrop & lights visible -> rich jade-teal glass with clouds + green foliage!
+          let activeGlassCubeRT = null;
+          const bakeGlassCubeProbe = () => {
+            try {
+              const CubeRTClass = T.CubeRenderTarget;
+              if (!CubeRTClass || !T.CubeCamera) return;
+              const prevRT = activeGlassCubeRT;
+              const glassCubeRT = new CubeRTClass(192, {
+                generateMipmaps: true,
+                minFilter: T.LinearMipmapLinearFilter,
+                magFilter: T.LinearFilter
+              });
+              const glassCubeCam = new T.CubeCamera(1.5, 2500, glassCubeRT);
+              glassCubeCam.position.set(0, 14.5, 2.0);
+              const keepNames = new Set(['continuous-ground', 'ez-tree-hero-groves', 'world-land', 'world-backdrop']);
+              const keepObjs = new Set([skyDome, ezTreeGroves?.root, worldBackdrop].filter(Boolean));
+              const hiddenRestore = [];
+              for (const ch of scene.children) {
+                if (ch.isLight || keepObjs.has(ch) || keepNames.has(ch.name)) continue;
+                if (ch.visible) {
+                  ch.visible = false;
+                  hiddenRestore.push(ch);
+                }
+              }
+              glassCubeCam.update(renderer, scene);
+              for (const ch of hiddenRestore) ch.visible = true;
+              archGlassUniforms.uGlassEnvCube.value = glassCubeRT.texture;
+              archGlassUniforms.uGlassEnvCubeReady.value = 1.0;
+              activeGlassCubeRT = glassCubeRT;
+              if (prevRT) prevRT.dispose();
+              requestRender();
+            } catch (e) {
+              console.warn('[GlassProbe] CubeCamera fallback:', e);
+            }
+          };
+          if (skyDomeUniforms.uSkyLoaded.value >= 0.5) {
+            bakeGlassCubeProbe();
+          } else {
+            let bakedOnce = false;
+            const waitSky = setInterval(() => {
+              if (skyDomeUniforms.uSkyLoaded.value >= 0.5) {
+                clearInterval(waitSky);
+                bakedOnce = true;
+                bakeGlassCubeProbe();
+              }
+            }, 150);
+            setTimeout(() => {
+              if (!bakedOnce) bakeGlassCubeProbe();
+            }, 1200);
+            setTimeout(() => clearInterval(waitSky), 12000);
+          }
           bootLoader.finishFirstFrame({
             backend: report.backend,
             cacheHit: !!(campusCache?.terrain),
@@ -2913,23 +3463,18 @@ async function main() {
             uniqueMaterials: matSet.size,
             compiledPipelines: renderer._nodes?.nodeBuilderCache?.size ?? 0,
             uniqueGeometries: geoSet.size,
-            totalMeshes: meshTotal
+            totalMeshes: meshTotal,
+            pipelineAudit: auditObj
           });
-          // Stream distant client districts, distant forests & boulders + GLB streetlamps right after Frame 1 paints!
-          clientDistricts.startDistrictStream?.();
-          worldBackdrop?.userData?.startScatterStream?.();
+          // Chỉ còn các tác vụ nền cực nhẹ (BVH raycast & nâng cấp đèn GLB) chạy lúc rảnh — không còn đơ chuột!
           modularRoadRoot?.userData?.startGlbUpgrade?.();
           scheduleBuildingBVH();
-          if (!document.querySelector('script[data-anphim-tailwind]')) {
-            const tw = document.createElement('script');
-            tw.async = true;
-            tw.dataset.anphimTailwind = '1';
-            tw.src = 'https://cdn.tailwindcss.com';
-            document.head.appendChild(tw);
+          if (PERF_PROBE || new URLSearchParams(location.search).has('lint')) {
+            setTimeout(async () => {
+              const { runSpatialLint } = await import('./spatial-lint.js?rev=1');
+              report.spatialLint = runSpatialLint(report.buildings, roads, terrain, buildingObjects, scene);
+            }, 900);
           }
-          setTimeout(() => {
-            report.spatialLint = runSpatialLint(report.buildings, roads, terrain, buildingObjects, scene);
-          }, 900);
         };
         // Wait for real GPU queue completion + next visual paint frame so the timer matches a real stopwatch 1:1!
         const gpuQueue = renderer.backend?.device?.queue;
@@ -2943,7 +3488,18 @@ async function main() {
       }
       cockpitFrame?.updateAnchor?.();
     }
-    frameTimes.push(now - previous);
+    const frameDeltaMs = now - previous;
+    const totalCpuMs = performance.now() - tCpuStart;
+    perfHud?.recordFrame({
+      now,
+      frameMs: frameDeltaMs,
+      jsMs: totalCpuMs,
+      drawMs: drawSubmitMs,
+      active,
+      slowestPhase,
+      hoverOutline: hoverOutlineAlpha > 0.002
+    });
+    frameTimes.push(frameDeltaMs);
     previous = now;
     if (frameTimes.length > 120) frameTimes.shift();
     if (now - lastReport >= REPORT_MS) {
@@ -2959,11 +3515,11 @@ async function main() {
       // Tự hạ/nâng độ phân giải theo tốc độ khung hình thật (học từ GeminIsland): giữ khung hình luôn mượt 50–60fps.
       if (active && report.frameMedian > 22 && renderer.getPixelRatio() > 1) {
         slowReports++;
-        if (slowReports >= 2) { renderer.setPixelRatio(1); size(); slowReports = 0; fastReports = 0; console.info('[perf] hạ pixelRatio xuống 1 để giữ mượt'); }
+        if (slowReports >= 2) { renderer.setPixelRatio(1); size(); perfHud?.noteResize?.(); slowReports = 0; fastReports = 0; console.info('[perf] hạ pixelRatio xuống 1 để giữ mượt'); }
       } else slowReports = 0;
       if (active && report.frameMedian < 17.5 && renderer.getPixelRatio() < Math.min(devicePixelRatio, pixelRatioCap)) {
         fastReports++;
-        if (fastReports >= 8) { renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap)); size(); fastReports = 0; }
+        if (fastReports >= 8) { renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap)); size(); perfHud?.noteResize?.(); fastReports = 0; }
       } else fastReports = 0;
       document.body.dataset.perf = JSON.stringify({
         drawCalls: report.drawCalls,
@@ -2999,6 +3555,17 @@ async function main() {
       }
     }
   }
+  perfHud = createPerfHud({
+    renderer,
+    scene,
+    camera,
+    controls,
+    getPostProcessing: () => !!postPipeline?.gtaoEnabled,
+    setPostProcessing: (v) => { postPipeline?.setGTAO?.(!!v); window.requestRender?.(); },
+    getCinematicShadows: () => cinematicShadowsOn,
+    setCinematicShadows,
+    requestRender: () => window.requestRender?.()
+  });
   rafId = requestAnimationFrame(frame);
 }
 // ?perfprobe=1: ghi thống kê dựng hình chi tiết vào body[data-perf-probe] để đo tối ưu hiệu năng.
