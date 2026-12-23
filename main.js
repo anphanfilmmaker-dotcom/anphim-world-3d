@@ -3022,7 +3022,7 @@ async function main() {
 
   function syncHqNightShowcaseCampus(force = false) {
     const wantNight = !!(dayNight && dayNight.amount > 0.45);
-    const activeCam = activeCamera();
+    const activeCam = playerController?.activeCamera?.() || (cameraModes ? cameraModes.activeCamera() : camera);
     const host = buildingObjects.get('bld:facility:hq');
     const bankHost = buildingObjects.get('bld:facility:bank');
     const camZoom = activeCam?.isOrthographicCamera ? Math.max(0.25, activeCam.zoom || 1) : 1;
