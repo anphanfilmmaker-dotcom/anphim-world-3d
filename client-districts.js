@@ -1850,19 +1850,35 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         const a = phase + i * 2.4, r = 1.65 * Math.sqrt(i);
         spot(depth * at + Math.cos(a) * r * 1.35, offset + Math.sin(a) * r);
       }
-      // Extra lush Sunwind-style tree groves & romantic shade trees lining both sides of 9KOLOR & VistaX dirt roads!
+      // Extra lush Sunwind-style tree groves & romantic shade trees across 9KOLOR & VistaX meadows & dirt roads!
       if (isSunwindCountry) {
-        for (let s = 10; s < depth - 6; s += 9.5) {
+        for (let s = 8; s < depth - 4; s += 7.5) {
           for (const side of [-1, 1]) {
-            if (rand() < 0.22) continue;
-            spot(s + (rand() - 0.5) * 3.0, side * (17.5 + rand() * 5.8), 0.92 + rand() * 0.25);
+            if (rand() < 0.16) continue;
+            spot(s + (rand() - 0.5) * 3.5, side * (14.5 + rand() * 8.5), 0.86 + rand() * 0.28);
           }
         }
-        // Extra scenic outer meadow clusters framing the coastal slopes
-        for (const [at, offset, count] of [[0.12, -22, 5], [0.34, 23, 6], [0.56, -24, 6], [0.78, 24, 6], [0.92, -21, 5]]) {
+        // Scenic meadow-park clusters filling open green lawns & slopes (strictly respecting roads, paths & lots via free())
+        for (const [at, offset, count] of [
+          [0.10, -24, 6], [0.22, 22, 6], [0.34, -20, 7], [0.46, 26, 7],
+          [0.58, -26, 7], [0.70, 22, 7], [0.82, -22, 6], [0.92, 20, 6],
+          [0.30, -34, 6], [0.55, 35, 7], [0.76, -34, 6]
+        ]) {
           for (let i = 0, phase = rand() * Math.PI * 2; i < count; i++) {
-            const a = phase + i * 2.3, r = 2.0 * Math.sqrt(i);
-            spot(depth * at + Math.cos(a) * r * 1.4, offset + Math.sin(a) * r, 0.88 + rand() * 0.30);
+            const a = phase + i * 2.35, r = 2.4 * Math.sqrt(i);
+            spot(depth * at + Math.cos(a) * r * 1.45, offset + Math.sin(a) * r * 1.25, 0.84 + rand() * 0.32);
+          }
+        }
+        // Broad airy meadow grid scatter across the open grassy peninsula between roads & walkways
+        for (let u = 8; u < depth - 4; u += 10.5) {
+          for (let v = -42; v <= 42; v += 10.5) {
+            if (rand() < 0.36) continue;
+            const tu = u + (rand() - 0.5) * 6.5;
+            const tv = v + (rand() - 0.5) * 6.5;
+            const sc = 0.80 + rand() * 0.34;
+            if (free(tu, tv, 4.2) && spots.every(t => Math.hypot(t.u - tu, t.v - tv) > 6.8)) {
+              spots.push({u: tu, v: tv, r: rand(), s: sc});
+            }
           }
         }
       }
@@ -2183,6 +2199,35 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       previewGroup.add(bMesh, edges);
     }
     group.add(previewGroup);
+
+    // Plant airy park-meadow ez-trees inside unclaimed reserve parcels (keeping an 8.5m clearing around the NEW CLIENT sign!)
+    // Automatically replaced when a new client opens a district on this slot.
+    group.userData.groundLift = (u, v) => frame.localHeight(u, v);
+    const resLand = LANDSCAPES[slot.landscape] || LANDSCAPES.meadow;
+    const resTreeKind = resLand.tree === 'cactus' ? 'cactus' : resLand.tree === 'palm' ? 'palm' : 'round';
+    const resRand = seeded(slot.id + ':reserve-trees');
+    const resSpots = [];
+    const spanU = Math.max(12, insetU1 - insetU0 - 8);
+    const spanV = Math.max(12, halfW * 2 - 8);
+    const rxEll = spanU * 0.5, rzEll = spanV * 0.5;
+    for (let tries = 0; tries < 90 && resSpots.length < 22; tries++) {
+      const ang = resRand() * Math.PI * 2;
+      const rad = Math.sqrt(resRand()) * 0.92;
+      const tu = cu + Math.cos(ang) * rxEll * rad;
+      const tv = Math.sin(ang) * rzEll * rad;
+      // Keep the central NEW CLIENT signpost & approach open and readable
+      if (Math.hypot(tu - cu, tv) < 8.5) continue;
+      const [wx, wz] = frame.toWorld(tu, tv);
+      const wy = terrain.height(wx, wz);
+      if (!isFinite(wy) || wy < 1.1) continue;
+      if (Math.abs(wz - terrain.riverZ(wx)) < terrain.riverR(wx) + 4.5) continue;
+      if (circulation && !circulation.clear(wx, wz, 3.0)) continue;
+      if (resSpots.some(p => Math.hypot(p.u - tu, p.v - tv) < 7.8)) continue;
+      resSpots.push({ u: tu, v: tv, r: resRand(), s: 0.78 + resRand() * 0.34 });
+    }
+    if (resSpots.length) {
+      plantTrees(group, resTreeKind, resLand.canopy, resSpots);
+    }
     hlEntry.previewGroup = previewGroup;
     hlEntry.ghostMats = [
       {mat: roadGhostMat, max: 0.44},
