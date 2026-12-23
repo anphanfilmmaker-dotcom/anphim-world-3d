@@ -499,12 +499,12 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const n2 = vec2(m2.x.mul(0.656).sub(m2.y.mul(0.755)), m2.x.mul(0.755).add(m2.y.mul(0.656)));
     const n3 = vec2(m3.x.mul(0.292).add(m3.y.mul(0.956)), m3.x.mul(-0.956).add(m3.y.mul(0.292)));
 
-    // Single unified ocean slope (ONE cohesive water surface at all zoom levels — zero 2-layer split!)
-    const oceanSlope = n1.mul(0.26)
-      .add(n2.mul(0.24))
-      .add(mRip.mul(0.22))
-      .add(n3.mul(nearDetail.mul(0.18)))
-      .add(vec2(gSlopeX, gSlopeZ).mul(2.8));
+    // Single unified ocean slope (ONE cohesive water surface at all zoom levels — crisp 3D wave definition with real normal map!)
+    const oceanSlope = n1.mul(0.32)
+      .add(n2.mul(0.30))
+      .add(mRip.mul(0.28))
+      .add(n3.mul(nearDetail.mul(0.24)))
+      .add(vec2(gSlopeX, gSlopeZ).mul(3.4));
     const waveHeight = wMacro.b.mul(0.32).add(wMid.b.mul(0.28)).add(wRipA.b.mul(0.20)).add(gCrest.mul(0.20));
 
     const flowA = tslNoise2(wp.mul(vec2(0.48, 0.92)).sub(vec2(uTime.mul(0.65), 0.0)));
@@ -547,11 +547,11 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
 
     const viewDirW = normalize(cameraPosition.sub(positionWorld));
     // ONE unified physical water normal used for reflections, wave shading, AND sun specular so highlights hug every wave ridge seamlessly!
-    const distSoft = mix(float(1.0), float(0.62), smoothstep(140.0, 520.0, camDistW));
+    const distSoft = mix(float(1.0), float(0.68), smoothstep(140.0, 520.0, camDistW));
     const waveN = normalize(vec3(
-      mix(oceanSlope.x.mul(0.38).mul(distSoft), flowA.sub(0.5).mul(0.16).add(flowB.sub(0.5).mul(0.12)), riverMask).add(swimSlope.x),
+      mix(oceanSlope.x.mul(0.54).mul(distSoft), flowA.sub(0.5).mul(0.16).add(flowB.sub(0.5).mul(0.12)), riverMask).add(swimSlope.x),
       1.0,
-      mix(oceanSlope.y.mul(0.38).mul(distSoft), flowB.sub(0.5).mul(0.18).sub(flowA.sub(0.5).mul(0.08)), riverMask).add(swimSlope.y)
+      mix(oceanSlope.y.mul(0.54).mul(distSoft), flowB.sub(0.5).mul(0.18).sub(flowA.sub(0.5).mul(0.08)), riverMask).add(swimSlope.y)
     ));
     const reflDir = reflect(viewDirW.negate(), waveN);
 
@@ -636,55 +636,53 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const sunCol = mix(vec3(1.0, 0.98, 0.93), vec3(0.65, 0.78, 0.96), uNight);
     col.addAssign(sunCol.mul(specSoft.add(specCrest)).mul(coastMask).mul(float(1.0).sub(uNight.mul(0.84))).mul(smoothstep(0.08, 0.55, waterDepth)));
 
-    // Organic Staggered Genshin/BotW Coastal Surf Waves (NO uniform parallel contour lines!
-    // Waves arrive in natural, irregular spatial sets with varying thickness, frothy cellular breaks & calm turquoise gaps!)
-    const surfZone = float(1.0).sub(smoothstep(0.25, 3.0, waterDepth)).mul(smoothstep(0.0, 0.03, waterDepth)).mul(coastMask);
+    // Rich, Frothy Coastal Breaking Surf Waves + Lacy Sea-Foam Webs (matches aerial tropical beach reference!)
+    const surfZone = float(1.0).sub(smoothstep(0.35, 3.8, waterDepth)).mul(smoothstep(0.0, 0.025, waterDepth)).mul(coastMask);
     const shoreFoamAlpha = float(0.0).toVar();
     If(surfZone.greaterThan(0.005), () => {
-      // Strong macro coastline phase & set modulation so waves NEVER form uniform parallel contour lines!
-      const macroSetA = tslFbm4(wp.mul(0.055).add(vec2(uTime.mul(0.018), uTime.mul(-0.012))));
-      const macroSetB = tslFbm4(wp.mul(0.085).sub(vec2(uTime.mul(0.014), uTime.mul(0.020))).add(vec2(7.3, 4.1)));
-      const medWarp = wMacro.b.sub(0.5).mul(1.15).add(wMid.b.sub(0.5).mul(0.55));
-      const dWarped = max(0.0, waterDepth.add(medWarp.mul(0.58)).add(macroSetA.sub(0.5).mul(1.25)));
+      // Strong macro coastline phase & set modulation so waves arrive in natural organic arcs (never rigid parallel bars)
+      const macroSetA = tslFbm4(wp.mul(0.052).add(vec2(uTime.mul(0.022), uTime.mul(-0.016))));
+      const macroSetB = tslFbm4(wp.mul(0.082).sub(vec2(uTime.mul(0.018), uTime.mul(0.024))).add(vec2(7.3, 4.1)));
+      const medWarp = wMacro.b.sub(0.5).mul(1.25).add(wMid.b.sub(0.5).mul(0.65));
+      const dWarped = max(0.0, waterDepth.add(medWarp.mul(0.62)).add(macroSetA.sub(0.5).mul(1.15)));
 
-      // Dual-scale Voronoi cellular foam lace
-      const foamCell1 = tslWaterCaustic(wp.mul(0.55).add(vec2(uTime.mul(0.09), uTime.mul(-0.07))), uTime.mul(0.60));
-      const foamCell2 = tslWaterCaustic(wp.mul(1.22).sub(vec2(uTime.mul(0.06), uTime.mul(0.08))), uTime.mul(0.88));
-      const lacyCell = foamCell1.mul(0.60).add(foamCell2.mul(0.40));
+      // Dual-scale Voronoi cellular foam lace (crisp interconnected frothy white foam webs!)
+      const foamCell1 = tslWaterCaustic(wp.mul(0.58).add(vec2(uTime.mul(0.11), uTime.mul(-0.09))), uTime.mul(0.72));
+      const foamCell2 = tslWaterCaustic(wp.mul(1.35).sub(vec2(uTime.mul(0.08), uTime.mul(0.10))), uTime.mul(1.05));
+      const lacyCell = foamCell1.mul(0.58).add(foamCell2.mul(0.42));
 
-      // 1. Irregular frothy shoreline swash where water kisses sand (varies organically along the beach!)
-      const swashReach = float(0.18).add(sin(uTime.mul(1.15).add(macroSetA.mul(5.2))).mul(0.12)).add(macroSetB.mul(0.24));
-      const swashBand = float(1.0).sub(smoothstep(0.02, swashReach.add(0.22), waterDepth));
-      const swashCrisp = smoothstep(0.30, 0.56, lacyCell.add(swashBand.mul(0.52))).mul(swashBand);
+      // 1. Thick frothy white shoreline swash surging up & down the wet sand!
+      const swashReach = float(0.34).add(sin(uTime.mul(1.35).add(macroSetA.mul(5.2))).mul(0.18)).add(macroSetB.mul(0.32));
+      const swashBand = float(1.0).sub(smoothstep(0.02, swashReach.add(0.32), waterDepth));
+      const swashCrisp = smoothstep(0.22, 0.48, lacyCell.add(swashBand.mul(0.68))).mul(swashBand);
 
-      // 2. Primary organic breaking wave set (low frequency 0.62 -> only 1-2 staggered waves at a time, gated by macroSetA!)
-      const setGate1 = smoothstep(0.28, 0.72, macroSetA);
-      const rollPhase1 = dWarped.mul(0.62).add(uTime.mul(0.26)).add(macroSetB.mul(0.75)).fract();
-      // Asymmetric breaking crest: sharper leading edge, lacy trailing foam tail whose width varies with cellular noise!
+      // 2. Primary bold breaking surf wave rolling continuously onshore with thick white leading crest + lacy trailing foam!
+      const setGate1 = smoothstep(0.16, 0.58, macroSetA);
+      const rollPhase1 = dWarped.mul(0.72).add(uTime.mul(0.34)).add(macroSetB.mul(0.65)).fract();
       const crestDist1 = rollPhase1.sub(0.28);
-      const lead1 = float(1.0).sub(smoothstep(0.0, 0.055, abs(min(crestDist1, 0.0))));
-      const tail1 = float(1.0).sub(smoothstep(0.0, mix(0.12, 0.28, lacyCell), max(crestDist1, 0.0)));
+      const lead1 = float(1.0).sub(smoothstep(0.0, 0.075, abs(min(crestDist1, 0.0))));
+      const tail1 = float(1.0).sub(smoothstep(0.0, mix(0.16, 0.36, lacyCell), max(crestDist1, 0.0)));
       const waveBody1 = lead1.mul(tail1);
-      const waveBreak1 = smoothstep(0.34, 0.60, lacyCell.add(waveBody1.mul(0.32)));
+      const waveBreak1 = smoothstep(0.26, 0.52, lacyCell.add(waveBody1.mul(0.45)));
       const ribbon1 = waveBody1.mul(waveBreak1).mul(setGate1)
-        .mul(smoothstep(0.18, 0.55, waterDepth)).mul(float(1.0).sub(smoothstep(1.35, 2.75, waterDepth)));
+        .mul(smoothstep(0.14, 0.48, waterDepth)).mul(float(1.0).sub(smoothstep(1.85, 3.45, waterDepth)));
 
-      // 3. Staggered secondary broken wave patch (independent macroSetB + different speed 0.19 so it NEVER locks parallel with wave 1!)
-      const setGate2 = smoothstep(0.36, 0.78, macroSetB);
-      const dWarped2 = max(0.0, waterDepth.add(medWarp.mul(0.45)).add(macroSetB.sub(0.5).mul(1.45)));
-      const rollPhase2 = dWarped2.mul(0.48).add(uTime.mul(0.19)).add(0.41).fract();
-      const waveBody2 = float(1.0).sub(smoothstep(0.02, mix(0.08, 0.19, lacyCell), abs(rollPhase2.sub(0.35))));
-      const waveBreak2 = smoothstep(0.42, 0.66, lacyCell.add(waveBody2.mul(0.22)));
+      // 3. Secondary staggered breaking wave set rolling behind the primary surf!
+      const setGate2 = smoothstep(0.22, 0.66, macroSetB);
+      const dWarped2 = max(0.0, waterDepth.add(medWarp.mul(0.50)).add(macroSetB.sub(0.5).mul(1.35)));
+      const rollPhase2 = dWarped2.mul(0.54).add(uTime.mul(0.24)).add(0.45).fract();
+      const waveBody2 = float(1.0).sub(smoothstep(0.02, mix(0.10, 0.24, lacyCell), abs(rollPhase2.sub(0.35))));
+      const waveBreak2 = smoothstep(0.32, 0.58, lacyCell.add(waveBody2.mul(0.36)));
       const ribbon2 = waveBody2.mul(waveBreak2).mul(setGate2)
-        .mul(smoothstep(0.22, 0.62, waterDepth)).mul(float(1.0).sub(smoothstep(1.10, 2.40, waterDepth))).mul(0.78);
+        .mul(smoothstep(0.20, 0.58, waterDepth)).mul(float(1.0).sub(smoothstep(1.55, 3.10, waterDepth))).mul(0.92);
 
-      // 4. Receding patchy cellular sea-foam webs drifting in shallow coves
-      const shallowLace = smoothstep(0.58, 0.78, lacyCell).mul(smoothstep(0.32, 0.75, macroSetA.mul(0.6).add(macroSetB.mul(0.4))))
-        .mul(float(1.0).sub(smoothstep(0.25, 1.45, waterDepth))).mul(0.62);
+      // 4. Rich receding cellular sea-foam lace drifting back over the turquoise shallows (like aerial beach photo!)
+      const shallowLace = smoothstep(0.46, 0.72, lacyCell).mul(smoothstep(0.22, 0.68, macroSetA.mul(0.6).add(macroSetB.mul(0.4))))
+        .mul(float(1.0).sub(smoothstep(0.30, 2.15, waterDepth))).mul(0.78);
 
-      const totalFoam = clamp(max(max(swashCrisp.mul(0.92), ribbon1.mul(0.92)), max(ribbon2, shallowLace)).mul(surfZone), 0.0, 1.0);
-      const foamCol = mix(vec3(0.96, 0.995, 1.0), vec3(0.32, 0.42, 0.54), uNight);
-      col.assign(mix(col, foamCol, totalFoam.mul(0.92)));
+      const totalFoam = clamp(max(max(swashCrisp, ribbon1), max(ribbon2, shallowLace)).mul(surfZone), 0.0, 1.0);
+      const foamCol = mix(vec3(0.97, 0.995, 1.0), vec3(0.32, 0.42, 0.54), uNight);
+      col.assign(mix(col, foamCol, totalFoam.mul(0.95)));
       shoreFoamAlpha.assign(totalFoam);
     });
 
