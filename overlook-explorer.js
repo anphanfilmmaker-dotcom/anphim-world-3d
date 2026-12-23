@@ -8,6 +8,8 @@ import * as T from 'three';
 import { batchStaticGroup } from './batch-static.js';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {createGhibliTreeParts, getGhibliCanopyMaterial} from './ghibli-foliage.js';
+// auto-rig-character.js (28 KB) is lazy-loaded only if a static GLB without animation clips is loaded
+let _autoRigMod = null;
 
 export function createOverlookExplorer({scene, terrain}) {
   // Far southern mountain ridge shifted slightly right so Explorer sits 3/4 right & HOLLYWOOD on left
@@ -340,21 +342,35 @@ export function createOverlookExplorer({scene, terrain}) {
   root.visible = false;
   scene.add(root);
 
-  let mixer = null, lastT = 0, glbModel = null, modelRequested = false, pendingTint = null;
+  let mixer = null, autoRig = null, lastT = 0, glbModel = null, currentModelUrl = './assets/hiker_anphim_mocap.glb?v=3', loadedModelUrl = '', pendingTint = null;
   const jacketMaterials = [];
-  function ensureModelLoaded() {
-    if (modelRequested) return;
-    modelRequested = true;
-    new GLTFLoader().load('./assets/hiker_round3.glb', gltf => {
+  function ensureModelLoaded(url = currentModelUrl) {
+    if (loadedModelUrl === url && glbModel) return;
+    loadedModelUrl = url;
+    if (glbModel) {
+      root.remove(glbModel);
+      glbModel = null;
+      mixer = null;
+      autoRig = null;
+      jacketMaterials.length = 0;
+    }
+    new GLTFLoader().load(url, gltf => {
+      if (loadedModelUrl !== url) return;
       const model = gltf.scene;
       glbModel = model;
       model.traverse(o => {
         if (!o.isMesh) return;
-        o.castShadow = false;
-        o.receiveShadow = false;
+        o.castShadow = true;
+        o.receiveShadow = true;
+        o.userData.worldShadowCaster = true;
         const matList = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of matList) {
-          if (!m || !m.color) continue;
+          if (!m) continue;
+          if (!m.roughnessMap) {
+            m.roughness = Math.max(m.roughness ?? 0.85, 0.78);
+            m.metalness = Math.min(m.metalness ?? 0.0, 0.05);
+          }
+          if (!m.color) continue;
           // Identify reddish jacket/shirt material so character selection tints the outfit
           if (m.color.r > 0.35 && m.color.r > m.color.g * 1.6 && m.color.r > m.color.b * 1.6) {
             jacketMaterials.push(m);
@@ -372,10 +388,19 @@ export function createOverlookExplorer({scene, terrain}) {
       if (pendingTint != null) {
         for (const m of jacketMaterials) m.color.set(pendingTint);
       }
-      if (gltf.animations?.length) {
+      const realClips = (gltf.animations || []).filter(a => /idle|walk|run/i.test(a.name));
+      if (realClips.length) {
         mixer = new T.AnimationMixer(model);
-        const idleClip = gltf.animations.find(a => /idle/i.test(a.name)) || gltf.animations[0];
+        const idleClip = realClips.find(a => /idle/i.test(a.name)) || realClips[0];
         mixer.clipAction(idleClip).play();
+      } else {
+        import('./auto-rig-character.js').then(mod => {
+          _autoRigMod = mod;
+          if (glbModel === model) {
+            autoRig = mod.mapExistingRiggedCharacter(model) || mod.autoRigStaticCharacter(model);
+            window.requestRender?.();
+          }
+        }).catch(() => {});
       }
       window.requestRender?.();
     }, undefined, () => {
@@ -507,6 +532,7 @@ export function createOverlookExplorer({scene, terrain}) {
     const dt = lastT ? Math.min(t - lastT, 0.05) : 0;
     lastT = t;
     if (mixer) mixer.update(dt);
+    else if (autoRig && _autoRigMod) _autoRigMod.animateAutoRiggedCharacter(autoRig, dt, { moving: false });
     if (char.visible) {
       torsoPivot.position.y = 0.90 + Math.sin(t * 1.7) * 0.012;
       torsoPivot.rotation.x = 0.08 + Math.sin(t * 1.7) * 0.012;
@@ -523,5 +549,11 @@ export function createOverlookExplorer({scene, terrain}) {
     window.requestRender?.();
   }
 
-  return {root, viewpoint, clearOverlappingTrees, tick, setCharacterTint, setVisible};
+  function setCharacterModel(url) {
+    if (!url || url === currentModelUrl) return;
+    currentModelUrl = url;
+    if (root.visible) ensureModelLoaded(url);
+  }
+
+  return {root, viewpoint, clearOverlappingTrees, tick, setCharacterTint, setCharacterModel, setVisible};
 }

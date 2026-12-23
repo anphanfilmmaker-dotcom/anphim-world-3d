@@ -8,11 +8,11 @@ let _frontTex = null;
 function getLogoTexture() {
   if (_frontTex) return _frontTex;
   if (typeof document === 'undefined') return null;
-  const tex = new T.TextureLoader().load('./assets/textures/anphim-logo.png', () => {
+  const tex = new T.TextureLoader().load('./assets/textures/anphim-logo.webp', () => {
     if (typeof window !== 'undefined') window.requestRender?.();
   });
   tex.colorSpace = T.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 4;
   tex.wrapS = T.ClampToEdgeWrapping;
   tex.wrapT = T.ClampToEdgeWrapping;
   _frontTex = tex;

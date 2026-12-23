@@ -1,10 +1,16 @@
 import * as T from 'three';
+import { batchStaticGroup } from './batch-static.js';
 
 /** Non-interactive neighborhood scenery. No project, lot or destination IDs:
  * these cabins and backlot villa sets stand only in validated inter-plot gaps. */
 export function buildHillsideHomes({frame,slot,parent,batch,mat}) {
   const snow=slot.landscape==='snow-mountain';
-  for(const [i,home] of frame.homes().entries()) {
+  const homes = frame.homes();
+  if (!homes.length) return;
+  const sceneryRoot = new T.Group();
+  sceneryRoot.name = `scenery:${slot.id}`;
+  sceneryRoot.userData.landscapeProp = true;
+  for(const [i,home] of homes.entries()) {
     const group=new T.Group(),b=batch();
     group.name=`scenery:${slot.id}:${i}`;
     group.userData.landscapeProp=true;
@@ -51,6 +57,9 @@ export function buildHillsideHomes({frame,slot,parent,batch,mat}) {
       b.box(mat(0xd381aa),1.6,.18,.34,-2.2,1.08,-2.95);
     }
     b.build(group,{studioPassThrough:true});
-    parent.add(group);
+    sceneryRoot.add(group);
   }
+  batchStaticGroup(sceneryRoot);
+  sceneryRoot.traverse(o => { if (o.isMesh) { o.userData.studioPassThrough = true; o.userData.landscapeProp = true; } });
+  parent.add(sceneryRoot);
 }

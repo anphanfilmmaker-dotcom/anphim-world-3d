@@ -80,6 +80,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   const uColorGradeMix = uniform(0.0);
   const uVignetteMix = uniform(0.0);
   const uHoverOpacity = uniform(0.0);
+  const uHoverBounds = uniform(new T.Vector4(0.0, 0.0, 1.0, 1.0));
   const uStrokePx = uniform(2.8);
   const uHoverColor = uniform(new T.Color(1.55, 1.30, 0.52));
   const uSaturation = uniform(1.22);
@@ -112,7 +113,6 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
       pipeline = null;
       scenePass = aoPass = aoDenoisePass = traaPass = smaaPass = bloomNode = null;
     }
-    pipelineKey = nextKey;
 
     const pr = Math.min(renderer.getPixelRatio ? renderer.getPixelRatio() : window.devicePixelRatio, 1.25);
     const rw = Math.max(1, Math.floor(w * pr));
@@ -120,8 +120,10 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     uResolution.value.set(rw, rh);
     uStrokePx.value = 2.6 * pr;
 
+    const ow = Math.max(2, Math.floor(rw * 0.5));
+    const oh = Math.max(2, Math.floor(rh * 0.5));
     if (!outlineRT) {
-      outlineRT = new T.RenderTarget(rw, rh, {
+      outlineRT = new T.RenderTarget(ow, oh, {
         type: T.UnsignedByteType,
         format: T.RGBAFormat,
         minFilter: T.LinearFilter,
@@ -162,13 +164,16 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
       aoPass = ao(scenePassDepth, scenePassNormal, camera);
       aoPass.resolutionScale = 0.5;
       aoPass.radius.value = 2.4;
-      aoPass.distanceExponent.value = 1.45;
       aoPass.thickness.value = 1.15;
       aoPass.scale.value = 1.48;
       aoPass.samples.value = 6;
 
-      aoDenoisePass = denoise(aoPass.getTextureNode(), scenePassDepth, scenePassNormal, camera);
-      aoDenoisePass.radius.value = 3;
+      aoDenoisePass = denoise(aoPass.getTextureNode(), {
+        depth: scenePassDepth,
+        normal: scenePassNormal,
+        camera,
+        quality: 'fast'
+      });
 
       colorAfterAO = Fn(() => {
         const col = scenePassColor.sample(screenUV);
@@ -299,8 +304,14 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
         col.mulAssign(vig);
       });
 
-      // Anno 1800-Style Single-Building Silhouette Hover Stroke
-      If(uHoverOpacity.greaterThan(0.002), () => {
+      // Anno 1800-Style Single-Building Silhouette Hover Stroke (screen-space scissor skips ~94% of pixels!)
+      If(
+        uHoverOpacity.greaterThan(0.002)
+          .and(screenUV.x.greaterThanEqual(uHoverBounds.x))
+          .and(screenUV.x.lessThanEqual(uHoverBounds.z))
+          .and(screenUV.y.greaterThanEqual(uHoverBounds.y))
+          .and(screenUV.y.lessThanEqual(uHoverBounds.w)),
+        () => {
         const c = outlineTexNode.sample(screenUV).r;
         If(c.greaterThan(0.5), () => {
           col.addAssign(vec3(0.028, 0.024, 0.012).mul(uHoverOpacity));
@@ -308,17 +319,17 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
           const texel = vec2(1.0).div(max(uResolution, vec2(1.0)));
           const solidHit = float(0.0).toVar();
           const glowAcc = float(0.0).toVar();
-          Loop({ start: 0, end: 16, type: 'int', name: 'hi' }, ({ hi }) => {
-            const ang = float(hi).mul(0.39269908);
+          // 8 directions × 2 taps = 16 fetches (only on pixels inside hovered building AABB!)
+          Loop({ start: 0, end: 8, type: 'int', name: 'hi' }, ({ hi }) => {
+            const ang = float(hi).mul(0.78539816);
             const dir = vec2(cos(ang), sin(ang));
-            const mNear = outlineTexNode.sample(clamp(screenUV.add(dir.mul(texel).mul(uStrokePx.mul(0.52))), vec2(0.001), vec2(0.999))).r;
             const mFull = outlineTexNode.sample(clamp(screenUV.add(dir.mul(texel).mul(uStrokePx)), vec2(0.001), vec2(0.999))).r;
             const mHalo = outlineTexNode.sample(clamp(screenUV.add(dir.mul(texel).mul(uStrokePx.mul(1.85))), vec2(0.001), vec2(0.999))).r;
-            solidHit.assign(max(solidHit, max(mNear, mFull)));
+            solidHit.assign(max(solidHit, mFull));
             glowAcc.addAssign(mHalo);
           });
           const crispLine = smoothstep(0.18, 0.65, solidHit);
-          const softHalo = clamp(glowAcc.div(16.0).mul(1.9), 0.0, 1.0).mul(0.34);
+          const softHalo = clamp(glowAcc.div(8.0).mul(1.9), 0.0, 1.0).mul(0.34);
           const alpha = clamp(max(crispLine, softHalo).mul(uHoverOpacity), 0.0, 1.0);
           const strokeCol = mix(uHoverColor.mul(0.88), uHoverColor.mul(1.12), crispLine);
           col.assign(mix(col, strokeCol, alpha));
@@ -338,6 +349,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
       pipeline.outputColorTransform = true;
       pipeline.outputNode = finalComposite;
     }
+    pipelineKey = nextKey;
     syncUniformFlags();
   }
 
@@ -388,7 +400,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     const rh = Math.max(1, Math.floor(h * pr));
     uResolution.value.set(rw, rh);
     uStrokePx.value = 2.6 * pr;
-    if (outlineRT) outlineRT.setSize(rw, rh);
+    if (outlineRT) outlineRT.setSize(Math.max(2, Math.floor(rw * 0.5)), Math.max(2, Math.floor(rh * 0.5)));
     if (traaPass) {
       traaPass.clearHistory?.();
       settleFramesRemaining = 8;
@@ -398,6 +410,10 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   function setHoverOutlineOpacity(alpha) {
     hoverOutlineOpacity = Math.max(0, Math.min(1, Number(alpha) || 0));
     uHoverOpacity.value = hoverOutlineOpacity;
+  }
+
+  function setHoverOutlineBounds(minU, minV, maxU, maxV) {
+    uHoverBounds.value.set(minU, minV, maxU, maxV);
   }
 
   function notifyMotion() {
@@ -419,14 +435,14 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
       uFocusDist.value = focusDistance;
     }
 
-    // Render single-building hover mask only when hovering (0 overhead otherwise)
+    // Render single-building hover mask only when hovering (0 overhead otherwise).
+    // Do NOT toggle renderer.shadowMap.enabled (outlineScene is unlit MeshBasicNodeMaterial with 0 lights;
+    // flipping shadowMap.enabled on WebGPU r188 causes pipeline/shadow state churn!).
     if (hoverOutlineOpacity > 0.002 && outlineRT && camera) {
       const prevRT = renderer.getRenderTarget();
       const prevAutoClear = renderer.autoClear;
-      const prevShadow = renderer.shadowMap.enabled;
       renderer.getClearColor(_prevClearColor);
       const prevClearAlpha = renderer.getClearAlpha();
-      renderer.shadowMap.enabled = false;
       renderer.autoClear = false;
       renderer.setRenderTarget(outlineRT);
       renderer.setClearColor(0x000000, 0);
@@ -435,7 +451,6 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
       renderer.setClearColor(_prevClearColor, prevClearAlpha);
       renderer.setRenderTarget(prevRT);
       renderer.autoClear = prevAutoClear;
-      renderer.shadowMap.enabled = prevShadow;
     }
 
     pipeline.render();
@@ -656,6 +671,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     setCamera,
     setFocusDistance,
     setHoverOutlineOpacity,
+    setHoverOutlineBounds,
     notifyMotion,
     needsSettle,
     setEnabled,
@@ -668,6 +684,13 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     setTiltShift,
     setVignette,
     setColorGrade,
-    buildHUDControls
+    buildHUDControls,
+    dispose() {
+      pipeline?.dispose?.();
+      pipeline = null;
+      outlineRT?.dispose?.();
+      outlineRT = null;
+      scenePass = aoPass = aoDenoisePass = traaPass = smaaPass = bloomNode = null;
+    }
   };
 }

@@ -3,10 +3,12 @@ import {mergeGeometries, mergeVertices} from './vendor/BufferGeometryUtils.js';
 import {SEA_LEVEL} from './world-landscape.js';
 import {slotFrame, slotLots} from './district-layout.js';
 import {accessRoadAlignment, roadSegmentIndex} from './access-roads.js';
-import {createGhibliTreeParts, GHIBLI_TREE_VARIANTS, getGhibliBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial} from './ghibli-foliage.js';
+import {createGhibliTreeParts, GHIBLI_TREE_VARIANTS, getGhibliBarkMaterial, getGhibliCanopyMaterial} from './ghibli-foliage.js';
+import {getDistrictEzTreeVariants} from './ez-tree-hybrid.js';
 import {uniform} from 'three/tsl';
 import {createKoiPondWaterTSL} from './tsl-shaders/tsl-water.js';
 import {attachSimpleWindTSL, attachKoiSwimTSL, attachWetRockTSL} from './tsl-shaders/tsl-nature.js';
+import {getSharedNatureMaterials, getArchPalette} from './shared-materials.js';
 
 /**
  * cozy-nature.js (GPU-Batched High-FPS Edition)
@@ -22,6 +24,8 @@ export function createCozyNature(scene, terrain, L, circulation) {
   root.name = 'cozy-nature-layer';
   scene.add(root);
   const windUniforms = {uTime: uniform(0)};
+  const sharedNature = getSharedNatureMaterials();
+  const archPalette = getArchPalette();
 
   const hash = (n) => {
     let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
@@ -204,7 +208,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
   const goldenTreeGeo = buildHeroTreeGeo('golden');
   const pineTreeGeo = buildHeroTreeGeo('pine');
   const campusBushGeo = buildHeroTreeGeo('bush');
-  const heroTreeMat = new T.MeshStandardMaterial({vertexColors: true, roughness: 0.86, flatShading: true});
+  const heroTreeMat = sharedNature.vertexColorFlat;
   const lushTransforms = [], willowTransforms = [], blossomTransforms = [], goldenTransforms = [], pineTransforms = [], campusBushTransforms = [];
   const placedHeroTrees = [];
   const ezTreePlacements = [];
@@ -317,7 +321,6 @@ export function createCozyNature(scene, terrain, L, circulation) {
   // Keep barkMat & pineMat declared for distant Film Studio hill pines further below
   const barkMat = getGhibliBarkMaterial();
   const leafMat = getGhibliCanopyMaterial();
-  const pineMat = getGhibliPineMaterial();
   for (const [name, list, kind] of [
     ['cozy-campus-shrubs', campusBushTransforms, 'bush']
   ]) {
@@ -356,7 +359,8 @@ export function createCozyNature(scene, terrain, L, circulation) {
   // Upgraded TSL Backdrop Water Koi Pond: real optical screen-space refraction of underwater Koi & dark pond bed!
   const waterGeo = new T.ShapeGeometry(makePondShape(POND.rx * 1.07, POND.rz * 1.07), 64);
   waterGeo.rotateX(-Math.PI / 2);
-  const pondWaterMat = createKoiPondWaterTSL(windUniforms.uTime);
+  const pondNightUniform = uniform(0.0);
+  const pondWaterMat = createKoiPondWaterTSL(windUniforms.uTime, pondNightUniform);
   const pondWater = new T.Mesh(waterGeo, pondWaterMat);
   pondWater.position.y = 0.0;
   pondWater.renderOrder = 2;
@@ -365,7 +369,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
 
   // Continuous 360° Two-Tier Stacked Natural Stone Retaining Wall (168 interlocking smooth organic boulders in 1 draw call!)
   // Tier 1: submerged-to-waterline rock foundation; Tier 2: upper garden coping boulders rising 72-92cm above water!
-  const rawStoneGeo = new T.IcosahedronGeometry(0.52, 3);
+  const rawStoneGeo = new T.IcosahedronGeometry(0.52, 1);
   const stoneGeo = mergeVertices(rawStoneGeo);
   rawStoneGeo.dispose();
   {
@@ -382,7 +386,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
     }
     stoneGeo.computeVertexNormals();
   }
-  const stoneMat = new T.MeshStandardMaterial({color: 0xffffff, roughness: 0.88, metalness: 0.03});
+  const stoneMat = sharedNature.whiteStoneSmooth;
   const stonePalette = [0x78756d, 0x64655f, 0x8b8579, 0x595d56, 0x999081, 0x6d7265].map(c => new T.Color(c));
   const pondStoneMatrices = [], pondStoneCols = [];
   const pushBoulder = (x, y, z, sx, sy, sz, rx, ry, rz, colIdx) => {
@@ -618,7 +622,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
   });
 
   // Two refined smooth Japanese stone lanterns seated cleanly at full garden lawn height beside each bridge abutment!
-  const lanternGlowMat = new T.MeshStandardMaterial({color: 0xfff5d6, emissive: 0xffd073, emissiveIntensity: 1.5, roughness: 0.3});
+  const lanternGlowMat = archPalette?.warmLamp || sharedNature.warmLamp;
   lanternGlowMat.userData.nightLamp = true;
   [[-2.55, -9.35], [2.55, 9.35]].forEach(([blx, blz]) => {
     const lx = blx * COS_BR + blz * SIN_BR;
@@ -655,7 +659,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
 
   const mergedPondProps = mergeGeometries(pondPropParts, false);
   pondPropParts.forEach(p => p.dispose());
-  const pondPropsMesh = new T.Mesh(mergedPondProps, new T.MeshStandardMaterial({vertexColors: true, roughness: 0.78, flatShading: false}));
+  const pondPropsMesh = new T.Mesh(mergedPondProps, sharedNature.vertexColorSmooth);
   pondPropsMesh.name = 'cozy-pond-props-merged';
   pondPropsMesh.castShadow = true;
   pondPropsMesh.receiveShadow = true;
@@ -761,7 +765,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
   const wfGeo = mergeGeometries(wfGeos, false);
   wfGeos.forEach(g => g.dispose());
 
-  const wfMat = new T.MeshStandardMaterial({color: 0xffffff, roughness: 0.72, flatShading: true});
+  const wfMat = sharedNature.whiteRockFlat;
   const wfPalette = [0xffe066, 0xfff7e6, 0xf9b2cf, 0xf6986d, 0xd0bbf6].map(c => new T.Color(c));
   const wfMatrices = [], wfColors = [];
 
@@ -808,7 +812,8 @@ export function createCozyNature(scene, terrain, L, circulation) {
   const pebblePalette = [0xa19b8e, 0x8e897d, 0xb5afa1, 0x7d7a72, 0x99958b].map(c => new T.Color(c));
   const pebbleMatrices = [], pebbleCols = [];
 
-  for (let x = -142; x <= 142; x += 2.8) {
+  // Stop riverbank pebbles cleanly at the actual river mouth (x <= 2) so no ghost stream rocks cut across the open swimming cove!
+  for (let x = -142; x <= 2; x += 2.8) {
     const rz = terrain.riverZ(x), rr = terrain.riverR(x);
     for (const side of [-1, 1]) {
       seed++;
@@ -816,8 +821,10 @@ export function createCozyNature(scene, terrain, L, circulation) {
       const px = x + (hash(seed * 19) - 0.5) * 1.8;
       const pz = rz + side * (rr - 0.15 + hash(seed * 23) * 1.25);
       if (nearBridge(px, pz) || !clearOfCirculation(px, pz, 1.0)) continue;
+      // Ensure bank behind pebble is actually dry land, not open ocean cove
+      if (terrain.height(px, rz + side * (rr + 3.2)) < SEA_LEVEL + 0.12) continue;
       const py = terrain.height(px, pz);
-      if (py > SEA_LEVEL + 0.95 || py < SEA_LEVEL - 0.45) continue;
+      if (py > SEA_LEVEL + 0.95 || py < SEA_LEVEL - 0.35) continue;
       const sx = 0.65 + hash(seed * 29) * 1.35;
       const sy = 0.35 + hash(seed * 31) * 0.55;
       const sz = 0.65 + hash(seed * 37) * 1.25;
@@ -983,9 +990,9 @@ export function createCozyNature(scene, terrain, L, circulation) {
       speed: 0.16 + hash(i * 11 + 5) * 0.15,
       rx: 2.8 + hash(i * 13 + 7) * 6.0,
       rz: 1.6 + hash(i * 17 + 3) * 2.9,
-      depth: 0.05 + hash(i * 23 + 9) * 0.12,
+      depth: 0.14 + hash(i * 23 + 9) * 0.22,
       fig8: i % 2 === 0,
-      scale: 1.05 + hash(i * 31 + 2) * 0.45
+      scale: 0.46 + hash(i * 31 + 2) * 0.22
     });
     koiMesh.setColorAt(i, koiColors[i % koiColors.length]);
   }
@@ -1038,8 +1045,8 @@ export function createCozyNature(scene, terrain, L, circulation) {
     const hillPineGeo = mergeGeometries(pineParts, false);
     pineParts.forEach(p => p.dispose());
 
-    const hillMat = new T.MeshStandardMaterial({vertexColors: true, roughness: 0.88, flatShading: true});
-    const rockM = [], bushM = [], pineM = [];
+    const hillMat = sharedNature.vertexColorFlat;
+    const rockM = [], bushM = [], pineM = [], frostPineM = [], snowPineM = [];
     // Exact mathematical clearance against Film Studio road, sidewalks, lots, villas & hillside sign
     const cdPlan = L.expansion?.clientDistricts;
     const n1Slot = (cdPlan?.slots || []).find(s => s.id === 'district:N1');
@@ -1079,13 +1086,16 @@ export function createCozyNature(scene, terrain, L, circulation) {
         dummy.scale.setScalar(sc);
         dummy.updateMatrix();
         bushM.push(dummy.matrix.clone());
-      } else if (pineM.length < 78 && slope < 2.6 && clearN1(hx, hz, 1.5) && (!n1Slot || hz < -168)) {
-        const sc = 0.85 + hash(seed * 43) * 0.7;
-        dummy.position.set(hx, hy - 0.1, hz);
+      } else if (pineM.length + frostPineM.length + snowPineM.length < 78 && slope < 2.6 && clearN1(hx, hz, 1.5) && (hz <= -198 || hy >= 9.2)) {
+        const sc = (0.85 + hash(seed * 43) * 0.7) * 0.76;
+        dummy.position.set(hx, hy - 0.12, hz);
         dummy.rotation.set(0, hash(seed * 47) * Math.PI * 2, 0);
-        dummy.scale.set(sc, sc * (0.92 + hash(seed * 53) * 0.28), sc);
+        dummy.scale.set(sc, sc * (0.94 + hash(seed * 53) * 0.22), sc);
         dummy.updateMatrix();
-        pineM.push(dummy.matrix.clone());
+        const sz = terrain.world?.snowZoneAt?.(hx, hz, hy);
+        if (sz?.snowGround >= 0.32) snowPineM.push(dummy.matrix.clone());
+        else if (sz?.nearSnow) frostPineM.push(dummy.matrix.clone());
+        else pineM.push(dummy.matrix.clone());
       }
     }
     const hillWindMat = attachSimpleWindTSL(
@@ -1113,25 +1123,45 @@ export function createCozyNature(scene, terrain, L, circulation) {
       im.instanceMatrix.needsUpdate = true;
       root.add(im);
     }
-    if (pineM.length) {
-      const {trunk, canopy} = createGhibliTreeParts('pine');
-      if (trunk) {
-        const tm = new T.InstancedMesh(trunk, barkMat, pineM.length);
-        tm.name = 'cozy-film-hill-pine-trunks';
-        tm.castShadow = true;
+    const mountFilmHillPines = (matrices, ezKind, nameTag, neutralWhite = false) => {
+      if (!matrices.length) return;
+      const { variants, leafMat: ezLeafMat } = getDistrictEzTreeVariants(ezKind);
+      const toneCol = new T.Color();
+      const whiteCol = new T.Color(0xffffff);
+      variants.forEach((v, vi) => {
+        const list = matrices.filter((_, i) => i % variants.length === vi);
+        if (!v.trunk || !v.leaf || !list.length) return;
+        const tm = new T.InstancedMesh(v.trunk, barkMat, list.length);
+        tm.name = `cozy-film-hill-${nameTag}-trunks-v${vi}`;
+        tm.castShadow = false; // Real trunk + canopy shadows are baked once into static tree shadow maps!
         tm.receiveShadow = true;
-        pineM.forEach((m, i) => tm.setMatrixAt(i, m));
+        const im = new T.InstancedMesh(v.leaf, ezLeafMat, list.length);
+        im.name = `cozy-film-hill-${nameTag}s-v${vi}`;
+        im.castShadow = false;
+        im.receiveShadow = true;
+        list.forEach((m, i) => {
+          tm.setMatrixAt(i, m);
+          im.setMatrixAt(i, m);
+          if (neutralWhite) {
+            im.setColorAt(i, whiteCol);
+          } else {
+            const shade = 0.94 + ((i * 37 + vi * 13) % 11) * 0.012;
+            im.setColorAt(i, toneCol.setRGB(shade, shade, shade));
+          }
+        });
         tm.instanceMatrix.needsUpdate = true;
-        root.add(tm);
-      }
-      const im = new T.InstancedMesh(canopy, pineMat, pineM.length);
-      im.name = 'cozy-film-hill-pines';
-      im.castShadow = true;
-      im.receiveShadow = true;
-      pineM.forEach((m, i) => im.setMatrixAt(i, m));
-      im.instanceMatrix.needsUpdate = true;
-      root.add(im);
-    }
+        im.instanceMatrix.needsUpdate = true;
+        if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        tm.computeBoundingBox();
+        tm.computeBoundingSphere();
+        im.computeBoundingBox();
+        im.computeBoundingSphere();
+        root.add(tm, im);
+      });
+    };
+    mountFilmHillPines(pineM, 'pine', 'pine', false);
+    mountFilmHillPines(frostPineM, 'frostpine', 'pine-frost', true);
+    mountFilmHillPines(snowPineM, 'snowpine', 'pine-snow', true);
 
     // ---- 6c. LAYERED GROUND-COVER WORLD KIT (Low-poly wind-swaying wild grass tufts & meadow wildflowers — 2 draw calls) ----
     const tuftParts = [];
@@ -1439,8 +1469,9 @@ export function createCozyNature(scene, terrain, L, circulation) {
     treeGroundMesh = inst;
   }
 
-  function tick(t) {
+  function tick(t, nightAmt = 0) {
     windUniforms.uTime.value = t;
+    pondNightUniform.value = nightAmt;
 
     for (let i = 0; i < pondKoiCount; i++) {
       const k = pondKoiData[i];
@@ -1468,7 +1499,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
       const yaw = Math.atan2(k.dir, k.dir * dz) + Math.sin(t * 5.2 + k.phase) * 0.14;
       dummy.position.set(kx, SEA_LEVEL - 0.08, kz);
       dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(0.95, 0.65, 0.95);
+      dummy.scale.set(0.56, 0.48, 0.56);
       dummy.updateMatrix();
       koiMesh.setMatrixAt(pondKoiCount + i, dummy.matrix);
     }

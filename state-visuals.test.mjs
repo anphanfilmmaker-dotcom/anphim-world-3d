@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict';
-import {register} from 'node:module';
 import test from 'node:test';
 
-const three = new URL('./vendor/three.module.js', import.meta.url).href;
-register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
+await import('./node-test-setup.mjs');
 const T = await import('three');
 const {createStateVisuals} = await import('./state-visuals.js');
 const {createCirculation} = await import('./circulation.js');
 
 function fixture(t, circulation, height = 8) {
   const ctx = new Proxy({measureText: () => ({width: 1})}, {get: (o, key) => o[key] ?? (() => {})});
+  const prevDoc = globalThis.document;
   globalThis.document = {createElement: () => ({getContext: () => ctx})};
-  t.after(() => { delete globalThis.document; });
+  t.after(() => { globalThis.document = prevDoc; });
   const scene = new T.Scene(), building = new T.Group();
   const body = new T.Mesh(new T.BoxGeometry(8, height, 6), new T.MeshStandardMaterial());
   building.add(body);
@@ -33,6 +32,13 @@ function fixture(t, circulation, height = 8) {
 function boxes(root, name) {
   const mesh = root.getObjectByName(name);
   const matrix = new T.Matrix4(), position = new T.Vector3(), rotation = new T.Quaternion(), size = new T.Vector3();
+  const mats = mesh.userData?.boxMatrices;
+  if (Array.isArray(mats)) {
+    return mats.map(m => {
+      m.decompose(position, rotation, size);
+      return {x: position.x, y: position.y, z: position.z, w: size.x, h: size.y, d: size.z};
+    });
+  }
   return Array.from({length: mesh.count}, (_, i) => {
     mesh.getMatrixAt(i, matrix);
     matrix.decompose(position, rotation, size);

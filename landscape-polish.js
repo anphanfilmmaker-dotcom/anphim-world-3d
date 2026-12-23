@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { batchStaticGroup } from './batch-static.js';
+import { getSharedNatureMaterials, getArchPalette } from './shared-materials.js';
 
 export async function createLandscapePolish(scene, P, L, terrain, roads, registry, layers, report, A) {
   const root = new T.Group();
@@ -8,27 +9,13 @@ export async function createLandscapePolish(scene, P, L, terrain, roads, registr
 
   // Rooftop planters below use procedural geometry only (removed 9 unused GLB downloads that were never placed).
 
-  // 1. MATERIALS
-  const bushMat1 = new T.MeshStandardMaterial({
-    color: 0x5c9a3e, // Rich organic foliage green
-    roughness: 0.86,
-    metalness: 0.02
-  });
-
-  const bushMat2 = new T.MeshStandardMaterial({
-    color: 0x3f7f3a, // Deep forest green
-    roughness: 0.88,
-    metalness: 0.02
-  });
-  const planterStoneMat = new T.MeshStandardMaterial({
-    color: 0xdcd8ce, // Cream limestone
-    roughness: 0.75
-  });
-
-  const planterSoilMat = new T.MeshStandardMaterial({
-    color: 0x3d352b, // Dark fertile soil
-    roughness: 1.0
-  });
+  // 1. MATERIALS (Dùng chung Master Palette + Shared Nature để giảm WebGPU pipelines)
+  const sharedNature = getSharedNatureMaterials();
+  const arch = getArchPalette();
+  const bushMat1 = sharedNature.bushGreen;
+  const bushMat2 = sharedNature.bushDeep;
+  const planterStoneMat = arch?.travertine || sharedNature.whiteStoneSmooth;
+  const planterSoilMat = sharedNature.soil;
   function addBox(parent, w, h, d, x, y, z, mat, rotY = 0) {
     const geo = new T.BoxGeometry(w, h, d);
     const m = new T.Mesh(geo, mat);

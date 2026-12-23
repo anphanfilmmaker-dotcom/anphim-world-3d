@@ -103,6 +103,7 @@ class BoxBatch {
 
     const mesh = new T.Mesh(geo, this.material);
     mesh.userData.ownGeometry = true;
+    mesh.userData.boxMatrices = this.matrices;
     mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
     mesh.frustumCulled = true;
@@ -796,7 +797,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
   }
 
   /** Follows the buildings and moves cranes, flags and lights. Returns true while something is animating. */
-  function tick(t) {
+  function tick(t, camPos = null) {
     lastT = t;
     let busy = false;
     const walkRevision = circulation?.walkRevision();
@@ -806,7 +807,15 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
       if (circulation && o.state?.mode && (o.placement !== placementKey(g) || o.walkRevision !== walkRevision)) buildOverlay(o, o.state);
       const group = o.group;
       if (!group) continue;
-      group.visible = g.visible && !!g.parent && !g.userData.buildAnimating;
+      let visible = g.visible && !!g.parent && !g.userData.buildAnimating;
+      // Cull far-off construction scaffolding/crane overlays (> 290m) to save ~180-220 draw calls during Campus pans!
+      if (visible && camPos) {
+        const dx = g.position.x - camPos.x;
+        const dz = g.position.z - camPos.z;
+        if (dx * dx + dz * dz > 290 * 290) visible = false;
+      }
+      group.visible = visible;
+      if (!visible) continue;
       group.position.copy(g.position);
       group.rotation.y = g.rotation.y;
       const k = g.scale.x / o.dim.scale;   // the editor can resize a building after it was measured
@@ -822,7 +831,6 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
         }
         o.clip.constant = g.position.y + (o.dim.y0 + curH) * k;
       }
-      if (!group.visible) continue;
       for (const fn of o.animate) fn(t);
       busy = busy || o.busy;
     }

@@ -6,10 +6,12 @@
  * none of it, so no district, client or project is named here. The boats on the sea are listed the same way.
  */
 import * as T from 'three';
-import {mergeVertices} from './vendor/BufferGeometryUtils.js';
+import {mergeVertices, mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {batchStaticGroup} from './batch-static.js';
 import {SEA_LEVEL} from './world-landscape.js';
-import {createBoatWakeMaterialTSL} from './tsl-shaders/tsl-water.js';
+import {createBoatWakeMaterialTSL, createBoatWakeSystemTSL} from './tsl-shaders/tsl-water.js';
+import {createBotanicalFlowerBed} from './ghibli-meadow.js';
+import {getSunwindDirtMaterials, getGhibliCottageMaterials, createSunwindDirtTrailMesh} from './sunwind-craft.js';
 
 /** How far around `at` a landmark keeps the wild trees away. */
 const LANDMARK_REACH = {'alpine-lodge': 13, 'hill-sign': 5, lookout: 7, 'lagoon-club': 15, beach: 20, 'flower-hill': 17, 'rock-arch': 11};
@@ -280,26 +282,45 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
         }
         return false;
       };
-      const glyph = letter => {
-        if (made.has(letter)) return made.get(letter);
-        const tex = signTexture('hollywood-letter:' + letter, 180, 300, (ctx, w, h) => {
-          ctx.clearRect(0, 0, w, h);
-          if (!drawHollywoodGlyph(ctx, letter, w, h)) {
+      // Pack ALL unique letters of the hill-sign into ONE horizontal texture atlas -> 54 meshes collapse to just 2 draw calls!
+      const uniqueLetters = [...new Set(chars.filter(ch => ch && ch !== ' '))];
+      const nCols = Math.max(1, uniqueLetters.length);
+      const cellW = 180, cellH = 300;
+      const colOf = new Map(uniqueLetters.map((ch, idx) => [ch, idx]));
+      const atlasKey = 'hollywood-atlas:' + uniqueLetters.join('');
+      const atlasTex = signTexture(atlasKey, cellW * nCols, cellH, (ctx, w, h) => {
+        ctx.clearRect(0, 0, w, h);
+        uniqueLetters.forEach((letter, idx) => {
+          ctx.save();
+          ctx.translate(idx * cellW, 0);
+          if (!drawHollywoodGlyph(ctx, letter, cellW, cellH)) {
             ctx.fillStyle = '#ffffff';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'alphabetic';
             ctx.font = '900 260px Impact, "Arial Black", "Be Vietnam Pro", Arial, sans-serif';
             const m = ctx.measureText(letter), tw = m.actualBoundingBoxLeft + m.actualBoundingBoxRight, th = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-            ctx.translate(w / 2, h);
-            ctx.scale(Math.min(1.25, (w - 10) / tw), (h - 10) / th);
-            ctx.fillText(letter, (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, -m.actualBoundingBoxDescent - 5 / ((h - 10) / th));
+            ctx.translate(cellW / 2, cellH);
+            ctx.scale(Math.min(1.25, (cellW - 10) / tw), (cellH - 10) / th);
+            ctx.fillText(letter, (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, -m.actualBoundingBoxDescent - 5 / ((cellH - 10) / th));
           }
+          ctx.restore();
         });
-        const material = new T.MeshStandardMaterial({map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.72, alphaTest: 0.5, roughness: 0.75});
-        // The same letter in steel-grey, for the thickness between its two faces.
-        material.userData.side = new T.MeshStandardMaterial({map: tex, color: 0xb6beca, alphaTest: 0.5, roughness: 0.88});
-        made.set(letter, material);
-        return material;
+      });
+      const frontMat = new T.MeshStandardMaterial({map: atlasTex, emissive: 0xffffff, emissiveMap: atlasTex, emissiveIntensity: 0.72, alphaTest: 0.5, roughness: 0.75});
+      const sideMat = new T.MeshStandardMaterial({map: atlasTex, color: 0xb6beca, alphaTest: 0.5, roughness: 0.88});
+      const frontGeos = [];
+      const sideGeos = [];
+      const makeLetterPlane = (letter, px, py, pz, ry) => {
+        const pg = new T.PlaneGeometry(wide, tall).toNonIndexed();
+        const col = colOf.get(letter) ?? 0;
+        const u0 = col / nCols, u1 = (col + 1) / nCols;
+        const uv = pg.attributes.uv;
+        for (let vi = 0; vi < uv.count; vi++) {
+          uv.setX(vi, u0 + uv.getX(vi) * (u1 - u0));
+        }
+        pg.rotateY(ry);
+        pg.translate(px, py, pz);
+        return pg;
       };
       chars.forEach((ch, i) => {
         const along = len / 2 + (i - (chars.length - 1) / 2) * pitch, t = curve.getTangentAt(along / len);
@@ -311,16 +332,11 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
         // Two faces back to back, the far one lettered the other way round, so the name reads right from both sides.
         [[chars[order], 1], [chars[chars.length - 1 - order], -1]].forEach(([letter, side]) => {
           if (letter === ' ') return;
-          const face = new T.Mesh(new T.PlaneGeometry(wide, tall), glyph(letter));
-          face.position.set(p.x + nx * deep * side, base + tall / 2, p.z + nz * deep * side);
-          face.rotation.y = Math.atan2(nx * side, nz * side);
-          g.add(face);
+          const ry = Math.atan2(nx * side, nz * side);
+          frontGeos.push(makeLetterPlane(letter, p.x + nx * deep * side, base + tall / 2, p.z + nz * deep * side, ry));
           // Slices between the faces make the letter a solid block when seen from the side.
           for (const o of [0.25, 0.65]) {
-            const slice = new T.Mesh(face.geometry, glyph(letter).userData.side);
-            slice.position.set(p.x + nx * deep * side * o, base + tall / 2, p.z + nz * deep * side * o);
-            slice.rotation.y = face.rotation.y;
-            g.add(slice);
+            sideGeos.push(makeLetterPlane(letter, p.x + nx * deep * side * o, base + tall / 2, p.z + nz * deep * side * o, ry));
           }
         });
         if (chars[order] === ' ' && chars[chars.length - 1 - order] === ' ') return;
@@ -336,6 +352,18 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
         b.box(M.pole, 0.14, 0.7, 0.14, lx, ly - 0.1, lz);
         lamps.push([lx, ly + 0.66, lz]);
       });
+      if (frontGeos.length) {
+        const fm = new T.Mesh(mergeGeometries(frontGeos, false), frontMat);
+        fm.name = 'hill-sign-fronts';
+        g.add(fm);
+        frontGeos.forEach(pg => pg.dispose());
+      }
+      if (sideGeos.length) {
+        const sm = new T.Mesh(mergeGeometries(sideGeos, false), sideMat);
+        sm.name = 'hill-sign-sides';
+        g.add(sm);
+        sideGeos.forEach(pg => pg.dispose());
+      }
       b.build(g);
       if (lamps.length) {
         const heads = new T.InstancedMesh(lampHead, M.lampHead, lamps.length), m = new T.Matrix4();
@@ -418,8 +446,31 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
       };
       const zOf = (x, v) => v - coveCurve(x);
 
-      // 1. Clean footpath arriving straight into an OPEN central Entry Plaza (x = +4), NEVER cutting behind cabanas!
-      if (mark.path) holder.add(ribbon(mark.path, 2.1, M.plaza, 0.09));
+      // 1. Clean sunlit Sunwind sandy dirt footpath arriving straight into the OPEN central Entry Plaza (x = +4)!
+      // Trim start point cleanly to the outer dirt ring of any nearby turnaround so it NEVER pokes onto dark asphalt!
+      if (mark.path?.length > 1) {
+        const bPts = mark.path.map(p => [p[0], p[1]]);
+        const turns = (typeof window !== 'undefined' && window.__sunwindTurnarounds) || [[227, -27, 7.6]];
+        for (const [tcx, tcz, tR] of turns) {
+          const d0 = Math.hypot(bPts[0][0] - tcx, bPts[0][1] - tcz);
+          if (d0 < tR + 0.9) {
+            const dx = bPts[1][0] - bPts[0][0], dz = bPts[1][1] - bPts[0][1];
+            const len = Math.hypot(dx, dz) || 1;
+            const ux = dx / len, uz = dz / len;
+            // Advance along first segment until cleanly outside the asphalt turnaround (sitting right on its outer dirt ring!)
+            for (let step = 0.5; step < len - 0.5; step += 0.35) {
+              const nx = bPts[0][0] + ux * step, nz = bPts[0][1] + uz * step;
+              if (Math.hypot(nx - tcx, nz - tcz) >= tR + 0.85) {
+                bPts[0] = [nx, nz];
+                break;
+              }
+            }
+          }
+        }
+        const beachTrail = createSunwindDirtTrailMesh(bPts, 3.0, ground, 'beach-dirt-trail').mesh;
+        beachTrail.userData.studioPassThrough = true;
+        holder.add(beachTrail);
+      }
       const entryX = 4.0, entryZ = zOf(entryX, -7.4);
       // Warm timber entry landing connecting footpath to boardwalk
       b.box(deck, 5.2, 0.16, 3.6, entryX, gy(entryX, entryZ) - 0.04, entryZ - 0.8);
@@ -539,21 +590,23 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
       return holder;
     },
 
-    /** A round hill of flower terraces laid over the ground, a path up it and a pavilion on top. */
+    /** A lush scenic flower hill carpeted in Ghibli botanical blooms with a walkable staircase & handrails up to a viewing gazebo! */
     'flower-hill'(mark, {accent}) {
-      const s = site(mark), {gy} = s, R = mark.radius || 14, H = mark.height || 5, rings = Math.round(R), seg = 56, rand = seeded(mark.kind + mark.at);
-      const petals = [0xff6fa8, 0xffd23f, 0x8e7cf0, 0xff8f3f, 0x5fd0c5, 0xfafafa].map(c => new T.Color(c)), path = new T.Color(0xe9c9a0), green = new T.Color(0x86b85c);
-      const rise = r => H * (1 - T.MathUtils.smootherstep(r, 1.6, R));
+      const s = site(mark), {gy} = s, R = mark.radius || 14, H = mark.height || 5, rings = 24, seg = 64, rand = seeded(mark.kind + mark.at);
+      const meadowBase = new T.Color(0x6da343), meadowSun = new T.Color(0x88bc4f), pathCol = new T.Color(0xe5cfa9);
+      const rise = r => H * (1 - T.MathUtils.smootherstep(r, 2.2, R));
       const pos = [], col = [], idx = [], tone = new T.Color();
       for (let i = 0; i <= rings; i++) for (let j = 0; j < seg; j++) {
         const r = i === 0 ? 0.01 : i * R / rings, a = j / seg * Math.PI * 2, x = Math.cos(a) * r, z = Math.sin(a) * r;
         pos.push(x, gy(x, z) + (i === rings ? -0.35 : rise(r) + 0.04), z);
-        // Terraces of one colour each, wavy round the hill; the path runs up the -x side.
-        const band = Math.floor((r + 0.9 * Math.sin(a * 3)) / 2.3);
-        if (r < 3.3) tone.copy(path);
-        else if (Math.abs(z) < 1.05 && x < 0) tone.copy(path);
-        else if (i >= rings - 1) tone.copy(green);
-        else tone.copy(petals[band % petals.length]).lerp(green, 0.18 + 0.12 * Math.sin(a * 17 + r * 3));
+        if (r < 3.4) {
+          tone.copy(pathCol);
+        } else if (Math.abs(z) < 1.35 && x < 0) {
+          tone.copy(pathCol).lerp(meadowBase, 0.25);
+        } else {
+          const wave = 0.5 + 0.5 * Math.sin(a * 3 + r * 0.45);
+          tone.copy(meadowBase).lerp(meadowSun, wave * 0.72);
+        }
         col.push(tone.r, tone.g, tone.b);
       }
       for (let i = 0; i < rings; i++) for (let j = 0; j < seg; j++) {
@@ -565,21 +618,172 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
       geo.setAttribute('color', new T.Float32BufferAttribute(col, 3));
       geo.setIndex(idx);
       geo.computeVertexNormals();
-      const hill = new T.Mesh(geo, mat(0xffffff, {vertexColors: true}));
+      const hill = new T.Mesh(geo, mat(0xffffff, {vertexColors: true, roughness: 0.92}));
+      hill.name = 'flower-hill-terrain';
       hill.castShadow = hill.receiveShadow = true;
       s.g.add(hill);
-      const b = s.b;
-      for (let i = 0; i < 260; i++) {
-        const r = 3.8 + rand() * (R - 5.4), a = rand() * Math.PI * 2, x = Math.cos(a) * r, z = Math.sin(a) * r;
-        if (Math.abs(z) < 1.5 && x < 0) continue;
-        const band = Math.floor((r + 0.9 * Math.sin(a * 3)) / 2.3);
-        b.solid(mat(petals[band % petals.length].clone().offsetHSL(0, 0.05, rand() < 0.5 ? 0.08 : -0.1).getHex()), new T.SphereGeometry(0.2 + rand() * 0.11, 8, 6), x, gy(x, z) + rise(r) + 0.15, z);
+
+      // 5 lush overflowing terraced color ribbons woven with tall red poppies & white chamomile daisies!
+      const flowerItems = [];
+      const pickLayerKind = (r, a) => {
+        const rr = r + 0.55 * Math.sin(a * 3.0);
+        if (rr < 5.5) return rand() < 0.20 ? 'sunflower' : (rand() < 0.24 ? 'daisy' : 'gold');
+        if (rr < 7.8) return rand() < 0.24 ? 'daisy' : 'lavender';
+        if (rr < 10.3) return rand() < 0.55 ? 'poppy' : (rand() < 0.22 ? 'daisy' : 'coral');
+        if (rr < 12.2) return rand() < 0.28 ? 'daisy' : 'mint';
+        return rand() < 0.52 ? 'daisy' : (rand() < 0.55 ? 'poppy' : 'pink');
+      };
+      for (let ringIdx = 0; ringIdx < 18; ringIdx++) {
+        const rBase = 3.45 + (ringIdx / 17) * (R - 3.85);
+        const circum = Math.PI * 2 * rBase;
+        const count = Math.round(circum / 0.58);
+        for (let k = 0; k < count; k++) {
+          const a = (k / count) * Math.PI * 2 + (rand() - 0.5) * 0.09;
+          const r = rBase + (rand() - 0.5) * 0.48;
+          const x = Math.cos(a) * r, z = Math.sin(a) * r;
+          // Keep the front -X viewing staircase corridor completely clear of flowers
+          if (x < 0.3 && Math.abs(z) < 1.78) continue;
+          const kind = pickLayerKind(r, a);
+          const y = gy(x, z) + rise(r) - 0.05;
+          flowerItems.push({
+            x, y, z,
+            scale: (kind === 'sunflower' ? 0.92 : 1.12) + rand() * 0.36,
+            rotY: rand() * Math.PI * 2,
+            kind
+          });
+        }
       }
-      pavilion(b, accent, 0, H + gy(0, 0), 0, 2.2);
-      s.lamp(0, 0, 2.5, H + 0.2);
-      for (const z of [-1.5, 1.5]) s.lamp(-R - 0.6, z, 2.8);
+      // Extra lush poppy & white daisy borders flanking both sides of the wooden viewing staircase!
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 16; i++) {
+          const x = -R + 0.5 + (i / 15) * (R - 3.8);
+          const z = side * (1.88 + (i % 2) * 0.35 + (rand() - 0.5) * 0.22);
+          const r = Math.hypot(x, z);
+          const y = gy(x, z) + rise(r) - 0.05;
+          flowerItems.push({
+            x, y, z,
+            scale: 1.08 + rand() * 0.30,
+            rotY: rand() * Math.PI * 2,
+            kind: i % 2 === 0 ? 'poppy' : 'daisy'
+          });
+        }
+      }
+      s.g.add(createBotanicalFlowerBed(flowerItems, 'flower-hill-botanicals'));
+
+      // Sunwind-style rich packed-earth 360° country walking trail loop (512x512 FBM soil + wheel ruts + bumpMap!)
+      const dirtMats = getSunwindDirtMaterials();
+      const cotMats = getGhibliCottageMaterials();
+      const dirtSeg = 80, dirtRings = 4;
+      const dPos = [], dUv = [], dIdx = [];
+      for (let i = 0; i <= dirtSeg; i++) {
+        const u = i / dirtSeg, a = u * Math.PI * 2;
+        const wobble = 0.38 * Math.sin(a * 3 + 0.6) + 0.22 * Math.cos(a * 5 - 0.4);
+        const rIn = R - 0.35 + wobble * 0.45;
+        const rOut = R + 3.45 + wobble;
+        for (let j = 0; j <= dirtRings; j++) {
+          const v = j / dirtRings;
+          const r = T.MathUtils.lerp(rIn, rOut, v);
+          const x = Math.cos(a) * r, z = Math.sin(a) * r;
+          dPos.push(x, gy(x, z) + 0.09, z);
+          dUv.push(u, v);
+        }
+      }
+      for (let i = 0; i < dirtSeg; i++) {
+        for (let j = 0; j < dirtRings; j++) {
+          const a = i * (dirtRings + 1) + j, c = a + (dirtRings + 1);
+          dIdx.push(a, c, a + 1, c, c + 1, a + 1);
+        }
+      }
+      const dirtGeo = new T.BufferGeometry();
+      dirtGeo.setAttribute('position', new T.Float32BufferAttribute(dPos, 3));
+      dirtGeo.setAttribute('uv', new T.Float32BufferAttribute(dUv, 2));
+      dirtGeo.setIndex(dIdx);
+      dirtGeo.computeVertexNormals();
+      const dirtRing = new T.Mesh(dirtGeo, dirtMats.trailLoop);
+      dirtRing.name = 'flower-hill-dirt-path';
+      dirtRing.receiveShadow = true;
+      s.g.add(dirtRing);
+
+      // Walkable 3D Packed-Earth Trail Staircase (20 uniform earth steps retained by rustic cedar logs + Sunwind 2-rail wooden fence!)
+      const b = s.b;
+      const summitY = H + gy(0, 0);
+      const stairGroup = new T.Group();
+      stairGroup.name = 'flower-hill-stairs';
+      const stepDirtMat = dirtMats.stepDirt;
+      const cedarLogMat = cotMats.cedarBeam;
+      const cedarRailMat = mat(0xa86f3d, {roughness: 0.78}); // Warm Sunwind honey-cedar fence rails!
+      const stepCount = 20;
+      const xStart = -R - 0.15, xEnd = -3.15;
+      const stepW = 2.6, stepRun = (xEnd - xStart) / stepCount;
+      const yBot = gy(xStart, 0) + 0.06;
+      const yDeckTop = summitY + 0.10;
+      const riserH = (yDeckTop - yBot) / stepCount;
+      const logGeo = new T.CylinderGeometry(0.068, 0.068, stepW + 0.10, 10).rotateX(Math.PI / 2);
+      for (let i = 0; i < stepCount; i++) {
+        const xm = xStart + (i + 0.5) * stepRun;
+        const yTop = yBot + (i + 1) * riserH;
+        const yGround = gy(xm, 0) - 0.25;
+        const stepH = Math.max(riserH + 0.35, yTop - yGround);
+        // Packed-earth trail tread matching the surrounding dirt path!
+        const tread = new T.Mesh(new T.BoxGeometry(stepRun + 0.04, stepH, stepW), stepDirtMat);
+        tread.position.set(xm, yTop - stepH * 0.5, 0);
+        tread.castShadow = tread.receiveShadow = true;
+        stairGroup.add(tread);
+        // Rustic round cedar timber log retaining the leading edge of each dirt step
+        const log = new T.Mesh(logGeo, cedarLogMat);
+        log.position.set(xm - stepRun * 0.5 + 0.03, yTop - 0.045, 0);
+        log.castShadow = log.receiveShadow = true;
+        stairGroup.add(log);
+      }
+      // Sunwind-style rustic 2-rail wooden post-and-rail handrails flanking both sides of the dirt stairs!
+      const railGroup = new T.Group();
+      railGroup.name = 'flower-hill-rails';
+      const stairAngle = Math.atan2(yDeckTop - (yBot + riserH * 0.5), xEnd - xStart);
+      const stairSlopeLen = Math.hypot(xEnd - xStart, yDeckTop - (yBot + riserH * 0.5));
+      for (const side of [-1, 1]) {
+        const zSide = side * (stepW * 0.5 + 0.10);
+        const postCount = 6;
+        for (let i = 0; i <= postCount; i++) {
+          const u = i / postCount;
+          const xp = T.MathUtils.lerp(xStart, xEnd, u);
+          const yp = T.MathUtils.lerp(yBot + riserH * 0.5, yDeckTop, u);
+          const postH = 1.08;
+          // Sturdy square cedar timber post (Sunwind country fence style!)
+          const post = new T.Mesh(new T.BoxGeometry(0.12, postH, 0.12), cedarLogMat);
+          post.position.set(xp, yp + postH * 0.5 - 0.10, zSide);
+          post.castShadow = post.receiveShadow = true;
+          railGroup.add(post);
+        }
+        // Two parallel flat horizontal wooden rail planks (top rail & mid rail)
+        const midX = (xStart + xEnd) * 0.5;
+        const midY = (yBot + riserH * 0.5 + yDeckTop) * 0.5;
+        for (const hOff of [0.84, 0.48]) {
+          const plank = new T.Mesh(new T.BoxGeometry(stairSlopeLen + 0.12, 0.10, 0.055), cedarRailMat);
+          plank.position.set(midX, midY + hOff, zSide);
+          plank.rotation.z = stairAngle;
+          plank.castShadow = plank.receiveShadow = true;
+          railGroup.add(plank);
+        }
+      }
+      batchStaticGroup(stairGroup);
+      batchStaticGroup(railGroup);
+      s.g.add(stairGroup);
+      s.g.add(railGroup);
+
+      // Summit circular packed-earth & timber-rimmed viewing deck + scenic wooden bench under the gazebo!
+      const deckMesh = new T.Mesh(new T.CylinderGeometry(3.55, 3.85, 0.48, 32), stepDirtMat);
+      deckMesh.name = 'flower-hill-deck';
+      deckMesh.position.set(0, summitY - 0.14, 0);
+      deckMesh.castShadow = deckMesh.receiveShadow = true;
+      s.g.add(deckMesh);
+
+      pavilion(b, accent, 0, summitY + 0.10, 0, 2.35);
+      // Scenic wooden bench at the summit facing the sea panorama
+      b.box(cedarLogMat, 0.55, 0.42, 1.85, 1.45, summitY + 0.10, 0);
+      b.box(cedarLogMat, 0.08, 0.48, 1.85, 1.68, summitY + 0.52, 0);
+      s.lamp(0, 0, 2.5, H + 0.25);
+      for (const z of [-1.75, 1.75]) s.lamp(-R - 0.5, z, 2.8);
       const holder = new T.Group();
-      if (mark.path) holder.add(ribbon(mark.path, 2, M.plaza, 0.07));
       holder.add(s.finish());
       return holder;
     },
@@ -670,8 +874,8 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
       g.name = 'landmark:' + mark.kind;
       group.add(g);
     }
-    // Gộp các mesh tĩnh cùng vật liệu trong cụm landmark (ví dụ chữ Hollywood 56 mesh -> vài mesh).
-    batchStaticGroup(group, {skip: o => o.material?.userData?.nightLamp || (o.material?.emissiveIntensity > 0)});
+    // Gộp các mesh tĩnh cùng vật liệu trong cụm landmark (ví dụ chữ Hollywood 56 mesh -> vài mesh), giữ nguyên cầu thang, sàn ngắm cảnh & đường đất Đồi Hoa!
+    batchStaticGroup(group, {skip: o => o.material?.userData?.nightLamp || (o.material?.emissiveIntensity > 0) || /flower-hill-(stairs|deck|terrain|dirt-path)|beach-dirt-trail/.test(o.name || '') || /flower-hill-stairs/.test(o.parent?.name || '')});
     return group;
   }
 
@@ -680,8 +884,8 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
    * its length, a fountain in the middle, a pavilion at the far end, benches, lamps and flower beds.
    * Returns where trees may stand.
    */
-  function park(road, b, flatB, {accent, rand, entry, path, disk, free, defer}) {
-    const lamps = [], rows = new Map();
+  function park(road, b, flatB, {accent, rand, entry, path, disk, free, defer, group, gy}) {
+    const lamps = [], rows = new Map(), promenadeFlowers = [];
     for (const [u, v] of road.inside(1, 3.4)) {
       const k = Math.round(u), e = rows.get(k) || [Infinity, -Infinity];
       rows.set(k, [Math.min(e[0], v), Math.max(e[1], v)]);
@@ -734,13 +938,21 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
           }
         }
         if (i % 9 === 0 && d > 3 && clearOf(mid) && clearOf(end) && p.w > 4) for (const side of [-1, 1]) {
-          const bu = p.u, bv = p.v + side * 2.6, colour = mat(beds[(i / 9 | 0) % beds.length]);
+          const bu = p.u, bv = p.v + side * 2.6;
           if (!free(bu, bv, 1.2)) continue;
           flatB.raw.disc(mat(0x6b4a34), 1.15, bu, 0.07, bv, 14);
-          for (let k = 0; k < 9; k++) b.raw.solid(colour, new T.SphereGeometry(0.19, 8, 6), bu + (rand() - 0.5) * 1.5, 0.24, bv + (rand() - 0.5) * 1.5);
+          const promKinds = ['pink', 'gold', 'lavender', 'coral', 'poppy'];
+          const bedKind = promKinds[(i / 9 | 0) % promKinds.length];
+          for (let k = 0; k < 7; k++) {
+            const ang = (k / 7) * Math.PI * 2 + rand() * 0.4, rad = 0.25 + rand() * 0.62;
+            const fx = bu + Math.cos(ang) * rad, fz = bv + Math.sin(ang) * rad;
+            const fy = (gy ? gy(fx, fz) : 0) + 0.04;
+            promenadeFlowers.push({ x: fx, y: fy, z: fz, scale: 0.68 + rand() * 0.24, rotY: rand() * Math.PI * 2, kind: k % 3 === 0 ? 'daisy' : bedKind });
+          }
           spots.push([bu, bv, 1.6]);
         }
     });
+      if (group && promenadeFlowers.length) group.add(createBotanicalFlowerBed(promenadeFlowers, 'park-flower-beds'));
     });
     /** True where a tree at (u, v) is off the promenade, the fountain, the pavilion and the beds. */
     const keep = (u, v) => {
@@ -1058,19 +1270,19 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
         pts: [[182, -80], [285, -79], [348, -48], [358, 42], [386, 148], [520, 290]] }
     ];
 
+    const boatWakeSystem = createBoatWakeSystemTSL(group);
     const vessels = fleetDefs.map((def, idx) => {
       const root = new T.Group();
       root.name = `sea-vessel-${def.kind}-${idx}`;
       const body = def.kind === 'cruise' ? makeBoutiqueCruise()
         : def.kind === 'yacht' ? makeLuxuryYacht()
         : makeSailboat();
+      batchStaticGroup(body);
       body.scale.setScalar(def.scale);
       root.add(body);
 
       const hullLen = (def.kind === 'cruise' ? 22.4 : def.kind === 'yacht' ? 16.4 : 9.2) * def.scale;
       const hullBeam = (def.kind === 'cruise' ? 6.3 : def.kind === 'yacht' ? 4.55 : 2.75) * def.scale;
-      const wake = createWakeMesh(hullLen, hullBeam);
-      root.add(wake.mesh);
 
       const curvePts = def.pts.map(([x, z]) => ensureDeepWater(x, z));
       const curve = new T.CatmullRomCurve3(curvePts, !!def.closed, 'catmullrom', 0.45);
@@ -1086,7 +1298,8 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
       return {
         root,
         body,
-        wake,
+        hullLen,
+        hullBeam,
         kind: def.kind,
         baseScale: def.scale,
         closed: !!def.closed,
@@ -1232,11 +1445,10 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
         v.body.rotation.z = wavePitch;
         v.body.rotation.x = waveRoll;
 
-        // Keep wake glued flat to the water surface & dynamically scaled by real-time speed + horizon visibility!
-        v.wake.mesh.position.y = 0.055 - bobY;
-        v.wake.material.uniforms.uTime.value = t;
-        v.wake.material.uniforms.uSpeed.value = speedNorm * horizonVis;
+        // Emit world-anchored Genshin/BotW cellular foam V-wake & bow froth (curves naturally behind turning vessels!)
+        boatWakeSystem.emitVessel(v, dt, SEA_LEVEL, speedNorm, horizonVis);
       }
+      boatWakeSystem.tick(t, dt);
     };
 
     return group;

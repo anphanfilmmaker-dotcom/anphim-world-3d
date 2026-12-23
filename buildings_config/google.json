@@ -1,0 +1,18 @@
+{
+  "buildingType": "google",
+  "version": 3,
+  "savedAt": "2026-12-22T12:50:00.000Z",
+  "colors": {
+    "glassColor": "#2D8781",
+    "accentColor": "#ED8038"
+  },
+  "toggles": {},
+  "scales": {
+    "towerScale": 1,
+    "podiumScale": 1
+  },
+  "modifiedParts": [],
+  "addedParts": [],
+  "deletedPartIds": [],
+  "deletedParts": []
+}

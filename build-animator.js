@@ -150,13 +150,19 @@ function buildSweepGeometry(origGeo, keyOf) {
       if (!this.isMultiGroup) {
         const verts = Math.floor(triCount * k) * 3;
         src.setDrawRange(0, verts);
+        return verts;
       } else {
         src.clearGroups();
+        let total = 0;
         for (const pg of perGroup) {
           const verts = Math.floor((pg.total / 3) * k) * 3;
-          if (verts > 0) src.addGroup(pg.start, verts, pg.materialIndex);
+          if (verts > 0) {
+            src.addGroup(pg.start, verts, pg.materialIndex);
+            total += verts;
+          }
         }
         src.setDrawRange(0, Infinity);
+        return total;
       }
     }
   };
@@ -1277,8 +1283,8 @@ export function createBuildAnimator({scene, audio = null, onProgress = null, onS
       const tallT = easeOutCubic(span(k, 0.48, 0.78));
       for (const sm of sweepMeshes) {
         const t = sm.isGateRoad ? easeOutCubic(span(k, 0.20, 0.38)) : (sm.isTall ? tallT : roadT);
-        sm.mesh.visible = t > 0.004;
-        sm.sweep.setProgress(t);
+        const drawnVerts = sm.sweep.setProgress(t);
+        sm.mesh.visible = t > 0.004 && drawnVerts > 0;
       }
 
       // Stage 3 (0.50 -> 0.80): Lot number plates & +NEW signboards rise smoothly (timelapseGrow)

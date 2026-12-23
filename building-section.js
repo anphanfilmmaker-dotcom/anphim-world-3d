@@ -767,6 +767,7 @@ export function buildShell(host, layer, open = true) {
     }
     geometry.clearGroups();
     geometry.setDrawRange(0, size / 3);
+    wall.visible = size > 0;
     let at = 0;
     faces.forEach((vertices, i) => {
       if (vertices.length) {

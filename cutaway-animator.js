@@ -15,10 +15,10 @@ import { slabEdgeGeometry } from './floor-geometry.js';
 import { disposeObject } from './dispose-helper.js';
 
 const ROOM_LAYER = 1;
-const FLY_IN_MS = 520;    // snappy camera glide into the building
-const FADE_MS = 380;      // clean quick campus dissolve into the lot
-const OPEN_AT_MS = 90;    // start opening right away after click
-const OPEN_MS = 380, CLOSE_MS = 220;   // roof coming off, and going back on
+const FLY_IN_MS = 760;    // smooth camera glide into the building before roof opens
+const FADE_MS = 480;      // clean campus dissolve into the lot
+const OPEN_AT_MS = 580;   // let camera zoom in first, THEN peel roof & reveal interior!
+const OPEN_MS = 560, CLOSE_MS = 280;   // smooth roof peel-off & close-back animation
 const FLOOR_MS = 320;     // camera following a change of storey
 const ROOM_SUN = 1.5, ROOM_SKY = 1.7;
 const WORLD_UP = new T.Vector3(0, 1, 0);
@@ -536,14 +536,21 @@ export class CutawayAnimator {
 
   /** Advances the transition and moves the people in the house; true while there is something to draw every frame. */
   update(now = performance.now()) {
-    const dt = now - (this.lastNow ?? now);
+    // Clamp dt to 45ms so lazy-load or first-frame interior shader compile NEVER skips the zoom/roof-peel animation!
+    const dt = Math.min(Math.max(0, now - (this.lastNow ?? now)), 45);
     this.lastNow = now;
     this.fade = toward(this.fade, this.isInspecting ? 1 : 0, dt / FADE_MS);
-    if (this.openAt !== null && now >= this.openAt) this.stage();
+    let justStaged = false;
+    if (this.openAt !== null && now >= this.openAt) {
+      this.stage();
+      this.lastNow = performance.now();
+      justStaged = true;
+    }
     if (this.staged) {
-      this.grown = toward(this.grown, this.room ? 1 : 0, dt / (this.room ? OPEN_MS : CLOSE_MS));
+      const growDt = justStaged ? 0 : dt;
+      this.grown = toward(this.grown, this.room ? 1 : 0, growDt / (this.room ? OPEN_MS : CLOSE_MS));
       if (!this.room && this.grown === 0) this.unstage();
-      else this.pose(now, dt);
+      else this.pose(now, growDt);
     }
     return this.fade > 0 || this.staged || this.openAt !== null;
   }
@@ -877,7 +884,7 @@ function buildUndergroundMegaVault(origin) {
   vaultMarbleTex.wrapS = vaultMarbleTex.wrapT = T.RepeatWrapping;
   vaultMarbleTex.repeat.set(3.5, 4.0);
   vaultMarbleTex.colorSpace = T.SRGBColorSpace;
-  vaultMarbleTex.anisotropy = 8;
+  vaultMarbleTex.anisotropy = 4;
 
   // --- Procedural Brushed-Steel Safe Deposit Box Wall Texture (like reference photo) ---
   const lockerCv = document.createElement('canvas');
@@ -1453,7 +1460,7 @@ function buildUndergroundMegaVault(origin) {
   // --- A. HD Studio Texture 24K Swiss Gold Bullion Bar ("FINE GOLD 999.9 1000g") + Beveled Prism ---
   const goldTopTex = texLoader.load('./textures/gold_bar_top.jpg?v=1', () => window.requestRender?.());
   goldTopTex.colorSpace = T.SRGBColorSpace;
-  goldTopTex.anisotropy = 8;
+  goldTopTex.anisotropy = 4;
 
   const luxuryGoldSideMat = new T.MeshStandardMaterial({
     color: 0xdca52a,
@@ -1509,7 +1516,7 @@ function buildUndergroundMegaVault(origin) {
   // --- B. HD Photoreal $100 Banknote Cash Bundle (HD Engraved Top + High-Contrast Paper Stack Sides + $10,000 Band!) ---
   const billTopTex = texLoader.load('./textures/cash_bill_top.jpg?v=1', () => window.requestRender?.());
   billTopTex.colorSpace = T.SRGBColorSpace;
-  billTopTex.anisotropy = 8;
+  billTopTex.anisotropy = 4;
 
   const billSideCv = document.createElement('canvas');
   billSideCv.width = 256; billSideCv.height = 128;
@@ -1529,7 +1536,7 @@ function buildUndergroundMegaVault(origin) {
   bsCtx.fillRect(146, 0, 8, 128);
   const billSideTex = new T.CanvasTexture(billSideCv);
   billSideTex.colorSpace = T.SRGBColorSpace;
-  billSideTex.anisotropy = 8;
+  billSideTex.anisotropy = 4;
 
   const cashTopMat = new T.MeshStandardMaterial({ map: billTopTex, color: 0xe6ece2, roughness: 0.72, metalness: 0.04 });
   const cashSideMat = new T.MeshStandardMaterial({ map: billSideTex, color: 0xdbe2d5, roughness: 0.78, metalness: 0.02 });

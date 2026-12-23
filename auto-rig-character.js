@@ -1,0 +1,671 @@
+/**
+ * auto-rig-character.js
+ * Runtime procedural skeletal auto-rigger + smooth Idle / Walk / Run / Bike animator
+ * for unrigged static humanoid GLB characters (e.g. Hunyuan3D / Tripo / Meshy meshes).
+ *
+ * Converts a static standing humanoid Mesh into a real THREE.SkinnedMesh with a 13-bone
+ * anatomical hierarchy (Hips -> Spine -> Chest -> Neck -> Head, Left/Right Arms & Legs)
+ * and smooth distance-blended skin weights so joints bend cleanly without tearing.
+ */
+import * as T from 'three';
+
+function smoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / ((edge1 - edge0) || 1e-6)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Inspects a loaded GLTF scene. If it already contains a SkinnedMesh, returns null.
+ * Otherwise converts its static Mesh(es) into real THREE.SkinnedMesh instances bound
+ * to a 13-bone anatomical skeleton and returns `{ bones, restQuats, baseHipsY }`.
+ */
+export function autoRigStaticCharacter(root) {
+  if (!root) return null;
+  let hasSkinned = false;
+  const staticMeshes = [];
+  root.traverse(o => {
+    if (o.isSkinnedMesh) hasSkinned = true;
+    else if (o.isMesh && o.geometry?.attributes?.position) staticMeshes.push(o);
+  });
+  if (hasSkinned || !staticMeshes.length) return null;
+
+  root.updateMatrixWorld(true);
+  const rootInv = root.matrixWorld.clone().invert();
+  const box = new T.Box3();
+  const tmpV = new T.Vector3();
+
+  // Compute exact character bounding box in root's local space
+  for (const m of staticMeshes) {
+    const pos = m.geometry.attributes.position;
+    const toRoot = m.matrixWorld.clone().premultiply(rootInv);
+    for (let i = 0; i < pos.count; i++) {
+      tmpV.fromBufferAttribute(pos, i).applyMatrix4(toRoot);
+      box.expandByPoint(tmpV);
+    }
+  }
+  const size = box.getSize(new T.Vector3());
+  const H = size.y || 1.8;
+  const W = size.x || 0.7;
+  const minY = box.min.y;
+  const cx = (box.min.x + box.max.x) * 0.5;
+  const cz = (box.min.z + box.max.z) * 0.5;
+
+  // Anatomical joint positions in root-local coordinates
+  const yHips = minY + H * 0.45;
+  const ySpine = minY + H * 0.56;
+  const yChest = minY + H * 0.69;
+  const yNeck = minY + H * 0.79;
+  const yHead = minY + H * 0.85;
+  const yShoulder = minY + H * 0.74;
+  const yElbow = minY + H * 0.56;
+  const yKnee = minY + H * 0.24;
+
+  const hipOffX = W * 0.145;
+  const shOffX = W * 0.27;
+  const elOffX = W * 0.31;
+
+  // Build 13-bone anatomical hierarchy
+  const makeBone = (name, x, y, z, parent) => {
+    const b = new T.Bone();
+    b.name = name;
+    b.position.set(x, y, z);
+    if (parent) parent.add(b);
+    return b;
+  };
+
+  // Index map:
+  // 0: Hips, 1: Spine, 2: Chest, 3: Neck, 4: Head,
+  // 5: UpperArmL, 6: ForearmL, 7: UpperArmR, 8: ForearmR,
+  // 9: ThighL, 10: ShinL, 11: ThighR, 12: ShinR
+  const Hips = makeBone('Hips', cx, yHips, cz, null);
+  const Spine = makeBone('Spine', 0, ySpine - yHips, 0, Hips);
+  const Chest = makeBone('Chest', 0, yChest - ySpine, 0, Spine);
+  const Neck = makeBone('Neck', 0, yNeck - yChest, 0, Chest);
+  const Head = makeBone('Head', 0, yHead - yNeck, 0, Neck);
+
+  // Character faces +Z -> character's Left is +X, Right is -X
+  const UpperArmL = makeBone('UpperArmL', shOffX, yShoulder - yChest, 0.01 * H, Chest);
+  const ForearmL = makeBone('ForearmL', elOffX - shOffX, yElbow - yShoulder, 0.01 * H, UpperArmL);
+
+  const UpperArmR = makeBone('UpperArmR', -shOffX, yShoulder - yChest, 0.01 * H, Chest);
+  const ForearmR = makeBone('ForearmR', -(elOffX - shOffX), yElbow - yShoulder, 0.01 * H, UpperArmR);
+
+  const ThighL = makeBone('ThighL', hipOffX, -0.02 * H, 0, Hips);
+  const ShinL = makeBone('ShinL', 0, yKnee - (yHips - 0.02 * H), 0, ThighL);
+
+  const ThighR = makeBone('ThighR', -hipOffX, -0.02 * H, 0, Hips);
+  const ShinR = makeBone('ShinR', 0, yKnee - (yHips - 0.02 * H), 0, ThighR);
+
+  const boneList = [
+    Hips, Spine, Chest, Neck, Head,
+    UpperArmL, ForearmL, UpperArmR, ForearmR,
+    ThighL, ShinL, ThighR, ShinR
+  ];
+  const bones = {
+    Hips, Spine, Chest, Neck, Head,
+    UpperArmL, ForearmL, UpperArmR, ForearmR,
+    ThighL, ShinL, ThighR, ShinR
+  };
+
+  root.add(Hips);
+  root.updateMatrixWorld(true);
+  const skeleton = new T.Skeleton(boneList);
+
+  const skinnedMeshes = [];
+
+  for (const oldMesh of staticMeshes) {
+    const geo = oldMesh.geometry.clone();
+    const pos = geo.attributes.position;
+    const vCount = pos.count;
+    const skinIndices = new Uint16Array(vCount * 4);
+    const skinWeights = new Float32Array(vCount * 4);
+
+    // Transform vertices into root space to compute anatomical weights cleanly
+    const toRoot = oldMesh.matrixWorld.clone().premultiply(rootInv);
+    const wBuf = new Float32Array(13);
+
+    for (let i = 0; i < vCount; i++) {
+      tmpV.fromBufferAttribute(pos, i).applyMatrix4(toRoot);
+      const ny = (tmpV.y - minY) / H; // 0 (sole) .. 1 (hat top)
+      const dx = tmpV.x - cx;
+      const ax = Math.abs(dx);
+      const dz = tmpV.z - cz;
+      const isLeft = dx >= 0;
+
+      wBuf.fill(0);
+
+      // 1. Leg region (ny < 0.47) vs Upper body (ny >= 0.43)
+      const legMask = 1.0 - smoothstep(0.41, 0.49, ny);
+      const upperMask = 1.0 - legMask;
+
+      if (legMask > 0.001) {
+        // Soft separation between left & right legs near centerline so crotch never tears
+        const sideBlend = smoothstep(-0.025 * W, 0.025 * W, dx); // 0 = Right, 1 = Left
+        const shinFrac = 1.0 - smoothstep(0.20, 0.29, ny);
+        const thighFrac = 1.0 - shinFrac;
+        // Blend top of thigh into Hips for smooth pelvis bending
+        const hipCap = smoothstep(0.39, 0.46, ny) * 0.45;
+        const limbW = legMask * (1.0 - hipCap);
+        wBuf[0] += legMask * hipCap;
+        wBuf[9] += limbW * sideBlend * thighFrac;       // ThighL
+        wBuf[10] += limbW * sideBlend * shinFrac;       // ShinL
+        wBuf[11] += limbW * (1.0 - sideBlend) * thighFrac; // ThighR
+        wBuf[12] += limbW * (1.0 - sideBlend) * shinFrac;  // ShinR
+      }
+
+      if (upperMask > 0.001) {
+        // Arm detection: push threshold strictly to the outer arm/hand gap so hands never pull hip/pocket cloth on tight A-pose AI meshes
+        const torsoHalfW = W * (ny > 0.66 ? 0.255 : 0.285);
+        const notBackpack = smoothstep(-0.10 * H, -0.02 * H, dz);
+        const armYMask = smoothstep(0.35, 0.42, ny) * (1.0 - smoothstep(0.75, 0.81, ny));
+        const armMask = smoothstep(torsoHalfW, torsoHalfW + W * 0.075, ax) * notBackpack * armYMask;
+        const coreMask = upperMask * (1.0 - armMask);
+        const limbMask = upperMask * armMask;
+
+        if (limbMask > 0.001) {
+          const foreFrac = 1.0 - smoothstep(0.51, 0.60, ny);
+          const upFrac = 1.0 - foreFrac;
+          if (isLeft) {
+            wBuf[5] += limbMask * upFrac;   // UpperArmL
+            wBuf[6] += limbMask * foreFrac; // ForearmL
+          } else {
+            wBuf[7] += limbMask * upFrac;   // UpperArmR
+            wBuf[8] += limbMask * foreFrac; // ForearmR
+          }
+        }
+
+        if (coreMask > 0.001) {
+          // Spine chain: Hips (0.45) -> Spine (0.56) -> Chest (0.69) -> Neck (0.79) -> Head (0.85+)
+          const wHead = smoothstep(0.79, 0.85, ny);
+          const wNeck = smoothstep(0.74, 0.80, ny) * (1.0 - wHead);
+          const wChest = smoothstep(0.58, 0.68, ny) * (1.0 - smoothstep(0.75, 0.81, ny));
+          const wSpine = smoothstep(0.47, 0.56, ny) * (1.0 - smoothstep(0.62, 0.70, ny));
+          const wHip = Math.max(0.0, 1.0 - smoothstep(0.46, 0.56, ny));
+          const sum = wHead + wNeck + wChest + wSpine + wHip || 1.0;
+          wBuf[0] += coreMask * (wHip / sum);
+          wBuf[1] += coreMask * (wSpine / sum);
+          wBuf[2] += coreMask * (wChest / sum);
+          wBuf[3] += coreMask * (wNeck / sum);
+          wBuf[4] += coreMask * (wHead / sum);
+        }
+      }
+
+      // Pick top-4 non-zero weights and normalize to 1.0
+      let i0 = 0, i1 = 0, i2 = 0, i3 = 0;
+      let v0 = 0, v1 = 0, v2 = 0, v3 = 0;
+      for (let b = 0; b < 13; b++) {
+        const w = wBuf[b];
+        if (w <= 1e-4) continue;
+        if (w > v0) { v3 = v2; i3 = i2; v2 = v1; i2 = i1; v1 = v0; i1 = i0; v0 = w; i0 = b; }
+        else if (w > v1) { v3 = v2; i3 = i2; v2 = v1; i2 = i1; v1 = w; i1 = b; }
+        else if (w > v2) { v3 = v2; i3 = i2; v2 = w; i2 = b; }
+        else if (w > v3) { v3 = w; i3 = b; }
+      }
+      const tot = v0 + v1 + v2 + v3;
+      const base = i * 4;
+      if (tot > 1e-5) {
+        skinIndices[base] = i0; skinWeights[base] = v0 / tot;
+        skinIndices[base + 1] = i1; skinWeights[base + 1] = v1 / tot;
+        skinIndices[base + 2] = i2; skinWeights[base + 2] = v2 / tot;
+        skinIndices[base + 3] = i3; skinWeights[base + 3] = v3 / tot;
+      } else {
+        skinIndices[base] = 0; skinWeights[base] = 1;
+      }
+    }
+
+    geo.setAttribute('skinIndex', new T.Uint16BufferAttribute(skinIndices, 4));
+    geo.setAttribute('skinWeight', new T.Float32BufferAttribute(skinWeights, 4));
+
+    const skinned = new T.SkinnedMesh(geo, oldMesh.material);
+    skinned.name = oldMesh.name || 'auto-rigged-character';
+    skinned.position.copy(oldMesh.position);
+    skinned.rotation.copy(oldMesh.rotation);
+    skinned.scale.copy(oldMesh.scale);
+    skinned.castShadow = oldMesh.castShadow;
+    skinned.receiveShadow = oldMesh.receiveShadow;
+    skinned.frustumCulled = false;
+
+    const parent = oldMesh.parent;
+    if (parent) {
+      parent.add(skinned);
+      parent.remove(oldMesh);
+    }
+    skinned.updateMatrixWorld(true);
+    skinned.bind(skeleton, skinned.matrixWorld);
+    skinnedMeshes.push(skinned);
+  }
+
+  for (const b of boneList) {
+    b.userData.restQuat = b.quaternion.clone();
+    b.userData.restPos = b.position.clone();
+  }
+
+  return {
+    bones,
+    skeleton,
+    skinnedMeshes,
+    height: H,
+    animState: {
+      phase: 0,
+      idleTime: 0,
+      walkBlend: 0,
+      runBlend: 0
+    }
+  };
+}
+
+const _tmpEuler = new T.Euler(0, 0, 0, 'XYZ');
+const _tmpQ = new T.Quaternion();
+const _tmpCharQ = new T.Quaternion();
+
+function setBoneRot(bone, rx = 0, ry = 0, rz = 0) {
+  if (!bone?.userData?.restQuat) return;
+  _tmpEuler.set(rx, ry, rz, 'XYZ');
+  _tmpQ.setFromEuler(_tmpEuler);
+  bone.quaternion.copy(bone.userData.restQuat).multiply(_tmpQ);
+}
+
+/** Applies a rotation defined in Character Space (+X left, +Y up, +Z forward) regardless of the bone's native local axes! */
+function setBoneCharRot(bone, rx = 0, ry = 0, rz = 0) {
+  if (!bone?.userData?.restQuat || !bone.userData.charToParentQ) return setBoneRot(bone, rx, ry, rz);
+  _tmpEuler.set(rx, ry, rz, 'XYZ');
+  _tmpCharQ.setFromEuler(_tmpEuler);
+  // q_local = (charToParentQ * q_char * parentToCharQ) * restQuat
+  _tmpQ.copy(bone.userData.charToParentQ).multiply(_tmpCharQ).multiply(bone.userData.parentToCharQ);
+  bone.quaternion.copy(_tmpQ).multiply(bone.userData.restQuat);
+}
+
+/**
+ * Drives smooth procedural Idle (breathing + head glance + weight shift),
+ * Walk (natural opposite arm/leg swing + knee bend + hip bounce),
+ * and Run (forward lean + high stride + bent elbows) on an auto-rigged character.
+ */
+/**
+ * Maps an already-skinned humanoid GLB (Mixamo `mixamorig:*` or UE/Godot standard skeleton)
+ * into our unified 13-bone animation rig so Idle / Walk / Run / Bike work seamlessly without
+ * needing external animation clips (and automatically relaxes T-pose arms down to natural sides!).
+ */
+export function mapExistingRiggedCharacter(root) {
+  if (!root) return null;
+  let hasSkinned = false;
+  root.traverse(o => { if (o.isSkinnedMesh) hasSkinned = true; });
+  if (!hasSkinned) return null;
+
+  const find = (...names) => {
+    for (const n of names) {
+      const clean = n.replace(/[:.]/g, '');
+      let found = root.getObjectByName(n) || root.getObjectByName(clean);
+      if (found) return found;
+    }
+    // Case-insensitive suffix fallback
+    const lowers = names.map(n => n.replace(/[:.]/g, '').toLowerCase());
+    let match = null;
+    root.traverse(o => {
+      if (match || !o.isBone) return;
+      const bn = (o.name || '').replace(/[:.]/g, '').toLowerCase();
+      if (lowers.some(l => bn === l || bn.endsWith(l))) match = o;
+    });
+    return match;
+  };
+
+  const bones = {
+    Hips: find('mixamorigHips', 'Hips', 'pelvis'),
+    Spine: find('mixamorigSpine', 'Spine', 'spine_01'),
+    Chest: find('mixamorigSpine2', 'mixamorigSpine1', 'Chest', 'spine_03', 'spine_02'),
+    Neck: find('mixamorigNeck', 'Neck', 'neck_01'),
+    Head: find('mixamorigHead', 'Head'),
+    UpperArmL: find('mixamorigLeftArm', 'UpperArmL', 'upperarm_l'),
+    ForearmL: find('mixamorigLeftForeArm', 'ForearmL', 'lowerarm_l'),
+    UpperArmR: find('mixamorigRightArm', 'UpperArmR', 'upperarm_r'),
+    ForearmR: find('mixamorigRightForeArm', 'ForearmR', 'lowerarm_r'),
+    ThighL: find('mixamorigLeftUpLeg', 'ThighL', 'thigh_l'),
+    ShinL: find('mixamorigLeftLeg', 'ShinL', 'calf_l'),
+    ThighR: find('mixamorigRightUpLeg', 'ThighR', 'thigh_r'),
+    ShinR: find('mixamorigRightLeg', 'ShinR', 'calf_r')
+  };
+  if (!bones.Hips || !bones.ThighL || !bones.ThighR) return null;
+
+  root.updateMatrixWorld(true);
+  const box = new T.Box3().setFromObject(root);
+  const height = box.getSize(new T.Vector3()).y || 1.7;
+
+  // Detect if the character's rest pose is a T-Pose (arms stretched horizontally — Mixamo Ch03 or custom T-Pose An Phan!)
+  const isMixamo = !!(bones.Hips.name && /mixamo/i.test(bones.Hips.name));
+  let isTPose = isMixamo;
+  if (!isTPose && bones.UpperArmL && bones.ForearmL) {
+    const a = new T.Vector3(), b = new T.Vector3();
+    bones.UpperArmL.getWorldPosition(a);
+    bones.ForearmL.getWorldPosition(b);
+    isTPose = Math.abs(b.x - a.x) > Math.abs(b.y - a.y) * 1.4;
+  }
+
+  for (const b of Object.values(bones)) {
+    if (!b) continue;
+    b.userData.restQuat = b.quaternion.clone();
+    b.userData.restPos = b.position.clone();
+    // Cache rest-pose parent-world-to-root rotation so character-space rotations work identically on ANY rig axis convention!
+    const rootWorldQ = new T.Quaternion();
+    root.getWorldQuaternion(rootWorldQ);
+    const parentWorldQ = new T.Quaternion();
+    if (b.parent) b.parent.getWorldQuaternion(parentWorldQ);
+    b.userData.charToParentQ = parentWorldQ.invert().multiply(rootWorldQ);
+    b.userData.parentToCharQ = b.userData.charToParentQ.clone().invert();
+  }
+
+  return {
+    bones,
+    height,
+    isMixamo,
+    isTPose,
+    animState: {
+      phase: 0,
+      idleTime: 0,
+      walkBlend: 0,
+      runBlend: 0
+    }
+  };
+}
+
+export function animateAutoRiggedCharacter(rig, dt, {
+  moving = false,
+  running = false,
+  speed = 0
+} = {}) {
+  if (!rig?.bones) return;
+  const {bones, animState, height} = rig;
+  const d = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
+
+  const targetWalk = moving ? 1.0 : 0.0;
+  const targetRun = (moving && running) ? 1.0 : 0.0;
+  const blendK = 1 - Math.exp(-d * 9.5);
+  animState.walkBlend += (targetWalk - animState.walkBlend) * blendK;
+  animState.runBlend += (targetRun - animState.runBlend) * blendK;
+
+  animState.idleTime += d;
+  const freq = T.MathUtils.lerp(5.8, 9.6, animState.runBlend) * (0.75 + 0.25 * Math.min(1.4, Math.abs(speed) / 5.0));
+  if (animState.walkBlend > 0.01) {
+    animState.phase += d * freq;
+  }
+
+  const w = animState.walkBlend;
+  const r = animState.runBlend;
+  const idle = 1.0 - w;
+  const t = animState.idleTime;
+  const ph = animState.phase;
+
+  // --- 1. Idle living motion (gentle breathing, weight shift, natural head glance) ---
+  const breath = Math.sin(t * 2.1);
+  const sway = Math.sin(t * 0.95);
+  const glanceYaw = Math.sin(t * 0.55) * 0.16 + Math.sin(t * 0.23) * 0.08;
+  const glancePitch = Math.sin(t * 0.85 + 0.6) * 0.045;
+
+  // --- 2. Walk & Run locomotion cycle ---
+  const s = Math.sin(ph);
+  const c = Math.cos(ph);
+  const strideAmp = T.MathUtils.lerp(0.46, 0.78, r) * w;
+  const armAmp = T.MathUtils.lerp(0.42, 0.82, r) * w;
+  const bob = Math.abs(c) * T.MathUtils.lerp(0.022, 0.048, r) * height * w;
+
+  // Hips: vertical bounce + slight pelvic twist & lateral sway
+  if (bones.Hips?.userData?.restPos) {
+    bones.Hips.position.set(
+      bones.Hips.userData.restPos.x + sway * 0.012 * height * idle - s * 0.010 * height * w,
+      bones.Hips.userData.restPos.y + bob + breath * 0.005 * height * idle,
+      bones.Hips.userData.restPos.z
+    );
+  }
+  setBoneRot(bones.Hips,
+    T.MathUtils.lerp(0.02, 0.08, r) * w,
+    s * T.MathUtils.lerp(0.08, 0.14, r) * w + sway * 0.03 * idle,
+    -s * 0.035 * w + sway * 0.018 * idle
+  );
+
+  // Spine & Chest: forward athletic lean when running + counter-rotation + breathing
+  const forwardLean = T.MathUtils.lerp(0.04, 0.17, r) * w;
+  setBoneRot(bones.Spine,
+    forwardLean * 0.55 + breath * 0.022 * idle,
+    -s * T.MathUtils.lerp(0.06, 0.12, r) * w,
+    s * 0.025 * w - sway * 0.015 * idle
+  );
+  setBoneRot(bones.Chest,
+    forwardLean * 0.45 + breath * 0.028 * idle,
+    -s * T.MathUtils.lerp(0.07, 0.13, r) * w,
+    0
+  );
+
+  // Neck & Head: counter-stabilize forward lean while moving, look around subtly when idle
+  setBoneRot(bones.Neck, -forwardLean * 0.55 + glancePitch * 0.4 * idle, glanceYaw * 0.35 * idle, 0);
+  setBoneRot(bones.Head,
+    -forwardLean * 0.35 + glancePitch * 0.6 * idle + Math.sin(ph * 2) * 0.02 * w,
+    glanceYaw * 0.65 * idle + s * 0.04 * w,
+    sway * 0.025 * idle
+  );
+
+  // Legs: Left swings forward when s > 0, knee bends smoothly during swing/push-off
+  const thighL = -s * strideAmp;
+  const thighR = s * strideAmp;
+  const kneeL = Math.max(0, Math.sin(ph - 0.85)) * T.MathUtils.lerp(0.55, 1.05, r) * w;
+  const kneeR = Math.max(0, Math.sin(ph + Math.PI - 0.85)) * T.MathUtils.lerp(0.55, 1.05, r) * w;
+  setBoneRot(bones.ThighL, thighL, 0, -0.02 * idle);
+  setBoneRot(bones.ShinL, kneeL, 0, 0);
+  setBoneRot(bones.ThighR, thighR, 0, 0.02 * idle);
+  setBoneRot(bones.ShinR, kneeR, 0, 0);
+
+  // Arms: opposite to legs; if source skeleton is Mixamo T-Pose, use exact Character-Space rotation to relax arms down at sides!
+  const elbowBase = T.MathUtils.lerp(0.16, 0.95, r) * w + 0.08 * idle;
+  if (rig.isTPose) {
+    // Character Space (+X=Left, +Y=Up, +Z=Forward):
+    // LeftArm extends toward +X -> rotating -1.24 rad around +Z brings it smoothly DOWN to the left hip!
+    // RightArm extends toward -X -> rotating +1.24 rad around +Z brings it smoothly DOWN to the right hip!
+    // Rotating around +X swings the relaxed arm naturally forward (-) / backward (+)!
+    const downAngle = 1.24;
+    const armSwingL = s * armAmp + breath * 0.03 * idle;
+    const armSwingR = -s * armAmp + breath * 0.03 * idle;
+    setBoneCharRot(bones.UpperArmL,
+      armSwingL,
+      0,
+      -(downAngle - breath * 0.025 * idle - r * 0.08 * w)
+    );
+    setBoneCharRot(bones.ForearmL,
+      -(elbowBase + Math.max(0, -s) * 0.35 * w),
+      0,
+      0
+    );
+    setBoneCharRot(bones.UpperArmR,
+      armSwingR,
+      0,
+      downAngle - breath * 0.025 * idle - r * 0.08 * w
+    );
+    setBoneCharRot(bones.ForearmR,
+      -(elbowBase + Math.max(0, s) * 0.35 * w),
+      0,
+      0
+    );
+  } else {
+    setBoneRot(bones.UpperArmL,
+      s * armAmp + breath * 0.03 * idle,
+      0,
+      -0.06 - breath * 0.02 * idle - r * 0.08 * w
+    );
+    setBoneRot(bones.ForearmL,
+      -(elbowBase + Math.max(0, -s) * 0.35 * w),
+      0,
+      0
+    );
+    setBoneRot(bones.UpperArmR,
+      -s * armAmp + breath * 0.03 * idle,
+      0,
+      0.06 + breath * 0.02 * idle + r * 0.08 * w
+    );
+    setBoneRot(bones.ForearmR,
+      -(elbowBase + Math.max(0, s) * 0.35 * w),
+      0,
+      0
+    );
+  }
+}
+
+
+/**
+ * Poses ANY mapped humanoid skeleton (An Phan UAL1 T-Pose, Trâm Anh Mixamo T-Pose, or auto-rigged mesh)
+ * seated squarely on the touring bicycle saddle, hands reaching forward to grip the steering handlebars,
+ * and legs actively pedaling the rotating crank in Character Space (+X left, +Y up, +Z forward)!
+ */
+export function poseCharacterOnBike(rig, { pedalPhase = 0, steerAngle = 0, speed = 0, stopBlend = 0, idleTime = 0 } = {}) {
+  if (!rig?.bones) return;
+  const {bones} = rig;
+  const steerReach = steerAngle * 0.22;
+  const sb = T.MathUtils.clamp(stopBlend, 0, 1);
+
+  if (bones.Hips?.userData?.restPos) {
+    bones.Hips.position.copy(bones.Hips.userData.restPos);
+  }
+
+  // Lively Bike-Stopped Idle (breathing + looking around + occasional right-hand cap/head scratch!)
+  const breath = Math.sin(idleTime * 1.9) * 0.028 * sb;
+  const idleSway = Math.sin(idleTime * 0.85) * 0.022 * sb;
+  const lookYaw = (Math.sin(idleTime * 0.58) * 0.32 + Math.sin(idleTime * 0.24) * 0.16) * sb;
+  const lookPitch = (Math.sin(idleTime * 0.41) * 0.065) * sb;
+
+  // Periodic right-hand scratch-head gesture every 8.5s (window 3.2s -> 6.0s) while stopped
+  const cyc = ((idleTime % 8.5) + 8.5) % 8.5;
+  let scratchEnv = 0;
+  if (cyc > 3.2 && cyc < 6.0) {
+    const fadeIn = T.MathUtils.smoothstep(cyc, 3.2, 3.8);
+    const fadeOut = 1.0 - T.MathUtils.smoothstep(cyc, 5.4, 6.0);
+    scratchEnv = fadeIn * fadeOut;
+  }
+  const scratchW = scratchEnv * sb;
+  const scratchOsc = Math.sin(idleTime * 11.5) * 0.14 * scratchW;
+
+  // When stopped, rider shifts slightly upright & leans subtly with the bike while planting the right foot on the road
+  const stopRoll = sb * 0.08 + idleSway;
+  setBoneCharRot(bones.Hips, T.MathUtils.lerp(0.12, 0.05, sb), 0, Math.sin(pedalPhase) * 0.025 * Math.min(1, Math.abs(speed) / 4) * (1 - sb) + stopRoll);
+  setBoneCharRot(bones.Spine, T.MathUtils.lerp(0.18, 0.11, sb) + breath, lookYaw * 0.14, -stopRoll * 0.45);
+  setBoneCharRot(bones.Chest, T.MathUtils.lerp(0.14, 0.08, sb) + breath * 1.2, lookYaw * 0.22, -stopRoll * 0.35);
+  setBoneCharRot(bones.Neck, -0.16 + lookPitch * 0.5 + scratchW * 0.05, lookYaw * 0.38, -scratchW * 0.08);
+  setBoneCharRot(bones.Head, -0.10 + lookPitch + scratchW * 0.07, steerAngle * 0.25 * (1 - sb) + lookYaw * 0.62, -scratchW * 0.12);
+
+  // Arms aligned squarely ON TOP of the brown handlebar grips (x = +-0.27, y = 0.94, z = +0.28)
+  if (rig.isTPose) {
+    // Left arm always holds the left brown grip
+    setBoneCharRot(bones.UpperArmL, 0.06, -(1.14 + steerReach), -0.70);
+    setBoneCharRot(bones.ForearmL, -0.22, -0.44, 0.50);
+
+    // Right arm grips the right brown grip, smoothly lifting to scratch head/cap during stopped idle
+    const rUaX = T.MathUtils.lerp(0.06, -0.18, scratchW);
+    const rUaY = T.MathUtils.lerp(1.14 - steerReach, 0.72, scratchW);
+    const rUaZ = T.MathUtils.lerp(0.70, -0.48, scratchW);
+    const rFaX = T.MathUtils.lerp(-0.22, -0.35, scratchW);
+    const rFaY = T.MathUtils.lerp(0.44, 1.12, scratchW);
+    const rFaZ = T.MathUtils.lerp(-0.50, -1.42, scratchW) + scratchOsc;
+    setBoneCharRot(bones.UpperArmR, rUaX, rUaY, rUaZ);
+    setBoneCharRot(bones.ForearmR, rFaX, rFaY, rFaZ);
+  } else {
+    setBoneCharRot(bones.UpperArmL, -0.78 - steerReach, -0.10, 0.06);
+    setBoneCharRot(bones.ForearmL, -0.46, -0.15, 0);
+    setBoneCharRot(bones.UpperArmR, T.MathUtils.lerp(-0.78 + steerReach, -2.1, scratchW), 0.10, T.MathUtils.lerp(-0.06, -0.35, scratchW));
+    setBoneCharRot(bones.ForearmR, T.MathUtils.lerp(-0.46, -1.65, scratchW) + scratchOsc, 0.15, 0);
+  }
+
+  // True FORWARD 2-Bone Circular IK synced 1:1 with crankGroup.rotation.x = +pedalPhase!
+  const hipY = 0.84, hipZ = -0.25, bbY = 0.32, bbZ = -0.02, crankR = 0.135, L1 = 0.35, L2 = 0.35;
+  const solveForwardPedal = (phase) => {
+    const py = bbY + Math.cos(phase) * crankR;
+    const pz = bbZ + Math.sin(phase) * crankR;
+    const dy = py - hipY;
+    const dz = pz - hipZ;
+    const dist = T.MathUtils.clamp(Math.hypot(dy, dz), 0.18, L1 + L2 - 0.015);
+    const baseAng = Math.atan2(dz, -dy);
+    const cosA = T.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1);
+    const cosB = T.MathUtils.clamp((L1 * L1 + L2 * L2 - dist * dist) / (2 * L1 * L2), -1, 1);
+    const hipFlex = baseAng + Math.acos(cosA);
+    const kneeBend = Math.PI - Math.acos(cosB);
+    return { hipFlex, kneeBend };
+  };
+  const legL = solveForwardPedal(pedalPhase);
+  const legR = solveForwardPedal(pedalPhase + Math.PI);
+
+  // Stopped launch-ready stance: Right leg extends straight down onto the asphalt (flush sole contact!), Left foot lifted HIGH on 11-o'clock pedal!
+  const lHipFlex = T.MathUtils.lerp(legL.hipFlex, legL.hipFlex + 0.14, sb);
+  const lKneeBend = T.MathUtils.lerp(legL.kneeBend, legL.kneeBend + 0.12, sb);
+  const rHipFlex = T.MathUtils.lerp(legR.hipFlex, 0.03, sb);
+  const rKneeBend = T.MathUtils.lerp(legR.kneeBend, 0.03, sb);
+  const rOutward = T.MathUtils.lerp(-0.15, -0.22, sb);
+  setBoneCharRot(bones.ThighL, -lHipFlex, 0, 0.15);
+  setBoneCharRot(bones.ShinL, lKneeBend, 0, -0.06);
+  setBoneCharRot(bones.ThighR, -rHipFlex, 0, rOutward);
+  setBoneCharRot(bones.ShinR, rKneeBend, 0, T.MathUtils.lerp(0.06, 0.02, sb));
+}
+
+/**
+ * Poses ANY mapped humanoid skeleton (An Phan UAL1 T-Pose, Trâm Anh Mixamo T-Pose, or auto-rigged mesh)
+ * for smooth Breaststroke Swimming (when moving) and Buoyant Water-Treading (when stopped)
+ * in Character Space (+X left, +Y up, +Z forward)!
+ */
+export function poseCharacterSwimming(rig, { swimPhase = 0, swimTime = 0, moveBlend = 0 } = {}) {
+  if (!rig?.bones) return;
+  const {bones} = rig;
+  const m = T.MathUtils.clamp(moveBlend, 0, 1);
+
+  if (bones.Hips?.userData?.restPos) {
+    bones.Hips.position.copy(bones.Hips.userData.restPos);
+  }
+
+  // Smooth breaststroke stroke cycle (arms reach forward -> sweep wide back -> tuck under chest)
+  const ph = swimPhase;
+  const reach = Math.cos(ph);          // +1 stretched forward, -1 swept back
+  const sweep = Math.sin(ph);          // +1 wide outward pull, -1 underwater tuck
+  const tuckArm = Math.max(0, -sweep); // 0..1 bend elbows during recovery
+
+  // Treading water gentle sculling cycle
+  const treadArm = Math.sin(swimTime * 3.0);
+  const treadLift = Math.cos(swimTime * 3.0);
+  const treadKick = Math.sin(swimTime * 4.4);
+  const lookYaw = Math.sin(swimTime * 0.65) * 0.24 * (1 - m);
+
+  // Body pitch: upright when treading (0.14 rad), sleek prone horizontal when swimming (1.16 rad)
+  const hipPitch = T.MathUtils.lerp(0.14, 1.16 + Math.sin(ph) * 0.08, m);
+  const hipRoll = T.MathUtils.lerp(Math.sin(swimTime * 1.4) * 0.04, Math.sin(ph * 0.5) * 0.05, m);
+  setBoneCharRot(bones.Hips, hipPitch, 0, hipRoll);
+  setBoneCharRot(bones.Spine, T.MathUtils.lerp(0.04, -0.16, m), 0, -hipRoll * 0.4);
+  setBoneCharRot(bones.Chest, T.MathUtils.lerp(0.02, -0.20, m), lookYaw * 0.2, -hipRoll * 0.4);
+  setBoneCharRot(bones.Neck, T.MathUtils.lerp(-0.04, -0.44, m), lookYaw * 0.35, 0);
+  setBoneCharRot(bones.Head, T.MathUtils.lerp(-0.04, -0.42, m), lookYaw * 0.55, 0);
+
+  if (rig.isTPose) {
+    // Treading arms vs Breaststroke arms (Left side, mirrored for Right)
+    const uaX = T.MathUtils.lerp(-0.10, -0.32, m);
+    const uaY = T.MathUtils.lerp(-0.62 - treadArm * 0.42, -0.78 - reach * 0.72, m);
+    const uaZ = T.MathUtils.lerp(-0.62 + treadLift * 0.18, -0.18 + sweep * 0.26, m);
+    const faX = T.MathUtils.lerp(-0.18, -0.22, m);
+    const faY = T.MathUtils.lerp(-0.55, -0.35 - tuckArm * 0.72, m);
+    const faZ = T.MathUtils.lerp(0.45, 0.22 + tuckArm * 0.35, m);
+
+    setBoneCharRot(bones.UpperArmL, uaX, uaY, uaZ);
+    setBoneCharRot(bones.ForearmL, faX, faY, faZ);
+    setBoneCharRot(bones.UpperArmR, uaX, -uaY, -uaZ);
+    setBoneCharRot(bones.ForearmR, faX, -faY, -faZ);
+  } else {
+    const armFwd = T.MathUtils.lerp(-0.55 - treadArm * 0.25, -1.65 - reach * 0.75, m);
+    const armOut = T.MathUtils.lerp(0.35 + treadLift * 0.2, 0.25 + sweep * 0.55, m);
+    setBoneCharRot(bones.UpperArmL, armFwd, 0, armOut);
+    setBoneCharRot(bones.ForearmL, T.MathUtils.lerp(-0.45, -0.25 - tuckArm * 0.75, m), 0, 0);
+    setBoneCharRot(bones.UpperArmR, armFwd, 0, -armOut);
+    setBoneCharRot(bones.ForearmR, T.MathUtils.lerp(-0.45, -0.25 - tuckArm * 0.75, m), 0, 0);
+  }
+
+  // Legs: gentle alternating underwater flutter when treading -> synced breaststroke frog-kick when swimming!
+  const kick = Math.sin(ph - 1.15);
+  const tuckLeg = Math.max(0, -kick);
+  const lHipX = T.MathUtils.lerp(-0.22 - treadKick * 0.32, -0.12 - tuckLeg * 0.72, m);
+  const rHipX = T.MathUtils.lerp(-0.22 + treadKick * 0.32, -0.12 - tuckLeg * 0.72, m);
+  const lKnee = T.MathUtils.lerp(0.35 + Math.max(0, -treadKick) * 0.35, 0.18 + tuckLeg * 1.12, m);
+  const rKnee = T.MathUtils.lerp(0.35 + Math.max(0, treadKick) * 0.35, 0.18 + tuckLeg * 1.12, m);
+  const spread = T.MathUtils.lerp(0.10, 0.14 + tuckLeg * 0.24, m);
+
+  setBoneCharRot(bones.ThighL, lHipX, 0, spread);
+  setBoneCharRot(bones.ShinL, lKnee, 0, -0.04);
+  setBoneCharRot(bones.ThighR, rHipX, 0, -spread);
+  setBoneCharRot(bones.ShinR, rKnee, 0, 0.04);
+}

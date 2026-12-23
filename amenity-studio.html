@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AN PHIM · XƯỞNG TIỆN ÍCH 3D (AMENITY & LANDMARK STUDIO)</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230284c7'/%3E%3Ctext x='32' y='44' font-size='36' text-anchor='middle'%3E%F0%9F%8E%A1%3C/text%3E%3C/svg%3E">
+  <script>
+    const params = new URLSearchParams(location.search);
+    const rawItem = params.get('item');
+    const type = rawItem ? ('a_' + rawItem.replace(/-/g, '_')) : 'a_windmill';
+    location.replace('./building-studio.html?mode=amenities&type=' + encodeURIComponent(type));
+  </script>
+</head>
+<body style="background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
+  Đang mở Xưởng Tiện Ích 3D (Full Editor)...
+</body>
+</html>

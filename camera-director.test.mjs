@@ -1,11 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {register} from 'node:module';
 
-const three=new URL('./vendor/three.module.js',import.meta.url).href;
-register('data:text/javascript,'+encodeURIComponent(`export function resolve(s,c,next){return s==='three'?{url:${JSON.stringify(three)},shortCircuit:true}:next(s,c);}`));
-const T=await import(three);
+await import('./node-test-setup.mjs');
+const T=await import('three');
 const {createCameraDirector}=await import('./camera-director.js');
 const {districtGroundPads,districtPlan,slotFrame,slotLots}=await import('./district-layout.js');
 

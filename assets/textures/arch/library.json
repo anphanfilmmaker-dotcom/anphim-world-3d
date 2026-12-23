@@ -1,0 +1,28 @@
+﻿[
+    {
+        "value":  [
+                      {
+                          "value":  [
+                                        "@{value=System.Object[]; Count=6}",
+                                        "@{id=travertine; source=polyhaven:marble_01; diff=pbr_travertine_diff.jpg; nor=pbr_travertine_nor.jpg; rough=pbr_travertine_rough.jpg}"
+                                    ],
+                          "Count":  2
+                      },
+                      {
+                          "id":  "rooftiles",
+                          "source":  "polyhaven:clay_roof_tiles_02",
+                          "diff":  "pbr_rooftiles_diff.jpg",
+                          "nor":  "pbr_rooftiles_nor.jpg",
+                          "rough":  "pbr_rooftiles_rough.jpg"
+                      }
+                  ],
+        "Count":  2
+    },
+    {
+        "id":  "fabric",
+        "source":  "polyhaven:cotton_jersey",
+        "diff":  "pbr_fabric_diff.jpg",
+        "nor":  "pbr_fabric_nor.jpg",
+        "rough":  "pbr_fabric_rough.jpg"
+    }
+]

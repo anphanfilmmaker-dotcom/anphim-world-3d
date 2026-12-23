@@ -1,0 +1,355 @@
+{
+  "version": 1,
+  "buildingType": "trees",
+  "species": [
+    {
+      "id": "oak-a",
+      "label": "🌳 Sồi Xanh Tươi",
+      "zone": "Nội khu Campus, Đồng cỏ & các Quận xanh",
+      "foliageKind": "broadleaf",
+      "upliftCanopy": true,
+      "preset": "Oak Medium",
+      "seed": 10417,
+      "targetHeight": 8,
+      "leafSizeMult": 1.44,
+      "leafCountCap": 18,
+      "sectionsCap": [
+        6,
+        4,
+        3,
+        2
+      ],
+      "segmentsCap": [
+        6,
+        4,
+        3,
+        2
+      ],
+      "childrenCap": [
+        6,
+        4,
+        3
+      ],
+      "branchSpread": 1.08,
+      "branchAngle": 44,
+      "palette": {
+        "core": 3439666,
+        "mid": 5809724,
+        "sun": 10803798,
+        "highlight": 15792852
+      }
+    },
+    {
+      "id": "oak-b",
+      "label": "🌳 Sồi Ngọc Lục Bảo",
+      "zone": "Nội khu Campus & Quận (tán cao rộng hơn)",
+      "foliageKind": "broadleaf",
+      "upliftCanopy": true,
+      "preset": "Oak Medium",
+      "seed": 24133,
+      "targetHeight": 8.8,
+      "leafSizeMult": 1.46,
+      "leafCountCap": 18,
+      "sectionsCap": [
+        6,
+        4,
+        3,
+        2
+      ],
+      "segmentsCap": [
+        6,
+        4,
+        3,
+        2
+      ],
+      "childrenCap": [
+        6,
+        4,
+        3
+      ],
+      "branchSpread": 1.12,
+      "branchAngle": 42,
+      "palette": {
+        "core": 3112256,
+        "mid": 5153612,
+        "sun": 9754722,
+        "highlight": 15268576
+      }
+    },
+    {
+      "id": "oak-sakura",
+      "label": "🌸 Anh Đào / Hoa Tím",
+      "zone": "Điểm nhấn Campus, 9KOLOR & Đảo Đông",
+      "foliageKind": "broadleaf",
+      "upliftCanopy": true,
+      "preset": "Oak Medium",
+      "seed": 73419,
+      "targetHeight": 7.8,
+      "leafSizeMult": 1.44,
+      "leafCountCap": 18,
+      "sectionsCap": [
+        6,
+        4,
+        3,
+        2
+      ],
+      "segmentsCap": [
+        6,
+        4,
+        3,
+        2
+      ],
+      "childrenCap": [
+        6,
+        4,
+        3
+      ],
+      "branchSpread": 1.1,
+      "branchAngle": 45,
+      "palette": {
+        "core": 8539284,
+        "mid": 12220614,
+        "sun": 15513840,
+        "highlight": 16773884
+      }
+    },
+    {
+      "id": "oak-golden",
+      "label": "🍂 Sồi Lá Vàng Thu",
+      "zone": "Công viên & Điểm nhấn mùa thu Campus",
+      "foliageKind": "broadleaf",
+      "upliftCanopy": true,
+      "preset": "Oak Medium",
+      "seed": 82907,
+      "targetHeight": 8,
+      "leafSizeMult": 1.44,
+      "leafCountCap": 18,
+      "sectionsCap": [
+        6,
+        4,
+        3,
+        2
+      ],
+      "segmentsCap": [
+        6,
+        4,
+        3,
+        2
+      ],
+      "childrenCap": [
+        6,
+        4,
+        3
+      ],
+      "branchSpread": 1.08,
+      "branchAngle": 44,
+      "palette": {
+        "core": 8292910,
+        "mid": 12106300,
+        "sun": 15523428,
+        "highlight": 16775888
+      }
+    },
+    {
+      "id": "pine-green",
+      "label": "🌲 Thông Xanh Alpine",
+      "zone": "Đồi Film Studio, Rừng Thông & Núi Xanh",
+      "foliageKind": "pine",
+      "preset": "Pine Medium",
+      "seed": 44109,
+      "targetHeight": 8.2,
+      "snowCap": false,
+      "pineLush": {
+        "children0": 44,
+        "length1": 20.43,
+        "start1": 0.2,
+        "radius0": 0.72,
+        "radius1": 0.24,
+        "angle1": 88
+      },
+      "leafSizeMult": 1.55,
+      "leafCountCap": 11,
+      "sectionsCap": [
+        8,
+        3,
+        2,
+        2
+      ],
+      "segmentsCap": [
+        6,
+        4,
+        2,
+        2
+      ],
+      "childrenCap": [
+        44,
+        4,
+        3
+      ],
+      "palette": {
+        "core": 1456156,
+        "mid": 2909225,
+        "sun": 5413686,
+        "highlight": 8833102
+      }
+    },
+    {
+      "id": "pine-snow",
+      "label": "❄️ Thông Tuyết Winterland",
+      "zone": "Quận K87K Winterland & Núi Tuyết",
+      "foliageKind": "pine",
+      "preset": "Pine Medium",
+      "seed": 65614,
+      "targetHeight": 7.6,
+      "snowCap": true,
+      "pineLush": {
+        "children0": 56,
+        "length1": 11.83,
+        "start1": 0.2,
+        "radius0": 0.72,
+        "radius1": 0.24,
+        "angle1": 88
+      },
+      "leafSizeMult": 1.35,
+      "leafCountCap": 12,
+      "sectionsCap": [
+        8,
+        3,
+        2,
+        2
+      ],
+      "segmentsCap": [
+        6,
+        4,
+        2,
+        2
+      ],
+      "childrenCap": [
+        56,
+        4,
+        3
+      ],
+      "palette": {
+        "core": 1457709,
+        "mid": 2778184,
+        "sun": 13691644,
+        "highlight": 16777215
+      }
+    },
+    {
+      "id": "pine-frost",
+      "label": "🌲 Thông Ven Tuyết",
+      "zone": "Vành đai chuyển tiếp sát khu tuyết K87K (không phủ tuyết)",
+      "foliageKind": "pine",
+      "preset": "Pine Medium",
+      "seed": 65614,
+      "targetHeight": 7.6,
+      "snowCap": false,
+      "pineLush": {
+        "children0": 56,
+        "length1": 11.83,
+        "start1": 0.2,
+        "radius0": 0.72,
+        "radius1": 0.24,
+        "angle1": 88
+      },
+      "leafSizeMult": 1.35,
+      "leafCountCap": 12,
+      "sectionsCap": [
+        8,
+        3,
+        2,
+        2
+      ],
+      "segmentsCap": [
+        6,
+        4,
+        2,
+        2
+      ],
+      "childrenCap": [
+        56,
+        4,
+        3
+      ],
+      "palette": {
+        "core": 1457709,
+        "mid": 2778184,
+        "sun": 5413736,
+        "highlight": 9097372
+      }
+    },
+    {
+      "id": "palm-coconut",
+      "label": "🌴 Dừa Bãi Biển Nhiệt Đới",
+      "zone": "Bãi biển cát vàng, Resort Inverse & Vịnh Đông Nam",
+      "foliageKind": "palm",
+      "preset": "Coconut Palm",
+      "seed": 51823,
+      "targetHeight": 3.3,
+      "leafSizeMult": 1.3,
+      "leafCountCap": 24,
+      "sectionsCap": [
+        16,
+        3,
+        2,
+        1
+      ],
+      "segmentsCap": [
+        10,
+        4,
+        2,
+        2
+      ],
+      "childrenCap": [
+        18,
+        3,
+        2
+      ],
+      "branchSpread": 1.17,
+      "branchAngle": 27,
+      "palette": {
+        "core": 1989666,
+        "mid": 3900972,
+        "sun": 8829496,
+        "highlight": 14476388
+      }
+    },
+    {
+      "id": "cactus-saguaro",
+      "label": "🌵 Xương Rồng Sa Mạc",
+      "zone": "Quận F35STORY Hẻm Núi Đá Đỏ & Sa Mạc",
+      "foliageKind": "cactus",
+      "preset": "Saguaro Cactus",
+      "seed": 93107,
+      "targetHeight": 4.8,
+      "leafSizeMult": 1,
+      "leafCountCap": 3,
+      "sectionsCap": [
+        8,
+        3,
+        2,
+        1
+      ],
+      "segmentsCap": [
+        10,
+        6,
+        4,
+        2
+      ],
+      "childrenCap": [
+        3,
+        2,
+        1
+      ],
+      "branchSpread": 1,
+      "branchAngle": 52,
+      "palette": {
+        "core": 3104300,
+        "mid": 5147202,
+        "sun": 8566872,
+        "highlight": 16046202
+      }
+    }
+  ]
+}

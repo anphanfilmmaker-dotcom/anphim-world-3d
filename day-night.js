@@ -7,6 +7,7 @@
  */
 import * as T from 'three';
 import {createLampHaloMaterialTSL, createNightClusteredLightsManager} from './tsl-shaders/tsl-night-cutaway.js';
+import {ghibliWindTSL} from './tsl-shaders/tsl-nature.js';
 
 const STORE_KEY = 'anphim.world.dayNight';
 const MODES = ['day', 'night', 'auto'];
@@ -15,14 +16,14 @@ const RESCAN_MS = 8000;        // rescan only when night starts or scene childre
 const AUTO_CHECK_MS = 30000;
 const NIGHT_FROM = 18, NIGHT_TO = 6; // auto mode: night from 18:00 to 06:00 local time
 
-// k = 0.5 is dusk; colours go day -> dusk -> night.
+// k = 0.5 is dusk; deep midnight sky paired with readable moonlit environment so nothing crushes to black while lamps pop!
 const NIGHT = {
-  sky: '#101c3a', skyDusk: '#e8a27c',
-  sun: '#a9c2ff', sunDusk: '#ff9d5e', sunIntensity: 1.25,
-  hemiSky: '#7d99e0', hemiGround: '#2c3a5e', hemiIntensity: 1.0,
-  window: '#ffc56e', windowIntensity: 0.85,
-  lamp: '#ffd9a0', lampIntensity: 2.4,
-  pool: '#ffb866', poolOpacity: 0.5, haloOpacity: 0.85
+  sky: '#081024', skyDusk: '#d88b62',
+  sun: '#94b5f5', sunDusk: '#ff9652', sunIntensity: 0.78,
+  hemiSky: '#5c7dc2', hemiGround: '#1e2c48', hemiIntensity: 0.56,
+  window: '#ffc56e', windowIntensity: 1.05,
+  lamp: '#ffd596', lampIntensity: 3.2,
+  pool: '#ffb866', poolOpacity: 0.42, haloOpacity: 0.36
 };
 
 const LAMP_NAME = /(^|[^a-z])lamp([^a-z]|$)/i;
@@ -53,7 +54,7 @@ function glowTexture() {
  * @param {(x: number, z: number) => number} o.groundHeight
  * @param {() => void} [o.onChange]  mode or day/night changed
  */
-export function createDayNight({scene, sun, hemi, palette, groundHeight, windowGlow, skyDomeUniforms, onChange, webgpuClusteredLights = false}) {
+export function createDayNight({scene, sun, hemi, palette, groundHeight, windowGlow, skyDomeUniforms, studioLights = null, updateStudioLights = null, onChange, webgpuClusteredLights = false}) {
   const C = v => new T.Color(v);
   // The animator takes the background and fog off the scene while it draws a room, so hold the objects themselves.
   const background = scene.background, fog = scene.fog;
@@ -64,7 +65,7 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
   };
   const night = {
     sky: C(NIGHT.sky), skyDusk: C(NIGHT.skyDusk),
-    zenith: C('#091128'), zenithDusk: C('#5c4b7a'),
+    zenith: C('#040814'), zenithDusk: C('#4a3966'),
     sun: C(NIGHT.sun), sunDusk: C(NIGHT.sunDusk), hemiSky: C(NIGHT.hemiSky), hemiGround: C(NIGHT.hemiGround)
   };
   const glassColors = [palette.colors.referenceGlass, palette.colors.glass].filter(Boolean).map(C);
@@ -86,14 +87,16 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
   const poolMaterial = new T.MeshBasicNodeMaterial({map: texture, color: poolColor, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4});
   // Halo: TSL camera-facing billboard quad scaled in world units via aHaloPosScale attribute
   const haloMaterial = createLampHaloMaterialTSL(texture, lampColor);
-  const clusteredLights = createNightClusteredLightsManager(scene, { maxLights: 160 });
+  const clusteredLights = createNightClusteredLightsManager(scene, { maxLights: 220 });
   clusteredLights.setWebGPUSupported(webgpuClusteredLights);
   const poolGeometry = new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   let pools = null, halos = null;
 
-  // A lamp head is a near-white material with a warm white glow (lanterns in modular-roads.js, hq-gardens.js, campus-editor.js).
+  // A lamp head is an opaque warm-white lantern mesh (NEVER flowers, foliage alphaTest cards, or textured signs!).
   const isLamp = m => {
-    if (m.userData.nightLamp) return true;
+    if (m.userData?.notLamp) return false;
+    if (m.userData?.nightLamp) return true;
+    if (m.emissiveMap || (m.alphaTest ?? 0) > 0) return false;
     const e = m.emissive.getHex();
     return m.emissiveIntensity > 0 && m.color.getHex() >> 16 > 230 && e >> 16 > 230 && (e >> 8 & 255) > 190 && (e & 255) > 100;
   };
@@ -126,7 +129,8 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
       const nearWater = centerG < 0.35;
       // Slightly tighter pool on bridges/shorelines so light doesn't spill off bridge edges into open air
       const radius = T.MathUtils.clamp(tall * 2.05, 3.2, 7.2) * (onDeckOrBridge ? 0.58 : nearWater ? 0.72 : 1.0);
-      const halo = T.MathUtils.clamp(tall * 0.78, 1.45, 2.7);
+      // Subtle optical bloom halo strictly around the bulb head (NOT a giant fake ball!)
+      const halo = T.MathUtils.clamp(tall * 0.44, 0.72, 1.45);
       const baseFootY = p.y - tall + 0.18;
 
       const vBase = i * VERTS_PER_POOL;
@@ -202,7 +206,7 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
       else add(o.matrixWorld);
     };
     const visit = o => {
-      if (o === group || o.userData.interior || !o.visible) return;
+      if (o === group || o.userData.interior || o.userData.isStudioLight || !o.visible) return;
       const m = o.isMesh && !Array.isArray(o.material) && (o.material.isMeshStandardMaterial || o.material.isMeshStandardNodeMaterial) ? o.material : null;
       if (m) {
         if (!lit.has(m)) {
@@ -246,7 +250,8 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
       through(skyDomeUniforms.uSunColor.value, day.sun, night.sunDusk, night.sun, e);
       skyDomeUniforms.uSunStrength.value = T.MathUtils.lerp(0.28, 0.08, e);
     }
-    if (scene.environment) scene.environmentIntensity = T.MathUtils.lerp(day.envIntensity, 0.14, e);
+    if (scene.environment) scene.environmentIntensity = T.MathUtils.lerp(day.envIntensity, 0.095, e);
+    if (ghibliWindTSL?.uNight) ghibliWindTSL.uNight.value = e;
     lightColors(e);
     sun.intensity = T.MathUtils.lerp(day.sunIntensity, NIGHT.sunIntensity, e);
     hemi.intensity = T.MathUtils.lerp(day.hemiIntensity, NIGHT.hemiIntensity, e);
@@ -262,9 +267,15 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
       }
     }
     windowGlow.value.copy(windowColor).multiplyScalar(on * NIGHT.windowIntensity);
+    if (studioLights && typeof updateStudioLights === 'function') {
+      updateStudioLights(studioLights, on);
+    }
     clusteredLights.setNightFactor(on);
-    // When real WebGPU ClusteredLighting PointLights are active, soften fake ground decals so real lights shine cleanly!
-    poolMaterial.opacity = on * NIGHT.poolOpacity * (clusteredLights.active ? 0.35 : 1.0);
+    // On WebGPU Forward+ ClusteredLighting, turn OFF fake ground light decals completely (100% real PointLights!);
+    // keep pools only as fallback when ClusteredLighting is unavailable (WebGL2).
+    const useFakePools = !clusteredLights.active;
+    if (pools) pools.visible = useFakePools && on > 0;
+    poolMaterial.opacity = useFakePools ? (on * NIGHT.poolOpacity) : 0.0;
     haloMaterial.uniforms.opacity.value = on * NIGHT.haloOpacity;
     group.visible = on > 0;
   }

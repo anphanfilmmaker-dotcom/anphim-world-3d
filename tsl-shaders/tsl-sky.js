@@ -104,18 +104,18 @@ export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
       const starRnd = fract(sin(dot(starCell, vec2(12.9898, 78.233))).mul(43758.5453));
       const twinkle = float(0.72).add(sin(uTime.mul(2.3).add(starRnd.mul(6.2831853))).mul(0.28));
 
-      const deep = mix(vec3(0.050, 0.075, 0.150), vec3(0.010, 0.018, 0.050), smoothstep(0.0, 0.70, h));
+      const deep = mix(vec3(0.022, 0.036, 0.080), vec3(0.004, 0.008, 0.024), smoothstep(0.0, 0.70, h));
       const nBase = deep.add(mix(
-        vec3(0.016, 0.024, 0.040),
-        nPhoto.mul(vec3(0.030, 0.040, 0.070)),
+        vec3(0.008, 0.014, 0.028),
+        nPhoto.mul(vec3(0.018, 0.026, 0.048)),
         smoothstep(0.30, 0.55, md)
       ));
       const nLit = nBase
-        .add(vec3(0.86, 0.90, 1.00).mul(stars).mul(twinkle).mul(0.95))
-        .add(vec3(0.50, 0.58, 0.76).mul(moonHalo))
+        .add(vec3(0.86, 0.90, 1.00).mul(stars).mul(twinkle).mul(1.05))
+        .add(vec3(0.42, 0.52, 0.74).mul(moonHalo))
         .add(vec3(0.96, 0.97, 1.0).mul(moonDisc));
       const nHorMist = float(1.0).sub(smoothstep(-0.02, 0.12, dir.y));
-      nightCol.assign(mix(nLit, vec3(0.065, 0.095, 0.185), nHorMist.mul(0.75)));
+      nightCol.assign(mix(nLit, vec3(0.024, 0.040, 0.088), nHorMist.mul(0.82)));
     });
 
     const duskAmt = sin(dayFactor.mul(3.14159265)).mul(0.45);

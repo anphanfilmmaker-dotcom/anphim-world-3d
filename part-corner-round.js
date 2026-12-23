@@ -2,6 +2,54 @@ import * as THREE from 'three';
 
 const ZERO_RADII = Object.freeze({ fl: 0, fr: 0, bl: 0, br: 0 });
 
+const NON_ROUNDABLE_GEO_TYPES = new Set([
+  'CylinderGeometry',
+  'SphereGeometry',
+  'TorusGeometry',
+  'LatheGeometry',
+  'ConeGeometry',
+  'IcosahedronGeometry',
+  'OctahedronGeometry',
+  'DodecahedronGeometry',
+  'TubeGeometry',
+  'PlaneGeometry',
+  'CircleGeometry',
+  'RingGeometry'
+]);
+
+/**
+ * Returns false for curved/non-box primitives (cylinders, domes, dishes, planes) and
+ * internal night-showcase/hollow parts so corner rounding can never crush them into an AABB box.
+ */
+export function canRoundMeshCorners(mesh) {
+  if (!mesh || !mesh.isMesh) return false;
+  if (mesh.userData?.noCornerRound || mesh.userData?.hqNightShowcase || mesh.parent?.name === 'hq-f1-hollow') {
+    return false;
+  }
+  const srcGeo = mesh.userData.origGeometry || mesh.geometry;
+  if (!srcGeo) return false;
+  if (NON_ROUNDABLE_GEO_TYPES.has(srcGeo.type)) return false;
+  return true;
+}
+
+/**
+ * Returns the mesh's active corner radii, automatically inheriting chunkyBoxRadius on
+ * auto-rounded building bodies so editing one corner never wipes the other 3 corners to sharp 0.
+ */
+export function getEffectiveCornerRadii(mesh) {
+  if (!mesh || !mesh.isMesh) return { ...ZERO_RADII };
+  if (mesh.userData?.cornerRadii) {
+    return normalizeCornerRadii(mesh.userData.cornerRadii);
+  }
+  const srcGeo = mesh.userData?.origGeometry || mesh.geometry;
+  const baseR = srcGeo?.userData?.chunkyBoxRadius;
+  if (Number.isFinite(baseR) && baseR > 0.0005) {
+    const r = +baseR.toFixed(3);
+    return { fl: r, fr: r, bl: r, br: r };
+  }
+  return { ...ZERO_RADII };
+}
+
 export function normalizeCornerRadii(r) {
   if (!r || typeof r !== 'object') return { fl: 0, fr: 0, bl: 0, br: 0 };
   const clean = v => (Number.isFinite(v) && v > 0.0005 ? +v.toFixed(3) : 0);
@@ -104,15 +152,17 @@ export function getMeshVerticalProfile(mesh) {
 }
 
 /**
- * Maximum safe single-corner radius for a mesh in local units.
+ * Maximum safe single-corner radius for a mesh in physical (scaled) world units.
  */
 export function getMaxCornerRadius(mesh) {
   const prof = getMeshVerticalProfile(mesh);
   if (!prof) return 2.0;
-  const botW = Math.max(0.05, prof.botMaxX - prof.botMinX);
-  const topW = Math.max(0.05, prof.topMaxX - prof.topMinX);
-  const botD = Math.max(0.05, prof.botMaxZ - prof.botMinZ);
-  const topD = Math.max(0.05, prof.topMaxZ - prof.topMinZ);
+  const sx = Math.max(0.01, Math.abs(mesh.scale?.x ?? 1));
+  const sz = Math.max(0.01, Math.abs(mesh.scale?.z ?? 1));
+  const botW = Math.max(0.05, (prof.botMaxX - prof.botMinX) * sx);
+  const topW = Math.max(0.05, (prof.topMaxX - prof.topMinX) * sx);
+  const botD = Math.max(0.05, (prof.botMaxZ - prof.botMinZ) * sz);
+  const topD = Math.max(0.05, (prof.topMaxZ - prof.topMinZ) * sz);
   return Math.max(0.05, +(Math.min(botW, topW, botD, topD) * 0.5).toFixed(2));
 }
 
@@ -142,17 +192,26 @@ function clampCornerRadiiForSpan(rawRadii, w, d) {
 }
 
 /**
- * Build a clean 3D lofted rounded-corner slanted/trapezoidal prism geometry matching `prof`
- * while preserving exact sloped side walls and smoothly rounding any combination of (fl, fr, bl, br).
+ * Build a clean 3D lofted rounded-corner rectangular OR slanted/trapezoidal prism geometry matching `prof`
+ * with silky-smooth analytical normals, scale-compensated true circular arcs (never squashed ellipses under
+ * non-uniform scale.x / scale.z), and clean world-metric UVs.
  * Outputs non-indexed BufferGeometry with position, normal, and uv attributes (100% compatible with mergeGeometries).
  */
-export function buildRoundedLoftedGeometry(prof, rawRadii, curveSegments = 14) {
+export function buildRoundedLoftedGeometry(prof, rawRadii, curveSegments = 10, scaleXZ = null) {
   const minY = prof.minY, maxY = prof.maxY;
   const h = Math.max(0.004, maxY - minY);
-  const minW = Math.min(prof.botMaxX - prof.botMinX, prof.topMaxX - prof.topMinX);
-  const minD = Math.min(prof.botMaxZ - prof.botMinZ, prof.topMaxZ - prof.topMinZ);
-  const { fl, fr, bl, br } = clampCornerRadiiForSpan(rawRadii, minW, minD);
+  const sx = Math.max(0.01, Math.abs(scaleXZ?.sx ?? 1));
+  const sz = Math.max(0.01, Math.abs(scaleXZ?.sz ?? 1));
+  const minWWorld = Math.min(prof.botMaxX - prof.botMinX, prof.topMaxX - prof.topMinX) * sx;
+  const minDWorld = Math.min(prof.botMaxZ - prof.botMinZ, prof.topMaxZ - prof.topMinZ) * sz;
+  const { fl, fr, bl, br } = clampCornerRadiiForSpan(rawRadii, minWWorld, minDWorld);
   const eps = 0.0005;
+
+  // Convert physical circular radii into scale-compensated local radii so mesh.scale renders a true circle!
+  const flX = fl / sx, flZ = fl / sz;
+  const frX = fr / sx, frZ = fr / sz;
+  const blX = bl / sx, blZ = bl / sz;
+  const brX = br / sx, brZ = br / sz;
 
   const positions = [];
   const normals = [];
@@ -171,32 +230,32 @@ export function buildRoundedLoftedGeometry(prof, rawRadii, curveSegments = 14) {
     const addFlat = (ax, az, bx, bz, tx, tz) => {
       segs.push({ kind: 'flat', ax, az, bx, bz, tx, tz });
     };
-    const addArc = (cx, cz, r, a0, a1) => {
-      if (r > eps) {
+    const addArc = (cx, cz, rx, rz, a0, a1) => {
+      if (rx > eps || rz > eps) {
         const pts = [];
         for (let k = 0; k <= curveSegments; k++) {
           const t = k / curveSegments;
           const a = a0 + (a1 - a0) * t;
           pts.push({
-            x: cx + r * Math.cos(a),
-            z: cz + r * Math.sin(a),
-            // Tangent along decreasing angle (Front L->R -> Right F->B -> Back R->L -> Left B->F)
-            tx: Math.sin(a),
-            tz: -Math.cos(a)
+            x: cx + rx * Math.cos(a),
+            z: cz + rz * Math.sin(a),
+            // Local tangent along decreasing angle -> cross with vertical produces exact world-circular normal after normalMatrix!
+            tx: rx * Math.sin(a),
+            tz: -rz * Math.cos(a)
           });
         }
         segs.push({ kind: 'arc', pts });
       }
     };
 
-    addFlat(x0 + fl, z1, x1 - fr, z1, 1, 0);                        // Front (+Z)
-    addArc(x1 - fr, z1 - fr, fr, Math.PI * 0.5, 0);                 // FR
-    addFlat(x1, z1 - fr, x1, z0 + br, 0, -1);                       // Right (+X)
-    addArc(x1 - br, z0 + br, br, 0, -Math.PI * 0.5);                // BR
-    addFlat(x1 - br, z0, x0 + bl, z0, -1, 0);                       // Back (-Z)
-    addArc(x0 + bl, z0 + bl, bl, -Math.PI * 0.5, -Math.PI);         // BL
-    addFlat(x0, z0 + bl, x0, z1 - fl, 0, 1);                        // Left (-X)
-    addArc(x0 + fl, z1 - fl, fl, Math.PI, Math.PI * 0.5);           // FL
+    addFlat(x0 + flX, z1, x1 - frX, z1, 1, 0);                            // Front (+Z)
+    addArc(x1 - frX, z1 - frZ, frX, frZ, Math.PI * 0.5, 0);               // FR
+    addFlat(x1, z1 - frZ, x1, z0 + brZ, 0, -1);                           // Right (+X)
+    addArc(x1 - brX, z0 + brZ, brX, brZ, 0, -Math.PI * 0.5);              // BR
+    addFlat(x1 - brX, z0, x0 + blX, z0, -1, 0);                           // Back (-Z)
+    addArc(x0 + blX, z0 + blZ, blX, blZ, -Math.PI * 0.5, -Math.PI);       // BL
+    addFlat(x0, z0 + blZ, x0, z1 - flZ, 0, 1);                            // Left (-X)
+    addArc(x0 + flX, z1 - flZ, flX, flZ, Math.PI, Math.PI * 0.5);         // FL
     return segs;
   };
 
@@ -315,75 +374,40 @@ export function buildRoundedLoftedGeometry(prof, rawRadii, curveSegments = 14) {
 }
 
 /**
- * Build a clean 3D extruded rounded-corner box geometry matching `bb` with 4 independent corner radii:
+ * Build a clean 3D rounded-corner box geometry matching `bb` with 4 independent corner radii:
  *   fl = Front-Left  (minX, maxZ)
  *   fr = Front-Right (maxX, maxZ)
  *   bl = Back-Left   (minX, minZ)
  *   br = Back-Right  (maxX, minZ)
+ * Unified onto buildRoundedLoftedGeometry so box corners share smooth analytical normals,
+ * clean metric UVs, scale compensation, and ~70% lower vertex count than ExtrudeGeometry!
  */
-export function buildRoundedBoxGeometry(bb, rawRadii, curveSegments = 14) {
-  const minX = bb.min.x, maxX = bb.max.x;
-  const minY = bb.min.y, maxY = bb.max.y;
-  const minZ = bb.min.z, maxZ = bb.max.z;
-  const w = Math.max(0.004, maxX - minX);
-  const h = Math.max(0.004, maxY - minY);
-  const d = Math.max(0.004, maxZ - minZ);
-
-  const { fl, fr, bl, br } = clampCornerRadiiForSpan(rawRadii, w, d);
-
-  // Shape coordinates: sx = x, sy = -z -> after rotateX(-PI/2) + translateY(minY), maps cleanly to (x, minY..maxY, z)
-  const yFront = -maxZ; // lower Y in 2D shape (Front: +Z)
-  const yBack  = -minZ; // upper Y in 2D shape (Back:  -Z)
-  const eps = 0.0005;
-
-  const shape = new THREE.Shape();
-  shape.moveTo(minX + fl, yFront);
-
-  // Bottom edge (Front: FL -> FR)
-  shape.lineTo(maxX - fr, yFront);
-  if (fr > eps) {
-    shape.absarc(maxX - fr, yFront + fr, fr, -Math.PI / 2, 0, false);
-  }
-
-  // Right edge (FR -> BR)
-  shape.lineTo(maxX, yBack - br);
-  if (br > eps) {
-    shape.absarc(maxX - br, yBack - br, br, 0, Math.PI / 2, false);
-  }
-
-  // Top edge (Back: BR -> BL)
-  shape.lineTo(minX + bl, yBack);
-  if (bl > eps) {
-    shape.absarc(minX + bl, yBack - bl, bl, Math.PI / 2, Math.PI, false);
-  }
-
-  // Left edge (BL -> FL)
-  shape.lineTo(minX, yFront + fl);
-  if (fl > eps) {
-    shape.absarc(minX + fl, yFront + fl, fl, Math.PI, Math.PI * 1.5, false);
-  }
-  shape.closePath();
-
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: h,
-    bevelEnabled: false,
-    curveSegments
-  });
-  geo.rotateX(-Math.PI / 2);
-  geo.translate(0, minY, 0);
-  geo.computeVertexNormals();
-  geo.computeBoundingBox();
-  geo.computeBoundingSphere();
-  return geo;
+export function buildRoundedBoxGeometry(bb, rawRadii, curveSegments = 10, scaleXZ = null) {
+  const flatProf = {
+    bb,
+    minY: bb.min.y,
+    maxY: bb.max.y,
+    botMinX: bb.min.x,
+    botMaxX: bb.max.x,
+    botMinZ: bb.min.z,
+    botMaxZ: bb.max.z,
+    topMinX: bb.min.x,
+    topMaxX: bb.max.x,
+    topMinZ: bb.min.z,
+    topMaxZ: bb.max.z,
+    isSlanted: false
+  };
+  return buildRoundedLoftedGeometry(flatProf, rawRadii, curveSegments, scaleXZ);
 }
 
 /**
  * Apply per-corner rounding to a mesh non-destructively (keeps mesh.userData.origGeometry intact!).
- * Automatically preserves slanted / trapezoidal profiles (e.g. HQ AN PHIM shoulder, slanted tower).
+ * Automatically preserves slanted / trapezoidal profiles, compensates non-uniform XZ scale,
+ * and protects curved/non-box primitives (cylinders, domes, spheres, dishes) from AABB squaring.
  * Passing all zeros restores the exact original geometry.
  */
 export function applyPartCornerRounding(mesh, radii) {
-  if (!mesh || !mesh.isMesh) return false;
+  if (!canRoundMeshCorners(mesh)) return false;
   const prof = getMeshVerticalProfile(mesh);
   if (!prof) return false;
 
@@ -400,9 +424,13 @@ export function applyPartCornerRounding(mesh, radii) {
     return true;
   }
 
+  const scaleXZ = {
+    sx: Math.max(0.01, Math.abs(mesh.scale?.x ?? 1)),
+    sz: Math.max(0.01, Math.abs(mesh.scale?.z ?? 1))
+  };
   const newGeo = prof.isSlanted
-    ? buildRoundedLoftedGeometry(prof, clean, 14)
-    : buildRoundedBoxGeometry(prof.bb, clean, 14);
+    ? buildRoundedLoftedGeometry(prof, clean, 10, scaleXZ)
+    : buildRoundedBoxGeometry(prof.bb, clean, 10, scaleXZ);
   newGeo.userData.isRoundedPartGeo = true;
   mesh.geometry = newGeo;
   mesh.userData.cornerRadii = clean;

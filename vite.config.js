@@ -27,6 +27,25 @@ const runtimeAssets = [
 
 function copyRuntimeAssets() {
   let outDir;
+  const shouldCopyAsset = (src) => {
+    const norm = src.replace(/\\/g, '/');
+    if (norm.endsWith('/models/packs')) return false;
+    if (norm.endsWith('/assets/hiker_hunyuan2mv.glb')) return false;
+    if (norm.endsWith('/buildings_config/oracle_broken_backup.json')) return false;
+    // Skip legacy .jpg files in assets/ whenever a compressed .webp sibling already exists
+    if (norm.includes('/assets/') && norm.endsWith('.jpg') && existsSync(src.slice(0, -4) + '.webp')) {
+      return false;
+    }
+    // Vite already bundles vendor JS modules into dist/_vite/vendor-*.js;
+    // keep only runtime non-bundled scripts & WASM decoders (turf.min.js + vendor/draco/*) in dist/vendor/
+    if (norm.includes('/vendor/')) {
+      if (norm.endsWith('/vendor')) return true;
+      if (norm.endsWith('/vendor/turf.min.js')) return true;
+      if (norm.endsWith('/vendor/draco') || norm.includes('/vendor/draco/')) return true;
+      return false;
+    }
+    return true;
+  };
   return {
     name: 'copy-runtime-assets',
     apply: 'build',
@@ -39,7 +58,7 @@ function copyRuntimeAssets() {
         if (existsSync(srcPath)) {
           cpSync(srcPath, resolve(outDir, p), {
             recursive: true,
-            filter: s => !s.endsWith('models\\packs') && !s.endsWith('models/packs')
+            filter: shouldCopyAsset
           });
         }
       }
@@ -76,7 +95,7 @@ function serveCampusSnapshot() {
               if (!entry) {
                 const rawText = await readFile(abs, 'utf8');
                 // Only rewrite ESM bare specifiers on files that aren't huge pre-built UMD/minified scripts
-                const outText = (pathname.endsWith('three.core.js') || pathname.endsWith('turf.min.js') || pathname.endsWith('draco_decoder.js') || pathname.endsWith('supabase-js.module.js'))
+                const outText = (pathname.endsWith('three.core.js') || pathname.endsWith('three.nodes.js') || pathname.endsWith('turf.min.js') || pathname.endsWith('draco_decoder.js') || pathname.endsWith('supabase-js.module.js'))
                   ? rawText
                   : rewriteVendorSpecifiers(rawText);
                 const rawBuf = Buffer.from(outText, 'utf8');
@@ -130,7 +149,16 @@ function serveCampusSnapshot() {
 }
 
 function saveBuildingConfig() {
-  const buildingTypes = new Set(['hq', 'telegram', 'bank', 'vault', 'hermes', 'database', 'oracle']);
+  const buildingTypes = new Set([
+    'hq', 'telegram', 'bank', 'vault', 'hermes', 'database', 'oracle', 'documents', 'drive', 'google', 'ai', 'trees',
+    'd_cottage_stone', 'd_cottage_barn', 'd_cottage_villa',
+    'd_snow_chalet', 'd_snow_villa',
+    'd_film_stage', 'd_film_loft',
+    'd_beach_villa', 'd_beach_bungalow',
+    'd_canyon_adobe', 'd_canyon_studio',
+    'a_windmill', 'a_koi_pond', 'a_hillside_villa', 'a_hillside_snow',
+    'a_lagoon_club', 'a_beach_resort', 'a_flower_hill', 'a_alpine_lodge', 'a_rock_arch', 'a_lookout'
+  ]);
   return {
     name: 'save-building-config',
     configureServer(server) {
@@ -154,7 +182,8 @@ function saveBuildingConfig() {
           return;
         }
         const { buildingType, data } = payload ?? {};
-        if (!buildingTypes.has(buildingType) || data?.buildingType !== buildingType || data.version !== 3) {
+        const validVersion = buildingType === 'trees' ? data?.version === 1 : data?.version === 3;
+        if (!buildingTypes.has(buildingType) || data?.buildingType !== buildingType || !validVersion) {
           res.writeHead(400).end();
           return;
         }
@@ -172,9 +201,15 @@ function saveBuildingConfig() {
 }
 
 function saveRoadTopology() {
+  const MAX_BODY_BYTES = 4 * 1024 * 1024;
   async function readJsonBody(req) {
     const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
+    let total = 0;
+    for await (const chunk of req) {
+      total += chunk.length;
+      if (total > MAX_BODY_BYTES) throw new Error('Payload too large');
+      chunks.push(chunk);
+    }
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   }
   function applyRoadPayload(topology, payload) {
@@ -227,6 +262,23 @@ function saveRoadTopology() {
           res.writeHead(500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: error.message }));
         }
       });
+      server.middlewares.use('/api/save-masterplan', async (req, res) => {
+        if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return; }
+        let payload;
+        try { payload = await readJsonBody(req); } catch { res.writeHead(400).end(); return; }
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+          res.writeHead(400).end();
+          return;
+        }
+        try {
+          const mpPath = resolve(server.config.root, 'masterplan.json');
+          await writeFile(mpPath, JSON.stringify(payload, null, 2) + '\n');
+          res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: true }));
+        } catch (error) {
+          server.config.logger.error(`Could not save masterplan: ${error.message}`);
+          res.writeHead(500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: error.message }));
+        }
+      });
       server.middlewares.use('/api/reset-roads-default', async (req, res) => {
         if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return; }
         try {
@@ -257,10 +309,28 @@ export default defineConfig({
       input: [
         'index.html',
         'building-studio.html',
-        'model-gallery.html',
+        'tree-studio.html',
+        'amenity-studio.html',
         'animation-studio.html',
         'review.html'
-      ].map(page => resolve(root, page))
+      ].map(page => resolve(root, page)),
+      output: {
+        manualChunks(id) {
+          const norm = id.replace(/\\/g, '/');
+          if (norm.includes('/vendor/three.webgpu.js') || norm.includes('/vendor/three.core.js') || norm.includes('/vendor/three.nodes.js') || norm.includes('/vendor/three.tsl.js')) {
+            return 'vendor-three';
+          }
+          if (norm.includes('/vendor/ez-tree.es.js') || norm.includes('@dgreenheck/ez-tree')) {
+            return 'vendor-ez-tree';
+          }
+          if (norm.includes('/vendor/supabase-js') || norm.includes('@supabase/supabase-js')) {
+            return 'vendor-supabase';
+          }
+          if (norm.includes('/vendor/')) {
+            return 'vendor-addons';
+          }
+        }
+      }
     }
   },
   resolve: {
@@ -268,7 +338,8 @@ export default defineConfig({
       { find: 'three/webgpu', replacement: fileURLToPath(new URL('./vendor/three.webgpu.js', import.meta.url)) },
       { find: 'three/tsl', replacement: fileURLToPath(new URL('./vendor/three.tsl.js', import.meta.url)) },
       { find: /^three$/, replacement: fileURLToPath(new URL('./vendor/three.webgpu.js', import.meta.url)) },
-      { find: '@dgreenheck/ez-tree', replacement: fileURLToPath(new URL('./vendor/ez-tree.es.js', import.meta.url)) }
+      { find: '@dgreenheck/ez-tree', replacement: fileURLToPath(new URL('./vendor/ez-tree.es.js', import.meta.url)) },
+      { find: '@supabase/supabase-js', replacement: fileURLToPath(new URL('./vendor/supabase-js.module.js', import.meta.url)) }
     ]
   },
   plugins: [copyRuntimeAssets(), saveBuildingConfig(), saveRoadTopology(), serveCampusSnapshot()]

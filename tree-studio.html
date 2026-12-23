@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AN PHIM · XƯỞNG CÂY CỐI 3D (BOTANICAL TREE STUDIO)</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2315803d'/%3E%3Ctext x='32' y='44' font-size='36' text-anchor='middle'%3E%F0%9F%8C%B2%3C/text%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg-studio: #e6f2ed;
+      --panel-bg: rgba(255, 255, 255, 0.94);
+      --border: rgba(22, 163, 74, 0.25);
+      --accent: #15803d;
+      --accent-soft: #ecfdf5;
+      --text: #0f172a;
+      --muted: #64748b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg-studio); color: var(--text); }
+    #webgl-canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+
+    #top-bar {
+      position: fixed; top: 0; left: 0; right: 0; height: 56px; z-index: 40;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 0 16px;
+      background: rgba(15, 23, 42, 0.92); backdrop-filter: blur(12px);
+      border-bottom: 1px solid rgba(34, 197, 94, 0.35); color: #fff;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; }
+    .brand h1 { font-size: 14px; font-weight: 900; letter-spacing: 0.4px; color: #86efac; }
+    .brand span { font-size: 10px; font-weight: 800; background: rgba(34,197,94,0.22); color: #bbf7d0; padding: 2px 7px; border-radius: 999px; border: 1px solid rgba(74,222,128,0.4); }
+    .studio-nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .nav-pill {
+      text-decoration: none; font-size: 11px; font-weight: 800; padding: 6px 12px; border-radius: 999px;
+      display: inline-flex; align-items: center; gap: 5px; transition: all 0.15s ease;
+      border: 1px solid rgba(255,255,255,0.18); color: #e2e8f0; background: rgba(255,255,255,0.08);
+    }
+    .nav-pill:hover { background: rgba(255,255,255,0.18); color: #fff; }
+    .nav-pill.active { background: linear-gradient(135deg, #16a34a, #15803d); border-color: #4ade80; color: #fff; box-shadow: 0 2px 10px rgba(22,163,74,0.4); }
+    .nav-pill.campus { background: #0284c7; border-color: #38bdf8; color: #fff; }
+
+    .side-panel {
+      position: fixed; top: 68px; bottom: 72px; width: 300px; z-index: 30;
+      background: var(--panel-bg); backdrop-filter: blur(14px);
+      border: 1.5px solid var(--border); border-radius: 16px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+      padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
+    }
+    #left-panel { left: 14px; }
+    #right-panel { right: 14px; width: 310px; }
+
+    .section-title { font-size: 10.5px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.5px; color: var(--accent); margin-bottom: 4px; }
+    .species-list { display: flex; flex-direction: column; gap: 5px; }
+    .species-btn {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+      padding: 8px 10px; background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 11px;
+      cursor: pointer; text-align: left; transition: all 0.14s ease;
+    }
+    .species-btn:hover { border-color: #22c55e; background: #f0fdf4; }
+    .species-btn.active { background: linear-gradient(135deg, #ecfdf5 0%, #dcfce7 100%); border-color: #16a34a; box-shadow: 0 2px 8px rgba(22,163,74,0.18); }
+    .sp-title { font-size: 12px; font-weight: 800; color: #0f172a; }
+    .sp-zone { font-size: 9.5px; color: var(--muted); font-weight: 600; margin-top: 2px; line-height: 1.3; }
+    .sp-badge { font-family: monospace; font-size: 9.5px; font-weight: 800; color: #15803d; background: rgba(22,163,74,0.12); padding: 2px 6px; border-radius: 6px; white-space: nowrap; }
+    .sp-badge.new { background: #fef3c7; color: #b45309; border: 1px solid #fcd34d; }
+
+    .stats-bar {
+      background: #0f172a; color: #e2e8f0; border-radius: 11px; padding: 9px 11px;
+      font-size: 11px; line-height: 1.5; display: flex; flex-direction: column; gap: 3px;
+    }
+    .stats-bar b { color: #4ade80; }
+    .stats-sub { color: #94a3b8; font-size: 9.5px; display: flex; justify-content: space-between; }
+
+    .card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 11px; padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; }
+    .lod-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+    .lod-btn {
+      border: 1.5px solid #cbd5e1; background: #fff; color: #334155; padding: 6px 8px;
+      border-radius: 8px; font-size: 10.5px; font-weight: 800; cursor: pointer; transition: all 0.14s ease;
+    }
+    .lod-btn:hover { border-color: #16a34a; background: #f0fdf4; }
+    .lod-btn.active { background: #15803d; color: #fff; border-color: #15803d; }
+
+    .slider-row { display: flex; flex-direction: column; gap: 3px; }
+    .slider-head { display: flex; justify-content: space-between; font-size: 10.5px; font-weight: 700; color: #334155; }
+    .slider-head span:last-child { font-family: monospace; color: var(--accent); font-weight: 800; }
+    input[type="range"] { width: 100%; accent-color: #16a34a; cursor: pointer; }
+
+    .color-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+    .color-chip {
+      display: flex; align-items: center; justify-content: space-between; gap: 5px;
+      background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 4px 7px;
+      font-size: 10px; font-weight: 700; color: #334155;
+    }
+    .color-chip input[type="color"] { width: 22px; height: 18px; border: none; background: transparent; cursor: pointer; }
+
+    .toggle-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .chk-pill {
+      display: flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 700; color: #334155;
+      background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 5px 7px; cursor: pointer;
+    }
+    .chk-pill input { accent-color: #16a34a; }
+
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .btn {
+      border: none; border-radius: 9px; padding: 8px 10px; font-size: 11px; font-weight: 800;
+      cursor: pointer; transition: all 0.14s ease; display: flex; align-items: center; justify-content: center; gap: 5px;
+    }
+    .btn-save { background: linear-gradient(135deg, #16a34a, #15803d); color: #fff; box-shadow: 0 3px 10px rgba(22,163,74,0.3); }
+    .btn-save:hover { filter: brightness(1.06); }
+    .btn-reset { background: #e2e8f0; color: #334155; }
+    .btn-reset:hover { background: #cbd5e1; }
+    .btn-seed { background: #ecfdf5; color: #15803d; border: 1px solid #86efac; padding: 4px 8px; border-radius: 7px; font-size: 10px; font-weight: 800; cursor: pointer; }
+
+    #cam-toolbar {
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 35;
+      display: flex; align-items: center; gap: 6px; padding: 6px 12px;
+      background: rgba(15, 23, 42, 0.9); backdrop-filter: blur(12px);
+      border: 1px solid rgba(74, 222, 128, 0.3); border-radius: 999px; color: #fff;
+    }
+    .cam-btn {
+      border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.08); color: #e2e8f0;
+      padding: 5px 10px; border-radius: 999px; font-size: 10.5px; font-weight: 800; cursor: pointer;
+    }
+    .cam-btn:hover { background: rgba(255,255,255,0.2); }
+    .cam-btn.active { background: #16a34a; border-color: #4ade80; color: #fff; }
+    .ground-sel {
+      background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.25);
+      border-radius: 999px; padding: 4px 9px; font-size: 10.5px; font-weight: 700; cursor: pointer;
+    }
+    .ground-sel option { color: #0f172a; }
+
+    #stage-labels { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
+    .stage-tag {
+      position: absolute; transform: translate(-50%, -100%);
+      background: rgba(15, 23, 42, 0.88); color: #f8fafc; border: 1px solid rgba(74, 222, 128, 0.55);
+      border-radius: 10px; padding: 4px 9px; font-size: 10.5px; font-weight: 800; white-space: nowrap; text-align: center;
+    }
+    .stage-tag small { display: block; font-size: 9.5px; color: #86efac; font-family: monospace; }
+
+    #toast {
+      position: fixed; top: 68px; left: 50%; transform: translateX(-50%) translateY(-14px);
+      opacity: 0; pointer-events: none; z-index: 60;
+      background: #0f172a; color: #fff; border: 1px solid #4ade80; border-radius: 999px;
+      padding: 8px 16px; font-size: 11.5px; font-weight: 800; transition: all 0.22s ease;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+  <script type="importmap">{"imports":{"three":"./vendor/three.webgpu.js","three/webgpu":"./vendor/three.webgpu.js","three/tsl":"./vendor/three.tsl.js","@dgreenheck/ez-tree":"./vendor/ez-tree.es.js"}}</script>
+</head>
+<body>
+  <div id="webgl-canvas"></div>
+  <div id="stage-labels"></div>
+  <div id="toast"></div>
+
+  <header id="top-bar">
+    <div class="brand">
+      <h1>🌲 XƯỞNG CÂY CỐI 3D</h1>
+      <span>9 Loài · WebGPU + TSL</span>
+    </div>
+    <nav class="studio-nav">
+      <a class="nav-pill" href="./building-studio.html">🏛️ Xưởng Tòa Nhà</a>
+      <a class="nav-pill active" href="./tree-studio.html">🌲 Xưởng Cây Cối</a>
+      <a class="nav-pill" href="./amenity-studio.html">🎡 Xưởng Tiện Ích</a>
+      <a class="nav-pill campus" href="./index.html">🚀 Về Campus</a>
+    </nav>
+  </header>
+
+  <aside id="left-panel" class="side-panel">
+    <div class="section-title">🌳 Danh Sách 9 Loài Cây Campus</div>
+    <div class="species-list" id="species-list"></div>
+    <div class="stats-bar" id="stats-bar">
+      <div>Đang nạp mô hình cây...</div>
+    </div>
+  </aside>
+
+  <aside id="right-panel" class="side-panel">
+    <div class="section-title">⚙️ Tinh Chỉnh Thông Số Cây</div>
+
+    <div class="card">
+      <div style="font-size:10px;font-weight:800;color:#475569;">CHẾ ĐỘ LOD (3 TẦNG CHI TIẾT 3D)</div>
+      <div class="lod-grid" id="lod-grid">
+        <button class="lod-btn active" data-lod="0">LOD0 · Cận cảnh</button>
+        <button class="lod-btn" data-lod="1">LOD1 · Trung bình</button>
+        <button class="lod-btn" data-lod="2">LOD2 · Xa</button>
+        <button class="lod-btn" data-lod="compare">🔍 So sánh 3 LOD</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <span style="font-size:10.5px;font-weight:800;color:#334155;">Seed biến thể: <b id="lbl-seed" style="font-family:monospace;color:#15803d;">-</b></span>
+        <button class="btn-seed" id="btn-rand-seed">🎲 Ngẫu nhiên</button>
+      </div>
+      <div class="slider-row">
+        <div class="slider-head"><span>Chiều cao cây (m)</span><span id="val-height">8.0m</span></div>
+        <input type="range" id="sl-height" min="2.5" max="14.0" step="0.2" value="8.0">
+      </div>
+      <div class="slider-row">
+        <div class="slider-head"><span>Cỡ lá / Tán</span><span id="val-leafsize">1.44</span></div>
+        <input type="range" id="sl-leafsize" min="0.7" max="2.2" step="0.02" value="1.44">
+      </div>
+      <div class="slider-row">
+        <div class="slider-head"><span>Mật độ lá / Số nhánh</span><span id="val-leafcount">18</span></div>
+        <input type="range" id="sl-leafcount" min="1" max="24" step="1" value="18">
+      </div>
+      <div class="slider-row">
+        <div class="slider-head"><span>Độ xòe tán</span><span id="val-spread">1.08</span></div>
+        <input type="range" id="sl-spread" min="0.65" max="1.65" step="0.02" value="1.08">
+      </div>
+      <div class="slider-row">
+        <div class="slider-head"><span>Góc cành / Độ nghiêng</span><span id="val-angle">44°</span></div>
+        <input type="range" id="sl-angle" min="12" max="80" step="1" value="44">
+      </div>
+      <label class="chk-pill" id="wrap-snowcap" style="display:none;">
+        <input type="checkbox" id="chk-snowcap"> ❄️ Phủ tuyết đỉnh lá thông
+      </label>
+    </div>
+
+    <div class="card">
+      <div style="font-size:10px;font-weight:800;color:#475569;">🎨 BẢNG MÀU TÁN LÁ / THÂN</div>
+      <div class="color-grid">
+        <label class="color-chip"><span>Lõi tối</span><input type="color" id="col-core"></label>
+        <label class="color-chip"><span>Trung gian</span><input type="color" id="col-mid"></label>
+        <label class="color-chip"><span>Nắng</span><input type="color" id="col-sun"></label>
+        <label class="color-chip"><span>Đỉnh sáng</span><input type="color" id="col-hi"></label>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-size:10px;font-weight:800;color:#475569;">🎛️ HIỂN THỊ & ÁNH SÁNG</div>
+      <div class="toggle-grid">
+        <label class="chk-pill"><input type="checkbox" id="chk-human" checked> 🧍 Người 1.75m</label>
+        <label class="chk-pill"><input type="checkbox" id="chk-wind" checked> 🍃 Gió thổi</label>
+        <label class="chk-pill"><input type="checkbox" id="chk-gshadow" checked> ☀️ Bóng đất</label>
+        <label class="chk-pill"><input type="checkbox" id="chk-lshadow" checked> 🌿 Bóng nhánh</label>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn btn-save" id="btn-save">💾 Lưu trees.json</button>
+      <button class="btn btn-reset" id="btn-reset">↺ Mặc định</button>
+    </div>
+  </aside>
+
+  <div id="cam-toolbar">
+    <button class="cam-btn active" data-cam="iso">Phối cảnh 3D</button>
+    <button class="cam-btn" data-cam="front">Mặt trước</button>
+    <button class="cam-btn" data-cam="side">Bên hông</button>
+    <button class="cam-btn" data-cam="top">Từ trên xuống</button>
+    <select class="ground-sel" id="sel-ground" title="Đổi màu nền mặt đất để test theo từng hệ sinh thái">
+      <option value="grass">🌿 Nền Cỏ Xanh</option>
+      <option value="sand">🏖️ Nền Cát Biển</option>
+      <option value="canyon">🏜️ Nền Đá Đỏ Sa Mạc</option>
+      <option value="snow">❄️ Nền Tuyết Trắng</option>
+      <option value="studio">⬜ Nền Studio</option>
+    </select>
+    <button class="cam-btn" id="btn-night">🌙 Đêm</button>
+    <label style="font-size:10.5px;font-weight:700;display:flex;align-items:center;gap:4px;cursor:pointer;">
+      <input type="checkbox" id="chk-rotate"> Xoay
+    </label>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from './vendor/OrbitControls.js';
+    import {
+      EZ_TREE_STUDIO_SPECS,
+      buildEzTreeVariant,
+      getEzTreeStudioMaterials
+    } from './ez-tree-hybrid.js';
+    import { getGhibliPalmMaterial, getGhibliPalmBarkMaterial } from './ghibli-foliage.js';
+    import { ghibliWindTSL } from './tsl-shaders/tsl-nature.js';
+    import { setBakedFoliageSelfShadow } from './ez-tree-baker.js';
+
+    const container = document.getElementById('webgl-canvas');
+    const stageLabels = document.getElementById('stage-labels');
+    const toastEl = document.getElementById('toast');
+    const showToast = (msg) => {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastEl._t);
+      toastEl._t = setTimeout(() => toastEl.classList.remove('show'), 2200);
+    };
+
+    const renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    await renderer.init();
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xd6edf5);
+    scene.fog = new THREE.Fog(0xd6edf5, 65, 190);
+
+    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.2, 400);
+    camera.position.set(11, 7.5, 13);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.minDistance = 2.5;
+    controls.maxDistance = 55;
+    controls.target.set(0, 3.8, 0);
+
+    const hemi = new THREE.HemisphereLight(0xdff0ff, 0x6f964e, 1.15);
+    scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight(0xfff1d6, 3.4);
+    sun.position.set(-18, 28, 16);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.near = 2;
+    sun.shadow.camera.far = 90;
+    const d = 18;
+    sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
+    sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.03;
+    scene.add(sun);
+    ghibliWindTSL.uSunDir.value.copy(sun.position).normalize();
+
+    const platformMat = new THREE.MeshStandardNodeMaterial({ color: 0x74ad52, roughness: 0.92, metalness: 0.0 });
+    const platform = new THREE.Mesh(new THREE.CylinderGeometry(18, 18.6, 0.5, 48), platformMat);
+    platform.position.y = -0.25;
+    platform.receiveShadow = true;
+    scene.add(platform);
+
+    const gridHelper = new THREE.GridHelper(32, 32, 0x16a34a, 0x94a3b8);
+    gridHelper.position.y = 0.015;
+    gridHelper.material.opacity = 0.25;
+    gridHelper.material.transparent = true;
+    scene.add(gridHelper);
+
+    // 1.75m human scale reference figure
+    const humanFigure = new THREE.Group();
+    {
+      const bodyM = new THREE.MeshStandardNodeMaterial({ color: 0xe2e8f0, roughness: 0.7 });
+      const topM = new THREE.MeshStandardNodeMaterial({ color: 0xed8038, roughness: 0.55 });
+      const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.85, 12), bodyM);
+      legs.position.y = 0.425; legs.castShadow = true;
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.15, 0.62, 12), topM);
+      torso.position.y = 1.15; torso.castShadow = true;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 12), bodyM);
+      head.position.y = 1.62; head.castShadow = true;
+      humanFigure.add(legs, torso, head);
+      humanFigure.position.set(3.2, 0, 1.4);
+      scene.add(humanFigure);
+    }
+
+    const cactusMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.02 });
+    const cloneSpec = (s) => JSON.parse(JSON.stringify(s));
+    const specs = EZ_TREE_STUDIO_SPECS.map(cloneSpec);
+
+    // Load saved overrides from buildings_config/trees.json
+    try {
+      const res = await fetch(`./buildings_config/trees.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (res.ok) {
+        const saved = await res.json();
+        if (saved?.version === 1 && Array.isArray(saved.species)) {
+          for (const inc of saved.species) {
+            const target = specs.find(s => s.id === inc.id);
+            if (target) Object.assign(target, inc);
+          }
+        }
+      }
+    } catch (_) {}
+
+    const urlSpecies = new URLSearchParams(location.search).get('species');
+    const state = {
+      activeId: specs.some(s => s.id === urlSpecies) ? urlSpecies : 'palm-coconut',
+      lodMode: '0',
+      ground: 'sand',
+      night: false,
+      wind: true,
+      groundShadow: true,
+      leafSelfShadow: true,
+      markers: []
+    };
+
+    const treeRoot = new THREE.Group();
+    scene.add(treeRoot);
+
+    const hexToCss = h => '#' + (Number(h) >>> 0).toString(16).padStart(6, '0').slice(-6);
+    const cssToHex = c => parseInt(String(c || '#347c32').replace('#', ''), 16);
+    const activeSpec = () => specs.find(s => s.id === state.activeId) || specs[0];
+
+    const GROUND_COLORS = {
+      grass:  { day: 0x74ad52, night: 0x264422 },
+      sand:   { day: 0xecd8a4, night: 0x4b4436 },
+      canyon: { day: 0xd99b66, night: 0x4c3124 },
+      snow:   { day: 0xeaf2f8, night: 0x465b73 },
+      studio: { day: 0xf1f5f9, night: 0x1e293b }
+    };
+
+    function applyEnvironment() {
+      const gCol = GROUND_COLORS[state.ground] || GROUND_COLORS.grass;
+      platformMat.color.setHex(state.night ? gCol.night : gCol.day);
+      platform.receiveShadow = state.groundShadow;
+      if (state.night) {
+        scene.background.setHex(0x081024);
+        scene.fog.color.setHex(0x081024);
+        sun.color.setHex(0x94b5f5);
+        sun.intensity = 0.85;
+        hemi.color.setHex(0x5c7dc2);
+        hemi.groundColor.setHex(0x1e2c48);
+        hemi.intensity = 0.62;
+        ghibliWindTSL.uNight.value = 1.0;
+      } else {
+        scene.background.setHex(0xd6edf5);
+        scene.fog.color.setHex(0xd6edf5);
+        sun.color.setHex(0xfff1d6);
+        sun.intensity = 3.4;
+        hemi.color.setHex(0xdff0ff);
+        hemi.groundColor.setHex(0x6f964e);
+        hemi.intensity = 1.15;
+        ghibliWindTSL.uNight.value = 0.0;
+      }
+      setBakedFoliageSelfShadow(state.leafSelfShadow);
+    }
+
+    function disposeTreeRoot() {
+      while (treeRoot.children.length) {
+        const ch = treeRoot.children[0];
+        treeRoot.remove(ch);
+        ch.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+      }
+    }
+
+    const studioMats = getEzTreeStudioMaterials();
+    function getMaterialsForKind(kind) {
+      if (kind === 'cactus') return { trunkMat: cactusMat, leafMat: null };
+      if (kind === 'palm') return { trunkMat: getGhibliPalmBarkMaterial(), leafMat: getGhibliPalmMaterial() };
+      if (kind === 'pine') return { trunkMat: studioMats.barkMat, leafMat: studioMats.pineMat };
+      return { trunkMat: studioMats.barkMat, leafMat: studioMats.broadleafMat };
+    }
+
+    function rebuildTree() {
+      disposeTreeRoot();
+      state.markers = [];
+      const spec = activeSpec();
+      const { trunkMat, leafMat } = getMaterialsForKind(spec.foliageKind);
+
+      const mountOne = (lod, offsetX, title) => {
+        const built = buildEzTreeVariant(spec, lod);
+        if (!built) return null;
+        const g = new THREE.Group();
+        g.position.set(offsetX, 0, 0);
+        if (built.tGeo && built.tGeo.attributes?.position?.count > 0) {
+          const tm = new THREE.Mesh(built.tGeo, trunkMat);
+          tm.castShadow = state.groundShadow;
+          tm.receiveShadow = true;
+          g.add(tm);
+        }
+        if (leafMat && built.lGeo && built.lGeo.attributes?.position?.count > 0) {
+          const lm = new THREE.Mesh(built.lGeo, leafMat);
+          lm.castShadow = state.groundShadow && spec.foliageKind !== 'palm';
+          lm.receiveShadow = true;
+          g.add(lm);
+        }
+        treeRoot.add(g);
+        const box = new THREE.Box3().setFromObject(g);
+        if (title) {
+          state.markers.push({
+            pos: new THREE.Vector3(offsetX, box.max.y + 0.55, 0),
+            title,
+            sub: `${built.tris.toLocaleString()} tris`
+          });
+        }
+        return { built, box };
+      };
+
+      if (state.lodMode === 'compare') {
+        const r0 = mountOne(0, -6.2, 'LOD0 · Cận cảnh');
+        const r1 = mountOne(1, 0, 'LOD1 · Trung bình');
+        const r2 = mountOne(2, 6.2, 'LOD2 · Xa');
+        humanFigure.position.set(-9.6, 0, 2.2);
+        const total = (r0?.built.tris || 0) + (r1?.built.tris || 0) + (r2?.built.tris || 0);
+        document.getElementById('stats-bar').innerHTML = `
+          <div><b>${spec.label}</b> · So sánh 3 LOD</div>
+          <div class="stats-sub"><span>LOD0: ${(r0?.built.tris || 0).toLocaleString()}</span><span>LOD1: ${(r1?.built.tris || 0).toLocaleString()}</span><span>LOD2: ${(r2?.built.tris || 0).toLocaleString()}</span></div>
+          <div class="stats-sub"><span>Tổng 3 cây: ${total.toLocaleString()} tris</span><span>Cao: ${spec.targetHeight.toFixed(1)}m</span></div>
+        `;
+      } else {
+        const lodNum = Number(state.lodMode) || 0;
+        const r = mountOne(lodNum, 0, null);
+        const sz = r ? r.box.getSize(new THREE.Vector3()) : new THREE.Vector3(4, 8, 4);
+        humanFigure.position.set(Math.max(2.4, sz.x * 0.55 + 1.0), 0, 1.2);
+        document.getElementById('stats-bar').innerHTML = `
+          <div><b>${spec.label}</b> · LOD${lodNum}</div>
+          <div class="stats-sub"><span>Tổng tam giác: <b>${(r?.built.tris || 0).toLocaleString()}</b></span><span>Thân: ${(r?.built.tTris || 0).toLocaleString()} · Lá: ${(r?.built.lTris || 0).toLocaleString()}</span></div>
+          <div class="stats-sub"><span>Kích thước: ${sz.x.toFixed(1)} × ${sz.y.toFixed(1)} × ${sz.z.toFixed(1)}m</span><span>Loại: ${spec.foliageKind}</span></div>
+        `;
+      }
+      renderStageTags();
+    }
+
+    function syncControls() {
+      const s = activeSpec();
+      document.getElementById('lbl-seed').textContent = s.seed;
+      document.getElementById('sl-height').value = s.targetHeight;
+      document.getElementById('val-height').textContent = `${Number(s.targetHeight).toFixed(1)}m`;
+      document.getElementById('sl-leafsize').value = s.leafSizeMult ?? 1.2;
+      document.getElementById('val-leafsize').textContent = Number(s.leafSizeMult ?? 1.2).toFixed(2);
+      document.getElementById('sl-leafcount').value = s.leafCountCap ?? 12;
+      document.getElementById('val-leafcount').textContent = s.leafCountCap ?? 12;
+      document.getElementById('sl-spread').value = s.branchSpread ?? 1.05;
+      document.getElementById('val-spread').textContent = Number(s.branchSpread ?? 1.05).toFixed(2);
+      document.getElementById('sl-angle').value = s.branchAngle ?? 44;
+      document.getElementById('val-angle').textContent = `${s.branchAngle ?? 44}°`;
+
+      const wrapSnow = document.getElementById('wrap-snowcap');
+      wrapSnow.style.display = s.foliageKind === 'pine' ? 'flex' : 'none';
+      document.getElementById('chk-snowcap').checked = !!s.snowCap;
+
+      document.getElementById('col-core').value = hexToCss(s.palette.core);
+      document.getElementById('col-mid').value = hexToCss(s.palette.mid);
+      document.getElementById('col-sun').value = hexToCss(s.palette.sun);
+      document.getElementById('col-hi').value = hexToCss(s.palette.highlight);
+    }
+
+    function renderSpeciesList() {
+      const list = document.getElementById('species-list');
+      list.innerHTML = '';
+      for (const s of specs) {
+        const isNew = s.id === 'palm-coconut' || s.id === 'cactus-saguaro';
+        const btn = document.createElement('button');
+        btn.className = 'species-btn' + (s.id === state.activeId ? ' active' : '');
+        btn.innerHTML = `
+          <div>
+            <div class="sp-title">${s.label}</div>
+            <div class="sp-zone">${s.zone}</div>
+          </div>
+          <span class="sp-badge ${isNew ? 'new' : ''}">${isNew ? 'MỚI' : s.id}</span>
+        `;
+        btn.onclick = () => {
+          state.activeId = s.id;
+          // Auto-match biome ground for natural inspection
+          if (s.foliageKind === 'palm') state.ground = 'sand';
+          else if (s.foliageKind === 'cactus') state.ground = 'canyon';
+          else if (s.id === 'pine-snow') state.ground = 'snow';
+          else state.ground = 'grass';
+          document.getElementById('sel-ground').value = state.ground;
+          applyEnvironment();
+          renderSpeciesList();
+          syncControls();
+          rebuildTree();
+          frameCamera('iso');
+        };
+        list.appendChild(btn);
+      }
+    }
+
+    function frameCamera(mode) {
+      const s = activeSpec();
+      const h = s.targetHeight || 8;
+      const dist = state.lodMode === 'compare' ? Math.max(18, h * 2.4) : Math.max(9, h * 1.75);
+      controls.target.set(0, h * 0.45, 0);
+      if (mode === 'front') camera.position.set(0, h * 0.5, dist);
+      else if (mode === 'side') camera.position.set(dist, h * 0.5, 0);
+      else if (mode === 'top') camera.position.set(0, dist * 1.35, 0.1);
+      else camera.position.set(dist * 0.72, h * 0.65, dist * 0.82);
+      controls.update();
+    }
+
+    const _proj = new THREE.Vector3();
+    function renderStageTags() {
+      stageLabels.innerHTML = '';
+      for (const m of state.markers) {
+        const el = document.createElement('div');
+        el.className = 'stage-tag';
+        el.innerHTML = `${m.title}<small>${m.sub}</small>`;
+        m.el = el;
+        stageLabels.appendChild(el);
+      }
+    }
+    function updateStageTags() {
+      for (const m of state.markers) {
+        if (!m.el) continue;
+        _proj.copy(m.pos).project(camera);
+        if (_proj.z > 1) { m.el.style.display = 'none'; continue; }
+        m.el.style.display = 'block';
+        m.el.style.left = `${(_proj.x * 0.5 + 0.5) * window.innerWidth}px`;
+        m.el.style.top = `${(-_proj.y * 0.5 + 0.5) * window.innerHeight}px`;
+      }
+    }
+
+    // Bind UI events
+    document.querySelectorAll('#lod-grid .lod-btn').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('#lod-grid .lod-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.lodMode = btn.dataset.lod;
+        rebuildTree();
+        frameCamera('iso');
+      };
+    });
+    document.querySelectorAll('#cam-toolbar .cam-btn[data-cam]').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('#cam-toolbar .cam-btn[data-cam]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        frameCamera(btn.dataset.cam);
+      };
+    });
+    document.getElementById('btn-rand-seed').onclick = () => {
+      activeSpec().seed = Math.floor(10000 + Math.random() * 89999);
+      syncControls(); rebuildTree();
+    };
+    const bindSlider = (id, key, fmt) => {
+      document.getElementById(id).oninput = (e) => {
+        activeSpec()[key] = Number(e.target.value);
+        document.getElementById(fmt.out).textContent = fmt.fn(activeSpec()[key]);
+        rebuildTree();
+      };
+    };
+    bindSlider('sl-height', 'targetHeight', { out: 'val-height', fn: v => `${v.toFixed(1)}m` });
+    bindSlider('sl-leafsize', 'leafSizeMult', { out: 'val-leafsize', fn: v => v.toFixed(2) });
+    bindSlider('sl-leafcount', 'leafCountCap', { out: 'val-leafcount', fn: v => `${v}` });
+    bindSlider('sl-spread', 'branchSpread', { out: 'val-spread', fn: v => v.toFixed(2) });
+    bindSlider('sl-angle', 'branchAngle', { out: 'val-angle', fn: v => `${v}°` });
+
+    document.getElementById('chk-snowcap').onchange = (e) => { activeSpec().snowCap = e.target.checked; rebuildTree(); };
+    [['col-core', 'core'], ['col-mid', 'mid'], ['col-sun', 'sun'], ['col-hi', 'highlight']].forEach(([id, k]) => {
+      document.getElementById(id).oninput = (e) => { activeSpec().palette[k] = cssToHex(e.target.value); rebuildTree(); };
+    });
+    document.getElementById('chk-human').onchange = (e) => { humanFigure.visible = e.target.checked; };
+    document.getElementById('chk-wind').onchange = (e) => { state.wind = e.target.checked; };
+    document.getElementById('chk-gshadow').onchange = (e) => { state.groundShadow = e.target.checked; applyEnvironment(); rebuildTree(); };
+    document.getElementById('chk-lshadow').onchange = (e) => { state.leafSelfShadow = e.target.checked; applyEnvironment(); };
+    document.getElementById('sel-ground').onchange = (e) => { state.ground = e.target.value; applyEnvironment(); };
+    document.getElementById('btn-night').onclick = (e) => {
+      state.night = !state.night;
+      e.currentTarget.classList.toggle('active', state.night);
+      e.currentTarget.textContent = state.night ? '☀️ Ngày' : '🌙 Đêm';
+      applyEnvironment();
+    };
+    document.getElementById('chk-rotate').onchange = (e) => { controls.autoRotate = e.target.checked; controls.autoRotateSpeed = 1.6; };
+
+    document.getElementById('btn-save').onclick = async () => {
+      try {
+        const res = await fetch('/api/save-building-config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            buildingType: 'trees',
+            data: { version: 1, buildingType: 'trees', species: specs }
+          })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        showToast('✅ Đã lưu cấu hình 9 loài cây vào buildings_config/trees.json!');
+      } catch (err) {
+        showToast('⚠️ Chỉ lưu được khi chạy trên Vite dev server local');
+      }
+    };
+    document.getElementById('btn-reset').onclick = () => {
+      const def = EZ_TREE_STUDIO_SPECS.find(s => s.id === state.activeId);
+      if (def) Object.assign(activeSpec(), cloneSpec(def));
+      syncControls(); rebuildTree();
+      showToast('↺ Đã khôi phục thông số mặc định cho loài cây này');
+    };
+
+    // Initial boot
+    document.getElementById('sel-ground').value = state.ground;
+    applyEnvironment();
+    renderSpeciesList();
+    syncControls();
+    rebuildTree();
+    frameCamera('iso');
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    const clock = new THREE.Clock();
+    renderer.setAnimationLoop(() => {
+      const dt = Math.min(0.05, clock.getDelta());
+      if (state.wind) ghibliWindTSL.uTime.value += dt;
+      controls.update();
+      updateStageTags();
+      renderer.render(scene, camera);
+    });
+  </script>
+</body>
+</html>

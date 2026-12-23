@@ -5,6 +5,7 @@ import { analyseRoadNetwork, sideOpenings, isInside, buildMarkingBoxes, createMa
 import { junctionReturns, RING_SURFACE_HALF_WIDTH } from './road-surfaces.js?rev=1';
 import { applyStoneGrain } from './paving-pattern.js?rev=11';
 import { batchStaticGroup } from './batch-static.js';
+import { getSharedRoadMaterials, getSharedNatureMaterials, getArchPalette, getSharedMat } from './shared-materials.js';
 
 /**
  * AN PHIM HIGH-FIDELITY UNIFIED ROAD NETWORK
@@ -23,14 +24,9 @@ export async function createModularRoadSystem(scene, terrain, roads) {
   roadRoot.name = 'anphim-modular-road-network';
   scene.add(roadRoot);
 
-  // --- VẬT LIỆU CHUẨN ĐÔ THỊ ---
-  const asphaltMat   = applyStoneGrain(
-    new T.MeshStandardMaterial({ color: terrain.materials?.[1]?.color?.getHex?.() ?? 0x59646a, roughness: 0.86 }),
-    0.75
-  ); // Mặt đường nhựa đồng nhất với đường chữ U & đường nối các quận
-  const whiteLineMat  = new T.MeshBasicMaterial({ color: 0xf8fafc, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });                    // Vạch sơn trắng mép đường & zebra
-  const curbMat       = new T.MeshStandardMaterial({ color: 0xb4bcc6, roughness: 0.78 }); // Bó vỉa bê tông đô thị
-  const sidewalkMat   = new T.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 0.85 }); // Vỉa hè đá kem ấm áp
+  // --- VẬT LIỆU CHUẨN ĐÔ THỊ (DÙNG CHUNG VỚI hq-gardens.js & Master Palette) ---
+  const { asphaltRoadMat: asphaltMat, whiteLineMat, curbMat, sidewalkMat } =
+    getSharedRoadMaterials(terrain.materials?.[1]?.color?.getHex?.() ?? 0x59646a);
 
   function addBox(parent, w, h, d, x, y, z, mat, rotY = 0) {
     const geo = new T.BoxGeometry(w, h, d);
@@ -271,12 +267,13 @@ export async function createModularRoadSystem(scene, terrain, roads) {
   {
     const mb = new T.Group();
     mb.name = 'campus-entrance-mailbox';
-    const stoneMat = new T.MeshStandardMaterial({ color: 0xe6decb, roughness: 0.85 });
-    const navyMat  = new T.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.45, metalness: 0.25 });
-    const orangeMat = new T.MeshStandardMaterial({ color: 0xe8833a, roughness: 0.42, metalness: 0.15 });
-    const darkMat  = new T.MeshStandardMaterial({ color: 0x111827, roughness: 0.65 });
-    const redMat   = new T.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 });
-    const whiteMat = new T.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.50 });
+    const arch = getArchPalette();
+    const stoneMat  = arch?.travertine || sidewalkMat;
+    const navyMat   = getSharedMat('prop:mailboxNavy', () => new T.MeshStandardNodeMaterial({ color: 0x1e3a5f, roughness: 0.45, metalness: 0.25 }));
+    const orangeMat = arch?.orange || getSharedMat('prop:orange', () => new T.MeshStandardNodeMaterial({ color: 0xe8833a, roughness: 0.42, metalness: 0.15 }));
+    const darkMat   = arch?.dark || getSharedMat('prop:dark', () => new T.MeshStandardNodeMaterial({ color: 0x111827, roughness: 0.65 }));
+    const redMat    = getSharedMat('prop:mailboxRed', () => new T.MeshStandardNodeMaterial({ color: 0xdc2626, roughness: 0.45 }));
+    const whiteMat  = arch?.hvacMetal || getSharedMat('prop:white', () => new T.MeshStandardNodeMaterial({ color: 0xf8fafc, roughness: 0.50 }));
 
     const addPart = (geo, mat, px, py, pz, rx = 0, ry = 0, rz = 0) => {
       const m = new T.Mesh(geo, mat);
@@ -330,6 +327,8 @@ export async function createModularRoadSystem(scene, terrain, roads) {
     mb.position.set(mx, terrain.height(mx, mz), mz);
     mb.userData.isRoadProp = true;
     mb.userData.keepInArrivalZone = true;
+    batchStaticGroup(mb);
+    mb.traverse(o => { if (o.isMesh) o.userData.keepInArrivalZone = true; });
     roadRoot.add(mb);
   }
 
@@ -414,14 +413,11 @@ export async function createModularRoadSystem(scene, terrain, roads) {
   }
 
   if (lanternLampData.length > 0) {
-    const lampPoleMat = new T.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.75 });
-    const lampGlowMat = new T.MeshStandardMaterial({
-      color: 0xffedd5,
-      emissive: 0xffd188,
-      emissiveIntensity: 0.65,
-      roughness: 0.3
-    });
-    const lampCapMat = new T.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.8 });
+    const arch = getArchPalette();
+    const sharedNature = getSharedNatureMaterials();
+    const lampPoleMat = arch?.dark || getSharedMat('prop:lampPole', () => new T.MeshStandardNodeMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.75 }));
+    const lampGlowMat = arch?.warmLamp || sharedNature.warmLamp;
+    const lampCapMat  = lampPoleMat;
 
     // 1. Thân cột đèn mảnh cao 3.2m
     const poleGeo = new T.CylinderGeometry(0.065, 0.085, 3.2, 8);

@@ -42,13 +42,14 @@ export function createTerrain(scene,P,L,cacheBundle=null){
  // Four continuous working terraces, stitched to existing fixed building platforms.
  if(x>15&&x<57&&z>-35&&z<-11){let ty=5.2-.7*smooth((x-29)/3)-.7*smooth((x-40)/3)-.7*smooth((x-50)/3);const w=(1-smooth(Math.max(0,Math.abs(z+24)-7)/6))*(1-smooth(Math.max(0,Math.abs(x-36)-17)/5)); y=T.MathUtils.lerp(y,ty,w);}
  // A broad longitudinal grading corridor matching HQ forecourt (6.8m), 8-step stair slope (z=10..13.5), and flat lower walkway + arrival loop (5.2m, z=13.5..24.5).
- if(Math.abs(x)<21&&z>6&&z<40){const target=z<=10?6.8:(z<13.5?6.8-1.6*T.MathUtils.clamp((z-10)/3.5,0,1):(z<=24.5?5.2:5.2-smooth((z-24.5)/11.5)));const w=(1-smooth((Math.abs(x)-11.5)/9.5))*smooth((z-6)/2.5)*(1-smooth((z-36)/4));y=T.MathUtils.lerp(y,target,w);}
+ // Smooth 7m northern feather & softer side-slope envelope eliminate the sharp diagonal crease beside HQ walkways!
+ if(Math.abs(x)<22&&z>1.5&&z<40){const stairT=T.MathUtils.clamp((z-10)/3.5,0,1);const stairBlend=T.MathUtils.lerp(stairT,smooth(stairT),smooth((Math.abs(x)-3.2)/3.5));const target=z<=10?6.8:(z<13.5?6.8-1.6*stairBlend:(z<=24.5?5.2:5.2-smooth((z-24.5)/11.5)));const w=(1-smooth((Math.abs(x)-7.5)/13.5))*smooth((z-1.5)/7.0)*(1-smooth((z-36)/4));y=T.MathUtils.lerp(y,target,w);}
  // Dedicated level-cross-slope promenade grading along the horizontal walkway (z=13.5..15.5, x=-21..+21):
- // Dead-flat 5.20m in front of HQ stair & arrival loop (|x|<=7.0), then one long silky-even monotonic ramp to Finance (4.0m) & IT (3.8m) with ZERO hump or sideways tilt!
- if(Math.abs(x)<23&&z>13.0&&z<19.0){const endY=x<0?4.0:3.8;const rampT=smooth((Math.abs(x)-7.0)/13.0);const promY=T.MathUtils.lerp(5.2,endY,rampT);const wz=smooth((z-13.0)/0.5)*(1-smooth((z-16.0)/3.0));const wx=1-smooth((Math.abs(x)-20.0)/3.0);y=T.MathUtils.lerp(y,promY,wz*wx);}
+ // Dead-flat 5.20m in front of HQ stair & arrival loop (|x|<=7.0), with a wide 5m northern lawn feather outside the stair walls so zero crease forms across the grass!
+ if(Math.abs(x)<23&&z>8.8&&z<20.0){const endY=x<0?4.0:3.8;const rampT=smooth((Math.abs(x)-7.0)/13.0);const promY=T.MathUtils.lerp(5.2,endY,rampT);const zStart=T.MathUtils.lerp(12.2,8.8,smooth((Math.abs(x)-3.2)/3.5));const wz=smooth((z-zStart)/(13.8-zStart))*(1-smooth((z-16.5)/3.5));const wx=1-smooth((Math.abs(x)-20.0)/3.0);y=T.MathUtils.lerp(y,promY,wz*wx);}
  if(z>32&&z<42&&Math.abs(x)<26){const w=(1-smooth((Math.abs(x)-12)/14))*(1-smooth((32-z)/3))*(1-smooth((z-39)/3));if(z>=36)y=T.MathUtils.lerp(y,4.2,w);}
- // Exact foundation contact wins at the building footprint, feathered outside.
- for(const p of pads){const d=Math.hypot(Math.max(0,Math.abs(x-p.x)-p.hx),Math.max(0,Math.abs(z-p.z)-p.hz));const maxD=p.feather||3;if(d<maxD)y=T.MathUtils.lerp(y,p.y,1-smooth(d/maxD));}
+ // Exact foundation contact wins at the building footprint, feathered outside (HQ gets a gentler 5.8m lawn embankment).
+ for(const p of pads){const d=Math.hypot(Math.max(0,Math.abs(x-p.x)-p.hx),Math.max(0,Math.abs(z-p.z)-p.hz));const maxD=p.feather||(p.id==='bld:facility:hq'?5.8:3);if(d<maxD)y=T.MathUtils.lerp(y,p.y,1-smooth(d/maxD));}
  // Sunken stairwell trench for Kho Dự Trữ (bld:facility:reserve): drops cleanly deep below stairs/escalators (-2.75m) so zero terrain clips into steps, keeping forecourt flat (lz > 2.2)
  if(reserveBld){const dxw=x-resX,dzw=z-resZ,lx=Math.abs(dxw*resCos-dzw*resSin),lz=dxw*resSin+dzw*resCos;if(lx<3.45&&lz>-2.1&&lz<2.35){const tAlong=smooth((2.15-lz)/1.65);const wx=1-smooth((lx-2.75)/.65);const wz=smooth((lz+2.1)/.45)*(1-smooth((lz-2.05)/.3));y=T.MathUtils.lerp(y,resY-2.75*tAlong,wx*wz);}}
  for(const s of stairDefs){const a=s.axis==='x'?x:z,c=s.axis==='x'?z:x;const dAcross=Math.abs(c-s.cross)-s.width/2,dAlong=Math.max(s.start-.25-a,a-(s.end-.05)),d=Math.max(dAcross,dAlong);if(d<0.85){const t=T.MathUtils.clamp((a-s.start)/(s.end-s.start),0,1);const endFade=1-smooth((a-(s.end-.45))/0.45);const stepIdx=Math.min(s.count-1,Math.floor(t*s.count));const treadTop=s.high-stepIdx*((s.high-s.low)/s.count);const underStair=Math.min(treadTop-.11,T.MathUtils.lerp(s.high,s.low,t)-.12);const target=T.MathUtils.lerp(s.low,underStair,endFade);y=T.MathUtils.lerp(y,target,1-smooth(Math.max(0,d)/0.85));}}
@@ -57,7 +58,34 @@ export function createTerrain(scene,P,L,cacheBundle=null){
  {const px=x,pz=z+38.5;if(Math.abs(px)<26&&Math.abs(pz)<16){const pa=Math.atan2(pz,px),pPinch=1-0.14*Math.cos(2*pa-0.30)+0.09*Math.sin(3*pa+0.4)-0.04*Math.cos(5*pa),pR=Math.hypot(px/(13.8*pPinch),pz/(7.8*pPinch));if(pR<1.72){const rimY=4.24,rimW=1-smooth((pR-1.08)/0.64);y=T.MathUtils.lerp(y,rimY,rimW);if(pR<1.07){const wallDrop=1-smooth((pR-0.91)/0.16);const deepFloor=1-smooth((pR-0.22)/0.68);y-=1.25*wallDrop+1.70*deepFloor;}}}}
  const dist=Math.abs(z-riverZ(x)),rr=riverR(x);if(dist<rr+5)y=Math.min(y,T.MathUtils.lerp(-.25,y,smooth((dist-rr)/5)));return y;}
  function designHeight(x,z){
-  const y=unroundedHeight(x,z);
+  let y=unroundedHeight(x,z);
+  // Soften steep grass embankments flanking HQ & HQ stair (|x| in 4..23, z in -10..19)
+  // while keeping HQ foundation, forecourt, stair steps, and neighboring building pads 100% untouched!
+  if(Math.abs(x)>3.6&&Math.abs(x)<23.5&&z>-11&&z<19.5){
+   const ax=Math.abs(x);
+   // Exclude HQ building + forecourt core (|x|<=9.2, z<=9.8) and stair barrel (|x|<=3.4, z=9..14.5)
+   const outHQ=smooth((Math.max(ax-10.2,z-9.4))/3.2);
+   const outStair=smooth((ax-3.6)/2.6);
+   const outZ=smooth((z+11)/3.5)*(1-smooth((z-16.0)/3.5));
+   const outX=1-smooth((ax-19.5)/4.0);
+   // Also stay clear of neighboring building footprints
+   let clearPads=1;
+   for(const p of pads){
+    if(p.id==='bld:facility:hq')continue;
+    const dp=Math.hypot(Math.max(0,Math.abs(x-p.x)-p.hx),Math.max(0,Math.abs(z-p.z)-p.hz));
+    if(dp<3.0)clearPads=Math.min(clearPads,smooth((dp-0.4)/2.6));
+   }
+   const blend=outHQ*outStair*outZ*outX*clearPads;
+   if(blend>0.001){
+    const r=3.0,rd=2.12;
+    const avg=(
+     y*2.0
+     +unroundedHeight(x-r,z)+unroundedHeight(x+r,z)+unroundedHeight(x,z-r)+unroundedHeight(x,z+r)
+     +unroundedHeight(x-rd,z-rd)+unroundedHeight(x+rd,z-rd)+unroundedHeight(x-rd,z+rd)+unroundedHeight(x+rd,z+rd)
+    )/10.0;
+    y=T.MathUtils.lerp(y,avg,blend);
+   }
+  }
   if(x<=49||x>=91||z<=145||z>=180)return y;
   const shoulder=1-smooth(Math.hypot((x-70)/21,(z-162)/17));
   if(!shoulder)return y;
@@ -206,21 +234,21 @@ export function createTerrain(scene,P,L,cacheBundle=null){
        tex.wrapT = T.RepeatWrapping;
        tex.minFilter = T.LinearMipmapLinearFilter;
        tex.magFilter = T.LinearFilter;
-       tex.anisotropy = 8;
+       tex.anisotropy = 4;
        tex.colorSpace = isSRGB ? T.SRGBColorSpace : T.NoColorSpace;
        tex.needsUpdate = true;
        terrainShaderUniforms[uniformKey].value = tex;
        if (typeof window !== 'undefined') window.requestRender?.();
      });
    };
-   loadPbr('pbr_grass_diff.jpg', 'uGrassDiff', true);
-   loadPbr('pbr_grass_nor.jpg',  'uGrassNor',  false);
-   loadPbr('pbr_rock_diff.jpg',  'uRockDiff',  true);
-   loadPbr('pbr_rock_nor.jpg',   'uRockNor',   false);
-   loadPbr('pbr_sand_diff.jpg',  'uSandDiff',  true);
-   loadPbr('pbr_sand_nor.jpg',   'uSandNor',   false);
-   loadPbr('pbr_snow_diff.jpg',  'uSnowDiff',  true);
-   loadPbr('pbr_snow_nor.jpg',   'uSnowNor',   false);
+   loadPbr('pbr_grass_diff.webp', 'uGrassDiff', true);
+   loadPbr('pbr_grass_nor.webp',  'uGrassNor',  false);
+   loadPbr('pbr_rock_diff.webp',  'uRockDiff',  true);
+   loadPbr('pbr_rock_nor.webp',   'uRockNor',   false);
+   loadPbr('pbr_sand_diff.webp',  'uSandDiff',  true);
+   loadPbr('pbr_sand_nor.webp',   'uSandNor',   false);
+   loadPbr('pbr_snow_diff.webp',  'uSnowDiff',  true);
+   loadPbr('pbr_snow_nor.webp',   'uSnowNor',   false);
  }
  if (!terrainCacheHit) {
    shade();

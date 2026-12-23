@@ -12,7 +12,8 @@ import {
   Fn, float, vec2, vec3, vec4, uniform, attribute, varying, frameGroup, renderGroup,
   positionGeometry, positionLocal, positionWorld, normalGeometry, normalLocal, normalWorld, normalWorldGeometry, normalViewGeometry,
   cameraPosition, modelViewMatrix, cameraProjectionMatrix, cameraViewMatrix,
-  sin, cos, pow, dot, length, normalize, clamp, mix, smoothstep, max, select,
+  screenCoordinate, interleavedGradientNoise,
+  sin, cos, pow, dot, length, normalize, clamp, mix, smoothstep, step, max, abs, select,
   materialColor, materialRoughness, diffuseColor, output
 } from 'three/tsl';
 import {
@@ -25,14 +26,53 @@ import {
  */
 export const ghibliWindTSL = {
   uTime: uniform(0.0).setGroup(frameGroup),
-  uSunDir: uniform(new T.Vector3(-0.42, 0.78, 0.46).normalize()).setGroup(renderGroup)
+  uSunDir: uniform(new T.Vector3(-0.42, 0.78, 0.46).normalize()).setGroup(renderGroup),
+  uNight: uniform(0.0).setGroup(renderGroup)
 };
 
 const _ghibliGradCache = new Map();
 const _ghibliOutputCache = new Map();
+const _lodDitherMaskCache = new Map();
 
 /**
- * 1. Sunwind/Ghibli 3D Foliage Shader in TSL (cached singleton nodes by option signature):
+ * AAA Screen-Door Complementary Dithered LOD Cross-Fade (Unreal / Anno 1800 pattern):
+ * Uses `material.maskNode` (early discard BEFORE texture/lighting/shadow evaluation!) with
+ * `interleavedGradientNoise(screenCoordinate.xy)` so adjacent LOD tiers cross-fade per-tree smoothly
+ * with 100% complementary pixel coverage, ZERO popping, ZERO alpha-blending overdraw, and 60 FPS!
+ */
+export function attachLodDitherTSL(material, {
+  inStart = -1,
+  inEnd = -1,
+  outStart = 1e6,
+  outEnd = 1e6
+} = {}) {
+  const mat = ensureNodeMaterial(material);
+  const key = `${inStart}|${inEnd}|${outStart}|${outEnd}`;
+  let maskNode = _lodDitherMaskCache.get(key);
+  if (!maskNode) {
+    maskNode = Fn(() => {
+      const dist = length(cameraPosition.xz.sub(positionWorld.xz));
+      // Strictly inside (0.001..0.999) so t=0 discards 100% and t=1 keeps 100%, with exact complementary split in between!
+      const ignSafe = interleavedGradientNoise(screenCoordinate.xy).mul(0.998).add(0.001);
+      let keep = float(1.0);
+      if (inEnd > inStart && inStart >= 0) {
+        const tIn = smoothstep(float(inStart), float(inEnd), dist);
+        keep = keep.mul(step(ignSafe, tIn));
+      }
+      if (outEnd > outStart && outStart < 90000) {
+        const tOut = smoothstep(float(outStart), float(outEnd), dist);
+        keep = keep.mul(step(tOut, ignSafe));
+      }
+      return keep.greaterThan(0.5);
+    })();
+    _lodDitherMaskCache.set(key, maskNode);
+  }
+  mat.maskNode = maskNode;
+  return mat;
+}
+
+/**
+ * 1. Sunwind/Ghibli 3D Foliage Shader in TSL (cached singleton nodes by option signature — ZERO per-draw UBO upload!):
  *    - Works for BOTH existing Ghibli canopies AND `ez-tree` Hybrid Instanced leaves!
  *    - Two-layer forest gust + tip flutter anchored at trunk base (positionGeometry.y)
  *    - Sculptural warm/cool canopy pillow depth + backlit & top-sun golden SSS glow
@@ -118,14 +158,36 @@ export function attachGhibliLeafTSL(material, {
       const backLit = pow(clamp(dot(vDir.negate(), sDir), 0.0, 1.0), 2.2);
       const topSun = pow(clamp(dot(wN, sDir), 0.0, 1.0), 1.65).mul(smoothstep(0.22, 0.92, vCanopyGrad));
       const rimSun = float(0.32).add(vCanopyGrad.mul(0.68)).mul(float(0.22).add(backLit.mul(0.78))).add(topSun.mul(unflippedCrownNormals ? 0.92 : 0.82));
-      const sssAdd = diffuseColor.rgb.mul(tintV).mul(rimSun).mul(sssStrength);
-      // Soft sky-bounce lift on all foliage shaded undersides so ez-tree, Ghibli broadleaf, bushes & pines match seamlessly!
-      const skyFill = diffuseColor.rgb.mul(unflippedCrownNormals ? 0.15 : 0.12);
+      // Modulate SSS glow by actual received direct-sun ratio so branch-on-branch shadows stay crisp & dimensional instead of washed out!
+      const outLum = dot(output.rgb, vec3(0.299, 0.587, 0.114));
+      const diffLum = max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), float(0.05));
+      const sunLitMask = smoothstep(0.36, 0.92, outLum.div(diffLum));
+      // Kill daytime sun-SSS & unlit sky-fill completely at night so bushes & canopies NEVER self-glow in the dark!
+      const dayMask = clamp(float(1.0).sub(ghibliWindTSL.uNight.mul(1.15)), 0.0, 1.0);
+      const sssAdd = diffuseColor.rgb.mul(tintV).mul(rimSun).mul(sssStrength).mul(mix(float(0.14), float(1.0), sunLitMask)).mul(dayMask);
+      const skyFill = diffuseColor.rgb.mul(unflippedCrownNormals ? 0.07 : 0.08).mul(dayMask);
       return vec4(output.rgb.add(sssAdd).add(skyFill), output.a);
     })();
     _ghibliOutputCache.set(outKey, outNode);
   }
   mat.outputNode = outNode;
+
+  // Distance-adaptive alphaTest compensation (Valve / Unreal mipmap foliage coverage preservation):
+  // Prevents mipmapped leaf textures from eroding away into bare sticks at aerial/far distances!
+  if (mat.alphaTest > 0) {
+    const baseAT = mat.alphaTest;
+    const farAT = Math.max(0.08, baseAT * 0.40);
+    const atKey = `at:${baseAT.toFixed(3)}|${farAT.toFixed(3)}`;
+    let atNode = _ghibliOutputCache.get(atKey);
+    if (!atNode) {
+      atNode = Fn(() => {
+        const camDist = length(cameraPosition.sub(positionWorld));
+        return mix(float(baseAT), float(farAT), smoothstep(float(85.0), float(240.0), camDist));
+      })();
+      _ghibliOutputCache.set(atKey, atNode);
+    }
+    mat.alphaTestNode = atNode;
+  }
 
   return mat;
 }
@@ -162,14 +224,15 @@ export function attachMeadowBillboardTSL(material, meadowUniforms, amp = 0.24, h
     const liveScale = distFade.mul(detailFade);
 
     const hLocal = max(positionGeometry.y, 0.0).mul(instSy).mul(liveScale);
-    const tipH = clamp(hLocal, 0.0, 1.8);
-    const gust = sin(instPos.x.mul(0.14).add(instPos.z.mul(0.09)).sub(uTime.mul(2.15))).mul(0.65)
-      .add(sin(instPos.x.mul(0.31).sub(instPos.z.mul(0.24)).add(uTime.mul(3.2))).mul(0.35));
-    const bend = tipH.mul(tipH).mul(amp);
+    const tipH = clamp(hLocal, 0.0, 1.25);
+    // Lively yet graceful Studio Ghibli summer breeze (rolling wave, never frantic shaking!)
+    const gust = sin(instPos.x.mul(0.12).add(instPos.z.mul(0.09)).sub(uTime.mul(1.28))).mul(0.68)
+      .add(sin(instPos.x.mul(0.26).sub(instPos.z.mul(0.20)).add(uTime.mul(1.85))).mul(0.32));
+    const bend = tipH.mul(tipH).mul(amp).mul(0.48);
 
-    const wx = instPos.x.add(rightXZ.x.mul(positionGeometry.x).mul(instSx).mul(liveScale)).add(float(0.35).add(gust).mul(bend));
+    const wx = instPos.x.add(rightXZ.x.mul(positionGeometry.x).mul(instSx).mul(liveScale)).add(float(0.15).add(gust).mul(bend));
     const wy = instPos.y.add(positionGeometry.y.mul(instSy).mul(liveScale));
-    const wz = instPos.z.add(rightXZ.y.mul(positionGeometry.x).mul(instSx).mul(liveScale)).add(float(0.20).add(gust.mul(0.7)).mul(bend));
+    const wz = instPos.z.add(rightXZ.y.mul(positionGeometry.x).mul(instSx).mul(liveScale)).add(float(0.10).add(gust.mul(0.7)).mul(bend));
     return vec4(wx, wy, wz, tipH);
   });
 
@@ -181,7 +244,8 @@ export function attachMeadowBillboardTSL(material, meadowUniforms, amp = 0.24, h
     mat.outputNode = Fn(() => {
       const vDir = normalize(cameraPosition.sub(positionWorld));
       const rim = pow(clamp(dot(vDir.negate(), normalize(uSunDir)), 0.0, 1.0), 2.4);
-      const addCol = diffuseColor.rgb.mul(vec3(0.55, 0.56, 0.16)).mul(rim).mul(clamp(vTipH, 0.0, 1.0)).mul(0.55);
+      const dayMask = clamp(float(1.0).sub(ghibliWindTSL.uNight.mul(1.15)), 0.0, 1.0);
+      const addCol = diffuseColor.rgb.mul(vec3(0.55, 0.56, 0.16)).mul(rim).mul(clamp(vTipH, 0.0, 1.0)).mul(0.55).mul(dayMask);
       return vec4(output.rgb.add(addCol), output.a);
     })();
   }
@@ -190,8 +254,8 @@ export function attachMeadowBillboardTSL(material, meadowUniforms, amp = 0.24, h
 }
 
 /**
- * 3. Reusable Simple Wind Sway TSL (consolidates 5 duplicated wind hooks:
- *    campus-greenery canopy, cozy-nature reeds/grass/hillWind, world-landscape forest).
+ * 3. Reusable Simple Wind Sway TSL (Shadow-Pass safe: no materialReference in positionNode;
+ *    consolidates campus-greenery canopy, cozy-nature reeds/grass/hillWind, world-landscape forest).
  */
 export function attachSimpleWindTSL(material, uTime, {
   phaseScaleX = 0.14,
@@ -219,15 +283,15 @@ export function attachSimpleWindTSL(material, uTime, {
 }
 
 /**
- * 4. Living S-Curve Spine & Tail Undulation for Koi Fish (replaces cozy-nature.js koiMat).
+ * 4. Living S-Curve Spine & Tail Undulation for Koi Fish (clean cross-section-preserving swim wave).
+ * Avoids using local pos.x in phase so left/right flanks bend in unison without ever shearing or distorting the fish!
  */
 export function attachKoiSwimTSL(material, uTime) {
   const mat = ensureNodeMaterial(material);
   composePositionNodeCached(mat, `koi:${uTime?.id ?? 't'}`, (pos) => Fn(() => {
-    const kPhase = pos.x.mul(1.3).add(pos.z.mul(1.1));
-    const tailWeight = float(1.0).sub(smoothstep(-0.58, 0.32, positionGeometry.z));
-    const waveX = sin(uTime.mul(7.2).add(kPhase).sub(positionGeometry.z.mul(7.5)))
-      .mul(float(0.018).add(tailWeight.mul(tailWeight).mul(0.14)));
+    const tailWeight = float(1.0).sub(smoothstep(-0.56, 0.24, positionGeometry.z));
+    const waveX = sin(uTime.mul(5.4).sub(positionGeometry.z.mul(4.6)))
+      .mul(float(0.004).add(tailWeight.mul(tailWeight).mul(0.058)));
     return vec3(pos.x.add(waveX), pos.y, pos.z);
   })());
   return mat;
@@ -259,5 +323,94 @@ export function attachWetRockTSL(material, seaLevel = 0.18, { coastalBoulders = 
     const wetR = float(1.0).sub(smoothstep(yLo, yHiR, positionWorld.y));
     return mix(baseR, 0.22, wetR);
   })());
+  return mat;
+}
+
+/**
+ * 6. Distant Forest 2D Camera-Facing Billboard Impostor in TSL (2 triangles / tree, 0ms CPU):
+ *    - Cylindrical Y-axis camera-facing billboard with gentle pitch-tilt compensation for high Diorama views
+ *      so distant pines & oaks stay lush and rounded instead of flattening when viewed from above.
+ *    - Live world-space directional sunlit/shaded side modulation matching `ghibliWindTSL.uSunDir`,
+ *      full `scene.fog` & Day/Night support, plus subtle breeze sway anchored at trunk base.
+ *    - Expects InstancedBufferAttributes on the unit 1x1 base-anchored quad (y in [0,1], x in [-0.5,0.5]):
+ *        `aTreePos`   (vec4: worldX, worldY, worldZ, randomPhase01)
+ *        `aTreeScale` (vec2: worldWidth, worldHeight)
+ */
+export function attachTreeBillboardTSL(material, {
+  sway = 0.22,
+  tiltMax = 0.40,
+  kindKey = 'tree'
+} = {}) {
+  const mat = ensureNodeMaterial(material);
+  mat.normalNode = normalViewGeometry;
+  const uTime = ghibliWindTSL.uTime;
+  const uSunDir = ghibliWindTSL.uSunDir;
+
+  const computeRightXZ = () => {
+    const aPos = attribute('aTreePos', 'vec4');
+    const toCamXZ = cameraPosition.xz.sub(aPos.xz);
+    const hDist = length(toCamXZ);
+    const fwdXZ = hDist.greaterThan(0.001).select(toCamXZ.div(hDist), vec2(0.0, 1.0));
+    return { aPos, hDist, fwdXZ, rightXZ: vec2(fwdXZ.y, fwdXZ.x.negate()) };
+  };
+
+  mat.positionNode = Fn(() => {
+    const { aPos, hDist, fwdXZ, rightXZ } = computeRightXZ();
+    const aScale = attribute('aTreeScale', 'vec2');
+    const instPos = aPos.xyz;
+    const phase = aPos.w;
+    const instW = aScale.x;
+    const instH = aScale.y;
+
+    // Detect trees cleared by clearLand() / clearOverlappingTrees() / enforceUrbanSpatialClearance()
+    // (which zero `instanceMatrix` scale to 0 -> positionLocal collapses away from instPos + ±0.5*sx!).
+    const dLocal = positionLocal.sub(instPos);
+    const isLive = abs(dLocal.x).greaterThan(0.05).and(length(dLocal).lessThan(6.5));
+
+    // Gentle upward pitch compensation for Diorama 3D / elevated cameras (anchored at ground base y=0!)
+    const camDy = max(cameraPosition.y.sub(instPos.y), 0.0);
+    const elev = clamp(camDy.div(max(hDist, 1.0)), 0.0, 2.2);
+    const tilt = smoothstep(0.32, 1.75, elev).mul(tiltMax);
+    const upDir = normalize(vec3(fwdXZ.x.mul(tilt), float(1.0), fwdXZ.y.mul(tilt)));
+
+    // Gentle living forest breeze on crown tips
+    const yFrac = clamp(positionGeometry.y, 0.0, 1.0);
+    const gust = sin(instPos.x.mul(0.045).add(instPos.z.mul(0.036)).add(uTime.mul(1.12)).add(phase.mul(6.2831)));
+    const swayOff = gust.mul(sway).mul(yFrac).mul(yFrac);
+
+    const side = positionGeometry.x.mul(instW).add(swayOff);
+    const up = positionGeometry.y.mul(instH);
+
+    const livePos = vec3(
+      instPos.x.add(rightXZ.x.mul(side)).add(upDir.x.mul(up)),
+      instPos.y.add(upDir.y.mul(up)),
+      instPos.z.add(rightXZ.y.mul(side)).add(upDir.z.mul(up))
+    );
+    return isLive.select(livePos, vec3(float(0.0), float(-999.0), float(0.0)));
+  })();
+
+  const vSunRight = varying(Fn(() => {
+    const { rightXZ } = computeRightXZ();
+    const sDir = normalize(uSunDir);
+    return dot(vec3(rightXZ.x, float(0.0), rightXZ.y), sDir);
+  })(), `vTreeBillSunR_${kindKey}`);
+  const vUvX = varying(positionGeometry.x, `vTreeBillX_${kindKey}`);
+  const vUvY = varying(positionGeometry.y, `vTreeBillY_${kindKey}`);
+
+  composeColorNodeCached(mat, `treeBillCol:${kindKey}:${tiltMax.toFixed(2)}`, (baseCol) => Fn(() => {
+    const sideDot = clamp(vUvX.mul(2.0).mul(vSunRight).mul(0.5).add(0.5), 0.0, 1.0);
+    const sideShade = mix(0.84, 1.15, sideDot);
+    const heightLift = mix(0.88, 1.10, smoothstep(0.10, 0.88, vUvY));
+    const tempTint = mix(vec3(0.92, 0.97, 1.05), vec3(1.10, 1.08, 0.96), sideDot.mul(0.65).add(vUvY.mul(0.35)));
+    return baseCol.mul(sideShade).mul(heightLift).mul(tempTint);
+  })());
+
+  // Soft sky-bounce lift so distant billboards match sunlit ez-tree foliage seamlessly (never muddy/dark!)
+  mat.outputNode = Fn(() => {
+    const dayMask = clamp(float(1.0).sub(ghibliWindTSL.uNight.mul(1.15)), 0.0, 1.0);
+    const skyFill = diffuseColor.rgb.mul(0.14).mul(dayMask);
+    return vec4(output.rgb.add(skyFill), output.a);
+  })();
+
   return mat;
 }

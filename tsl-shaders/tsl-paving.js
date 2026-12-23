@@ -163,6 +163,7 @@ export function applyWalkwaySDFMaterialTSL(material, sdfTexture, sdfRange = 1.6,
 
   const sdfTexNode = texture(sdfTexture);
   const uSdfRange = uniform(sdfRange);
+  mat.userData.districtJunctionSdfMap = sdfTexture;
   mat.userData.walkwaySdfUniforms = {
     uWalkSdfMap: sdfTexNode,
     uWalkSdfRange: uSdfRange
@@ -254,6 +255,7 @@ export function applyCarRoadSDFMaterialTSL(material, sdfTexture, sdfRange = 3.5,
 
   const sdfTexNode = texture(sdfTexture);
   const uSdfRange = uniform(sdfRange);
+  mat.userData.districtJunctionSdfMap = sdfTexture;
   const uSidewalkW = uniform(sidewalkW);
   mat.userData.carRoadSdfUniforms = {
     uCarSdfMap: sdfTexNode,
@@ -352,11 +354,16 @@ export function applyDistrictJunctionSDFMaterialTSL(material, sdfTexture, sdfRan
 
   const sdfTexNode = texture(sdfTexture);
   const uSdfRange = uniform(sdfRange);
+  mat.userData.districtJunctionSdfMap = sdfTexture;
 
+  const isDirtWalk = sidewalkHex === 0xdec79b;
   composeMaskNode(mat, Fn(() => {
     const t = sdfTexNode.sample(uv());
     const dOuter = t.r.mul(2.0).sub(1.0).mul(uSdfRange);
-    return dOuter.lessThanEqual(0.0).and(t.b.greaterThanEqual(0.02));
+    const edgeJitter = isDirtWalk
+      ? tslNoise2(positionWorld.xz.mul(1.85)).sub(0.5).mul(0.32).add(tslNoise2(positionWorld.xz.mul(5.2)).sub(0.5).mul(0.14))
+      : float(0.0);
+    return dOuter.add(edgeJitter).lessThanEqual(0.0).and(t.b.greaterThanEqual(0.02));
   })());
 
   composeColorNode(mat, (baseCol) => Fn(() => {
@@ -387,7 +394,8 @@ export function applyDistrictJunctionSDFMaterialTSL(material, sdfTexture, sdfRan
     const aa = max(fwidth(dAsph), 0.015);
     const inAsphalt = float(1.0).sub(smoothstep(aa.negate(), aa, dAsph));
     const inCurbLip = float(1.0).sub(smoothstep(float(0.18).sub(aa), float(0.18).add(aa), dAsph)).mul(float(1.0).sub(inAsphalt));
-    const swMixed = mix(swCol, cbCol, inCurbLip);
+    const swGrained = swCol.mul(float(0.98).add(cloud.sub(0.5).mul(0.13)).add(fine.sub(0.5).mul(0.09).mul(fade)));
+    const swMixed = mix(swGrained, cbCol, inCurbLip);
     const dSh = dAsph.div(0.045);
     const curbShadow = exp(dSh.mul(dSh).negate()).mul(0.16);
     return mix(swMixed, asphaltCol, inAsphalt).mul(float(1.0).sub(curbShadow));

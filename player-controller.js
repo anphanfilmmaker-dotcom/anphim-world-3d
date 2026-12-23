@@ -13,6 +13,10 @@ import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {MeshBVH, acceleratedRaycast} from './vendor/three-mesh-bvh.module.js';
 import {districtPlan, slotFrame} from './district-layout.js';
 import {accessRoadAlignment} from './access-roads.js';
+import {autoRigStaticCharacter, mapExistingRiggedCharacter, animateAutoRiggedCharacter, poseCharacterOnBike, poseCharacterSwimming} from './auto-rig-character.js';
+import {createSwimmerWakeSystemTSL} from './tsl-shaders/tsl-water.js';
+import {createPlayerGroundHeight} from './ground-height.js';
+export {createPlayerGroundHeight};
 
 const PALETTE = [0x9e1c24, 0x10b981, 0xd97706, 0x7c3aed, 0x0891b2, 0xdb2777];
 
@@ -22,54 +26,6 @@ const CHASE_PRESETS = [
   {label: 'Rộng', dist: 8.2, height: 3.65, lookY: 1.32},
   {label: 'Bản đồ', ortho: true}
 ];
-
-export function createPlayerGroundHeight({terrain, clientDistricts, backdropLand}) {
-  const {x0, z0, nx, nz, stepX, stepZ} = terrain.grid;
-  const x1 = x0 + nx * stepX, z1 = z0 + nz * stepZ;
-  const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
-  ray.firstHitOnly = true;
-  const hits = [];
-  // Koi Lake arched wooden footbridge behind AN PHIM HQ (matches cozy-nature.js: POND=(0,-38.5), rotY=0.22, len=15.6, base=0.72, arch=1.24)
-  const KOI_CX = 0, KOI_CZ = -38.5, KOI_COS = Math.cos(0.22), KOI_SIN = Math.sin(0.22);
-  let koiPondY = null;
-  const koiBridgeHeight = (x, z) => {
-    const dx = x - KOI_CX, dz = z - KOI_CZ;
-    if (dx * dx + dz * dz > 92) return null;
-    const lx = dx * KOI_COS - dz * KOI_SIN;
-    const lz = dx * KOI_SIN + dz * KOI_COS;
-    if (Math.abs(lx) > 1.35 || Math.abs(lz) > 8.6) return null;
-    if (koiPondY == null) koiPondY = terrain.height(KOI_CX + 13.8 * 1.18, KOI_CZ) - 0.72;
-    const u = T.MathUtils.clamp(lz / 15.6, -0.5, 0.5);
-    return koiPondY + 0.72 + Math.cos(u * Math.PI) * 1.24 + 0.08;
-  };
-  // 2-slot micro-cache (player foot + chase camera) eliminates 120 raycasts/sec while standing still!
-  const cache = [{x: NaN, z: NaN, y: 0}, {x: NaN, z: NaN, y: 0}];
-  let cacheSlot = 0;
-  return (x, z) => {
-    for (let i = 0; i < 2; i++) {
-      if (Math.abs(x - cache[i].x) < 0.04 && Math.abs(z - cache[i].z) < 0.04) return cache[i].y;
-    }
-    let landY;
-    if (backdropLand && (x < x0 || x > x1 || z < z0 || z > z1)) {
-      backdropLand.geometry.boundsTree ??= new MeshBVH(backdropLand.geometry, {indirect: true});
-      ray.ray.origin.set(x, 1000, z);
-      hits.length = 0;
-      acceleratedRaycast.call(backdropLand, ray, hits);
-      landY = hits[0]?.point.y;
-    }
-    landY ??= (terrain.surfaceHeight || terrain.height)(x, z);
-    const streetY = clientDistricts?.streetSurfaceHeight?.(x, z);
-    let out = streetY == null ? landY : Math.max(streetY, landY ?? -Infinity);
-    // Support ALL road bridges over rivers/canals (world-landscape.js deck) + Koi Pond arched footbridge!
-    const roadBridgeY = terrain.world?.deck?.(x, z);
-    if (roadBridgeY != null) out = Math.max(out ?? -Infinity, roadBridgeY + 0.08);
-    const koiY = koiBridgeHeight(x, z);
-    if (koiY != null) out = Math.max(out ?? -Infinity, koiY);
-    cache[cacheSlot].x = x; cache[cacheSlot].z = z; cache[cacheSlot].y = out;
-    cacheSlot ^= 1;
-    return out;
-  };
-}
 
 export function createPlayerController({
   scene,
@@ -96,9 +52,13 @@ export function createPlayerController({
   let playerRoot = null;
   let playerModel = null; // original hiker_round3.glb at real 1.68m scale!
   let glbBones = null;
+  let autoRig = null;
+  let bikeRig = null;
   let mixer = null;
   let idleAction = null;
   let walkAction = null;
+  let jogAction = null;
+  let runAction = null;
   let activeAction = null;
   let avatar = null; // fallback procedural rig if GLB fails
   let capeObj = null;
@@ -118,7 +78,12 @@ export function createPlayerController({
   let chaseDragging = false, chaseLastX = 0, chaseLastY = 0;
   const chasePos = new T.Vector3(), chaseLook = new T.Vector3();
   let cycling = true, cruise = false;
-  let wheelSpin = 0, pedalPhase = 0, walkPhase = 0, capeTime = 0, curSpeed = 0, bikeLean = 0, steerAngle = 0;
+  let wheelSpin = 0, pedalPhase = 0, walkPhase = 0, capeTime = 0, bikeIdleTime = 0, curSpeed = 0, bikeLean = 0, bikePitch = 0, bikeStopBlend = 1, steerAngle = 0, holdMoveTime = 0;
+  const WATER_SURFACE_Y = 0.18; // exact SEA_LEVEL from world-landscape.js
+  const SWIM_DEPTH_THRESHOLD = 0.85; // ~nửa người (waist-deep trigger for swimming!)
+  let isSwimming = false, swimBlend = 0, swimMoveBlend = 0, swimPhase = 0, swimTime = 0;
+  let swimRipple = null;
+  const swimmerWake = createSwimmerWakeSystemTSL(scene);
 
   // ---- Sunwind-Style Grand World Tour Auto-Cruise (Campus Ring + Bridges + All 7 Client Districts!) ----
   let autoRoutes = null;
@@ -597,6 +562,12 @@ export function createPlayerController({
   const _pos = new T.Vector3();
 
   // ---- Character Roster ----
+  function resolveCharacterModelUrl(name) {
+    const norm = String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    if (norm.includes('tram anh')) return './assets/tram_anh_ch03.glb?v=5';
+    return './assets/hiker_anphim_mocap.glb?v=3';
+  }
+
   function getRoster() {
     const dbAgents = (dataConnector?.getAgents?.() || []).map((a, i) => ({
       id: a.id || `agent_${i}`,
@@ -604,6 +575,7 @@ export function createPlayerController({
       role: a.role || 'AN PHIM Team',
       status: a.status || 'active',
       color: PALETTE[(i + 1) % PALETTE.length],
+      modelUrl: a.modelUrl || resolveCharacterModelUrl(a.name),
       source: dataConnector?.cache?.sample === false ? 'Database' : 'Source'
     }));
     const directorLead = {
@@ -612,6 +584,7 @@ export function createPlayerController({
       role: 'Đạo diễn · Nhà thám hiểm',
       status: 'active',
       color: PALETTE[0],
+      modelUrl: './assets/hiker_anphim_mocap.glb?v=3',
       source: 'Source'
     };
     return [directorLead, ...dbAgents];
@@ -741,6 +714,7 @@ export function createPlayerController({
     const roster = getRoster();
     if (!roster.some(r => r.id === selectedId)) selectedId = roster[0].id;
     const active = roster.find(r => r.id === selectedId) || roster[0];
+    overlookExplorer?.setCharacterModel?.(active.modelUrl || './assets/hiker_anphim_mocap.glb?v=3');
     overlookExplorer?.setCharacterTint?.(active.color);
     lobbyEl.innerHTML = `
       <div class="ap-lb-hdr">
@@ -800,16 +774,17 @@ export function createPlayerController({
     c.width = c.height = 64;
     const ctx = c.getContext('2d');
     const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-    g.addColorStop(0, 'rgba(10, 14, 18, 0.44)');
-    g.addColorStop(0.55, 'rgba(10, 14, 18, 0.18)');
-    g.addColorStop(1, 'rgba(10, 14, 18, 0)');
+    g.addColorStop(0, 'rgba(8, 12, 16, 0.62)');
+    g.addColorStop(0.50, 'rgba(8, 12, 16, 0.30)');
+    g.addColorStop(1, 'rgba(8, 12, 16, 0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 64, 64);
     const tex = new T.CanvasTexture(c);
-    const mat = new T.MeshBasicMaterial({map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1});
+    const mat = new T.MeshBasicMaterial({map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2});
     const disc = new T.Mesh(new T.CircleGeometry(0.68, 20), mat);
     disc.rotation.x = -Math.PI / 2;
-    disc.position.y = 0.03;
+    disc.position.y = 0.025;
+    disc.renderOrder = 2;
     return disc;
   }
 
@@ -819,8 +794,10 @@ export function createPlayerController({
 
   function syncHudButtons() {
     if (bikeBtn) {
-      bikeBtn.classList.toggle('on', cycling);
-      bikeBtn.innerHTML = cycling ? '🚶 Đi bộ <kbd>B</kbd>' : '🚲 Đạp xe <kbd>B</kbd>';
+      bikeBtn.classList.toggle('on', cycling || isSwimming);
+      bikeBtn.innerHTML = isSwimming
+        ? '🏊 Đang bơi'
+        : (cycling ? '🚶 Đi bộ <kbd>B</kbd>' : '🚲 Đạp xe <kbd>B</kbd>');
     }
     if (cruiseBtn) {
       cruiseBtn.classList.toggle('on', cruise);
@@ -835,9 +812,13 @@ export function createPlayerController({
   }
 
   function toggleBike(forceVal) {
-    cycling = typeof forceVal === 'boolean' ? forceVal : !cycling;
+    const nextCycle = typeof forceVal === 'boolean' ? forceVal : !cycling;
+    if (nextCycle && isSwimming) return; // Cannot mount bicycle while swimming in deep water!
+    cycling = nextCycle;
     cruise = false; // ALWAYS cancel auto-cruise when switching between bike & walking!
     curSpeed = 0;
+    holdMoveTime = 0;
+    bikePitch = 0;
     if (bikeObj) bikeObj.visible = cycling && !activeRoomPose;
     if (playerRoot?.userData?.shadowDisc) {
       playerRoot.userData.shadowDisc.scale.set(cycling ? 0.95 : 0.72, cycling ? 1.45 : 0.72, 1);
@@ -855,9 +836,9 @@ export function createPlayerController({
     const base = playerModel.userData.basePos;
     if (!base) return;
     if (cycling && !activeRoomPose) {
-      // Seat 1.68m hiker_round3.glb hips squarely on the leather saddle (y=0.87, z=-0.22)
-      playerModel.position.set(base.x, base.y + 0.06, base.z - 0.24);
-      playerModel.rotation.set(0, 0, 0);
+      // Seat 1.68m character hips squarely ON TOP of the leather saddle (y=0.79, z=-0.24)
+      playerModel.position.set(base.x, base.y + 0.07, base.z - 0.25);
+      playerModel.rotation.set(bikePitch, 0, 0);
     } else {
       playerModel.position.copy(base);
       playerModel.rotation.set(0, 0, 0);
@@ -872,8 +853,12 @@ export function createPlayerController({
     }
   }
 
-  /** Poses hiker_round3.glb's real Blender skeleton bones onto the bicycle handlebars & rotating pedals! */
+  /** Poses ANY rigged GLB character (An Phan UAL1, Trâm Anh Mixamo, or hiker_round3) onto the bicycle saddle & rotating pedals! */
   function poseGlbOnBike() {
+    if (bikeRig) {
+      poseCharacterOnBike(bikeRig, { pedalPhase, steerAngle, speed: curSpeed, stopBlend: bikeStopBlend, idleTime: bikeIdleTime });
+      return;
+    }
     if (!glbBones) return;
     // Always compute relative to saved restQuat so rotations NEVER accumulate across frames!
     const setRel = (bone, rx, ry = 0, rz = 0) => {
@@ -1030,9 +1015,15 @@ export function createPlayerController({
     const brassMat = new T.MeshStandardMaterial({color: 0xd4a44a, metalness: 0.6, roughness: 0.35});
 
     const wheelR = 0.31;
+    const tireTubeR = 0.032;
+    // Wrap entire bike inside a single lifted group (+tireTubeR) so ALL tubes, wheels, fork, stem, handlebars, saddle & bags stay 100% welded together while tire bottoms sit at local Y = 0.000!
+    const bikeBody = new T.Group();
+    bikeBody.position.y = tireTubeR;
+    g.add(bikeBody);
+
     const makeWheel = () => {
       const wg = new T.Group();
-      const tire = new T.Mesh(new T.TorusGeometry(wheelR, 0.032, 8, 24), tireMat);
+      const tire = new T.Mesh(new T.TorusGeometry(wheelR, tireTubeR, 8, 24), tireMat);
       tire.rotation.y = Math.PI / 2;
       const rim = new T.Mesh(new T.TorusGeometry(wheelR - 0.035, 0.015, 6, 22), rimMat);
       rim.rotation.y = Math.PI / 2;
@@ -1059,42 +1050,51 @@ export function createPlayerController({
     // Rear wheel at z = -0.52, bottom bracket (crank) at z = -0.02, y = 0.32
     const rearWheel = makeWheel();
     rearWheel.position.set(0, wheelR, -0.52);
-    g.add(rearWheel);
+    bikeBody.add(rearWheel);
 
-    // Front steerable fork + handlebar assembly pivoted at head tube [0, 0.80, 0.38]
+    // Front steerable fork + handlebar assembly pivoted at exact top of head tube [0, 0.78, 0.38]
     const steerGroup = new T.Group();
     steerGroup.position.set(0, 0.78, 0.38);
-    g.add(steerGroup);
+    bikeBody.add(steerGroup);
     const frontWheel = makeWheel();
     frontWheel.position.set(0, wheelR - 0.78, 0.14);
     steerGroup.add(frontWheel);
-    // Twin fork blades + stem + curved touring handlebars + brown leather grips
-    tube(steerGroup, [-0.035, wheelR - 0.78, 0.14], [-0.02, 0.0, 0.0], 0.014, frameMat);
-    tube(steerGroup, [ 0.035, wheelR - 0.78, 0.14], [ 0.02, 0.0, 0.0], 0.014, frameMat);
-    tube(steerGroup, [0, 0.0, 0.0], [0, 0.14, -0.03], 0.016, rimMat);
-    tube(steerGroup, [-0.26, 0.15, -0.06], [0.26, 0.15, -0.06], 0.014, rimMat);
-    for (const sx of [-0.24, 0.24]) {
-      const grip = new T.Mesh(new T.CylinderGeometry(0.020, 0.020, 0.10, 8).rotateZ(Math.PI / 2), leatherMat);
-      grip.position.set(sx, 0.15, -0.06);
+    // Welded fork crown + twin fork blades + stem + clamp + handlebar + brown leather grips (ZERO floating gaps!)
+    const barY = 0.13, barZ = -0.10;
+    const forkCrown = new T.Mesh(new T.BoxGeometry(0.075, 0.032, 0.042), frameMat);
+    forkCrown.position.set(0, -0.08, 0.02);
+    steerGroup.add(forkCrown);
+    tube(steerGroup, [-0.032, wheelR - 0.78, 0.14], [-0.026, -0.08, 0.02], 0.014, frameMat);
+    tube(steerGroup, [ 0.032, wheelR - 0.78, 0.14], [ 0.026, -0.08, 0.02], 0.014, frameMat);
+    tube(steerGroup, [0, -0.08, 0.02], [0, 0.0, 0.0], 0.020, frameMat);       // steerer welded into head tube
+    tube(steerGroup, [0, 0.0, 0.0], [0, barY, barZ], 0.016, rimMat);         // stem welded directly to handlebar center!
+    const stemClamp = new T.Mesh(new T.CylinderGeometry(0.024, 0.024, 0.055, 8).rotateZ(Math.PI / 2), rimMat);
+    stemClamp.position.set(0, barY, barZ);
+    steerGroup.add(stemClamp);
+    tube(steerGroup, [-0.31, barY, barZ], [0.31, barY, barZ], 0.015, rimMat); // touring handlebar welded into stemClamp!
+    for (const sx of [-0.27, 0.27]) {
+      const grip = new T.Mesh(new T.CylinderGeometry(0.023, 0.023, 0.13, 8).rotateZ(Math.PI / 2), leatherMat);
+      grip.position.set(sx, barY, barZ);
       steerGroup.add(grip);
     }
-    // Classic brass headlight on front stem
-    const lamp = new T.Mesh(new T.CylinderGeometry(0.032, 0.026, 0.06, 10).rotateX(Math.PI / 2), brassMat);
-    lamp.position.set(0, 0.06, 0.07);
+    // Classic brass headlight welded via bracket directly onto front stem
+    tube(steerGroup, [0, 0.05, -0.02], [0, 0.05, 0.045], 0.008, rimMat);
+    const lamp = new T.Mesh(new T.CylinderGeometry(0.030, 0.024, 0.055, 10).rotateX(Math.PI / 2), brassMat);
+    lamp.position.set(0, 0.05, 0.06);
     steerGroup.add(lamp);
 
-    // Main teal touring diamond frame
-    tube(g, [0, 0.31, -0.52], [0, 0.32, -0.02], 0.015); // chainstay
-    tube(g, [0, 0.31, -0.52], [0, 0.76, -0.20], 0.014); // seatstay
-    tube(g, [0, 0.32, -0.02], [0, 0.82, -0.22], 0.019); // seat tube
-    tube(g, [0, 0.32, -0.02], [0, 0.72, 0.38], 0.020);  // down tube
-    tube(g, [0, 0.75, -0.19], [0, 0.78, 0.38], 0.018);  // top tube
-    tube(g, [0, 0.68, 0.39], [0, 0.82, 0.37], 0.022);   // head tube
+    // Main teal touring diamond frame (every joint welded cleanly inside bikeBody!)
+    tube(bikeBody, [0, 0.31, -0.52], [0, 0.32, -0.02], 0.015); // chainstay
+    tube(bikeBody, [0, 0.31, -0.52], [0, 0.74, -0.21], 0.014); // seatstay
+    tube(bikeBody, [0, 0.32, -0.02], [0, 0.79, -0.24], 0.019); // seat tube directly into saddle!
+    tube(bikeBody, [0, 0.32, -0.02], [0, 0.71, 0.385], 0.020); // down tube into head tube
+    tube(bikeBody, [0, 0.74, -0.21], [0, 0.77, 0.38], 0.018);  // top tube into head tube
+    tube(bikeBody, [0, 0.68, 0.39], [0, 0.80, 0.375], 0.023);  // head tube
 
     // Rotating crankset & pedals at [0, 0.32, -0.02]
     const crankGroup = new T.Group();
     crankGroup.position.set(0, 0.32, -0.02);
-    g.add(crankGroup);
+    bikeBody.add(crankGroup);
     const chainring = new T.Mesh(new T.CylinderGeometry(0.085, 0.085, 0.012, 16).rotateZ(Math.PI / 2), rimMat);
     chainring.position.x = 0.045;
     crankGroup.add(chainring);
@@ -1106,31 +1106,32 @@ export function createPlayerController({
     pRight.position.set(0.12, 0.13, 0);
     crankGroup.add(pLeft, pRight);
 
-    // Sculpted brown leather saddle at [0, 0.85, -0.22]
-    const saddle = new T.Mesh(new T.BoxGeometry(0.15, 0.055, 0.25), leatherMat);
-    saddle.position.set(0, 0.85, -0.22);
-    g.add(saddle);
+    // Sculpted brown leather saddle welded directly atop seat tube at [0, 0.79, -0.24]
+    const saddle = new T.Mesh(new T.BoxGeometry(0.16, 0.055, 0.26), leatherMat);
+    saddle.position.set(0, 0.79, -0.24);
+    bikeBody.add(saddle);
 
-    // Rear luggage rack + twin leather touring saddlebags with brass buckles + rolled bedroll
+    // Rear luggage rack + struts + twin leather touring saddlebags + rolled bedroll (all welded!)
     const rack = new T.Mesh(new T.BoxGeometry(0.17, 0.025, 0.38), rimMat);
     rack.position.set(0, 0.67, -0.50);
-    g.add(rack);
+    bikeBody.add(rack);
+    tube(bikeBody, [-0.07, 0.31, -0.52], [-0.07, 0.67, -0.52], 0.008, rimMat);
+    tube(bikeBody, [ 0.07, 0.31, -0.52], [ 0.07, 0.67, -0.52], 0.008, rimMat);
+    tube(bikeBody, [0, 0.67, -0.32], [0, 0.71, -0.22], 0.009, rimMat);
     for (const sx of [-0.145, 0.145]) {
       const bag = new T.Mesh(new T.BoxGeometry(0.11, 0.25, 0.29), leatherMat);
       bag.position.set(sx, 0.54, -0.52);
-      g.add(bag);
-      // Brass buckle accents on each pannier
+      bikeBody.add(bag);
       const strap = new T.Mesh(new T.BoxGeometry(0.116, 0.03, 0.035), brassMat);
       strap.position.set(sx, 0.58, -0.52);
-      g.add(strap);
+      bikeBody.add(strap);
     }
     const roll = new T.Mesh(new T.CylinderGeometry(0.075, 0.075, 0.32, 12).rotateZ(Math.PI / 2), bedrollMat);
     roll.position.set(0, 0.75, -0.50);
-    g.add(roll);
-    // Tail red reflector
+    bikeBody.add(roll);
     const tail = new T.Mesh(new T.SphereGeometry(0.024, 8, 6), new T.MeshBasicMaterial({color: 0xef4444}));
     tail.position.set(0, 0.66, -0.70);
-    g.add(tail);
+    bikeBody.add(tail);
 
     g.userData = {wheels: [frontWheel, rearWheel], steerGroup, crankGroup, wheelR};
     return g;
@@ -1356,9 +1357,13 @@ export function createPlayerController({
     if (playerRoot) scene.remove(playerRoot);
     playerModel = null;
     glbBones = null;
+    autoRig = null;
+    bikeRig = null;
     mixer = null;
     idleAction = null;
     walkAction = null;
+    jogAction = null;
+    runAction = null;
     activeAction = null;
     avatar = null;
     capeObj = null;
@@ -1374,21 +1379,29 @@ export function createPlayerController({
     playerRoot.add(shadowDisc);
 
     bikeObj = createTouringBike();
+    bikeObj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.worldShadowCaster = true; } });
     bikeObj.visible = cycling;
     playerRoot.add(bikeObj);
     scene.add(playerRoot);
+    rebuildWorldColliders();
 
-    // Load user's original 3D GLB character (hiker_round3.glb — same character as Hollywood Overlook!)
+    // Load Hunyuan3D-2mv stylized 3D GLB character (backup: ./assets/hiker_round3.glb)
     // Scaled accurately to 1.68m real human height (~56% of HQ's 3.0m front door, ZERO oversized chibi!)
-    new GLTFLoader().load(character.modelUrl || './assets/hiker_round3.glb', gltf => {
+    new GLTFLoader().load(character.modelUrl || './assets/hiker_anphim_mocap.glb?v=3', gltf => {
       if (!playing || !playerRoot) return;
       playerModel = gltf.scene;
       playerModel.traverse(o => {
         if (!o.isMesh) return;
-        o.castShadow = false;
-        o.receiveShadow = false;
+        o.castShadow = true;
+        o.receiveShadow = true;
+        o.userData.worldShadowCaster = true;
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of mats) {
+          if (!m) continue;
+          if (!m.roughnessMap) {
+            m.roughness = Math.max(m.roughness ?? 0.85, 0.78);
+            m.metalness = Math.min(m.metalness ?? 0.0, 0.05);
+          }
           if (m?.color && m.color.r > 0.35 && m.color.r > m.color.g * 1.6 && m.color.r > m.color.b * 1.6) {
             m.color.set(character.color);
           }
@@ -1399,8 +1412,9 @@ export function createPlayerController({
       const size = box.getSize(new T.Vector3());
       const center = box.getCenter(new T.Vector3());
       const s = 1.68 / (size.y || 1.75);
+      // Lift by +0.05m so shoe soles sit crisply ON TOP of raised asphalt roads & stone walkways (never sunk into pavement!)
       playerModel.scale.setScalar(s);
-      playerModel.userData.basePos = new T.Vector3(-center.x * s, -box.min.y * s, -center.z * s);
+      playerModel.userData.basePos = new T.Vector3(-center.x * s, -box.min.y * s + 0.05, -center.z * s);
       // Cache named skeleton bones from hiker_round3.glb (GLTFLoader strips dots: 'UpperArm.L' -> 'UpperArmL'!)
       const findBone = n => playerModel.getObjectByName(n) || playerModel.getObjectByName(n.replace(/\./g, ''));
       glbBones = {
@@ -1424,14 +1438,31 @@ export function createPlayerController({
       setPlayerLayer(activeRoomPose ? 1 : 0);
       playerRoot.add(playerModel);
 
-      if (gltf.animations?.length) {
+      const realClips = (gltf.animations || []).filter(a => /idle|walk|run|jog|sprint/i.test(a.name));
+      // Always map the skeleton for seated bike pedaling (works for An Phan UAL1, Trâm Anh Mixamo, and hiker_round3!)
+      bikeRig = mapExistingRiggedCharacter(playerModel);
+      if (bikeRig?.bones) glbBones = bikeRig.bones;
+
+      if (realClips.length) {
         mixer = new T.AnimationMixer(playerModel);
-        const idleClip = gltf.animations.find(a => /idle/i.test(a.name)) || gltf.animations[0];
-        const walkClip = gltf.animations.find(a => /walk|run/i.test(a.name)) || idleClip;
+        const idleClip = realClips.find(a => /^idle_loop$/i.test(a.name)) || realClips.find(a => /idle/i.test(a.name)) || realClips[0];
+        const walkClip = realClips.find(a => /^walk_loop$/i.test(a.name)) || realClips.find(a => /walk/i.test(a.name)) || idleClip;
+        const jogClip = realClips.find(a => /^jog_fwd_loop$/i.test(a.name)) || realClips.find(a => /jog/i.test(a.name)) || walkClip;
+        const runClip = realClips.find(a => /^sprint_loop$/i.test(a.name)) || realClips.find(a => /sprint|run/i.test(a.name)) || jogClip;
         idleAction = mixer.clipAction(idleClip);
         walkAction = mixer.clipAction(walkClip);
+        jogAction = mixer.clipAction(jogClip);
+        runAction = mixer.clipAction(runClip);
         idleAction.play();
         activeAction = idleAction;
+      } else {
+        // Either an existing skeleton without clips OR static mesh: auto-rig into a real 13-bone SkinnedMesh!
+        autoRig = bikeRig || autoRigStaticCharacter(playerModel);
+        bikeRig = autoRig;
+        if (autoRig?.bones) {
+          glbBones = autoRig.bones;
+          syncGlbBikeMount();
+        }
       }
       window.requestRender?.();
     }, undefined, () => {
@@ -1463,6 +1494,12 @@ export function createPlayerController({
     if (cutawayAnimator?.isInspecting) cutawayAnimator.exit({restoreCamera: false});
     playing = false;
     cruise = false;
+    isSwimming = false;
+    swimBlend = 0;
+    swimMoveBlend = 0;
+    if (swimRipple) swimRipple.visible = false;
+    swimmerWake.clear();
+    if (window.__waterUniforms?.uPlayerSwim) window.__waterUniforms.uPlayerSwim.value.set(0, 0, 0, 0);
     controls.enabled = true;
     chaseDragging = false;
     activeRoomPose = null;
@@ -1476,9 +1513,13 @@ export function createPlayerController({
       playerRoot = null;
       playerModel = null;
       glbBones = null;
+      autoRig = null;
+      bikeRig = null;
       mixer = null;
       idleAction = null;
       walkAction = null;
+      jogAction = null;
+      runAction = null;
       activeAction = null;
       avatar = null;
       capeObj = null;
@@ -1488,6 +1529,323 @@ export function createPlayerController({
     director.flyTo(overlookExplorer.viewpoint);
     showLobby();
     window.requestRender?.();
+  }
+
+  // ---- Rapier3D WASM Physics (Code-Split) + Lightweight Fallback Collision ----
+  let rapierPhysics = null;
+  let rapierLoading = false;
+  const allTreeTrunks = [];
+  const worldAABBs = [];      // [{minX, maxX, minZ, maxZ}]
+  const roadSurfaceMeshes = []; // sidewalks, curbs, roads, plazas, stairs so bike & feet climb curbs instead of clipping through!
+  const curbRay = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+  const curbHits = [];
+  const treeCellSize = 12;
+  const treeGrid = new Map(); // "cx,cz" -> [{x, z, r}]
+  const KOI_POND = { x: 0, z: -38.5, rx: 13.8, rz: 7.8 };
+  const koiPinch = a => 1 - 0.14 * Math.cos(2 * a - 0.30) + 0.09 * Math.sin(3 * a + 0.4) - 0.04 * Math.cos(5 * a);
+  const KOI_COS_C = Math.cos(0.22), KOI_SIN_C = Math.sin(0.22);
+
+  function ensureRapierPhysics() {
+    if (rapierPhysics || rapierLoading) return;
+    rapierLoading = true;
+    import('./physics-rapier.js')
+      .then(({ createRapierCampusPhysics }) =>
+        createRapierCampusPhysics({
+          sampleGroundY: groundY,
+          worldAABBs,
+          treeTrunks: allTreeTrunks
+        })
+      )
+      .then(phys => {
+        rapierPhysics = phys;
+        rapierLoading = false;
+        if (playerRoot) {
+          phys.syncCharacterPosition(playerRoot.position.x, playerRoot.position.y, playerRoot.position.z);
+          phys.resetSuspension(playerRoot.position.y);
+        }
+        window.__rapierPhysics = phys;
+        console.log(`[Rapier3D] Physics ready (${worldAABBs.length} buildings, ${allTreeTrunks.length} trees)`);
+      })
+      .catch(err => {
+        rapierLoading = false;
+        console.warn('[Rapier3D] Fallback to lightweight collision:', err);
+      });
+  }
+
+  function rebuildWorldColliders() {
+    worldAABBs.length = 0;
+    allTreeTrunks.length = 0;
+    roadSurfaceMeshes.length = 0;
+    treeGrid.clear();
+    const box = new T.Box3();
+    const m4 = new T.Matrix4(), v3 = new T.Vector3();
+
+    const addBuildingBox = (obj, inset = 0.45) => {
+      if (!obj || !obj.visible) return;
+      obj.updateWorldMatrix(true, true);
+      box.setFromObject(obj);
+      if (box.isEmpty()) return;
+      const sx = box.max.x - box.min.x, sy = box.max.y - box.min.y, sz = box.max.z - box.min.z;
+      if (sy < 2.2 || sx < 1.5 || sz < 1.5 || sx > 65 || sz > 65) return;
+      // Slightly inset so player can stand right up against glass walls / front steps cleanly
+      const ix = Math.min(inset, sx * 0.18), iz = Math.min(inset, sz * 0.18);
+      worldAABBs.push({
+        minX: box.min.x + ix,
+        maxX: box.max.x - ix,
+        minZ: box.min.z + iz,
+        maxZ: box.max.z - iz
+      });
+    };
+
+    // 1. All Campus buildings (HQ, Bank, Drive, AI Team, Database, Schedule Dome, etc.)
+    if (buildingObjects) {
+      for (const obj of buildingObjects.values()) addBuildingBox(obj, 0.55);
+    }
+    // 2. All Client District buildings across the 7 districts
+    if (clientDistricts?.districts) {
+      for (const d of clientDistricts.districts) {
+        if (!d?.group) continue;
+        d.group.traverse(o => {
+          if (o.userData?.project || o.userData?.isDistrictBuilding || /building|lodge|house|studio/i.test(o.name || '')) {
+            if (o.isGroup || o.isMesh) addBuildingBox(o, 0.35);
+          }
+        });
+      }
+    }
+
+    // 3. Tree trunks from InstancedMeshes (hashed into 12m cells for O(1) lookup + Rapier cylinders)
+    const addTrunk = (x, z, r = 0.44) => {
+      allTreeTrunks.push({x, z, r});
+      const key = `${Math.floor(x / treeCellSize)},${Math.floor(z / treeCellSize)}`;
+      let cell = treeGrid.get(key);
+      if (!cell) { cell = []; treeGrid.set(key, cell); }
+      cell.push({x, z, r});
+    };
+    scene.updateMatrixWorld(true);
+    const tmpRoadBB = new T.Box3();
+    const isRoadOrWalkParent = obj => {
+      for (let p = obj; p; p = p.parent) {
+        const pn = (p.name || '').toLowerCase();
+        if (/flower-hill-stairs|flower-hill-deck|flower-hill-terrain/.test(pn)) return true;
+        if (/player|bike|boat|water|ocean|sea|sky|night-light|tree|foliage|grass|meadow|cloud|bird|koi|flower/.test(pn)) return false;
+        if (/road|sidewalk|curb|walkway|plaza|paving|apron|stair|bridge|deck|collar|cul|forecourt|garden|campus-roads|district/.test(pn)) return true;
+      }
+      return false;
+    };
+    scene.traverse(o => {
+      if (!o.visible) return;
+      const nm = (o.name || '').toLowerCase();
+      // Collect ALL walkable road / raised sidewalk / curb / plaza / stair meshes (even unnamed children of road/district groups!)
+      if (o.isMesh && !o.isInstancedMesh && isRoadOrWalkParent(o) && !/pole|lamp|sign|building|house|lodge|roof|window|glass|wall|fence|bench|planter|tree|bush|rock|boulder|car|truck|bus/.test(nm)) {
+        tmpRoadBB.setFromObject(o);
+        if (!tmpRoadBB.isEmpty()) {
+          const sy = tmpRoadBB.max.y - tmpRoadBB.min.y;
+          const sx = tmpRoadBB.max.x - tmpRoadBB.min.x;
+          const sz = tmpRoadBB.max.z - tmpRoadBB.min.z;
+          // Raised roads/sidewalks/curbs/stairs are wide & flat (or gently sloped ramps), never tall thin poles/walls
+          const isHillClimb = /flower-hill-stairs|flower-hill-deck|flower-hill-terrain/.test(nm) || /flower-hill-stairs/.test((o.parent?.name || '').toLowerCase());
+          if ((sx > 0.6 && sz > 0.6 && sy < 18) || isHillClimb) {
+            roadSurfaceMeshes.push({ mesh: o, isHill: isHillClimb, minX: tmpRoadBB.min.x - 0.3, maxX: tmpRoadBB.max.x + 0.3, minZ: tmpRoadBB.min.z - 0.3, maxZ: tmpRoadBB.max.z + 0.3 });
+          }
+        }
+      }
+      // Make ALL Koi Pond boulders, river pebbles & coastal/world boulders walkable so boots climb ON TOP instead of clipping through!
+      if (o.isInstancedMesh && (nm === 'cozy-pond-stone-embankment' || nm === 'cozy-river-pebbles' || nm === 'world-rocks')) {
+        tmpRoadBB.setFromObject(o);
+        if (!tmpRoadBB.isEmpty()) {
+          roadSurfaceMeshes.push({ mesh: o, isStone: true, minX: tmpRoadBB.min.x - 0.8, maxX: tmpRoadBB.max.x + 0.8, minZ: tmpRoadBB.min.z - 0.8, maxZ: tmpRoadBB.max.z + 0.8 });
+        }
+        return;
+      }
+      if (!o.isInstancedMesh) return;
+      if (!/tree|trunk|pine|willow|blossom|lush|golden|oak/.test(nm)) return;
+      if (/leaf|leaves|canopy|foliage|bush|grass|flower/.test(nm)) return;
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, m4);
+        // Skip hidden zero-scaled instances
+        const sx = Math.hypot(m4.elements[0], m4.elements[1], m4.elements[2]);
+        if (sx < 0.05) continue;
+        v3.setFromMatrixPosition(m4).applyMatrix4(o.matrixWorld);
+        addTrunk(v3.x, v3.z, T.MathUtils.clamp(0.36 * sx, 0.28, 0.65));
+      }
+    });
+    if (rapierPhysics) rapierPhysics.rebuildColliders(worldAABBs, allTreeTrunks);
+    else ensureRapierPhysics();
+  }
+
+  let worldRocksRegistered = false;
+  /** Samples true road / raised sidewalk / curb / stair / Koi stone / coastal boulder / Flower Hill surface height! */
+  function sampleDriveSurfaceY(x, z) {
+    // Pick up lazily-streamed world-rocks InstancedMesh once mounted after Frame 1!
+    if (!worldRocksRegistered && roadSurfaceMeshes.length) {
+      const wr = scene.getObjectByName('world-rocks');
+      if (wr?.isInstancedMesh) {
+        worldRocksRegistered = true;
+        if (!roadSurfaceMeshes.some(e => e.mesh === wr)) {
+          const bb = new T.Box3().setFromObject(wr);
+          if (!bb.isEmpty()) {
+            roadSurfaceMeshes.push({ mesh: wr, isStone: true, minX: bb.min.x - 0.8, maxX: bb.max.x + 0.8, minZ: bb.min.z - 0.8, maxZ: bb.max.z + 0.8 });
+          }
+        }
+      }
+    }
+    let base = groundY(x, z);
+    if (!Number.isFinite(base) || !roadSurfaceMeshes.length) return base;
+    curbRay.ray.origin.set(x, base + 8.5, z);
+    curbHits.length = 0;
+    let best = base;
+    for (let i = 0; i < roadSurfaceMeshes.length; i++) {
+      const entry = roadSurfaceMeshes[i];
+      if (x < entry.minX || x > entry.maxX || z < entry.minZ || z > entry.maxZ) continue;
+      if (!entry.mesh.visible) continue;
+      const startIdx = curbHits.length;
+      curbRay.intersectObject(entry.mesh, false, curbHits);
+      const maxRise = entry.isHill ? 7.5 : (entry.isStone ? 1.45 : 0.45);
+      for (let k = startIdx; k < curbHits.length; k++) {
+        const hy = curbHits[k].point.y;
+        if (hy > best && hy <= base + maxRise) best = hy;
+      }
+    }
+    return best;
+  }
+
+  function resolveWorldCollision(px, pz, nx, nz, py, radius = 0.42, dt = 0.016) {
+    // Step 1: Rapier3D Kinematic Character Controller (WASM autostep + snapToGround + smooth wall/tree sliding)
+    if (rapierPhysics && !isSwimming && Number.isFinite(py)) {
+      const rRes = rapierPhysics.stepCharacter({
+        x: px, y: py, z: pz,
+        dx: nx - px, dz: nz - pz,
+        dt,
+        sampleSurfaceY: sampleDriveSurfaceY
+      });
+      let rx = rRes.x, rz = rRes.z, ry = rRes.y, rBlocked = rRes.blocked;
+      // Preserve Koi Pond inner water-basin guard & bridge railings
+      const kdx = rx - KOI_POND.x, kdz = rz - KOI_POND.z;
+      if (kdx * kdx + kdz * kdz < 280) {
+        const blx = kdx * KOI_COS_C - kdz * KOI_SIN_C;
+        const blz = kdx * KOI_SIN_C + kdz * KOI_COS_C;
+        const onBridge = Math.abs(blx) <= 1.36 && Math.abs(blz) <= 9.4;
+        if (onBridge) {
+          if (Math.abs(blz) < 7.8 && Math.abs(blx) > 1.02) {
+            const clampedLx = Math.sign(blx) * 1.02;
+            rx = KOI_POND.x + clampedLx * KOI_COS_C + blz * KOI_SIN_C;
+            rz = KOI_POND.z - clampedLx * KOI_SIN_C + blz * KOI_COS_C;
+            rBlocked = true;
+          }
+        } else {
+          const ang = Math.atan2(kdz, kdx);
+          const p = koiPinch(ang);
+          const erx = KOI_POND.rx * p * 0.91, erz = KOI_POND.rz * p * 0.91;
+          const normR = Math.hypot(kdx / erx, kdz / erz);
+          if (normR < 1.0 && normR > 1e-4) {
+            rBlocked = true;
+            const inv = 1.0 / normR;
+            rx = KOI_POND.x + kdx * inv;
+            rz = KOI_POND.z + kdz * inv;
+          }
+        }
+      }
+      if (!Number.isFinite(ry) || Math.hypot(rx, rz) > 395) {
+        return { x: px, z: pz, y: py, blocked: true };
+      }
+      return { x: rx, z: rz, y: ry, blocked: rBlocked };
+    }
+
+    let x = nx, z = nz;
+    let collided = false;
+
+    // 2 iterative pushout passes for smooth corner sliding
+    for (let pass = 0; pass < 2; pass++) {
+      // A. Building AABBs (smooth wall sliding)
+      for (let i = 0; i < worldAABBs.length; i++) {
+        const b = worldAABBs[i];
+        const cx = T.MathUtils.clamp(x, b.minX, b.maxX);
+        const cz = T.MathUtils.clamp(z, b.minZ, b.maxZ);
+        const dx = x - cx, dz = z - cz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < radius * radius) {
+          collided = true;
+          if (d2 > 1e-6) {
+            const d = Math.sqrt(d2);
+            const push = radius - d;
+            x += (dx / d) * push;
+            z += (dz / d) * push;
+          } else {
+            // Inside box: push out through nearest face
+            const dl = Math.abs(x - b.minX), dr = Math.abs(b.maxX - x);
+            const dt = Math.abs(z - b.minZ), db = Math.abs(b.maxZ - z);
+            const m = Math.min(dl, dr, dt, db);
+            if (m === dl) x = b.minX - radius;
+            else if (m === dr) x = b.maxX + radius;
+            else if (m === dt) z = b.minZ - radius;
+            else z = b.maxZ + radius;
+          }
+        }
+      }
+
+      // B. Nearby tree trunks (circle-circle smooth deflection)
+      const gcx = Math.floor(x / treeCellSize), gcz = Math.floor(z / treeCellSize);
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oz = -1; oz <= 1; oz++) {
+          const cell = treeGrid.get(`${gcx + ox},${gcz + oz}`);
+          if (!cell) continue;
+          for (let i = 0; i < cell.length; i++) {
+            const tr = cell[i];
+            const dx = x - tr.x, dz = z - tr.z;
+            const minD = radius + tr.r;
+            const d2 = dx * dx + dz * dz;
+            if (d2 < minD * minD && d2 > 1e-6) {
+              collided = true;
+              const d = Math.sqrt(d2);
+              const push = minD - d;
+              x += (dx / d) * push;
+              z += (dz / d) * push;
+            }
+          }
+        }
+      }
+
+      // C. Koi Pond water-basin guard (allow walking/standing on ALL stacked embankment boulders & crossing the arched bridge!)
+      const kdx = x - KOI_POND.x, kdz = z - KOI_POND.z;
+      if (kdx * kdx + kdz * kdz < 280) {
+        const blx = kdx * KOI_COS_C - kdz * KOI_SIN_C;
+        const blz = kdx * KOI_SIN_C + kdz * KOI_COS_C;
+        const onBridge = Math.abs(blx) <= 1.36 && Math.abs(blz) <= 9.4;
+        if (onBridge) {
+          // Keep gently inside bridge railings on the span (allow full freedom on the landing ramps)
+          if (Math.abs(blz) < 7.8 && Math.abs(blx) > 1.02) {
+            const clampedLx = Math.sign(blx) * 1.02;
+            x = KOI_POND.x + clampedLx * KOI_COS_C + blz * KOI_SIN_C;
+            z = KOI_POND.z - clampedLx * KOI_SIN_C + blz * KOI_COS_C;
+            collided = true;
+          }
+        } else {
+          // Guard sits at inner water edge (0.91x) so player can freely climb & walk on top of all Tier-1 & Tier-2 lakeside stones!
+          const ang = Math.atan2(kdz, kdx);
+          const p = koiPinch(ang);
+          const rx = KOI_POND.rx * p * 0.91, rz = KOI_POND.rz * p * 0.91;
+          const normR = Math.hypot(kdx / rx, kdz / rz);
+          if (normR < 1.0 && normR > 1e-4) {
+            collided = true;
+            const inv = 1.0 / normR;
+            x = KOI_POND.x + kdx * inv;
+            z = KOI_POND.z + kdz * inv;
+          }
+        }
+      }
+    }
+
+    // D. Ground elevation (including raised sidewalks, curbs, Koi stones, coastal boulders & Flower Hill!) / ocean boundary / vertical cliff check
+    const ny = sampleDriveSurfaceY(x, z);
+    const stepLen = Math.hypot(x - px, z - pz);
+    const nearKoiStones = ((x - KOI_POND.x) ** 2 + (z - KOI_POND.z) ** 2) < 300;
+    const maxStepUp = isSwimming ? 1.15 : (nearKoiStones ? 0.95 : 0.78);
+    const tooSteep = Number.isFinite(py) && stepLen > 0.04 && ((ny - py) / stepLen) > (nearKoiStones ? 4.5 : 3.2) && (ny - py) > maxStepUp;
+    const outOfWorld = Math.hypot(x, z) > 395;
+    if (!Number.isFinite(ny) || outOfWorld || tooSteep) {
+      return { x: px, z: pz, y: Number.isFinite(py) ? py : sampleDriveSurfaceY(px, pz), blocked: true };
+    }
+    return { x, z, y: ny, blocked: collided };
   }
 
   function findNearestInteractable(px, pz) {
@@ -1610,6 +1968,16 @@ export function createPlayerController({
             playerModel.position.copy(playerModel.userData.basePos);
             playerModel.rotation.set(0, 0, 0);
           }
+        } else if (autoRig) {
+          if (playerModel?.userData?.basePos) {
+            playerModel.position.copy(playerModel.userData.basePos);
+            playerModel.rotation.set(0, 0, 0);
+          }
+          animateAutoRiggedCharacter(autoRig, dt, {
+            moving: movingNow,
+            running: !!input.sprint,
+            speed: curSpeed
+          });
         } else {
           poseCharacter(dt);
         }
@@ -1650,7 +2018,35 @@ export function createPlayerController({
     let turnIn = (input.left ? 1 : 0) - (input.right ? 1 : 0);
 
     const isChase = useChaseCam();
-    let maxSpeed = cycling ? (input.sprint ? 20 : 12.8) : (input.sprint ? 11.5 : 6.4);
+    // 3-tier grounded locomotion (zero ice-skating!):
+    //  - 0..4s: Walk_Loop at 1.55 m/s (stride-matched to 1.33s clip)
+    //  - > 4s continuous hold: Jog_Fwd_Loop at 3.15 m/s (clear rhythmic running stride)
+    //  - Shift held: Sprint_Loop at 4.60 m/s
+    const wantFootMove = !cycling && (throttle !== 0 || turnIn !== 0);
+    if (wantFootMove) holdMoveTime += dt;
+    else holdMoveTime = 0;
+    const isFootSprint = !cycling && !!input.sprint;
+    const isFootJog = !cycling && !isFootSprint && holdMoveTime >= 4.0;
+    const isFootRunning = isFootSprint || isFootJog;
+    // Check ocean water depth at current position: trigger Swimming once water reaches waist-deep (~0.85m)!
+    const curSeabedY = sampleDriveSurfaceY(playerRoot.position.x, playerRoot.position.z);
+    const curWaterDepth = Number.isFinite(curSeabedY) ? (WATER_SURFACE_Y - curSeabedY) : 0;
+    const wasSwimming = isSwimming;
+    const wantSwim = !activeRoomPose && curWaterDepth >= (isSwimming ? SWIM_DEPTH_THRESHOLD - 0.14 : SWIM_DEPTH_THRESHOLD);
+    if (wantSwim && cycling) {
+      toggleBike(false); // Auto-dismount bicycle upon entering waist-deep water!
+    }
+    isSwimming = wantSwim;
+    if (isSwimming !== wasSwimming) syncHudButtons();
+    swimBlend += ((isSwimming ? 1 : 0) - swimBlend) * Math.min(1, dt * 6.0);
+    if (isSwimming) swimTime += dt;
+
+    const shallowWading = !isSwimming && curWaterDepth > 0.22;
+    let maxSpeed = isSwimming
+      ? (input.sprint ? 3.85 : 2.55)
+      : cycling
+        ? (input.sprint ? 16.5 : 10.5)
+        : (isFootSprint ? 4.25 : isFootJog ? 3.15 : 1.55) * (shallowWading ? 0.80 : 1.0);
 
     if (cycling && isChase) {
       // When Auto-Cruise is ON, lock dead-center in the right-hand lane with Stanley cross-track control (ZERO corner cutting!)
@@ -1682,8 +2078,9 @@ export function createPlayerController({
       steerAngle += (targetSteer - steerAngle) * Math.min(1, dt * 12);
       if (bikeObj?.userData?.steerGroup) bikeObj.userData.steerGroup.rotation.y = steerAngle;
 
-      const targetSpeed = throttle > 0 ? maxSpeed : (throttle < 0 ? -4.5 : 0);
-      const rate = throttle > 0 ? (cruise ? 4.8 : 7.5) : (throttle < 0 ? 12.0 : 9.5);
+      const targetSpeed = throttle > 0 ? maxSpeed : (throttle < 0 ? -4.2 : 0);
+      // Gentle, realistic bicycle pedal-up acceleration from standstill (builds momentum smoothly instead of launching instantly!)
+      const rate = throttle > 0 ? (cruise ? 1.8 : 2.0) : (throttle < 0 ? 10.0 : 5.5);
       curSpeed += (targetSpeed - curSpeed) * Math.min(1, dt * rate);
       if (throttle === 0 && Math.abs(curSpeed) < 0.08) curSpeed = 0;
       movingNow = Math.abs(curSpeed) > 0.12 || Math.abs(turnIn) > 0.02;
@@ -1695,16 +2092,43 @@ export function createPlayerController({
         yaw += turnIn * turnRate * dirSign * dt;
       }
       const stepDist = curSpeed * dt;
-      const nx = playerRoot.position.x + Math.sin(yaw) * stepDist;
-      const nz = playerRoot.position.z + Math.cos(yaw) * stepDist;
-      const ny = groundY(nx, nz);
+      const rawNx = playerRoot.position.x + Math.sin(yaw) * stepDist;
+      const rawNz = playerRoot.position.z + Math.cos(yaw) * stepDist;
+      const res = cruise
+        ? { x: rawNx, z: rawNz, y: groundY(rawNx, rawNz), blocked: false }
+        : resolveWorldCollision(playerRoot.position.x, playerRoot.position.z, rawNx, rawNz, playerRoot.position.y, 0.55, dt);
 
-      if (Number.isFinite(ny) && ny > 0.15) {
-        playerRoot.position.set(nx, ny, nz);
+      let bikeSuspOffsetY = 0;
+      let bikeSuspPitch = 0;
+      if (Number.isFinite(res.y) && res.y > -1.35) {
+        const movedDist = Math.hypot(res.x - playerRoot.position.x, res.z - playerRoot.position.z);
+        // Sample front & rear tire ground contact points (wheelbase 1.16m) so the bike pitches naturally up/down hills & bridges and NEVER clips through the road!
+        const wbHalf = 0.58;
+        const sinY = Math.sin(yaw), cosY = Math.cos(yaw);
+        const yFront = sampleDriveSurfaceY(res.x + sinY * wbHalf, res.z + cosY * wbHalf);
+        const yRear = sampleDriveSurfaceY(res.x - sinY * wbHalf, res.z - cosY * wbHalf);
+        // Ignore sudden vertical wall/plinth jumps (> 0.42m over half-wheelbase) so hitting a building wall NEVER launches the bike upward!
+        const safeFront = (Number.isFinite(yFront) && Math.abs(yFront - res.y) <= 0.42) ? yFront : res.y;
+        const safeRear = (Number.isFinite(yRear) && Math.abs(yRear - res.y) <= 0.42) ? yRear : res.y;
+        const targetPitch = T.MathUtils.clamp(-Math.atan2(safeFront - safeRear, wbHalf * 2), -0.36, 0.36);
+        bikePitch += (targetPitch - bikePitch) * Math.min(1, dt * 10);
+        // Tire bottom is now exactly local Y=0.000; add +0.025m crisp clearance so rubber sits cleanly ON TOP of asphalt & curbs!
+        const wheelMidY = Math.min(res.y + 0.08, Math.max(res.y, (safeFront + safeRear) * 0.5) + 0.025);
+        // Step 2: Rapier3D Fixed-Timestep Spring-Damper Vehicle Suspension (absorbs curb/hill bumps & pitches smoothly!)
+        if (rapierPhysics) {
+          const susp = rapierPhysics.stepBikeSuspension({
+            x: res.x, y: wheelMidY, z: res.z,
+            yaw, speed: curSpeed, steerAngle, dt, surfacePitch: bikePitch
+          });
+          bikeSuspOffsetY = susp.suspOffsetY;
+          bikeSuspPitch = susp.suspPitchOffset;
+        }
+        playerRoot.position.set(res.x, wheelMidY + bikeSuspOffsetY, res.z);
+        if (res.blocked && movedDist < Math.abs(stepDist) * 0.45) curSpeed *= 0.35;
         if (bikeObj?.userData?.wheels) {
-          wheelSpin += stepDist / (bikeObj.userData.wheelR || 0.31);
+          wheelSpin += (Math.sign(stepDist) * movedDist) / (bikeObj.userData.wheelR || 0.31);
           for (const w of bikeObj.userData.wheels) w.rotation.x = wheelSpin;
-          pedalPhase += stepDist * 2.1;
+          pedalPhase += Math.sign(stepDist) * movedDist * 2.1;
           if (bikeObj.userData.crankGroup) bikeObj.userData.crankGroup.rotation.x = pedalPhase;
         }
       } else {
@@ -1712,12 +2136,36 @@ export function createPlayerController({
       }
 
       playerRoot.rotation.y = yaw;
-      // Smooth realistic banking lean into corners
-      const targetLean = T.MathUtils.clamp(-turnIn * Math.min(1, Math.abs(curSpeed) / 10) * 0.22, -0.24, 0.24);
-      bikeLean += (targetLean - bikeLean) * Math.min(1, dt * 8);
-      if (bikeObj) bikeObj.rotation.z = bikeLean;
-      if (avatar) avatar.root.rotation.z = bikeLean * 0.85;
-      if (playerModel) playerModel.rotation.z = bikeLean * 0.85;
+      // Smooth stopped right-foot kickstand lean + launch-ready high left crank arm (11 o'clock) vs dynamic corner banking while riding!
+      const isStoppedOnBike = Math.abs(curSpeed) < 0.25 && throttle === 0 && !cruise;
+      bikeStopBlend += ((isStoppedOnBike ? 1 : 0) - bikeStopBlend) * Math.min(1, dt * 7);
+      if (isStoppedOnBike) {
+        bikeIdleTime += dt;
+      } else {
+        bikeIdleTime = 0;
+      }
+      if (isStoppedOnBike && bikeObj?.userData?.crankGroup) {
+        const TWO_PI = Math.PI * 2;
+        const launchTarget = Math.round((pedalPhase - 0.42) / TWO_PI) * TWO_PI + 0.42;
+        pedalPhase += (launchTarget - pedalPhase) * Math.min(1, dt * 4.5);
+        bikeObj.userData.crankGroup.rotation.x = pedalPhase;
+      }
+      const rideLean = T.MathUtils.clamp(-turnIn * Math.min(1, Math.abs(curSpeed) / 10) * 0.22, -0.24, 0.24);
+      const targetLean = T.MathUtils.lerp(rideLean, 0.25, bikeStopBlend); // +Z tilt leans bicycle ~14 deg toward rider's Right (-X) onto planted right foot!
+      bikeLean += (targetLean - bikeLean) * Math.min(1, dt * 7);
+      const finalBikePitch = bikePitch + bikeSuspPitch;
+      if (bikeObj) {
+        bikeObj.rotation.x = finalBikePitch;
+        bikeObj.rotation.z = bikeLean;
+      }
+      if (avatar) {
+        avatar.root.rotation.x = finalBikePitch;
+        avatar.root.rotation.z = bikeLean * 0.58;
+      }
+      if (playerModel) {
+        playerModel.rotation.x = finalBikePitch;
+        playerModel.rotation.z = bikeLean * 0.58;
+      }
 
       // Gently glide chase camera behind bike unless user is dragging to orbit
       if (!chaseDragging && (Math.abs(curSpeed) > 0.3 || turnIn !== 0)) {
@@ -1737,40 +2185,82 @@ export function createPlayerController({
         if (_fwd.lengthSq() < 1e-4) _fwd.set(0, 0, -1); else _fwd.normalize();
         _right.crossVectors(_fwd, activeCam.up).normalize();
         _move.set(0, 0, 0).addScaledVector(_fwd, f).addScaledVector(_right, s).normalize();
-        curSpeed += (maxSpeed - curSpeed) * Math.min(1, dt * 10);
+
+        // Turn character face crisply toward movement direction FIRST, then step strictly ALONG facing yaw (eliminates sideways crab-sliding!)
+        const targetYaw = Math.atan2(_move.x, _move.z);
+        let diff = ((targetYaw - yaw + Math.PI) % (Math.PI * 2)) - Math.PI;
+        if (diff < -Math.PI) diff += Math.PI * 2;
+        yaw += diff * Math.min(1, dt * 16);
+        playerRoot.rotation.y = yaw;
+
+        // Scale forward stride speed by facing alignment so turning in place never slides sideways!
+        const alignFactor = T.MathUtils.clamp(Math.cos(diff), 0.15, 1.0);
+        curSpeed += (maxSpeed * alignFactor - curSpeed) * Math.min(1, dt * 12);
         const stepDist = curSpeed * dt;
-        const nx = playerRoot.position.x + _move.x * stepDist;
-        const nz = playerRoot.position.z + _move.z * stepDist;
-        const ny = groundY(nx, nz);
-        if (Number.isFinite(ny) && ny > 0.15) {
-          const dx = nx - playerRoot.position.x, dz = nz - playerRoot.position.z, dy = ny - playerRoot.position.y;
-          playerRoot.position.set(nx, ny, nz);
+        const rawNx = playerRoot.position.x + Math.sin(yaw) * stepDist;
+        const rawNz = playerRoot.position.z + Math.cos(yaw) * stepDist;
+        const res = resolveWorldCollision(playerRoot.position.x, playerRoot.position.z, rawNx, rawNz, playerRoot.position.y, 0.42, dt);
+        if (Number.isFinite(res.y)) {
+          const dx = res.x - playerRoot.position.x, dz = res.z - playerRoot.position.z;
+          const movedDist = Math.hypot(dx, dz);
+          const nextDepth = WATER_SURFACE_Y - res.y;
+          const floatTargetY = T.MathUtils.lerp(WATER_SURFACE_Y - 1.12, WATER_SURFACE_Y - 0.84, swimMoveBlend) + Math.sin(swimTime * 2.6) * 0.04;
+          const targetY = (isSwimming || nextDepth >= SWIM_DEPTH_THRESHOLD)
+            ? T.MathUtils.lerp(res.y, Math.max(res.y, floatTargetY), Math.max(swimBlend, 0.25))
+            : res.y;
+          const dy = targetY - playerRoot.position.y;
+          playerRoot.position.set(res.x, targetY, res.z);
+          if (res.blocked && movedDist < Math.abs(stepDist) * 0.4) curSpeed *= 0.45;
           if (!isChase) {
-            controls.target.set(nx, ny + 1.4, nz);
+            controls.target.set(res.x, res.y + 1.4, res.z);
             camera.position.x += dx;
             camera.position.y += dy;
             camera.position.z += dz;
           }
           if (cycling && bikeObj?.userData?.wheels) {
-            wheelSpin += stepDist / (bikeObj.userData.wheelR || 0.31);
+            wheelSpin += movedDist / (bikeObj.userData.wheelR || 0.31);
             for (const w of bikeObj.userData.wheels) w.rotation.x = wheelSpin;
-            pedalPhase += stepDist * 2.1;
+            pedalPhase += movedDist * 2.1;
             if (bikeObj.userData.crankGroup) bikeObj.userData.crankGroup.rotation.x = pedalPhase;
           }
         }
-        const targetYaw = Math.atan2(_move.x, _move.z);
-        let diff = ((targetYaw - yaw + Math.PI) % (Math.PI * 2)) - Math.PI;
-        if (diff < -Math.PI) diff += Math.PI * 2;
-        yaw += diff * Math.min(1, dt * 12);
-        playerRoot.rotation.y = yaw;
         if (isChase && !chaseDragging && f > 0) {
           let cDiff = ((yaw - chaseYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
           if (cDiff < -Math.PI) cDiff += Math.PI * 2;
           chaseYaw += cDiff * Math.min(1, dt * 2.4);
         }
       } else {
-        curSpeed += (0 - curSpeed) * Math.min(1, dt * 12);
-        if (Math.abs(curSpeed) < 0.08) curSpeed = 0;
+        // Crisp foot stop (no post-release ice sliding!), or gentle water-drag glide when swimming
+        curSpeed += (0 - curSpeed) * Math.min(1, dt * (isSwimming ? 5.5 : 24));
+        if (Math.abs(curSpeed) < 0.14) curSpeed = 0;
+        if (isSwimming && Number.isFinite(curSeabedY)) {
+          const floatTargetY = T.MathUtils.lerp(WATER_SURFACE_Y - 1.12, WATER_SURFACE_Y - 0.84, swimMoveBlend) + Math.sin(swimTime * 2.6) * 0.04;
+          playerRoot.position.y += (Math.max(curSeabedY, floatTargetY) - playerRoot.position.y) * Math.min(1, dt * 6.5);
+        }
+      }
+      swimMoveBlend += ((isSwimming && movingNow ? 1 : 0) - swimMoveBlend) * Math.min(1, dt * 6.0);
+      if (isSwimming) {
+        swimPhase += dt * T.MathUtils.lerp(2.4, input.sprint ? 5.6 : 4.2, swimMoveBlend);
+      }
+      // Feed real-time swimmer position, velocity & facing into WebGPU TSL Ocean + 1-draw-call Genshin/BotW Wake Ring-Buffer!
+      const wu = window.__waterUniforms;
+      const wStrength = playing ? Math.max(swimBlend, curWaterDepth > 0.15 ? 0.55 : 0) : 0;
+      if (wu?.uPlayerSwim) {
+        wu.uPlayerSwim.value.set(playerRoot.position.x, playerRoot.position.z, wStrength, Math.abs(curSpeed));
+        wu.uPlayerDir?.value.set(Math.sin(yaw), Math.cos(yaw));
+      }
+      swimmerWake.update(swimTime, dt, {
+        x: playerRoot.position.x,
+        z: playerRoot.position.z,
+        dirX: Math.sin(yaw),
+        dirZ: Math.cos(yaw),
+        speed: Math.abs(curSpeed),
+        active: playing && wStrength > 0.25,
+        surfaceY: WATER_SURFACE_Y
+      });
+      if (swimRipple) swimRipple.visible = false;
+      if (playerRoot?.userData?.shadowDisc) {
+        playerRoot.userData.shadowDisc.visible = !isSwimming;
       }
       bikeLean += (0 - bikeLean) * Math.min(1, dt * 8);
       if (bikeObj) bikeObj.rotation.z = bikeLean;
@@ -1778,25 +2268,68 @@ export function createPlayerController({
       if (playerModel) playerModel.rotation.z = bikeLean;
     }
 
-    // Drive native GLB skeletal Idle/Walk animation (for hiker_round3.glb) + real seated bike pose!
+    // Drive native GLB skeletal Idle/Walk/Sprint/Swim animation OR runtime auto-rigged Idle/Walk/Run/Bike/Swim animation!
     if (mixer) {
-      const wantWalk = !cycling && movingNow;
-      const targetAct = wantWalk ? walkAction : idleAction;
-      if (targetAct && targetAct !== activeAction) {
-        activeAction?.fadeOut(0.18);
-        targetAct.reset().fadeIn(0.18).play();
-        activeAction = targetAct;
-      }
-      mixer.update(dt * (wantWalk ? (input.sprint ? 1.5 : 1.15) : 1.0));
-      if (playerModel?.userData?.basePos) {
-        if (cycling && !activeRoomPose) {
+      if (isSwimming && !activeRoomPose && bikeRig) {
+        if (playerModel?.userData?.basePos) {
+          playerModel.position.copy(playerModel.userData.basePos);
+          playerModel.rotation.set(0, 0, 0);
+        }
+        poseCharacterSwimming(bikeRig, { swimPhase, swimTime, moveBlend: swimMoveBlend });
+      } else if (cycling && !activeRoomPose) {
+        // On bicycle: pose bones directly onto saddle, handlebars & rotating pedals (do NOT let Idle_Loop overwrite legs!)
+        if (playerModel?.userData?.basePos) {
           const base = playerModel.userData.basePos;
-          playerModel.position.set(base.x, base.y + 0.06, base.z - 0.24);
+          playerModel.position.set(base.x - 0.045 * bikeStopBlend, base.y + 0.07 - 0.08 * bikeStopBlend, base.z - 0.25);
+          playerModel.rotation.x = bikePitch;
+          poseGlbOnBike();
+        }
+      } else {
+        const wantMove = movingNow && Math.abs(curSpeed) > 0.16;
+        // Use the super-smooth Jog_Fwd_Loop for BOTH >4s auto-run and Shift fast-run (faster cadence on Shift, ZERO stiff Sprint_Loop jitter!)
+        const targetAct = !wantMove
+          ? idleAction
+          : (isFootSprint || isFootJog)
+            ? (jogAction || runAction || walkAction)
+            : walkAction;
+        if (targetAct && targetAct !== activeAction) {
+          activeAction?.fadeOut(0.20);
+          targetAct.reset().fadeIn(0.20).play();
+          activeAction = targetAct;
+        }
+        // Exact 1:1 stride-length speed sync (Walk ~1.12 m/s @1x, Jog ~2.45 m/s @1x, Shift fast jog ~3.05 m/s @1.38x)
+        const animRate = !wantMove
+          ? 1.0
+          : isFootSprint
+            ? T.MathUtils.clamp(Math.abs(curSpeed) / 2.95, 1.05, 1.48)
+            : isFootJog
+              ? T.MathUtils.clamp(Math.abs(curSpeed) / 2.45, 0.85, 1.35)
+              : T.MathUtils.clamp(Math.abs(curSpeed) / 1.12, 0.70, 1.55);
+        mixer.update(dt * animRate);
+        if (playerModel?.userData?.basePos) {
+          playerModel.position.copy(playerModel.userData.basePos);
           playerModel.rotation.x = 0;
+        }
+      }
+    } else if (autoRig) {
+      if (playerModel?.userData?.basePos) {
+        if (isSwimming && !activeRoomPose) {
+          playerModel.position.copy(playerModel.userData.basePos);
+          playerModel.rotation.set(0, 0, 0);
+          poseCharacterSwimming(autoRig, { swimPhase, swimTime, moveBlend: swimMoveBlend });
+        } else if (cycling && !activeRoomPose) {
+          const base = playerModel.userData.basePos;
+          playerModel.position.set(base.x - 0.045 * bikeStopBlend, base.y + 0.08 - 0.08 * bikeStopBlend, base.z - 0.22);
+          playerModel.rotation.x = bikePitch;
           poseGlbOnBike();
         } else {
           playerModel.position.copy(playerModel.userData.basePos);
           playerModel.rotation.x = 0;
+          animateAutoRiggedCharacter(autoRig, dt, {
+            moving: movingNow,
+            running: isFootRunning,
+            speed: curSpeed
+          });
         }
       }
     } else {

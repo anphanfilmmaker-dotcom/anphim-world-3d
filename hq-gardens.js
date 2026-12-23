@@ -1,13 +1,14 @@
 import * as T from 'three';
 import {ARRIVAL_RETURN_REACH, RING_SURFACE_HALF_WIDTH} from './road-surfaces.js?rev=1';
-import {applyStoneGrain} from './paving-pattern.js?rev=11';
+import {getSharedRoadMaterials, getSharedNatureMaterials, getArchPalette} from './shared-materials.js';
 
 function createStairLawns(root, terrain, stair) {
   const garden = new T.Group();
   garden.name = 'hq-stair-lawns';
   root.add(garden);
-  const edge = new T.MeshStandardMaterial({color: '#d8c4a2', roughness: .9});
-  const turf = new T.MeshStandardMaterial({color: '#729d50', roughness: 1});
+  const sharedNature = getSharedNatureMaterials();
+  const edge = getArchPalette()?.travertine || new T.MeshStandardMaterial({color: '#d8c4a2', roughness: .9});
+  const turf = sharedNature.turf;
   const innerX = stair.width / 2 + .85, outerX = 8.45;
   const nearZ = stair.start + .24, farZ = stair.end - 1.67;
   const surfaces = [];
@@ -46,14 +47,9 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
   root.name = 'HQ-final-art-pass-gardens-smooth';
   scene.add(root);
 
-  // --- 1. VẬT LIỆU CHUẨN MỸ THUẬT AN PHIM (ĐỒNG BỘ 100% VỚI ĐƯỜNG VÀNH ĐAI & QUẬN) ---
-  const asphaltRoadMat = applyStoneGrain(
-    new T.MeshStandardMaterial({ color: terrain.materials?.[1]?.color?.getHex?.() ?? 0x59646a, roughness: 0.86 }),
-    0.75
-  );
-  const roadStripeMat  = new T.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });  // Vạch kẻ đường trắng
-  const stoneWalkMat   = new T.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 0.85 }); // Vỉa hè đá kem đồng bộ modular-roads
-  const curbBevelMat   = new T.MeshStandardMaterial({ color: 0xb4bcc6, roughness: 0.78 }); // Bó vỉa bê tông đô thị đồng bộ
+  // --- 1. VẬT LIỆU CHUẨN MỸ THUẬT AN PHIM (DÙNG CHUNG 100% VỚI modular-roads.js QUA shared-materials.js) ---
+  const { asphaltRoadMat, roadStripeMat, sidewalkMat: stoneWalkMat, curbMat: curbBevelMat } =
+    getSharedRoadMaterials(terrain.materials?.[1]?.color?.getHex?.() ?? 0x59646a);
 
 
   // --- 2. SMOOTH U-TURN ROAD & TURF ISLAND (TRIỆT TIÊU 100% RĂNG CƯA & LỒI LÕM) ---

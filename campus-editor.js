@@ -123,18 +123,23 @@ export async function createCampusEditor({
   const originalHeights = terrain.origHeights || new Float32Array(baseCount);
   const baseColorArray = terrain.baseColorArray;
 
-  // Bulletproof Ground Raycast: tries native tMesh intersection first, falls back to analytical heightfield ray-march
+  // Ultra-fast O(1) Analytical Heightfield Ground Raycast (~0.02ms vs ~150-1050ms brute-force 704k-tri mesh raycast!)
+  const _groundPt = new T.Vector3();
+  const _groundPlane = new T.Plane(new T.Vector3(0, 1, 0), 0);
   function intersectGround(raycasterInstance) {
-    try {
-      const hits = raycasterInstance.intersectObject(tMesh, false);
-      if (hits && hits.length > 0) return hits[0].point;
-    } catch (e) {}
     const ray = raycasterInstance.ray;
-    const pt = new T.Vector3();
-    let prevT = 0.5;
-    for (let t = 1.0; t <= 480; t += 1.5) {
+    const pt = _groundPt;
+    const xMin = GRID.x0, xMax = GRID.x0 + nx * GRID.stepX;
+    const zMin = GRID.z0, zMax = GRID.z0 + nz * GRID.stepZ;
+    // Start marching right near the top of terrain height (y <= 85m) instead of wasting steps in empty sky
+    let tStart = 0.5;
+    if (ray.origin.y > 85 && ray.direction.y < -1e-4) {
+      tStart = Math.max(0.5, (85 - ray.origin.y) / ray.direction.y);
+    }
+    let prevT = tStart;
+    for (let t = tStart; t <= 1600; t += 2.0) {
       ray.at(t, pt);
-      if (pt.x >= GRID.x0 && pt.x <= GRID.x0 + nx * GRID.stepX && pt.z >= GRID.z0 && pt.z <= GRID.z0 + nz * GRID.stepZ) {
+      if (pt.x >= xMin && pt.x <= xMax && pt.z >= zMin && pt.z <= zMax) {
         const groundY = terrain.height(pt.x, pt.z);
         if (pt.y <= groundY) {
           let lo = prevT, hi = t;
@@ -150,6 +155,10 @@ export async function createCampusEditor({
         }
       }
       prevT = t;
+    }
+    if (ray.intersectPlane(_groundPlane, pt)) {
+      pt.y = terrain.height(pt.x, pt.z);
+      return pt.clone();
     }
     return null;
   }
@@ -1606,18 +1615,18 @@ export async function createCampusEditor({
   );
     // Set fine polygon offset to avoid any micro-flickering against terrain
     roadMaterials.campusYellow.polygonOffset = true;
-    roadMaterials.campusYellow.polygonOffsetFactor = -5;
-    roadMaterials.campusYellow.polygonOffsetUnits = -5;
+    roadMaterials.campusYellow.polygonOffsetFactor = -1;
+    roadMaterials.campusYellow.polygonOffsetUnits = -1;
     roadMaterials.campusYellowBorder.polygonOffset = true;
-    roadMaterials.campusYellowBorder.polygonOffsetFactor = -5;
-    roadMaterials.campusYellowBorder.polygonOffsetUnits = -5;
+    roadMaterials.campusYellowBorder.polygonOffsetFactor = -1;
+    roadMaterials.campusYellowBorder.polygonOffsetUnits = -1;
 
-  // Ensure road and tile materials render crisply above terrain and courts with no z-fighting
+  // Ensure road and tile materials render crisply above terrain and courts with no z-fighting (kept at -1 so horizontal paving NEVER depth-punches through vertical building plinths!)
   for (const m of Object.values(roadMaterials)) {
     if (m && m.isMaterial) {
       m.polygonOffset = true;
-      m.polygonOffsetFactor = -5;
-      m.polygonOffsetUnits = -5;
+      m.polygonOffsetFactor = -1;
+      m.polygonOffsetUnits = -1;
       m.depthTest = true;
     }
   }
@@ -2020,7 +2029,8 @@ export async function createCampusEditor({
 
     // Sân cam là thềm bệ quảng trường phẳng (podium terrace) lấy chuẩn cao độ cao nhất tại tâm
     const centerSurfaceY = sampleGroundSurfaceY(c.x, c.z);
-    const courtLevelY = centerSurfaceY + 0.130; // Nổi cao hơn mặt đất & đường vàng, tuyệt đối không bị đồi cỏ đâm xuyên
+    // HQ Forecourt giữ cao độ +0.092m (nhỉnh hơn mặt đường lát +0.080m để đường lát không đội lên, vẫn thấp gọn dưới bậc đế HQ)
+    const courtLevelY = centerSurfaceY + (c.id === 'HQ Forecourt' || c.id === 'HQ Stone Apron' ? 0.092 : 0.130);
 
     const posAttr = geo.attributes.position;
     const normals = [];
@@ -2102,6 +2112,7 @@ export async function createCampusEditor({
           ? { cross: hqStair.cross, start: hqStair.start, end: hqStair.end, width: hqStair.width }
           : null;
         const walkSig = JSON.stringify({
+          v: 'hq_elevation_stack_v4',
           w: allWalks.map(p => [p.id, p.width, p.points]),
           st: hqStairClip
         });
@@ -2130,11 +2141,12 @@ export async function createCampusEditor({
           sdfNet = { geometry, sdfTexture, sdfRange: cachedSdf.sdfRange ?? 1.6 };
         } else {
           sdfNet = buildWalkwaySDFNetwork(allWalks, {
+            // Bám sát địa hình thật 100% trên mọi sườn dốc (tuyệt đối không ép phẳng cứng vượt mép đồi gây bậc 90° bay lơ lửng!)
             sampleY: sampleGroundSurfaceY,
             sampleNormal: computeTerrainUpwardNormal,
             hqStairClip,
-            plaza: { cx: 0, cz: 6.0, w: 14.4, d: 8.0, r: 1.35 },
-            roadYOffset: 0.082,
+            plaza: { cx: 0, cz: 4.75, w: 18.6, d: 10.5, r: 1.35 },
+            roadYOffset: 0.035,
             texSize: 512,
             filletK: 0.58,
             sdfRange: 1.6
@@ -2893,10 +2905,12 @@ export async function createCampusEditor({
           const p01 = row0 + j + 1;
           const p10 = row1 + j;
           const p11 = row1 + j + 1;
-          if (hqStair) {
+          if (isYellowWalk || hqStair) {
             const x = (positions[p00 * 3] + positions[p11 * 3]) / 2;
             const z = (positions[p00 * 3 + 2] + positions[p11 * 3 + 2]) / 2;
-            if (Math.abs(x - hqStair.cross) < hqStair.width / 2 && z >= hqStair.start && z <= hqLandingEdge) continue;
+            if (hqStair && Math.abs(x - hqStair.cross) < hqStair.width / 2 && z >= hqStair.start && z <= hqLandingEdge) continue;
+            // Cắt bỏ hoàn toàn mặt đường lát lọt vào gầm chân đế AN PHIM HQ để không bao giờ đội/lẹm mép đá đế!
+            if (isYellowWalk && Math.abs(x) < 12.2 && z > -14.5 && z < 5.65) continue;
           }
           // CCW upward normal winding:
           indices.push(p00, p01, p10);
@@ -8898,20 +8912,25 @@ agentAPI.placeGridRoadTile = (gx, gz, type, stepSize) => placeGridRoadTile(gx, g
   const coordTextEl = document.querySelector('#live-coord-text');
   const coordBadgeEl = document.querySelector('#live-coord-badge');
 
+  let lastCoordMoveAt = 0;
   window.addEventListener('pointermove', (evt) => {
-    if (!coordTextEl) return;
+    // Never stall Pan/Orbit drags or hidden HUD with terrain raycasts; use O(1) analytical heightfield throttled to 65ms!
+    if (!coordTextEl || !coordBadgeEl || evt.buttons || (!editModeActive && coordBadgeEl.offsetParent === null)) return;
+    const now = performance.now();
+    if (now - lastCoordMoveAt < 65) return;
+    lastCoordMoveAt = now;
     const rect = renderer.domElement.getBoundingClientRect();
     screenMouse.x = ((evt.clientX - rect.left) / rect.width) * 2 - 1;
     screenMouse.y = -((evt.clientY - rect.top) / rect.height) * 2 + 1;
     mouseRay.setFromCamera(screenMouse, camera);
-    const hit = mouseRay.intersectObject(tMesh, false)[0];
-    if (hit) {
-      const curX = hit.point.x.toFixed(1);
-      const curZ = hit.point.z.toFixed(1);
+    const pt = intersectGround(mouseRay);
+    if (pt) {
+      const curX = pt.x.toFixed(1);
+      const curZ = pt.z.toFixed(1);
       coordTextEl.textContent = `X: ${curX} | Z: ${curZ}`;
       coordBadgeEl.dataset.curCoord = `[${curX}, ${curZ}]`;
     }
-  });
+  }, { passive: true });
 
   // Click vào badge là copy ngay tọa độ vào clipboard
   coordBadgeEl?.addEventListener('click', () => {

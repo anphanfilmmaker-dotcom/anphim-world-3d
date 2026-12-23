@@ -89,7 +89,7 @@ export function createCutawayBackdropTSL(dayTop, dayBottom) {
  * Spawns real warm PointLights at lamp heads when WebGPU ClusteredLighting is active and quality === 'high',
  * illuminating walls, walkways, trees, and Walk Mode character at 60 FPS!
  */
-export function createNightClusteredLightsManager(scene, { maxLights = 160 } = {}) {
+export function createNightClusteredLightsManager(scene, { maxLights = 220 } = {}) {
   const group = new T.Group();
   group.name = 'night-clustered-point-lights';
   group.visible = false;
@@ -113,18 +113,33 @@ export function createNightClusteredLightsManager(scene, { maxLights = 160 } = {
   function rebuildFromLampHeads(heads) {
     for (const l of activeLights) group.remove(l);
     activeLights = [];
-    if (!heads || !heads.length) return;
+    // Never spawn 200+ PointLights into a non-clustered Forward WebGPU scene (causes full pipeline recompile freeze!)
+    if (!webgpuSupported || !heads || !heads.length) return;
 
-    // Prioritize lamps closest to core campus & evenly decimate if > maxLights
-    const step = Math.max(1, Math.ceil(heads.length / maxLights));
-    const lampCol = new T.Color('#ffcf86');
-    for (let i = 0; i < heads.length && activeLights.length < maxLights; i += step) {
-      const { p, tall } = heads[i];
-      const range = T.MathUtils.clamp(tall * 3.1, 7.5, 16.0);
-      const pl = new T.PointLight(lampCol, 0, range, 1.8);
-      pl.position.set(p.x, p.y - 0.15, p.z);
+    // Sort by proximity to Campus core so EVERY core campus, HQ plaza, Koi pond & nearby street lamp gets a real PointLight first!
+    const sorted = [...heads].sort((a, b) => Math.hypot(a.p.x, a.p.z) - Math.hypot(b.p.x, b.p.z));
+    const coreBudget = Math.min(sorted.length, Math.floor(maxLights * 0.72));
+    const picked = sorted.slice(0, coreBudget);
+    const outer = sorted.slice(coreBudget);
+    const remain = maxLights - picked.length;
+    if (remain > 0 && outer.length > 0) {
+      const step = Math.max(1, Math.ceil(outer.length / remain));
+      for (let i = 0; i < outer.length && picked.length < maxLights; i += step) {
+        picked.push(outer[i]);
+      }
+    }
+
+    const lampCol = new T.Color('#ffbe6b');
+    for (let i = 0; i < picked.length; i++) {
+      const { p, tall } = picked[i];
+      // Physically calibrated warm streetlamp PointLight: illuminates asphalt, stone walkways, walls, trees, bushes & Walk character!
+      const range = T.MathUtils.clamp(tall * 4.4, 9.5, 19.5);
+      const scaleMul = T.MathUtils.clamp(0.68 + tall * 0.14, 0.78, 1.32);
+      const pl = new T.PointLight(lampCol, 0, range, 2.0);
+      pl.position.set(p.x, p.y - 0.12, p.z);
       pl.castShadow = false;
       pl.matrixAutoUpdate = false;
+      pl.userData.baseScale = scaleMul;
       pl.updateMatrix();
       group.add(pl);
       activeLights.push(pl);
@@ -137,10 +152,11 @@ export function createNightClusteredLightsManager(scene, { maxLights = 160 } = {
     const active = webgpuSupported && enabled && k > 0.01;
     group.visible = active;
     if (!active) return;
-    // Physically calibrated intensity for NeutralToneMapping under Forward+ ClusteredLighting
-    const inten = k * 8.5;
+    // Physically calibrated intensity for moonlit night under NeutralToneMapping + WebGPU Forward+ ClusteredLighting
+    const baseInten = k * 13.5;
     for (let i = 0; i < activeLights.length; i++) {
-      activeLights[i].intensity = inten;
+      const pl = activeLights[i];
+      pl.intensity = baseInten * (pl.userData.baseScale || 1.0);
     }
   }
 

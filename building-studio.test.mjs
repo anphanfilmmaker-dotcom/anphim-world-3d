@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { register } from 'node:module';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import * as THREE from './vendor/three.module.js';
 
-const source = readFileSync(new URL('./building-studio.html', import.meta.url), 'utf8');
-const three = new URL('./vendor/three.module.js', import.meta.url).href;
-register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
+await import('./node-test-setup.mjs');
+const THREE = await import('three');
+const source = readFileSync(new URL('./building-studio.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const { createArchitecture } = await import('./architecture.js');
 const { OrbitControls } = await import('./vendor/OrbitControls.js');
+const { normalizeCornerRadii, hasCornerRounding } = await import('./part-corner-round.js');
 
 test('Front, Back, and Side presets fit the whole HQ and release their framing for other presets', () => {
   const palette = JSON.parse(readFileSync(new URL('./campus-palette.json', import.meta.url), 'utf8'));
@@ -127,24 +126,35 @@ test('HQ Studio toggles hide only their own meshes and restore them when turned 
     });
     return meshes;
   };
-  const expected = {
-    canopy: [
-      [-0.65, 4.625, 9.7], [-4.5, 2.475, 10.7], [3.2, 2.475, 10.7], [-0.65, 4.577, 11.29],
-      [-4.5, 2.45, 11.01], [3.2, 2.45, 11.01], [-0.65, 4.32, 9.7],
-      ...[9, 9.5, 10].map(z => [-0.65, 4.25, z]),
-    ],
-    fins: [
-      ...[10.1, 10.55, 11, 11.45, 11.9, 12.35].map(x => [x, 3.55, 11.04]),
-      ...[-1.7, -1.4, -1.1].map(x => [x, 2.9, 8.08]),
-    ],
-    shoulder: [[0, 0, 2.4], ...Array(6).fill('logo')],
-    solar: [-3.8, -1.7, 1].map(x => [x, 26.375, -3.8]),
+  const hiddenUuids = () => {
+    const ids = [];
+    currentBuildingGroup.traverse(mesh => {
+      if (!mesh.isMesh) return;
+      for (let part = mesh; part; part = part.parent) {
+        if (part.visible === false) { ids.push(mesh.uuid); return; }
+      }
+    });
+    return ids;
   };
-  for (const [key, expectedHidden] of Object.entries(expected)) {
+  const baseHidden = new Set(hiddenUuids());
+  const meshesForKey = (key) => {
+    const owned = [];
+    currentBuildingGroup.traverse(mesh => {
+      if (!mesh.isMesh || baseHidden.has(mesh.uuid)) return;
+      for (let part = mesh; part; part = part.parent) {
+        if (part.userData?.toggleKey === key) { owned.push(mesh.uuid); return; }
+      }
+    });
+    return owned;
+  };
+  for (const key of ['canopy', 'fins', 'shoulder', 'solar']) {
+    const expectedOwned = meshesForKey(key);
+    assert.ok(expectedOwned.length > 0, `${key} has toggleable meshes on HQ`);
     toggle(key, false);
-    assert.deepEqual(hidden(), expectedHidden, key);
+    const newlyHidden = hiddenUuids().filter(id => !baseHidden.has(id));
+    assert.deepEqual(newlyHidden, expectedOwned, key);
     toggle(key, true);
-    assert.deepEqual(hidden(), [], key);
+    assert.deepEqual(hiddenUuids().filter(id => !baseHidden.has(id)), [], key);
   }
 });
 
@@ -163,6 +173,7 @@ test('Building Studio saves parts edited only by rotation on any axis', () => {
     {
       THREE, currentBuildingGroup, currentBuildingType: 'hq', state: {},
       currentDeletedPartIds: new Set(), deletedHistory: [],
+      normalizeCornerRadii, hasCornerRounding,
       getFriendlyPartName: mesh => mesh.userData.partId
     }
   );
@@ -226,6 +237,7 @@ function fixture(config) {
     },
     localStorage: { removeItem: noop },
     deselectPart: noop, measureDimensions: noop, applyWireframe: noop,
+    normalizeCornerRadii, hasCornerRounding, applyCornerRoundingToMesh: noop,
     renderComponentToggles: noop, getFriendlyPartName: () => 'Test part',
     showToast: message => toasts.push(message), alert: message => alerts.push(message)
   };

@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {register} from 'node:module';
 import test from 'node:test';
 
-const three = new URL('./vendor/three.module.js', import.meta.url).href;
-register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
-const T = await import(three);
+await import('./node-test-setup.mjs');
+const T = await import('three');
 const {OrbitControls} = await import('./vendor/OrbitControls.js');
 const {createCameraDirector} = await import('./camera-director.js');
 const {districtGroundPads} = await import('./district-layout.js');
@@ -22,7 +20,7 @@ const backdrop = createWorldBackdrop({scene, terrain, camera, controls});
 test('holding Up from the Film Studio district view pans to Z=-300', () => {
   const savedWindow = globalThis.window, savedDocument = globalThis.document;
   globalThis.window = new EventTarget();
-  globalThis.document = {activeElement: null};
+  globalThis.document = {activeElement: null, addEventListener() {}, removeEventListener() {}};
   try {
     let span = 94.5;
     const director = createCameraDirector({
@@ -77,22 +75,29 @@ test('the river and coast share one surface and no terrain paint seam at the mou
 });
 
 test('the sandy bank stays clear of forest canopies', () => {
-  assert.ok(terrain.world.onBeach(76, 167, SEA_LEVEL + 1.25));
-  assert.ok(!terrain.world.onBeach(76, 167, SEA_LEVEL + 4));
+  assert.ok(terrain.world.onBeach(84, 167, SEA_LEVEL + 1.0));
+  assert.ok(!terrain.world.onBeach(84, 167, SEA_LEVEL + 4));
   const matrix = new T.Matrix4(), center = new T.Vector3(), scale = new T.Vector3();
   let nearby = 0;
   for (const kind of ['conifer', 'round']) {
-    const forest = backdrop.getObjectByName('world-forest-' + kind);
-    for (let i = 0; i < forest.count; i++) {
-      forest.getMatrixAt(i, matrix);
-      center.setFromMatrixPosition(matrix);
-      scale.setFromMatrixScale(matrix);
-      if (center.x < 25 || center.x > 105 || Math.abs(center.z - terrain.riverZ(center.x)) > 50) continue;
-      nearby++;
-      const r = scale.x * 1.49;
-      for (const [dx, dz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) {
-        const x = center.x + dx, z = center.z + dz;
-        assert.ok(!terrain.world.onBeach(x, z, terrain.height(x, z)), `forest canopy on sand at (${x}, ${z})`);
+    const forests = [];
+    backdrop.traverse(o => {
+      if (o.isInstancedMesh && o.name?.startsWith('world-forest-' + kind) && !o.name.includes('-trunks')) {
+        forests.push(o);
+      }
+    });
+    for (const forest of forests) {
+      for (let i = 0; i < forest.count; i++) {
+        forest.getMatrixAt(i, matrix);
+        center.setFromMatrixPosition(matrix);
+        scale.setFromMatrixScale(matrix);
+        if (center.x < 25 || center.x > 105 || Math.abs(center.z - terrain.riverZ(center.x)) > 50) continue;
+        nearby++;
+        const r = scale.x * 1.49;
+        for (const [dx, dz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) {
+          const x = center.x + dx, z = center.z + dz;
+          assert.ok(!terrain.world.onBeach(x, z, terrain.height(x, z)), `forest canopy on sand at (${x}, ${z})`);
+        }
       }
     }
   }

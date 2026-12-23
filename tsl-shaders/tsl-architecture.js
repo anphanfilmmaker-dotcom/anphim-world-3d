@@ -8,10 +8,10 @@
  */
 import * as T from 'three';
 import {
-  Fn, If, Loop, float, int, vec2, vec3, vec4, uniform, uniformArray, texture,
+  Fn, If, Loop, float, int, vec2, vec3, vec4, uniform, uniformArray, texture, cubeTexture,
   renderGroup,
   positionWorld, positionView, normalWorld, cameraPosition, frontFacing,
-  fwidth, floor, fract, mod, sin, atan, acos, pow, dot, length, normalize,
+  fwidth, floor, fract, mod, sin, atan, acos, pow, dot, cross, length, normalize,
   reflect, abs, min, max, clamp, mix, smoothstep, step, select,
   materialColor, materialRoughness, materialMetalness, materialEmissive, output
 } from 'three/tsl';
@@ -28,13 +28,29 @@ _fallbackGlassSky.minFilter = T.LinearFilter;
 _fallbackGlassSky.magFilter = T.LinearFilter;
 _fallbackGlassSky.needsUpdate = true;
 
+// Shared fallback cubemap for real 360° Campus reflection probe (baked once via CubeCamera in main.js)
+const _fallbackGlassCube = (() => {
+  const face = { width: 1, height: 1, data: new Uint8Array([140, 195, 210, 255]) };
+  const ct = new T.CubeTexture([face, face, face, face, face, face]);
+  ct.colorSpace = T.SRGBColorSpace;
+  ct.needsUpdate = true;
+  return ct;
+})();
+
 const _glassSkyTexNode = texture(_fallbackGlassSky);
 const _uGlassSkyLoaded = uniform(0.0).setGroup(renderGroup);
+const _glassEnvCubeNode = cubeTexture(_fallbackGlassCube);
+const _uGlassEnvCubeReady = uniform(0.0).setGroup(renderGroup);
 const _uGlassSunStrength = uniform(0.28).setGroup(renderGroup);
 const _uGlassSunDir = uniform(new T.Vector3(-0.476, 0.774, 0.417)).setGroup(renderGroup);
+const _uHqGlassWalkFade = uniform(0.0).setGroup(renderGroup);
+const _uBankGlassWalkFade = uniform(0.0).setGroup(renderGroup);
+// HQ Open-Plan Floor Alignment: (baseY, podiumTopOffset, towerFloorH, hqScale)
+// Defaults match Building Studio (y=0, podium=5.55m, towerFloor=2.20m, scale=1); main.js updates for Campus!
+const _uHqFloorParams = uniform(new T.Vector4(0.0, 5.55, 2.20, 1.0)).setGroup(renderGroup);
 
 /**
- * Shared uniforms for architectural glass reflections, wired to skyDomeUniforms in main.js.
+ * Shared uniforms for architectural glass reflections, wired to skyDomeUniforms & real CubeCamera probe in main.js.
  */
 export const archGlassUniformsTSL = (globalThis.__anphimArchGlassUniformsTSL ||= {
   uGlassSky: {
@@ -42,20 +58,28 @@ export const archGlassUniformsTSL = (globalThis.__anphimArchGlassUniformsTSL ||=
     set value(tex) { if (tex) _glassSkyTexNode.value = tex; }
   },
   uGlassSkyLoaded: _uGlassSkyLoaded,
+  uGlassEnvCube: {
+    get value() { return _glassEnvCubeNode.value; },
+    set value(tex) { if (tex) _glassEnvCubeNode.value = tex; }
+  },
+  uGlassEnvCubeReady: _uGlassEnvCubeReady,
   uGlassSunStrength: _uGlassSunStrength,
-  uGlassSunDir: _uGlassSunDir
+  uGlassSunDir: _uGlassSunDir,
+  uHqGlassWalkFade: _uHqGlassWalkFade,
+  uBankGlassWalkFade: _uBankGlassWalkFade,
+  uHqFloorParams: _uHqFloorParams
 });
+if (!archGlassUniformsTSL.uHqFloorParams) archGlassUniformsTSL.uHqFloorParams = _uHqFloorParams;
+if (!archGlassUniformsTSL.uHqGlassWalkFade) archGlassUniformsTSL.uHqGlassWalkFade = _uHqGlassWalkFade;
+if (!archGlassUniformsTSL.uBankGlassWalkFade) archGlassUniformsTSL.uBankGlassWalkFade = _uBankGlassWalkFade;
 
 /**
  * Night window glow uniform shared with day-night.js & materials.js.
  */
 export const nightWindowGlowTSL = uniform(new T.Color(0, 0, 0)).setGroup(renderGroup);
 
-// Dedicated walk-fade uniform ONLY for HQ Floor-1 proximity fade glass (`isHqWalkGlass`).
-// All regular glass uses constant `float(0.0)` -> zero `materialReference` lookups and 1 shared WGSL pipeline!
-const _uHqGlassWalkFade = uniform(0.0).setGroup(renderGroup);
-
-function buildGlassOutputNode(walkFadeNode) {
+// HQ-only glass output builder: pure reflections by Day, Open-Plan Architectural 3D Interior by Night
+function buildGlassOutputNode(walkFadeNode, useHqInteriorParallax = false) {
   return Fn(() => {
     const outCol = output.rgb.toVar();
     const outA = output.a.toVar();
@@ -70,72 +94,135 @@ function buildGlassOutputNode(walkFadeNode) {
     const gNormW = normalize(gNorm.add(vec3(gWave.x, gWave.y.mul(0.5), gWave.y).mul(0.035)));
     const gRefl = reflect(gView.negate(), gNormW);
     const cosV = clamp(dot(gNorm, gView), 0.0, 1.0);
-    const gFres = float(0.06).add(pow(float(1.0).sub(cosV), 4.0).mul(0.94));
     const dayF = smoothstep(0.08, 0.24, _uGlassSunStrength);
 
-    const h = clamp(gRefl.y, 0.0, 1.0);
-    const skyCol = mix(vec3(0.62, 0.86, 0.99), vec3(0.20, 0.55, 0.93), smoothstep(0.0, 0.70, h)).toVar();
-    If(_uGlassSkyLoaded.greaterThan(0.5), () => {
-      const rd = normalize(gRefl.add(vec3(0.0, 0.035, 0.0)));
-      const suv = vec2(
-        fract(atan(rd.z, rd.x.negate()).div(6.2831853).add(1.0)),
-        clamp(float(1.0).sub(acos(clamp(rd.y, -1.0, 1.0)).div(3.14159265)), 0.002, 0.998)
-      );
-      const photo = _glassSkyTexNode.sample(suv).rgb;
-      const lum = dot(photo, vec3(0.299, 0.587, 0.114));
-      const blueChroma = clamp(photo.b.sub(photo.r).mul(3.1), 0.0, 1.0);
-      const cloudMask = clamp(
-        smoothstep(0.10, 0.68, float(1.0).sub(blueChroma)).mul(smoothstep(0.30, 0.66, lum)),
-        0.0,
-        1.0
-      );
-      const cloudCol = mix(vec3(0.76, 0.87, 0.98), vec3(1.0, 0.99, 0.97), smoothstep(0.40, 0.84, lum));
-      skyCol.assign(mix(skyCol, cloudCol, cloudMask));
+    // Real 360° Campus reflection from one-shot CubeCamera probe (actual surrounding buildings, trees, cherry blossoms, plaza & soft sky)
+    const envRefl = mix(vec3(0.32, 0.54, 0.50), vec3(0.68, 0.86, 0.90), smoothstep(-0.15, 0.55, gRefl.y)).toVar();
+    If(_uGlassEnvCubeReady.greaterThan(0.5), () => {
+      const sampledEnv = _glassEnvCubeNode.sample(gRefl).level(1.3).rgb;
+      envRefl.assign(sampledEnv);
     });
-    const nightSky = mix(vec3(0.05, 0.08, 0.17), vec3(0.10, 0.15, 0.30), h);
-    const skyMixed = mix(nightSky, skyCol, dayF);
-    const groundCol = mix(vec3(0.16, 0.24, 0.13), vec3(0.30, 0.38, 0.24), smoothstep(-0.55, 0.0, gRefl.y))
-      .mul(mix(0.35, 1.0, dayF));
-    const tintC = clamp(materialColor.rgb.mul(2.6), 0.0, 1.0);
-    const reflCol = mix(groundCol, skyMixed, smoothstep(-0.06, 0.05, gRefl.y)).mul(mix(vec3(1.0), tintC, 0.24));
 
     const hv = normalize(normalize(_uGlassSunDir).add(gView));
     const ndh = max(dot(gNormW, hv), 0.0);
-    const glint = pow(ndh, 220.0).mul(2.4).add(pow(ndh, 28.0).mul(0.18));
+    const glint = pow(ndh, 200.0).mul(1.25).add(pow(ndh, 28.0).mul(0.08));
 
     const camD = length(cameraPosition.sub(positionWorld));
     const farFade = float(1.0).sub(smoothstep(320.0, 820.0, camD).mul(0.65));
     const sideScale = select(frontFacing, float(1.0), float(0.14));
     const reflScale = mix(1.0, 0.32, uWalkFade).mul(sideScale).mul(farFade);
     const nightF = float(1.0).sub(dayF);
-    const reflAmt = clamp(float(0.40).add(gFres.mul(0.58)), 0.0, 0.90).mul(reflScale).mul(mix(1.0, 0.28, nightF));
 
-    outCol.mulAssign(mix(1.0, 0.82, reflScale.mul(dayF)));
-    outCol.assign(mix(outCol, reflCol, reflAmt));
-    outCol.addAssign(vec3(1.0, 0.97, 0.88).mul(glint).mul(dayF).mul(reflScale));
+    // Physical Fresnel over rich jade-teal glass
+    const gFresSoft = pow(float(1.0).sub(cosV), 2.6);
+    const tintedRefl = mix(envRefl, envRefl.mul(vec3(0.66, 0.94, 0.88)), 0.42);
+    const reflAmt = clamp(float(0.15).add(gFresSoft.mul(0.38)), 0.0, 0.50).mul(dayF).mul(reflScale);
 
-    // Night: warm soft continuous interior glow behind windows
-    If(nightF.greaterThan(0.01), () => {
-      const facade = float(1.0).sub(smoothstep(0.55, 0.85, abs(gNorm.y)));
-      const along = abs(gNorm.x).greaterThan(abs(gNorm.z)).select(positionWorld.z, positionWorld.x);
-      const fp = vec2(along, positionWorld.y);
-      const roomN = tslNoise2(fp.mul(vec2(0.16, 0.22)).add(vec2(positionWorld.x.mul(0.013), positionWorld.z.mul(0.017)).mul(9.0)));
-      const dimN = tslNoise2(fp.mul(vec2(0.09, 0.13)).add(31.7));
-      const level = mix(0.55, 1.0, roomN).mul(mix(0.30, 1.0, smoothstep(0.22, 0.48, dimN)));
-      const pools = float(0.90).add(sin(along.mul(1.35).add(positionWorld.y.mul(0.4))).mul(sin(positionWorld.y.mul(2.05))).mul(0.10));
-      const roomCol = mix(vec3(1.00, 0.72, 0.40), vec3(1.00, 0.90, 0.72), tslNoise2(fp.mul(0.07).add(5.3)));
-      const interior = roomCol.mul(level).mul(pools);
-      const glowAmt = nightF.mul(facade).mul(select(frontFacing, float(1.0), float(0.6))).mul(mix(1.0, 0.35, uWalkFade));
-      outCol.assign(mix(outCol, interior, glowAmt.mul(0.86)));
-    });
+    if (useHqInteriorParallax) {
+      // DAYTIME: 100% pure crisp reflective Jade-Teal glass; in Daytime Walk proximity (uWalkFade: 0->1), smoothly clears opacity 1.0 -> ~45%
+      outCol.assign(mix(outCol, tintedRefl, reflAmt));
+      outCol.addAssign(vec3(0.96, 1.0, 0.99).mul(glint).mul(dayF).mul(reflScale));
+      const dayWalkAlpha = mix(float(1.0), mix(float(0.45), float(0.72), gFresSoft), uWalkFade);
+      outA.mulAssign(mix(float(1.0), dayWalkAlpha, dayF));
 
-    outA.mulAssign(mix(1.0, 0.60, uWalkFade));
+      // NIGHTTIME (Hướng B): Fixed ~75% deep dark emerald-green architectural glass (matches daytime jade-green, never pale or blue!)
+      If(nightF.greaterThan(0.01), () => {
+        const facade = float(1.0).sub(smoothstep(0.55, 0.85, abs(gNorm.y)));
+        const nightEnvLum = clamp(dot(envRefl, vec3(0.299, 0.587, 0.114)), 0.22, 0.95);
+        const nightRefl = mix(vec3(0.010, 0.092, 0.056), vec3(0.014, 0.125, 0.076).mul(nightEnvLum), _uGlassEnvCubeReady);
+        const nightGlassCol = mix(vec3(0.004, 0.048, 0.028), nightRefl, clamp(float(0.22).add(gFresSoft.mul(0.70)), 0.0, 0.88));
+        const clearAlpha = mix(float(0.73), float(0.86), gFresSoft);
+        const nightFactor = nightF.mul(facade);
+        outCol.assign(mix(outCol, nightGlassCol, nightFactor));
+        outA.assign(mix(outA, clearAlpha, nightFactor));
+      });
+    } else {
+      outCol.assign(mix(outCol, tintedRefl, reflAmt));
+      outCol.addAssign(vec3(0.96, 1.0, 0.99).mul(glint).mul(dayF).mul(reflScale));
+
+      // Night: warm soft continuous interior glow behind windows (all other 10 campus buildings)
+      If(nightF.greaterThan(0.01), () => {
+        const facade = float(1.0).sub(smoothstep(0.55, 0.85, abs(gNorm.y)));
+        const along = abs(gNorm.x).greaterThan(abs(gNorm.z)).select(positionWorld.z, positionWorld.x);
+        const fp = vec2(along, positionWorld.y);
+        const roomN = tslNoise2(fp.mul(vec2(0.16, 0.22)).add(vec2(positionWorld.x.mul(0.013), positionWorld.z.mul(0.017)).mul(9.0)));
+        const dimN = tslNoise2(fp.mul(vec2(0.09, 0.13)).add(31.7));
+        const level = mix(0.55, 1.0, roomN).mul(mix(0.30, 1.0, smoothstep(0.22, 0.48, dimN)));
+        const pools = float(0.90).add(sin(along.mul(1.35).add(positionWorld.y.mul(0.4))).mul(sin(positionWorld.y.mul(2.05))).mul(0.10));
+        const roomCol = mix(vec3(1.00, 0.72, 0.40), vec3(1.00, 0.90, 0.72), tslNoise2(fp.mul(0.07).add(5.3)));
+        const interior = roomCol.mul(level).mul(pools);
+        const glowAmt = nightF.mul(facade).mul(select(frontFacing, float(1.0), float(0.6)));
+        outCol.assign(mix(outCol, interior, glowAmt.mul(0.86)));
+      });
+    }
+
     return vec4(outCol, outA);
   })();
 }
 
-const _archGlassOutputNode = buildGlassOutputNode(float(0.0));
-const _hqWalkGlassOutputNode = buildGlassOutputNode(_uHqGlassWalkFade);
+const _archGlassOutputNode = buildGlassOutputNode(float(0.0), false);
+let _hqInteriorGlassOutputNode = null;
+function getHqInteriorGlassOutputNode() {
+  if (!_hqInteriorGlassOutputNode) _hqInteriorGlassOutputNode = buildGlassOutputNode(_uHqGlassWalkFade, true);
+  return _hqInteriorGlassOutputNode;
+}
+let _bankInteriorGlassOutputNode = null;
+function getBankInteriorGlassOutputNode() {
+  if (!_bankInteriorGlassOutputNode) _bankInteriorGlassOutputNode = buildGlassOutputNode(_uBankGlassWalkFade, true);
+  return _bankInteriorGlassOutputNode;
+}
+
+// Shared PBR Architectural Textures (CC0 Poly Haven 1K tileable, world-space triplanar!)
+const _archPbrCache = new Map();
+function getArchPbrTextures(prefix, fallbackRgb = [225, 220, 210, 255]) {
+  if (_archPbrCache.has(prefix)) return _archPbrCache.get(prefix);
+  const makeFallback = (rgba, isSRGB = false) => {
+    const t = new T.DataTexture(new Uint8Array(rgba), 1, 1, T.RGBAFormat);
+    t.colorSpace = isSRGB ? T.SRGBColorSpace : T.NoColorSpace;
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    t.needsUpdate = true;
+    return t;
+  };
+  if (typeof window === 'undefined' || typeof Image === 'undefined') {
+    const set = {
+      diff: makeFallback(fallbackRgb, true),
+      rough: makeFallback([180, 180, 180, 255], false),
+      nor: makeFallback([128, 128, 255, 255], false)
+    };
+    _archPbrCache.set(prefix, set);
+    return set;
+  }
+  const loader = new T.TextureLoader();
+  const load = (url, isSRGB) => {
+    const tex = loader.load(url, () => { window.requestRender?.(); });
+    tex.wrapS = tex.wrapT = T.RepeatWrapping;
+    tex.anisotropy = 4;
+    tex.colorSpace = isSRGB ? T.SRGBColorSpace : T.NoColorSpace;
+    return tex;
+  };
+  const set = {
+    diff: load(`./assets/textures/arch/pbr_${prefix}_diff.webp`, true),
+    rough: load(`./assets/textures/arch/pbr_${prefix}_rough.webp`, false),
+    nor: load(`./assets/textures/arch/pbr_${prefix}_nor.webp`, false)
+  };
+  _archPbrCache.set(prefix, set);
+  return set;
+}
+function getConcretePbrTextures() {
+  return getArchPbrTextures('concrete', [210, 212, 215, 255]);
+}
+function getTravertinePbrTextures() {
+  return getArchPbrTextures('travertine', [228, 218, 200, 255]);
+}
+function getMetalPbrTextures() {
+  return getArchPbrTextures('metal', [210, 210, 210, 255]);
+}
+function getRoofTilesPbrTextures() {
+  return getArchPbrTextures('rooftiles', [195, 105, 65, 255]);
+}
+function getFabricPbrTextures() {
+  return getArchPbrTextures('fabric', [235, 226, 210, 255]);
+}
 
 /**
  * Replaces `applyArchSurface(material, kind)` in architecture.js using cached singleton TSL nodes.
@@ -146,12 +233,138 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
   const mat = ensureNodeMaterial(material);
   mat.userData = { ...(mat.userData || {}), archSurfaceApplied: kind };
 
-  if (kind === 'glass') {
+  if (kind === 'glass' || kind === 'glass-hq' || kind === 'glass-bank') {
     mat.roughness = Math.min(mat.roughness ?? 0.24, 0.14);
     mat.metalness = Math.max(mat.metalness ?? 0.12, 0.22);
   }
 
-  if (kind === 'plaster') {
+  if (kind === 'travertine') {
+    const { diff, rough, nor } = getTravertinePbrTextures();
+    const diffNode = texture(diff);
+    const roughNode = texture(rough);
+    const norNode = texture(nor);
+    composeColorNodeCached(mat, 'arch:travertine:pbr', (baseCol) => Fn(() => {
+      const camD = length(positionView);
+      const fade = float(1.0).sub(smoothstep(80.0, 240.0, camD));
+      // World-space tri-planar UV (~4.5m per 4-row sheet -> ~1.12m luxury honed Travertine cladding slabs, ZERO UV stretching!)
+      const u = tslTriUV(positionWorld, normalWorld).mul(0.22);
+      const texCol = diffNode.sample(u).rgb;
+      const nSample = norNode.sample(u).xyz.mul(2.0).sub(1.0);
+      const relief = float(1.0).add(nSample.x.mul(0.14).add(nSample.y.mul(0.16)).mul(fade));
+      // Desaturate warm tan cast slightly + lift brightness so Travertine reads as bright, clean, neutral-ivory luxury stone (less yellow!)
+      const stoneLum = dot(texCol, vec3(0.299, 0.587, 0.114));
+      const neutralStone = mix(vec3(stoneLum), texCol, 0.42);
+      const lifted = clamp(neutralStone.mul(1.48).add(0.38), 0.0, 1.08);
+      const litStone = mix(baseCol, baseCol.mul(lifted), float(0.92).mul(fade).add(0.08));
+      const groundAO = mix(0.92, 1.0, smoothstep(0.0, 1.6, positionWorld.y));
+      return litStone.mul(relief).mul(groundAO);
+    })());
+    composeRoughnessNodeCached(mat, 'archRough:travertine:pbr', (baseR) => Fn(() => {
+      const u = tslTriUV(positionWorld, normalWorld).mul(0.22);
+      const rTex = roughNode.sample(u).r;
+      return clamp(mix(baseR, rTex, 0.65), 0.38, 0.78);
+    })());
+  } else if (kind === 'rooftiles') {
+    const { diff, rough, nor } = getRoofTilesPbrTextures();
+    const diffNode = texture(diff);
+    const roughNode = texture(rough);
+    const norNode = texture(nor);
+    composeColorNodeCached(mat, 'arch:rooftiles:pbr', (baseCol) => Fn(() => {
+      const camD = length(positionView);
+      const fade = float(1.0).sub(smoothstep(90.0, 260.0, camD));
+      // Clean roof-slope UV: tiles always run straight down each slope (XZ aligned, zero diagonal tri-planar seams!)
+      const u = abs(normalWorld.x).greaterThan(abs(normalWorld.z))
+        .select(vec2(positionWorld.z, positionWorld.x), vec2(positionWorld.x, positionWorld.z))
+        .mul(0.55);
+      const texCol = diffNode.sample(u).rgb;
+      const nSample = norNode.sample(u).xyz.mul(2.0).sub(1.0);
+      const relief = float(1.0).add(nSample.x.mul(0.22).add(nSample.y.mul(0.24)).mul(fade));
+      const lifted = clamp(texCol.mul(1.45).add(0.08), 0.0, 1.05);
+      return mix(baseCol, baseCol.mul(lifted).mul(1.18), float(0.94).mul(fade).add(0.06)).mul(relief);
+    })());
+    composeRoughnessNodeCached(mat, 'archRough:rooftiles:pbr', (baseR) => Fn(() => {
+      const u = abs(normalWorld.x).greaterThan(abs(normalWorld.z))
+        .select(vec2(positionWorld.z, positionWorld.x), vec2(positionWorld.x, positionWorld.z))
+        .mul(0.55);
+      const rTex = roughNode.sample(u).r;
+      return clamp(mix(baseR, rTex, 0.70), 0.58, 0.92);
+    })());
+  } else if (kind === 'fabric') {
+    const { diff, rough, nor } = getFabricPbrTextures();
+    const diffNode = texture(diff);
+    const roughNode = texture(rough);
+    const norNode = texture(nor);
+    composeColorNodeCached(mat, 'arch:fabric:pbr', (baseCol) => Fn(() => {
+      const camD = length(positionView);
+      const fade = float(1.0).sub(smoothstep(35.0, 130.0, camD));
+      const u = tslTriUV(positionWorld, normalWorld).mul(1.65);
+      const texLum = dot(diffNode.sample(u).rgb, vec3(0.299, 0.587, 0.114));
+      const weave = clamp(texLum.div(0.38).mul(0.22).add(0.86), 0.84, 1.12);
+      const nSample = norNode.sample(u).xyz.mul(2.0).sub(1.0);
+      const relief = float(1.0).add(nSample.x.mul(0.10).add(nSample.y.mul(0.10)).mul(fade));
+      return baseCol.mul(mix(float(1.0), weave, fade)).mul(relief);
+    })());
+    composeRoughnessNodeCached(mat, 'archRough:fabric:pbr', (baseR) => Fn(() => {
+      const u = tslTriUV(positionWorld, normalWorld).mul(1.65);
+      const rTex = roughNode.sample(u).r;
+      return clamp(mix(baseR, rTex, 0.55), 0.78, 0.96);
+    })());
+  } else if (kind === 'anodized') {
+    const { diff, rough, nor } = getMetalPbrTextures();
+    const diffNode = texture(diff);
+    const roughNode = texture(rough);
+    const norNode = texture(nor);
+    composeColorNodeCached(mat, 'arch:anodized:pbr', (baseCol) => Fn(() => {
+      const camD = length(positionView);
+      const fade = float(1.0).sub(smoothstep(70.0, 240.0, camD));
+      const u = tslTriUV(positionWorld, normalWorld).mul(0.55);
+      const texLum = dot(diffNode.sample(u).rgb, vec3(0.299, 0.587, 0.114));
+      const brushed = clamp(texLum.div(0.30).mul(0.24).add(0.88), 0.90, 1.14);
+      const nSample = norNode.sample(u).xyz.mul(2.0).sub(1.0);
+      const sheen = float(1.0).add(nSample.x.mul(0.09).add(nSample.y.mul(0.11)).mul(fade));
+      // View-dependent brushed anodized aluminium sheen + crisp metallic Fresnel highlight visible even from aerial/far views!
+      const vDir = normalize(cameraPosition.sub(positionWorld));
+      const wN = normalize(normalWorld);
+      const ndv = clamp(dot(wN, vDir), 0.0, 1.0);
+      const metalFres = pow(float(1.0).sub(ndv), 2.4);
+      const hVec = normalize(normalize(_uGlassSunDir).add(vDir));
+      const anisoSpec = pow(max(dot(wN, hVec), 0.0), 22.0).mul(0.42);
+      const skyMetallic = mix(vec3(1.0, 0.86, 0.72), vec3(1.0, 0.95, 0.88), clamp(wN.y.mul(0.5).add(0.5), 0.0, 1.0));
+      const col = baseCol.mul(1.16).mul(mix(float(1.0), brushed, fade)).mul(sheen);
+      return col.add(skyMetallic.mul(metalFres.mul(0.28).add(anisoSpec)));
+    })());
+    composeRoughnessNodeCached(mat, 'archRough:anodized:pbr', (baseR) => Fn(() => {
+      const u = tslTriUV(positionWorld, normalWorld).mul(0.55);
+      const rTex = roughNode.sample(u).r;
+      return clamp(mix(baseR, rTex.mul(0.45).add(0.14), 0.40), 0.20, 0.36);
+    })());
+  } else if (kind === 'concrete') {
+    const { diff, rough, nor } = getConcretePbrTextures();
+    const diffNode = texture(diff);
+    const roughNode = texture(rough);
+    const norNode = texture(nor);
+    composeColorNodeCached(mat, 'arch:concrete:pbr', (baseCol) => Fn(() => {
+      const camD = length(positionView);
+      const fade = float(1.0).sub(smoothstep(75.0, 230.0, camD));
+      // World-space tri-planar UV (~4.2m per tile -> crisp 2.1m architectural poured-concrete panels, ZERO UV stretching!)
+      const u = tslTriUV(positionWorld, normalWorld).mul(0.24);
+      const texCol = diffNode.sample(u).rgb;
+      // Subtle sun-catching micro-relief from real normal map (X/Y slopes) so concrete pores & tie-holes read crisply!
+      const nSample = norNode.sample(u).xyz.mul(2.0).sub(1.0);
+      const relief = float(1.0).add(nSample.x.mul(0.16).add(nSample.y.mul(0.18)).mul(fade));
+      // Normalize PBR diffuse luminance around neutral architectural grey so walls read as crisp light concrete grey (not muddy dark brown, not pure white/cream!)
+      const texLum = dot(texCol, vec3(0.299, 0.587, 0.114));
+      const detailGain = clamp(texLum.div(0.28).mul(0.55).add(0.45), 0.72, 1.24);
+      const concreteCol = baseCol.mul(mix(float(1.0), detailGain, float(0.88).mul(fade).add(0.12)));
+      const groundAO = mix(0.88, 1.0, smoothstep(0.0, 1.8, positionWorld.y));
+      return concreteCol.mul(relief).mul(groundAO);
+    })());
+    composeRoughnessNodeCached(mat, 'archRough:concrete:pbr', (baseR) => Fn(() => {
+      const u = tslTriUV(positionWorld, normalWorld).mul(0.24);
+      const rTex = roughNode.sample(u).r;
+      return clamp(mix(baseR, rTex, 0.72), 0.56, 0.94);
+    })());
+  } else if (kind === 'plaster') {
     composeColorNodeCached(mat, 'arch:plaster', (baseCol) => Fn(() => {
       const camD = length(positionView);
       const fade = float(1.0).sub(smoothstep(55.0, 175.0, camD));
@@ -242,15 +455,15 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       const grain = tslNoise2(u.mul(7.5)).sub(0.5).mul(0.09);
       return baseCol.mul(float(1.0).add(panelTone.add(grain).sub(seam.mul(0.22)).mul(fade)));
     })());
-  } else if (kind === 'glass') {
-    const isWalkPeek = !!mat.userData?.isHqWalkGlass;
-    if (isWalkPeek) {
-      mat.userData.uGlassWalkFade = _uHqGlassWalkFade;
-      composeColorNodeCached(mat, 'arch:glass:walk', (baseCol) => Fn(() => {
+  } else if (kind === 'glass' || kind === 'glass-hq' || kind === 'glass-bank') {
+    const isHqParallax = kind === 'glass-hq' || !!mat.userData?.hqInteriorParallax;
+    const isBankParallax = kind === 'glass-bank' || !!mat.userData?.bankInteriorParallax;
+    if (isHqParallax || isBankParallax) {
+      composeColorNodeCached(mat, isHqParallax ? 'arch:glass:hq' : 'arch:glass:bank', (baseCol) => Fn(() => {
         const softGrad = mix(0.88, 1.06, clamp(positionWorld.y.div(26.0), 0.0, 1.0));
-        return baseCol.mul(mix(softGrad, 1.0, _uHqGlassWalkFade));
+        return baseCol.mul(softGrad);
       })());
-      mat.outputNode = _hqWalkGlassOutputNode;
+      mat.outputNode = isHqParallax ? getHqInteriorGlassOutputNode() : getBankInteriorGlassOutputNode();
     } else {
       composeColorNodeCached(mat, 'arch:glass', (baseCol) => Fn(() => {
         const softGrad = mix(0.88, 1.06, clamp(positionWorld.y.div(26.0), 0.0, 1.0));
@@ -264,10 +477,13 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
 }
 
 /**
- * Replaces `paintedWash(material, glass)` in main.js with cached singleton composable TSL albedo wash.
+ * Replaces `paintedWash(material, glass)` in main.js with cached singleton composable TSL albedo wash
+ * (ZERO per-draw UBO updates -> solid 60 FPS!).
  */
 export function applyPaintedWashTSL(material, washCfg, sunDirVec) {
-  if (!material || !(washCfg?.strength > 0)) return material;
+  // Bỏ qua lớp nhuộm vàng/kem paintedWash cho các vật liệu PBR thật!
+  const kKind = material?.userData?.archSurfaceApplied;
+  if (!material || !(washCfg?.strength > 0) || kKind === 'concrete' || kKind === 'travertine' || kKind === 'anodized' || kKind === 'rooftiles' || kKind === 'fabric') return material;
   const mat = ensureNodeMaterial(material);
   const k = washCfg.strength;
   const wc = (washCfg.warmCool ?? 0.07) * k;
@@ -432,5 +648,226 @@ export function applyFloorHolesTSL(mat, maxHoles = 8) {
     uClipY,
     uClipMinY
   };
+  return nm;
+}
+
+// =========================================================================
+// HQ SINGLE-SHELL AUTO-CUTOUT (CSG UNION + LIVE WINDOW APERTURE DISCARD)
+// Keeps 100% of HQ's original chunkyBox exterior solids (rounded corners,
+// roofs, awnings, ledges & hq.json edits) pixel-identical between Day & Night!
+// =========================================================================
+export const MAX_HQ_CUT_WINS = 28;
+export const MAX_HQ_CUT_SOLIDS = 12;
+
+const _uHqNightCutout = uniform(0.0).setGroup(renderGroup);
+const _uHqUpperYScale = uniform(1.0).setGroup(renderGroup);
+const _uHqInvMatrix = uniform(new T.Matrix4()).setGroup(renderGroup);
+const _uHqWinCount = uniform(0, 'int').setGroup(renderGroup);
+const _uHqSolidCount = uniform(0, 'int').setGroup(renderGroup);
+
+const _hqWinCenters = Array.from({ length: MAX_HQ_CUT_WINS }, () => new T.Vector4(0, -999, 0, 1));
+const _hqWinHalfs = Array.from({ length: MAX_HQ_CUT_WINS }, () => new T.Vector4(0, 0, 0, 0));
+const _uHqWinCenters = uniformArray(_hqWinCenters, 'vec4');
+const _uHqWinHalfs = uniformArray(_hqWinHalfs, 'vec4');
+
+const _hqSolidMins = Array.from({ length: MAX_HQ_CUT_SOLIDS }, () => new T.Vector4(0, -999, 0, 0));
+const _hqSolidMaxs = Array.from({ length: MAX_HQ_CUT_SOLIDS }, () => new T.Vector4(0, -999, 0, 0));
+const _uHqSolidMins = uniformArray(_hqSolidMins, 'vec4');
+const _uHqSolidMaxs = uniformArray(_hqSolidMaxs, 'vec4');
+
+export const hqNightShellUniformsTSL = (globalThis.__anphimHqNightShellUniformsTSL ||= {
+  uHqNightCutout: _uHqNightCutout,
+  uHqUpperYScale: _uHqUpperYScale,
+  uHqInvMatrix: _uHqInvMatrix,
+  uHqWinCount: _uHqWinCount,
+  uHqSolidCount: _uHqSolidCount,
+  winCenters: _hqWinCenters,
+  winHalfs: _hqWinHalfs,
+  solidMins: _hqSolidMins,
+  solidMaxs: _hqSolidMaxs
+});
+
+let _hqNightShellMaskNode = null;
+function getHqNightShellMaskNode() {
+  if (_hqNightShellMaskNode) return _hqNightShellMaskNode;
+  _hqNightShellMaskNode = Fn(() => {
+    const keep = float(1.0).toVar();
+    If(_uHqNightCutout.greaterThan(0.5), () => {
+      // Transform world fragment position & normal into exact raw HQ local space
+      const pRaw = _uHqInvMatrix.mul(vec4(positionWorld, 1.0)).xyz;
+      const pyUncomp = select(
+        pRaw.y.greaterThan(5.55),
+        float(5.55).add(pRaw.y.sub(5.55).div(_uHqUpperYScale)),
+        pRaw.y
+      );
+      const p = vec3(pRaw.x, pyUncomp, pRaw.z);
+
+      const nRaw = _uHqInvMatrix.mul(vec4(normalWorld, 0.0)).xyz;
+      const nAdjY = select(pRaw.y.greaterThan(5.55), nRaw.y.mul(_uHqUpperYScale), nRaw.y);
+      const n = normalize(vec3(nRaw.x, nAdjY, nRaw.z));
+
+      // Rule 1 (CSG Union): Probe 3.5cm outward along surface normal using exact 2D Rounded-Box SDF
+      // (chunkyBoxRadius stored in bMin.w) so exterior rounded-corner creases stay 100% solid!
+      const q = p.add(n.mul(0.035));
+
+      const towerMinX = float(-9.3).add(q.y.sub(5.55).mul(3.7 / 19.95));
+      const inTower = q.y.greaterThan(5.56).and(q.y.lessThan(25.45))
+        .and(q.x.greaterThan(towerMinX.add(0.02))).and(q.x.lessThan(2.68))
+        .and(q.z.greaterThan(-10.08)).and(q.z.lessThan(2.18));
+      If(inTower, () => {
+        keep.assign(0.0);
+      });
+
+      If(keep.greaterThan(0.5), () => {
+        Loop({ start: 0, end: MAX_HQ_CUT_SOLIDS, type: 'int', name: 'si' }, ({ si }) => {
+          If(si.lessThan(_uHqSolidCount).and(keep.greaterThan(0.5)), () => {
+            const bMin = _uHqSolidMins.element(si);
+            const bMax = _uHqSolidMaxs.element(si);
+            const cXZ = bMin.xz.add(bMax.xz).mul(0.5);
+            const hXZ = bMax.xz.sub(bMin.xz).mul(0.5);
+            const rC = bMin.w;
+            const dXZ = abs(q.xz.sub(cXZ)).sub(hXZ.sub(rC));
+            const sdfXZ = length(max(dXZ, vec2(0.0))).add(min(max(dXZ.x, dXZ.y), float(0.0))).sub(rC);
+            const inSolid = sdfXZ.lessThan(0.0)
+              .and(q.y.greaterThan(bMin.y)).and(q.y.lessThan(bMax.y));
+            If(inSolid, () => {
+              keep.assign(0.0);
+            });
+          });
+        });
+      });
+
+      // Rule 2 (Auto-Synced Window Apertures): Punch exact window openings ONLY on vertical walls!
+      If(keep.greaterThan(0.5).and(abs(n.y).lessThan(0.65)), () => {
+        const isZFace = abs(n.z).greaterThan(abs(n.x));
+        Loop({ start: 0, end: MAX_HQ_CUT_WINS, type: 'int', name: 'wi' }, ({ wi }) => {
+          If(wi.lessThan(_uHqWinCount).and(keep.greaterThan(0.5)), () => {
+            const wc = _uHqWinCenters.element(wi);
+            const wh = _uHqWinHalfs.element(wi);
+            const axisOk = select(wc.w.greaterThan(0.5), isZFace, isZFace.not());
+            const insideWin = axisOk
+              .and(abs(p.x.sub(wc.x)).lessThan(wh.x))
+              .and(abs(p.y.sub(wc.y)).lessThan(wh.y))
+              .and(abs(p.z.sub(wc.z)).lessThan(wh.z));
+            If(insideWin, () => {
+              keep.assign(0.0);
+            });
+          });
+        });
+      });
+    });
+    return keep.greaterThan(0.5);
+  })();
+  return _hqNightShellMaskNode;
+}
+
+/**
+ * Applies HQ's single-shell Night Auto-Cutout (CSG Union + live Window Aperture discard)
+ * to HQ's exterior travertine solid blocks without affecting any other building.
+ */
+export function applyHqNightShellCutoutTSL(mat) {
+  if (!mat || mat.userData?.hqNightShellCutoutApplied) return mat;
+  const nm = ensureNodeMaterial(mat);
+  nm.userData = { ...(nm.userData || {}), hqNightShellCutoutApplied: true };
+  composeMaskNode(nm, getHqNightShellMaskNode());
+  return nm;
+}
+
+// =========================================================================
+// BANK SINGLE-SHELL AUTO-CUTOUT (2D ROUNDED-BOX SDF CSG UNION + LIVE WINDOWS)
+// Keeps 100% of Bank's original exterior Travertine walls, rounded corners,
+// portico, Executive Wing & bank.json edits pixel-identical between Day & Night!
+// =========================================================================
+export const MAX_BANK_CUT_WINS = 18;
+export const MAX_BANK_CUT_SOLIDS = 6;
+
+const _uBankNightCutout = uniform(0.0).setGroup(renderGroup);
+const _uBankInvMatrix = uniform(new T.Matrix4()).setGroup(renderGroup);
+const _uBankWinCount = uniform(0, 'int').setGroup(renderGroup);
+const _uBankSolidCount = uniform(0, 'int').setGroup(renderGroup);
+
+const _bankWinCenters = Array.from({ length: MAX_BANK_CUT_WINS }, () => new T.Vector4(0, -999, 0, 1));
+const _bankWinHalfs = Array.from({ length: MAX_BANK_CUT_WINS }, () => new T.Vector4(0, 0, 0, 0));
+const _uBankWinCenters = uniformArray(_bankWinCenters, 'vec4');
+const _uBankWinHalfs = uniformArray(_bankWinHalfs, 'vec4');
+
+const _bankSolidMins = Array.from({ length: MAX_BANK_CUT_SOLIDS }, () => new T.Vector4(0, -999, 0, 0));
+const _bankSolidMaxs = Array.from({ length: MAX_BANK_CUT_SOLIDS }, () => new T.Vector4(0, -999, 0, 0));
+const _uBankSolidMins = uniformArray(_bankSolidMins, 'vec4');
+const _uBankSolidMaxs = uniformArray(_bankSolidMaxs, 'vec4');
+
+export const bankNightShellUniformsTSL = (globalThis.__anphimBankNightShellUniformsTSL ||= {
+  uBankNightCutout: _uBankNightCutout,
+  uBankInvMatrix: _uBankInvMatrix,
+  uBankWinCount: _uBankWinCount,
+  uBankSolidCount: _uBankSolidCount,
+  winCenters: _bankWinCenters,
+  winHalfs: _bankWinHalfs,
+  solidMins: _bankSolidMins,
+  solidMaxs: _bankSolidMaxs
+});
+
+let _bankNightShellMaskNode = null;
+function getBankNightShellMaskNode() {
+  if (_bankNightShellMaskNode) return _bankNightShellMaskNode;
+  _bankNightShellMaskNode = Fn(() => {
+    const keep = float(1.0).toVar();
+    If(_uBankNightCutout.greaterThan(0.5), () => {
+      const p = _uBankInvMatrix.mul(vec4(positionWorld, 1.0)).xyz;
+      const n = normalize(_uBankInvMatrix.mul(vec4(normalWorld, 0.0)).xyz);
+
+      // Rule 1 (CSG Union via exact 2D Rounded-Box SDF): seamlessly opens the interior overlap
+      // between Bank Main Body & Executive Wing while keeping 100% of exterior rounded corners!
+      const q = p.add(n.mul(0.035));
+      Loop({ start: 0, end: MAX_BANK_CUT_SOLIDS, type: 'int', name: 'bsi' }, ({ bsi }) => {
+        If(bsi.lessThan(_uBankSolidCount).and(keep.greaterThan(0.5)), () => {
+          const bMin = _uBankSolidMins.element(bsi);
+          const bMax = _uBankSolidMaxs.element(bsi);
+          const cXZ = bMin.xz.add(bMax.xz).mul(0.5);
+          const hXZ = bMax.xz.sub(bMin.xz).mul(0.5);
+          const rC = bMin.w;
+          const dXZ = abs(q.xz.sub(cXZ)).sub(hXZ.sub(rC));
+          const sdfXZ = length(max(dXZ, vec2(0.0))).add(min(max(dXZ.x, dXZ.y), float(0.0))).sub(rC);
+          const inSolid = sdfXZ.lessThan(0.0)
+            .and(q.y.greaterThan(bMin.y)).and(q.y.lessThan(bMax.y));
+          If(inSolid, () => {
+            keep.assign(0.0);
+          });
+        });
+      });
+
+      // Rule 2 (Live Window Apertures): punch exact window openings ONLY on vertical walls!
+      If(keep.greaterThan(0.5).and(abs(n.y).lessThan(0.65)), () => {
+        const isZFace = abs(n.z).greaterThan(abs(n.x));
+        Loop({ start: 0, end: MAX_BANK_CUT_WINS, type: 'int', name: 'bwi' }, ({ bwi }) => {
+          If(bwi.lessThan(_uBankWinCount).and(keep.greaterThan(0.5)), () => {
+            const wc = _uBankWinCenters.element(bwi);
+            const wh = _uBankWinHalfs.element(bwi);
+            const axisOk = select(wc.w.greaterThan(0.5), isZFace, isZFace.not());
+            const insideWin = axisOk
+              .and(abs(p.x.sub(wc.x)).lessThan(wh.x))
+              .and(abs(p.y.sub(wc.y)).lessThan(wh.y))
+              .and(abs(p.z.sub(wc.z)).lessThan(wh.z));
+            If(insideWin, () => {
+              keep.assign(0.0);
+            });
+          });
+        });
+      });
+    });
+    return keep.greaterThan(0.5);
+  })();
+  return _bankNightShellMaskNode;
+}
+
+/**
+ * Applies Bank's single-shell Night Auto-Cutout (CSG Union + live Window Aperture discard)
+ * strictly to Bank's 2 exterior solid blocks without affecting any other building.
+ */
+export function applyBankNightShellCutoutTSL(mat) {
+  if (!mat || mat.userData?.bankNightShellCutoutApplied) return mat;
+  const nm = ensureNodeMaterial(mat);
+  nm.userData = { ...(nm.userData || {}), bankNightShellCutoutApplied: true };
+  composeMaskNode(nm, getBankNightShellMaskNode());
   return nm;
 }

@@ -495,7 +495,7 @@
           ],
           "depth": 120,
           "groundY": 4.4,
-          "lots": 20,
+          "lots": 17,
           "openLots": 14,
           "landscape": "grassland",
           "clientId": "vistax",
@@ -1152,22 +1152,22 @@
             {
               "kind": "lagoon-club",
               "at": [
-                -106,
-                2
+                -136,
+                14
               ],
-              "turn": 0,
+              "turn": -55,
               "path": [
                 [
-                  -107.8,
-                  -20.8
+                  -123,
+                  -23.5
                 ],
                 [
-                  -109.1,
-                  -9.4
+                  -125,
+                  -6
                 ],
                 [
-                  -110,
-                  -2.5
+                  -131.5,
+                  9.5
                 ]
               ]
             }
@@ -1622,12 +1622,12 @@
           "id": "water:inverse-lagoon",
           "kind": "lagoon",
           "center": [
-            -112,
-            24
+            -160,
+            26
           ],
           "radii": [
-            27,
-            13
+            25,
+            11
           ]
         },
         {

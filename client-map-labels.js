@@ -47,7 +47,14 @@ export function createClientMapLabels({camera, canvas, getDistricts, onSelectDis
     entry.element.dataset.kind = kind;
     entry.center = center;
     entry.onClick = onClick;
+    entry.w = 0;
+    entry.h = 0;
   }
+
+  let cachedRect = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+  let rectDirty = true;
+  const markRectDirty = () => { rectDirty = true; };
+  window.addEventListener('resize', markRectDirty, { passive: true });
 
   function sync(districts) {
     const extras = getExtraMarkers ? getExtraMarkers() : [];
@@ -89,22 +96,34 @@ export function createClientMapLabels({camera, canvas, getDistricts, onSelectDis
       if (root.hidden) return;
       root.style.opacity = String(opacity);
       sync(getDistricts());
-      const rect = canvas.getBoundingClientRect();
+      if (rectDirty) {
+        const r = canvas.getBoundingClientRect();
+        cachedRect = { left: r.left, top: r.top, width: r.width || window.innerWidth, height: r.height || window.innerHeight };
+        rectDirty = false;
+      }
+      const rect = cachedRect;
       camera.updateMatrixWorld();
-      for (const {element, center} of labels.values()) {
+      // Batch DOM reads first (only once per label ever!) before any style.transform writes -> ZERO layout thrash!
+      for (const entry of labels.values()) {
+        if (!entry.w && !entry.element.hidden) {
+          entry.w = entry.element.offsetWidth || 96;
+          entry.h = entry.element.offsetHeight || 28;
+        }
+      }
+      for (const entry of labels.values()) {
+        const {element, center} = entry;
         point.fromArray(center); // Copy only; never modify district coordinates.
         point.y += 2;
         point.project(camera);
         const onScreen = Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1 && Math.abs(point.z) <= 1;
-        element.hidden = !onScreen;
+        if (element.hidden === onScreen) element.hidden = !onScreen;
         if (!onScreen) continue;
-        const halfWidth = element.offsetWidth / 2 + 8;
-        const x = T.MathUtils.clamp((point.x + 1) * rect.width / 2, halfWidth, rect.width - halfWidth);
-        // The anchor can still be visible while an above-anchor pill is outside the viewport.
-        const y = T.MathUtils.clamp((1 - point.y) * rect.height / 2 - 12, element.offsetHeight + 8, rect.height - 12);
-        element.style.transform = `translate(${rect.left + x}px,${rect.top + y}px) translate(-50%,-100%)`;
+        const halfWidth = (entry.w || 96) * 0.5 + 8;
+        const x = T.MathUtils.clamp((point.x + 1) * rect.width * 0.5, halfWidth, rect.width - halfWidth);
+        const y = T.MathUtils.clamp((1 - point.y) * rect.height * 0.5 - 12, (entry.h || 28) + 8, rect.height - 12);
+        element.style.transform = `translate3d(${(rect.left + x).toFixed(1)}px,${(rect.top + y).toFixed(1)}px,0) translate(-50%,-100%)`;
       }
     },
-    dispose() { root.remove(); style.remove(); }
+    dispose() { window.removeEventListener('resize', markRectDirty); root.remove(); style.remove(); }
   };
 }

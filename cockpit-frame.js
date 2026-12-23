@@ -412,7 +412,11 @@ export class CockpitFrame {
     this.render();
     this.data.subscribe(() => this.render());
     // A load that changes nothing notifies nobody, but data can turn old just by time passing.
-    setInterval(() => this.data.load().then(() => { this.renderDataState(); this.renderControls(); }), this.data.ttl + 1000);
+    // Skip polling while tab is backgrounded to avoid wasted network/CPU work.
+    setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      this.data.load().then(() => { this.renderDataState(); this.renderControls(); });
+    }, this.data.ttl + 1000);
   }
 
   initDOM() {

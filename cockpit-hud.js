@@ -4,6 +4,45 @@
  * for AN PHIM World Command Dashboard.
  */
 
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const COCKPIT_HUD_CSS = `
+#cockpit-hud-root{position:fixed;inset:0;pointer-events:none;z-index:40;display:flex;flex-direction:column;padding:16px;user-select:none;font-family:system-ui,-apple-system,sans-serif;color:#e5e7eb}
+#cockpit-hud-root *{box-sizing:border-box}
+#cockpit-hud-root .ch-glass{background:rgba(19,31,39,.88);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.15);border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 14px 34px rgba(0,0,0,.34)}
+#cockpit-hud-root .ch-hdr{pointer-events:auto;padding:12px 20px;margin-bottom:12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px}
+#cockpit-hud-root .ch-grid{flex:1;display:grid;grid-template-columns:1fr;gap:16px;pointer-events:none;overflow:hidden}
+@media(min-width:1024px){#cockpit-hud-root .ch-grid{grid-template-columns:repeat(12,minmax(0,1fr))}#cockpit-hud-root .ch-left{grid-column:span 3/span 3}#cockpit-hud-root .ch-mid{grid-column:span 5/span 5}#cockpit-hud-root .ch-right{grid-column:span 4/span 4}}
+#cockpit-hud-root .ch-col{pointer-events:auto;display:flex;flex-direction:column;gap:12px;overflow-y:auto;padding-right:4px}
+#cockpit-hud-root .ch-card{padding:14px;display:flex;flex-direction:column;gap:10px;font-size:12px}
+#cockpit-hud-root .ch-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#cockpit-hud-root .ch-head{padding-bottom:6px;border-bottom:1px solid #262626}
+#cockpit-hud-root .ch-label{font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;text-transform:uppercase;letter-spacing:.06em;color:#a3a3a3}
+#cockpit-hud-root .ch-kpi-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#cockpit-hud-root .ch-box{background:rgba(23,23,23,.65);padding:8px;border-radius:8px;border:1px solid #262626}
+#cockpit-hud-root .ch-btn{width:100%;padding:6px 10px;background:rgba(23,23,23,.82);border:1px solid #262626;border-radius:8px;color:#d4d4d4;text-align:left;display:flex;align-items:center;justify-content:space-between;cursor:pointer;transition:.15s;font-size:12px}
+#cockpit-hud-root .ch-btn:hover{background:rgba(16,185,129,.1);border-color:rgba(16,185,129,.4)}
+#cockpit-hud-root .ch-btn.is-active{border-color:#10b981;color:#34d399;font-weight:700}
+#cockpit-hud-root .ch-btn.is-active-cyan{border-color:#06b6d4;color:#22d3ee;font-weight:700}
+#cockpit-hud-root .ch-btn.is-active-amber{border-color:#f59e0b;color:#fbbf24;font-weight:700}
+#cockpit-hud-root .ch-exit{padding:4px 10px;background:rgba(38,38,38,.85);color:#d4d4d4;border:1px solid rgba(255,255,255,.12);border-radius:6px;font-size:12px;cursor:pointer}
+#cockpit-hud-root .ch-exit:hover{background:#404040}
+#cockpit-hud-root .ch-tab{padding:4px 10px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;border:1px solid transparent;background:#171717;color:#a3a3a3}
+#cockpit-hud-root .ch-tab.is-amber{background:rgba(245,158,11,.2);color:#fbbf24;border-color:rgba(245,158,11,.35)}
+#cockpit-hud-root .ch-tab.is-emerald{background:rgba(16,185,129,.2);color:#34d399;border-color:rgba(16,185,129,.35)}
+#cockpit-hud-root .ch-tab.is-cyan{background:rgba(6,182,212,.2);color:#22d3ee;border-color:rgba(6,182,212,.35)}
+#cockpit-hud-root .ch-select{background:#171717;border:1px solid #262626;color:#d4d4d4;border-radius:6px;padding:4px 6px;font-size:10px;width:100%}
+#cockpit-hud-root .ch-list{display:flex;flex-direction:column;gap:6px;overflow-y:auto;max-height:380px;padding-right:4px}
+#cockpit-hud-root .ch-tag{padding:1px 5px;border-radius:4px;font-size:9px;font-family:ui-monospace,monospace}
+#cockpit-hud-root .ch-cta{width:100%;padding:8px 12px;border:0;border-radius:8px;background:linear-gradient(90deg,#ea580c,#d97706);color:#fff;font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;box-shadow:0 8px 20px rgba(67,20,7,.45)}
+#cockpit-hud-root .ch-link{width:100%;padding:8px;border-radius:8px;background:rgba(5,150,105,.2);border:1px solid rgba(16,185,129,.4);color:#34d399;text-align:center;font-weight:700;font-size:12px;text-decoration:none;display:flex;align-items:center;justify-content:center;gap:6px}
+#cockpit-hud-root .ch-dot{width:8px;height:8px;border-radius:999px;background:#10b981;display:inline-block;animation:ch-pulse 1.5s ease-in-out infinite}
+@keyframes ch-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(1.25)}}
+#cockpit-hud-root .font-mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+#cockpit-hud-root .font-bold{font-weight:700}
+#cockpit-hud-root .truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+`;
+
 export class CockpitHUD {
   constructor(dataConnector, onJumpDepartment, onExit) {
     this.dataConnector = dataConnector;
@@ -25,11 +64,16 @@ export class CockpitHUD {
   }
 
   initDOM() {
+    if (!document.getElementById('cockpit-hud-style')) {
+      const st = document.createElement('style');
+      st.id = 'cockpit-hud-style';
+      st.textContent = COCKPIT_HUD_CSS;
+      document.head.appendChild(st);
+    }
     let hud = document.getElementById('cockpit-hud-root');
     if (!hud) {
       hud = document.createElement('div');
       hud.id = 'cockpit-hud-root';
-      hud.className = 'fixed inset-0 pointer-events-none z-40 flex flex-col p-4 select-none';
       document.body.appendChild(hud);
     }
     this.container = hud;
@@ -53,109 +97,91 @@ export class CockpitHUD {
 
     this.container.innerHTML = `
       <!-- TOP MACRO BAR -->
-      <header class="pointer-events-auto bg-[#131f27]/85 backdrop-blur-md rounded-2xl px-5 py-3 mb-3 flex flex-wrap items-center justify-between gap-4 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_34px_rgba(0,0,0,0.34)]">
-        <div class="flex items-center space-x-3">
-          <div class="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center font-bold text-emerald-400 text-sm">
+      <header class="ch-glass ch-hdr">
+        <div style="display:flex;align-items:center;gap:12px">
+          <div style="width:32px;height:32px;border-radius:8px;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.35);display:flex;align-items:center;justify-content:center;font-weight:700;color:#34d399;font-size:13px">
             AP
           </div>
           <div>
-            <h1 class="text-xs sm:text-sm font-bold text-white tracking-wide uppercase flex items-center gap-2">
-              AN PHIM World <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-mono">Cockpit v2.5</span>
+            <h1 style="margin:0;font-size:13px;font-weight:700;color:#fff;letter-spacing:.04em;text-transform:uppercase;display:flex;align-items:center;gap:8px">
+              AN PHIM World <span style="font-size:10px;padding:2px 8px;border-radius:4px;background:rgba(16,185,129,.2);color:#34d399;border:1px solid rgba(16,185,129,.3)" class="font-mono">Cockpit v2.5</span>
             </h1>
-            <p class="text-[11px] text-neutral-400">Command Center · Three.js Diorama</p>
+            <p style="margin:2px 0 0;font-size:11px;color:#a3a3a3">Command Center · Three.js Diorama</p>
           </div>
         </div>
 
-        <!-- Macro Stats in Header -->
-        <div class="flex items-center space-x-4 text-xs font-mono">
-          <div class="text-right">
-            <span class="text-neutral-400 text-[11px]">Tiền mặt sẵn có:</span>
-            <span class="text-emerald-400 font-bold ml-1 text-xs sm:text-sm">${kpi.cashAvailableFormatted}</span>
+        <div style="display:flex;align-items:center;gap:14px;font-size:12px" class="font-mono">
+          <div style="text-align:right">
+            <span style="color:#a3a3a3;font-size:11px">Tiền mặt sẵn có:</span>
+            <span style="color:#34d399;margin-left:4px" class="font-mono font-bold">${esc(kpi.cashAvailableFormatted)}</span>
           </div>
-          <div class="h-5 w-[1px] bg-neutral-800"></div>
-          <div class="text-right">
-            <span class="text-neutral-400 text-[11px]">Dự án đang chạy:</span>
-            <span class="text-cyan-400 font-bold ml-1 text-xs sm:text-sm">${kpi.activeProjectsCount} Jobs</span>
+          <div style="height:20px;width:1px;background:#262626"></div>
+          <div style="text-align:right">
+            <span style="color:#a3a3a3;font-size:11px">Dự án đang chạy:</span>
+            <span style="color:#22d3ee;margin-left:4px" class="font-mono font-bold">${esc(kpi.activeProjectsCount)} Jobs</span>
           </div>
-          <div class="h-5 w-[1px] bg-neutral-800"></div>
-          <button id="btn-hud-exit" class="px-2.5 py-1 bg-neutral-800/80 hover:bg-neutral-700 text-neutral-300 rounded text-xs transition border border-white/10">
-            ✕ Thoát Inspect
-          </button>
+          <div style="height:20px;width:1px;background:#262626"></div>
+          <button id="btn-hud-exit" class="ch-exit">✕ Thoát Inspect</button>
         </div>
       </header>
 
       <!-- 3-ZONE COCKPIT SPREAD -->
-      <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 pointer-events-none overflow-hidden">
-        
-        <!-- LEFT WING PANEL (Macro KPIs + Jump Switcher) -->
-        <aside class="lg:col-span-3 pointer-events-auto flex flex-col gap-3 overflow-y-auto pr-1">
-          
-          <!-- KPI Box -->
-          <div class="bg-[#131f27]/85 backdrop-blur-md rounded-2xl p-3.5 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_34px_rgba(0,0,0,0.34)] flex flex-col gap-2.5">
-            <div class="flex items-center justify-between pb-1.5 border-b border-neutral-800">
-              <span class="text-[11px] font-mono uppercase tracking-wider text-neutral-400">Chỉ Số Vĩ Mô (CEO)</span>
-              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+      <div class="ch-grid">
+        <aside class="ch-col ch-left">
+          <div class="ch-glass ch-card">
+            <div class="ch-row ch-head">
+              <span class="ch-label">Chỉ Số Vĩ Mô (CEO)</span>
+              <span class="ch-dot"></span>
             </div>
-
-            <div class="grid grid-cols-2 gap-2 text-xs">
-              <div class="bg-neutral-900/60 p-2 rounded-lg border border-neutral-800">
-                <span class="text-[10px] text-neutral-400 block">Tiền mặt khả dụng</span>
-                <span class="font-bold text-emerald-400 font-mono text-xs">${kpi.cashAvailableFormatted}</span>
-                <span class="text-[9px] text-emerald-500 block">↑ Khớp sao kê</span>
+            <div class="ch-kpi-grid">
+              <div class="ch-box">
+                <span style="font-size:10px;color:#a3a3a3;display:block">Tiền mặt khả dụng</span>
+                <span style="color:#34d399;font-size:12px" class="font-mono font-bold">${esc(kpi.cashAvailableFormatted)}</span>
+                <span style="font-size:9px;color:#10b981;display:block">↑ Khớp sao kê</span>
               </div>
-              <div class="bg-neutral-900/60 p-2 rounded-lg border border-neutral-800">
-                <span class="text-[10px] text-neutral-400 block">Khoản phải thu</span>
-                <span class="font-bold text-cyan-400 font-mono text-xs">${kpi.receivableFormatted}</span>
-                <span class="text-[9px] text-neutral-400 block">Wincity, Nexius</span>
+              <div class="ch-box">
+                <span style="font-size:10px;color:#a3a3a3;display:block">Khoản phải thu</span>
+                <span style="color:#22d3ee;font-size:12px" class="font-mono font-bold">${esc(kpi.receivableFormatted)}</span>
+                <span style="font-size:9px;color:#a3a3a3;display:block">Wincity, Nexius</span>
               </div>
-              <div class="bg-neutral-900/60 p-2 rounded-lg border border-neutral-800">
-                <span class="text-[10px] text-neutral-400 block">Dự án đang chạy</span>
-                <span class="font-bold text-amber-400 font-mono text-xs">${kpi.activeProjectsCount} Jobs</span>
-                <span class="text-[9px] text-rose-400 block">1 Cần revise</span>
+              <div class="ch-box">
+                <span style="font-size:10px;color:#a3a3a3;display:block">Dự án đang chạy</span>
+                <span style="color:#fbbf24;font-size:12px" class="font-mono font-bold">${esc(kpi.activeProjectsCount)} Jobs</span>
+                <span style="font-size:9px;color:#fb7185;display:block">1 Cần revise</span>
               </div>
-              <div class="bg-neutral-900/60 p-2 rounded-lg border border-neutral-800">
-                <span class="text-[10px] text-neutral-400 block">Thiếu giấy tờ</span>
-                <span class="font-bold text-orange-400 font-mono text-xs">${kpi.missingDocumentsCount} Jobs</span>
-                <span class="text-[9px] text-orange-400 block">Chờ biên bản TL</span>
+              <div class="ch-box">
+                <span style="font-size:10px;color:#a3a3a3;display:block">Thiếu giấy tờ</span>
+                <span style="color:#fb923c;font-size:12px" class="font-mono font-bold">${esc(kpi.missingDocumentsCount)} Jobs</span>
+                <span style="font-size:9px;color:#fb923c;display:block">Chờ biên bản TL</span>
               </div>
             </div>
           </div>
 
-          <!-- Quick Jump Buttons -->
-          <div class="bg-[#131f27]/85 backdrop-blur-md rounded-2xl p-3 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_34px_rgba(0,0,0,0.34)] flex flex-col gap-1.5 text-xs">
-            <span class="text-[11px] font-mono uppercase tracking-wider text-neutral-400 mb-1">Điều Hướng Nhanh (Jump)</span>
-            <button data-jump="bld:facility:hq" class="w-full py-1.5 px-2.5 bg-neutral-900/80 hover:bg-emerald-500/10 border border-neutral-800 hover:border-emerald-500/40 rounded-lg text-left flex items-center justify-between transition ${viewType === 'hq' ? 'border-emerald-500 text-emerald-400 font-bold' : 'text-neutral-300'}">
-              <span class="flex items-center gap-1.5">🏛️ <span>Trụ Sở Chính (HQ)</span></span>
-              <span class="text-neutral-500 text-[10px]">→</span>
+          <div class="ch-glass ch-card" style="gap:6px">
+            <span class="ch-label" style="margin-bottom:4px">Điều Hướng Nhanh (Jump)</span>
+            <button data-jump="bld:facility:hq" class="ch-btn ${viewType === 'hq' ? 'is-active' : ''}">
+              <span>🏛️ Trụ Sở Chính (HQ)</span><span style="color:#737373;font-size:10px">→</span>
             </button>
-            <button data-jump="bld:facility:bank" class="w-full py-1.5 px-2.5 bg-neutral-900/80 hover:bg-emerald-500/10 border border-neutral-800 hover:border-emerald-500/40 rounded-lg text-left flex items-center justify-between transition ${viewType === 'bank' ? 'border-emerald-500 text-emerald-400 font-bold' : 'text-neutral-300'}">
-              <span class="flex items-center gap-1.5">🏦 <span>Ban Tài Chính & Két Sắt</span></span>
-              <span class="text-neutral-500 text-[10px]">→</span>
+            <button data-jump="bld:facility:bank" class="ch-btn ${viewType === 'bank' ? 'is-active' : ''}">
+              <span>🏦 Ban Tài Chính &amp; Két Sắt</span><span style="color:#737373;font-size:10px">→</span>
             </button>
-            <button data-jump="bld:facility:ai" class="w-full py-1.5 px-2.5 bg-neutral-900/80 hover:bg-cyan-500/10 border border-neutral-800 hover:border-cyan-500/40 rounded-lg text-left flex items-center justify-between transition ${viewType === 'ai' ? 'border-cyan-500 text-cyan-400 font-bold' : 'text-neutral-300'}">
-              <span class="flex items-center gap-1.5">🤖 <span>AI Studio (5 Agents)</span></span>
-              <span class="text-neutral-500 text-[10px]">→</span>
+            <button data-jump="bld:facility:ai" class="ch-btn ${viewType === 'ai' ? 'is-active-cyan' : ''}">
+              <span>🤖 AI Studio (5 Agents)</span><span style="color:#737373;font-size:10px">→</span>
             </button>
-            <button data-jump="bld:facility:documents" class="w-full py-1.5 px-2.5 bg-neutral-900/80 hover:bg-amber-500/10 border border-neutral-800 hover:border-amber-500/40 rounded-lg text-left flex items-center justify-between transition ${viewType === 'docs' ? 'border-amber-500 text-amber-400 font-bold' : 'text-neutral-300'}">
-              <span class="flex items-center gap-1.5">📂 <span>Nhà Giấy Tờ & Pháp Lý</span></span>
-              <span class="text-neutral-500 text-[10px]">→</span>
+            <button data-jump="bld:facility:documents" class="ch-btn ${viewType === 'docs' ? 'is-active-amber' : ''}">
+              <span>📂 Nhà Giấy Tờ &amp; Pháp Lý</span><span style="color:#737373;font-size:10px">→</span>
             </button>
-            <button data-jump="bld:facility:schedule" class="w-full py-1.5 px-2.5 bg-neutral-900/80 hover:bg-emerald-500/10 border border-neutral-800 hover:border-emerald-500/40 rounded-lg text-left flex items-center justify-between transition ${viewType === 'schedule' ? 'border-emerald-500 text-emerald-400 font-bold' : 'text-neutral-300'}">
-              <span class="flex items-center gap-1.5">📅 <span>Kiosk Lịch Trình (Schedule)</span></span>
-              <span class="text-neutral-500 text-[10px]">→</span>
+            <button data-jump="bld:facility:schedule" class="ch-btn ${viewType === 'schedule' ? 'is-active' : ''}">
+              <span>📅 Kiosk Lịch Trình (Schedule)</span><span style="color:#737373;font-size:10px">→</span>
             </button>
           </div>
-
         </aside>
 
-        <!-- CENTER 3D VIEWPORT GAP (Leaves Center 6 Cols unobstructed for 3D X-Ray) -->
-        <div class="lg:col-span-5 pointer-events-none"></div>
+        <div class="ch-mid" style="pointer-events:none"></div>
 
-        <!-- RIGHT WING PANEL (Contextual Actions, Ledger, Briefing) -->
-        <aside class="lg:col-span-4 pointer-events-auto flex flex-col gap-3 overflow-y-auto pr-1">
+        <aside class="ch-col ch-right">
           ${this._renderRightWing(viewType, kpi, recentExp, allExp, allInc, briefing, buildingId)}
         </aside>
-
       </div>
     `;
 
@@ -178,71 +204,62 @@ export class CockpitHUD {
 
   _renderHQView(kpi, recentExp, briefing) {
     return `
-      <!-- Recent 3-Day Expenses -->
-      <div class="bg-[#131f27]/85 backdrop-blur-md rounded-2xl p-3.5 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_34px_rgba(0,0,0,0.34)] flex flex-col gap-2">
-        <div class="flex items-center justify-between pb-1.5 border-b border-neutral-800">
-          <span class="text-[11px] font-mono uppercase tracking-wider text-neutral-400">Chi Phí 3 Ngày Gần Nhất</span>
-          <span class="text-[10px] text-emerald-400 font-mono">Đã đối soát</span>
+      <div class="ch-glass ch-card">
+        <div class="ch-row ch-head">
+          <span class="ch-label">Chi Phí 3 Ngày Gần Nhất</span>
+          <span style="font-size:10px;color:#34d399" class="font-mono">Đã đối soát</span>
         </div>
-        <div class="space-y-1.5 text-xs">
+        <div style="display:flex;flex-direction:column;gap:6px">
           ${recentExp.map(e => `
-            <div class="flex items-center justify-between p-2 rounded bg-neutral-900/60 border border-neutral-800/80">
-              <div class="overflow-hidden pr-2">
-                <span class="font-bold text-white block truncate text-[11px]">${e.payee || e.description || ""}</span>
-                <span class="text-[10px] text-neutral-400">${e.date} · ${e.category}</span>
+            <div class="ch-box ch-row">
+              <div style="overflow:hidden;padding-right:8px">
+                <span class="font-bold truncate" style="color:#fff;display:block;font-size:11px">${esc(e.payee || e.description || '')}</span>
+                <span style="font-size:10px;color:#a3a3a3">${esc(e.date)} · ${esc(e.category)}</span>
               </div>
-              <span class="text-rose-400 font-mono font-bold text-xs shrink-0">${e.amountFormatted}</span>
+              <span class="font-mono font-bold" style="color:#fb7185;font-size:12px;flex-shrink:0">${esc(e.amountFormatted)}</span>
             </div>
           `).join('')}
         </div>
       </div>
 
-      <!-- Daily Briefing Feed -->
-      <div class="bg-[#131f27]/85 backdrop-blur-md rounded-2xl p-3.5 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_34px_rgba(0,0,0,0.34)] flex flex-col gap-2.5">
-        <div class="flex items-center justify-between pb-1.5 border-b border-neutral-800">
-          <span class="text-[11px] font-mono uppercase tracking-wider text-neutral-400">Báo Cáo Hàng Ngày</span>
-          <div class="flex gap-1 text-[10px]">
-            <button id="tab-brief-tramanh" class="px-2 py-0.5 rounded ${this.activeBriefingTab === 'tramanh' ? 'bg-emerald-500/20 text-emerald-400 font-bold border border-emerald-500/30' : 'text-neutral-400 hover:text-white'}">
-              Trâm Anh PM
-            </button>
-            <button id="tab-brief-hermes" class="px-2 py-0.5 rounded ${this.activeBriefingTab === 'hermes' ? 'bg-cyan-500/20 text-cyan-400 font-bold border border-cyan-500/30' : 'text-neutral-400 hover:text-white'}">
-              Hermes Lab
-            </button>
+      <div class="ch-glass ch-card">
+        <div class="ch-row ch-head">
+          <span class="ch-label">Báo Cáo Hàng Ngày</span>
+          <div style="display:flex;gap:4px">
+            <button id="tab-brief-tramanh" class="ch-tab ${this.activeBriefingTab === 'tramanh' ? 'is-emerald' : ''}">Trâm Anh PM</button>
+            <button id="tab-brief-hermes" class="ch-tab ${this.activeBriefingTab === 'hermes' ? 'is-cyan' : ''}">Hermes Lab</button>
           </div>
         </div>
 
         ${this.activeBriefingTab === 'tramanh' ? `
-          <div class="text-xs space-y-2">
-            <div class="p-2.5 rounded bg-neutral-900/60 border border-neutral-800 text-[11px] leading-relaxed">
-              <span class="text-emerald-400 font-bold block mb-1">🎯 Tiến độ Dự án Hôm Nay:</span>
-              <p class="text-neutral-300">
-                ${briefing.tramanh.activeProjectsSummary}<br>
-                ${briefing.tramanh.highlights.map(h => `• ${h}`).join('<br>')}
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div class="ch-box" style="font-size:11px;line-height:1.5">
+              <span style="color:#34d399;font-weight:700;display:block;margin-bottom:4px">🎯 Tiến độ Dự án Hôm Nay:</span>
+              <p style="margin:0;color:#d4d4d4">
+                ${esc(briefing.tramanh.activeProjectsSummary)}<br>
+                ${briefing.tramanh.highlights.map(h => `• ${esc(h)}`).join('<br>')}
               </p>
             </div>
-            <div class="p-2 rounded bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300 flex items-center justify-between">
-              <span>⚠️ ${briefing.tramanh.pendingActionsSummary}</span>
-              <span class="font-bold underline cursor-pointer">Xem ngay</span>
+            <div class="ch-row" style="padding:8px;border-radius:6px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.25);font-size:11px;color:#fcd34d">
+              <span>⚠️ ${esc(briefing.tramanh.pendingActionsSummary)}</span>
+              <span style="font-weight:700;text-decoration:underline;cursor:pointer">Xem ngay</span>
             </div>
           </div>
         ` : `
-          <div class="text-xs space-y-2">
-            <div class="p-2.5 rounded bg-neutral-900/60 border border-neutral-800 text-[11px] leading-relaxed">
-              <span class="text-cyan-400 font-bold block mb-1">🤖 Cronjobs & Tự Động Hóa:</span>
-              <p class="text-neutral-300">
-                • Trạng thái: ${briefing.hermes.systemStatus}<br>
-                • Quét mail: ${briefing.hermes.mailScanStatus}<br>
-                • Supabase DB: ${briefing.hermes.dbLatency}<br>
-                • Backup: ${briefing.hermes.backupStatus}
-              </p>
-            </div>
+          <div class="ch-box" style="font-size:11px;line-height:1.5">
+            <span style="color:#22d3ee;font-weight:700;display:block;margin-bottom:4px">🤖 Cronjobs &amp; Tự Động Hóa:</span>
+            <p style="margin:0;color:#d4d4d4">
+              • Trạng thái: ${esc(briefing.hermes.systemStatus)}<br>
+              • Quét mail: ${esc(briefing.hermes.mailScanStatus)}<br>
+              • Supabase DB: ${esc(briefing.hermes.dbLatency)}<br>
+              • Backup: ${esc(briefing.hermes.backupStatus)}
+            </p>
           </div>
         `}
 
-        <!-- CEO Action Pending Pulse Button -->
-        <button class="w-full py-2 bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-2 shadow-lg shadow-orange-950/40 transition">
-          <span class="w-2 h-2 rounded-full bg-white animate-ping"></span>
-          <span>DUYỆT ${kpi.pendingActionsCount} QUYẾT ĐỊNH CHỜ SẾP</span>
+        <button class="ch-cta">
+          <span class="ch-dot" style="background:#fff"></span>
+          <span>DUYỆT ${esc(kpi.pendingActionsCount)} QUYẾT ĐỊNH CHỜ SẾP</span>
         </button>
       </div>
     `;
@@ -255,115 +272,91 @@ export class CockpitHUD {
     const formattedSum = totalSum.toLocaleString('vi-VN') + ' đ';
 
     return `
-      <div class="bg-[#131f27]/88 backdrop-blur-md rounded-2xl p-3.5 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_34px_rgba(0,0,0,0.34)] flex flex-col gap-2.5 max-h-[calc(100vh-6rem)]">
-        
-        <!-- Top Tabs & Total Filtered Sum -->
-        <div class="flex items-center justify-between pb-1.5 border-b border-neutral-800">
-          <div class="flex space-x-1.5 text-xs">
-            <button id="btn-tab-exp" class="px-2.5 py-1 rounded-md font-bold transition ${isExpenses ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' : 'bg-neutral-900 text-neutral-400 hover:text-white'}">
-              ↘ KHOẢN CHI (${allExp.length})
-            </button>
-            <button id="btn-tab-inc" class="px-2.5 py-1 rounded-md font-bold transition ${!isExpenses ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-neutral-900 text-neutral-400 hover:text-white'}">
-              ↗ KHOẢN THU (${allInc.length})
-            </button>
+      <div class="ch-glass ch-card" style="max-height:calc(100vh - 6rem)">
+        <div class="ch-row ch-head">
+          <div style="display:flex;gap:6px">
+            <button id="btn-tab-exp" class="ch-tab ${isExpenses ? 'is-amber' : ''}">↘ KHOẢN CHI (${allExp.length})</button>
+            <button id="btn-tab-inc" class="ch-tab ${!isExpenses ? 'is-emerald' : ''}">↗ KHOẢN THU (${allInc.length})</button>
           </div>
-          <div class="text-right">
-            <span class="text-[9px] text-neutral-400 block font-mono">TỔNG LỌC</span>
-            <span class="text-xs sm:text-sm font-bold text-amber-400 font-mono">${formattedSum}</span>
+          <div style="text-align:right">
+            <span style="font-size:9px;color:#a3a3a3;display:block" class="font-mono">TỔNG LỌC</span>
+            <span style="font-size:13px;color:#fbbf24" class="font-mono font-bold">${esc(formattedSum)}</span>
           </div>
         </div>
 
-        <!-- 4-Filter Dropdowns -->
-        <div class="grid grid-cols-2 gap-1.5 text-[10px]">
-          <select class="bg-neutral-900 border border-neutral-800 text-neutral-300 rounded px-1.5 py-1">
-            <option>Tất cả tháng ▾</option>
-          </select>
-          <select class="bg-neutral-900 border border-neutral-800 text-neutral-300 rounded px-1.5 py-1">
-            <option>Tất cả dự án ▾</option>
-          </select>
-          <select class="bg-neutral-900 border border-neutral-800 text-neutral-300 rounded px-1.5 py-1">
-            <option>Tất cả danh mục ▾</option>
-          </select>
-          <select class="bg-neutral-900 border border-neutral-800 text-neutral-300 rounded px-1.5 py-1">
-            <option>PT thanh toán ▾</option>
-          </select>
+        <div class="ch-kpi-grid" style="gap:6px">
+          <select class="ch-select"><option>Tất cả tháng ▾</option></select>
+          <select class="ch-select"><option>Tất cả dự án ▾</option></select>
+          <select class="ch-select"><option>Tất cả danh mục ▾</option></select>
+          <select class="ch-select"><option>PT thanh toán ▾</option></select>
         </div>
 
-        <!-- Transaction Rows List (Exact match with Sếp's uploaded photo) -->
-        <div class="space-y-1.5 overflow-y-auto max-h-[380px] custom-scroll pr-1 text-xs">
+        <div class="ch-list custom-scroll">
           ${list.slice(0, 30).map(t => `
-            <div class="p-2 rounded bg-neutral-900/80 border border-neutral-800 hover:border-neutral-700 transition">
-              <div class="flex items-center gap-1.5 mb-1 text-[9px]">
-                <span class="text-neutral-400 font-mono">${t.date}</span>
-                ${t.paymentmethod ? `<span class="px-1 py-0.2 rounded bg-neutral-800 text-neutral-300 font-mono">${t.paymentmethod.toUpperCase()}</span>` : ''}
-                <span class="px-1 py-0.2 rounded bg-blue-500/20 text-blue-400">${t.projectname || 'CÔNG TY'}</span>
-                ${t.category ? `<span class="px-1 py-0.2 rounded bg-amber-500/20 text-amber-400">${t.category}</span>` : ''}
+            <div class="ch-box">
+              <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap">
+                <span style="font-size:9px;color:#a3a3a3" class="font-mono">${esc(t.date)}</span>
+                ${t.paymentmethod ? `<span class="ch-tag" style="background:#262626;color:#d4d4d4">${esc(t.paymentmethod.toUpperCase())}</span>` : ''}
+                <span class="ch-tag" style="background:rgba(59,130,246,.2);color:#60a5fa">${esc(t.projectname || 'CÔNG TY')}</span>
+                ${t.category ? `<span class="ch-tag" style="background:rgba(245,158,11,.2);color:#fbbf24">${esc(t.category)}</span>` : ''}
               </div>
-              <div class="flex justify-between items-center">
-                <div class="overflow-hidden pr-2">
-                  <span class="font-bold text-white block truncate text-[11px]">${t.payee || t.client || t.description || 'Giao dịch'}</span>
-                  <span class="text-[10px] text-neutral-400 block truncate">${t.notes || ''}</span>
+              <div class="ch-row">
+                <div style="overflow:hidden;padding-right:8px">
+                  <span class="font-bold truncate" style="color:#fff;display:block;font-size:11px">${esc(t.payee || t.client || t.description || 'Giao dịch')}</span>
+                  <span class="truncate" style="font-size:10px;color:#a3a3a3;display:block">${esc(t.notes || '')}</span>
                 </div>
-                <span class="font-mono font-bold text-xs shrink-0 ${isExpenses ? 'text-white' : 'text-emerald-400'}">${t.amountFormatted}</span>
+                <span class="font-mono font-bold" style="font-size:12px;flex-shrink:0;color:${isExpenses ? '#fff' : '#34d399'}">${esc(t.amountFormatted)}</span>
               </div>
             </div>
           `).join('')}
         </div>
-
       </div>
     `;
   }
 
   _renderProjectCard(proj) {
     if (!proj) {
-      return `
-        <div class="bg-[#131f27]/85 backdrop-blur-md rounded-2xl p-4 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_34px_rgba(0,0,0,0.34)] text-xs text-neutral-400">
-          Chọn một dự án để xem chi tiết.
-        </div>
-      `;
+      return `<div class="ch-glass ch-card" style="color:#a3a3a3">Chọn một dự án để xem chi tiết.</div>`;
     }
 
     return `
-      <div class="bg-[#131f27]/85 backdrop-blur-md rounded-2xl p-4 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_14px_34px_rgba(0,0,0,0.34)] flex flex-col gap-3 text-xs">
-        <div class="flex justify-between items-center pb-2 border-b border-neutral-800">
+      <div class="ch-glass ch-card">
+        <div class="ch-row ch-head">
           <div>
-            <h2 class="font-bold text-white text-sm">${proj.name}</h2>
-            <span class="text-[10px] text-neutral-400 font-mono">${proj.client} · Hạn: ${proj.duedate || 'N/A'}</span>
+            <h2 style="margin:0;font-size:14px;color:#fff" class="font-bold">${esc(proj.name)}</h2>
+            <span style="font-size:10px;color:#a3a3a3" class="font-mono">${esc(proj.client)} · Hạn: ${esc(proj.duedate || 'N/A')}</span>
           </div>
-          <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/20 text-blue-400 border border-blue-500/30">
-            ${proj.status}
+          <span class="ch-tag" style="padding:2px 8px;font-size:10px;font-weight:700;background:rgba(59,130,246,.2);color:#60a5fa;border:1px solid rgba(59,130,246,.3)">
+            ${esc(proj.status)}
           </span>
         </div>
 
-        <!-- Budget & Received -->
-        <div class="grid grid-cols-2 gap-2 text-xs">
-          <div class="bg-neutral-900/60 p-2 rounded border border-neutral-800">
-            <span class="text-[10px] text-neutral-400 block">Tổng ngân sách</span>
-            <span class="font-bold text-emerald-400 font-mono">${proj.budgetFormatted}</span>
+        <div class="ch-kpi-grid">
+          <div class="ch-box">
+            <span style="font-size:10px;color:#a3a3a3;display:block">Tổng ngân sách</span>
+            <span style="color:#34d399" class="font-mono font-bold">${esc(proj.budgetFormatted)}</span>
           </div>
-          <div class="bg-neutral-900/60 p-2 rounded border border-neutral-800">
-            <span class="text-[10px] text-neutral-400 block">Đã thanh toán</span>
-            <span class="font-bold text-cyan-400 font-mono">${proj.receivedFormatted}</span>
+          <div class="ch-box">
+            <span style="font-size:10px;color:#a3a3a3;display:block">Đã thanh toán</span>
+            <span style="color:#22d3ee" class="font-mono font-bold">${esc(proj.receivedFormatted)}</span>
           </div>
         </div>
 
-        <!-- Milestones list -->
         <div>
-          <span class="text-[11px] font-mono uppercase tracking-wider text-neutral-400 block mb-1.5">Tiến Độ Milestones:</span>
-          <div class="space-y-1">
+          <span class="ch-label" style="display:block;margin-bottom:6px">Tiến Độ Milestones:</span>
+          <div style="display:flex;flex-direction:column;gap:4px">
             ${(proj.milestones || []).map(m => `
-              <div class="flex items-center justify-between p-1.5 rounded bg-neutral-900/60 border border-neutral-800 text-[11px]">
-                <span class="${m.completed ? 'text-neutral-400 line-through' : 'text-neutral-200'}">
-                  ${m.completed ? '✓' : '○'} ${m.name}
+              <div class="ch-box ch-row" style="padding:6px 8px;font-size:11px">
+                <span style="color:${m.completed ? '#a3a3a3;text-decoration:line-through' : '#e5e5e5'}">
+                  ${m.completed ? '✓' : '○'} ${esc(m.name)}
                 </span>
-                <span class="text-[10px] text-neutral-500 font-mono">${m.date || ''}</span>
+                <span style="font-size:10px;color:#737373" class="font-mono">${esc(m.date || '')}</span>
               </div>
             `).join('')}
           </div>
         </div>
 
-        <!-- Google Drive HTTPS Link -->
-        <a href="https://drive.google.com/drive/search?q=${encodeURIComponent(proj.name)}" target="_blank" class="w-full py-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/40 rounded-lg text-center font-bold text-xs transition flex items-center justify-center gap-1.5">
+        <a href="https://drive.google.com/drive/search?q=${encodeURIComponent(proj.name || '')}" target="_blank" rel="noopener noreferrer" class="ch-link">
           <span>📂</span> <span>Mở Thư Mục Google Drive (HTTPS)</span>
         </a>
       </div>

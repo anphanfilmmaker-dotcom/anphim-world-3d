@@ -168,6 +168,7 @@ function buildMaterialSignature(mat) {
     mat.shadowSide ?? '',
     mat.flatShading ? 1 : 0,
     mat.vertexColors ? 1 : 0,
+    mat.colorWrite !== false ? 1 : 0,
     mat.depthWrite ? 1 : 0,
     mat.depthTest ? 1 : 0,
     mat.fog !== false ? 1 : 0,

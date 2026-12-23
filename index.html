@@ -122,7 +122,6 @@ a{color:inherit}
 }
 
 </style>
-<script defer src="./vendor/turf.min.js"></script>
 <script type="importmap">{"imports":{"three":"./vendor/three.webgpu.js","three/webgpu":"./vendor/three.webgpu.js","three/tsl":"./vendor/three.tsl.js","@dgreenheck/ez-tree":"./vendor/ez-tree.es.js","@supabase/supabase-js":"./vendor/supabase-js.module.js"}}</script>
 
 <main id="scene" aria-label="Connected Campus 3D"></main>
@@ -131,14 +130,19 @@ a{color:inherit}
 <!-- FLOATING TOP BAR: FLIP7 RETRO-PLAYFUL TACTILE DESIGN SYSTEM -->
 <nav id="clean-top-nav" style="position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:90;display:flex;align-items:center;gap:8px;background:rgba(255, 255, 255, 0.96);border:1.5px solid rgba(43, 168, 162, 0.3);border-radius:999px;padding:6px 14px;box-shadow:0 10px 30px rgba(43, 168, 162, 0.16), 0 2px 8px rgba(0,0,0,0.06);color:#0f172a;font-size:11px;user-select:none;">
   <button id="camera-tools-toggle" type="button" popovertarget="camera-tools" aria-label="Góc máy và chế độ xem" title="Góc máy và chế độ xem"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.5"/></svg> Góc máy</button>
-  <!-- Nút Mở Xưởng Tòa Nhà 3D (Building Studio) -->
-  <a href="./building-studio.html" title="Mở Xưởng Tinh Chỉnh Kiến Trúc Tòa Nhà (Building Studio & Tuner)" style="background:linear-gradient(135deg, #f97316 0%, #ea580c 100%);color:#ffffff;border:1px solid #fb923c;border-radius:999px;padding:5px 13px;font-size:11px;font-weight:800;cursor:pointer;display:flex;align-items:center;gap:5px;text-decoration:none;box-shadow:0 4px 12px rgba(249, 115, 22, 0.35);">
-    <span>🏛️</span> <span>Xưởng Tòa Nhà 3D</span>
+  <!-- Nút Mở Xưởng Tòa Nhà 3D (Building Studio - Chia Theo Quận) -->
+  <a href="./building-studio.html" title="Mở Xưởng Tinh Chỉnh Kiến Trúc Tòa Nhà Theo Từng Quận (Building Studio)" style="background:linear-gradient(135deg, #f97316 0%, #ea580c 100%);color:#ffffff;border:1px solid #fb923c;border-radius:999px;padding:5px 13px;font-size:11px;font-weight:800;cursor:pointer;display:flex;align-items:center;gap:5px;text-decoration:none;box-shadow:0 4px 12px rgba(249, 115, 22, 0.35);">
+    <span>🏛️</span> <span>Xưởng Tòa Nhà</span>
   </a>
 
-  <!-- Nút Mở Kho 146 Models 3D (Flip7 Primary Teal Pill CTA) -->
-  <a href="./model-gallery.html" title="Mở Phòng Trưng Bày 146 Models 3D Chuẩn Hóa (Studio Turntable)" style="background:linear-gradient(135deg, #2BA8A2 0%, #1E8C86 100%);color:#ffffff;border:1px solid #3CC4BD;border-radius:999px;padding:5px 13px;font-size:11px;font-weight:800;cursor:pointer;display:flex;align-items:center;gap:5px;text-decoration:none;box-shadow:0 4px 12px rgba(43, 168, 162, 0.35);">
-    <span>🎨</span> <span>Kho 146 Models 3D</span>
+  <!-- Nút Mở Xưởng Cây Cối 3D (Tree Botanical Studio) -->
+  <a href="./tree-studio.html" title="Mở Xưởng Cây Cối 3D (Sồi, Thông, Dừa Bãi Biển, Xương Rồng)" style="background:linear-gradient(135deg, #16a34a 0%, #15803d 100%);color:#ffffff;border:1px solid #22c55e;border-radius:999px;padding:5px 13px;font-size:11px;font-weight:800;cursor:pointer;display:flex;align-items:center;gap:5px;text-decoration:none;box-shadow:0 4px 12px rgba(22, 163, 74, 0.35);">
+    <span>🌲</span> <span>Xưởng Cây Cối</span>
+  </a>
+
+  <!-- Nút Mở Xưởng Tiện Ích & Cảnh Quan 3D (Amenity & Landmark Studio) -->
+  <a href="./amenity-studio.html" title="Mở Xưởng Tiện Ích 3D (Cối Xay Gió, Hồ Cá Koi, Nhà Đồi, Resort Inverse)" style="background:linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);color:#ffffff;border:1px solid #38bdf8;border-radius:999px;padding:5px 13px;font-size:11px;font-weight:800;cursor:pointer;display:flex;align-items:center;gap:5px;text-decoration:none;box-shadow:0 4px 12px rgba(14, 165, 233, 0.35);">
+    <span>🎡</span> <span>Xưởng Tiện Ích</span>
   </a>
 
   <!-- Nút Mở Trang Xem & Chỉnh Animation Mặc Định -->

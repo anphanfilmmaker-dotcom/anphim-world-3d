@@ -1,5 +1,7 @@
 import * as T from 'three';
 import { applyStoneGrain } from './paving-pattern.js?rev=9';
+import { getArchPalette, getSharedNatureMaterials, getSharedMat } from './shared-materials.js';
+import { batchStaticGroup } from './batch-static.js';
 export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,layers,report,A){
  // The former terracotta courts are lawn again. Keep the connected footpaths
  // and the small stone threshold at HQ, not a coloured rectangle per building.
@@ -36,13 +38,13 @@ export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,lay
    hqArch.name = 'hq-grand-stair-architecture';
    scene.add(hqArch);
 
-   const cheekWallMat = applyStoneGrain(new T.MeshStandardMaterial({ color: '#c9c4b6', roughness: 0.86 }), 0.75);
-   const cheekCapMat  = applyStoneGrain(new T.MeshStandardMaterial({ color: '#e5e0d3', roughness: 0.78 }), 0.55);
-   const bronzeMat    = new T.MeshStandardMaterial({ color: '#2b323b', roughness: 0.38, metalness: 0.72 });
-   const teakMat      = new T.MeshStandardMaterial({ color: '#a86b3a', roughness: 0.74, metalness: 0.04 });
-   const lampGlowMat  = new T.MeshStandardMaterial({
-     color: '#fff6de', emissive: '#ffcf7d', emissiveIntensity: 0.95, roughness: 0.25
-   });
+   const arch = getArchPalette();
+   const sharedNature = getSharedNatureMaterials();
+   const cheekWallMat = arch?.travertine || getSharedMat('eco:cheekWall', () => applyStoneGrain(new T.MeshStandardMaterial({ color: '#c9c4b6', roughness: 0.86 }), 0.75));
+   const cheekCapMat  = cheekWallMat;
+   const bronzeMat    = arch?.dark || getSharedMat('eco:bronze', () => new T.MeshStandardNodeMaterial({ color: '#2b323b', roughness: 0.38, metalness: 0.72 }));
+   const teakMat      = arch?.walk || getSharedMat('eco:teak', () => new T.MeshStandardNodeMaterial({ color: '#a86b3a', roughness: 0.74, metalness: 0.04 }));
+   const lampGlowMat  = arch?.warmLamp || sharedNature.warmLamp;
    lampGlowMat.userData.nightLamp = true;
 
    // 1. Bottom of stairs terminates cleanly at s.end (z=13.5), flush with the north edge of the continuous horizontal walkway (z=13.5..15.5)
@@ -200,6 +202,8 @@ export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,lay
      lampG.traverse(o => { o.userData.keepInArrivalZone = true; });
      hqArch.add(lampG);
    }
+   batchStaticGroup(hqArch, { skip: o => o.material?.userData?.nightLamp || o.name === 'landing:' + s.id + ':sill' });
+   hqArch.traverse(o => { if (o.isMesh) o.userData.keepInArrivalZone = true; });
  }
  report.stairs.push({...s,checks});}
  report.campusDesign={courts:terrain.courts,visitorDropoff:[0,17.5],commons:[0,-21],addedTrees:0,addedShrubs:0};

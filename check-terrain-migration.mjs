@@ -8,6 +8,7 @@ import {dirname, join, posix, resolve} from 'node:path';
 import {register} from 'node:module';
 import {pathToFileURL} from 'node:url';
 
+await import('./node-test-setup.mjs');
 const base=process.argv[2]||'origin/main';
 const three=pathToFileURL(resolve('vendor/three.webgpu.js')).href;
 const threeTsl=pathToFileURL(resolve('vendor/three.tsl.js')).href;

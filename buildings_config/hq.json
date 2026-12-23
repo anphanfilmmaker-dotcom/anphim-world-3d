@@ -1,7 +1,7 @@
 {
   "buildingType": "hq",
   "version": 3,
-  "savedAt": "20:48:28 17/12/2026",
+  "savedAt": "19:02:59 22/12/2026",
   "colors": {
     "glassColor": "#2D8781",
     "accentColor": "#ED8038"
@@ -19,12 +19,592 @@
   },
   "modifiedParts": [
     {
-      "partId": "hq_part_42",
-      "name": "🧱 Khối Nhà Điều Hành Kỹ Thuật",
+      "partId": "hq_part_4",
+      "name": "🧱 Khối Kiến Trúc",
       "position": {
-        "x": 12.76,
+        "x": 6.9,
+        "y": 2.05,
+        "z": 3.69
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1.03
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_7",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 6.9,
+        "y": 3.85,
+        "z": 3.829
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1.01
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_2",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -5.126,
+        "y": 2.95,
+        "z": -1.1
+      },
+      "scale": {
+        "x": 1.15,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_12",
+      "name": "🪟 Tấm Kính Kiến Trúc",
+      "position": {
+        "x": -8.475,
+        "y": 2.95,
+        "z": 7.866
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_14",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -9.65,
+        "y": 2.96,
+        "z": 7.865
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_15",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -7.3,
+        "y": 2.96,
+        "z": 7.881
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_17",
+      "name": "🪟 Tấm Kính Kiến Trúc",
+      "position": {
+        "x": -12.545,
+        "y": 2.95,
+        "z": -1.1
+      },
+      "scale": {
+        "x": 0.95,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_19",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -12.6,
+        "y": 2.96,
+        "z": -7.625
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_20",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -12.6,
+        "y": 2.96,
+        "z": -5.45
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_21",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -12.593,
+        "y": 2.96,
+        "z": -3.275
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_22",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -12.597,
+        "y": 2.96,
+        "z": -1.1
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_23",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -12.576,
+        "y": 2.96,
+        "z": 1.075
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_24",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -12.564,
+        "y": 2.96,
+        "z": 3.25
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_25",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -12.589,
+        "y": 2.96,
+        "z": 5.425
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_27",
+      "name": "🪟 Tấm Kính Kiến Trúc",
+      "position": {
+        "x": 6.9,
+        "y": 2.1,
+        "z": 10.874
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_29",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 3.75,
+        "y": 2.11,
+        "z": 10.858
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_30",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 5.85,
+        "y": 2.11,
+        "z": 10.861
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_31",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 7.95,
+        "y": 2.11,
+        "z": 10.858
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_34",
+      "name": "🪟 Tấm Kính Kiến Trúc",
+      "position": {
+        "x": 12.641,
+        "y": 2.1,
+        "z": 3.9
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_36",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 12.68,
+        "y": 2.11,
+        "z": -0.567
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_37",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 12.663,
+        "y": 2.11,
+        "z": 1.667
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_38",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 12.651,
+        "y": 2.11,
+        "z": 3.9
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_39",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 12.653,
+        "y": 2.11,
+        "z": 6.133
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_40",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 12.662,
+        "y": 2.11,
+        "z": 8.367
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_42",
+      "name": "🪟 Tấm Kính Kiến Trúc",
+      "position": {
+        "x": 12.657,
         "y": 2.95,
         "z": -6.6
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 0.9
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_44",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 12.688,
+        "y": 2.96,
+        "z": -7.733
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_45",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 12.65,
+        "y": 2.96,
+        "z": -5.467
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_48",
+      "name": "🪟 Tấm Kính Kiến Trúc",
+      "position": {
+        "x": -7.75,
+        "y": 2.85,
+        "z": -10.085
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_55",
+      "name": "🪟 Tấm Kính Kiến Trúc",
+      "position": {
+        "x": 6.75,
+        "y": 2.85,
+        "z": -10.064
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_62",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 6.75,
+        "y": 2.882,
+        "z": -10.07
       },
       "scale": {
         "x": 1,
@@ -40,7 +620,7 @@
     },
     {
       "partId": "hq_part_63",
-      "name": "🧱 Khối Nhà Điều Hành Kỹ Thuật",
+      "name": "🧱 Khối Kiến Trúc",
       "position": {
         "x": -7.825,
         "y": 5.75,
@@ -59,8 +639,300 @@
       "visible": true
     },
     {
+      "partId": "hq_part_67",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 6.815,
+        "y": 5.75,
+        "z": -6.6
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_68",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 6.8,
+        "y": 5.421,
+        "z": 1.698
+      },
+      "scale": {
+        "x": 1,
+        "y": 2.45,
+        "z": 1.05
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_69",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 5.053,
+        "y": 6.225,
+        "z": -6.673
+      },
+      "scale": {
+        "x": 1.35,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_70",
+      "name": "🪟 Tấm Kính Kiến Trúc",
+      "position": {
+        "x": 7.475,
+        "y": 5.35,
+        "z": 6.992
+      },
+      "scale": {
+        "x": 0.8,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_77",
+      "name": "🪟 Tấm Kính Kiến Trúc",
+      "position": {
+        "x": 11.766,
+        "y": 5.35,
+        "z": 1.95
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 0.95
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_79",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 11.764,
+        "y": 5.36,
+        "z": -0.9
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_80",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 11.793,
+        "y": 5.36,
+        "z": 1
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_81",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 11.766,
+        "y": 5.36,
+        "z": 2.9
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_82",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 11.761,
+        "y": 5.36,
+        "z": 4.8
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_84",
+      "name": "🪟 Tấm Kính Kiến Trúc",
+      "position": {
+        "x": 11.742,
+        "y": 6.386,
+        "z": -6.68
+      },
+      "scale": {
+        "x": 1,
+        "y": 0.9,
+        "z": 0.9
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_86",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 11.756,
+        "y": 6.45,
+        "z": -7.633
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_87",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 11.749,
+        "y": 6.45,
+        "z": -5.467
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_96",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -7.45,
+        "y": 15.525,
+        "z": -10.05
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": -0.183
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.25,
+        "fr": 0.25,
+        "bl": 0.25,
+        "br": 0.25
+      }
+    },
+    {
+      "partId": "hq_part_97",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -7.45,
+        "y": 15.525,
+        "z": 2.228
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": -0.183
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.25,
+        "fr": 0.25,
+        "bl": 0.25,
+        "br": 0.25
+      }
+    },
+    {
       "partId": "hq_part_98",
-      "name": "🧱 Khối Nhà Điều Hành Kỹ Thuật",
+      "name": "🧱 Khối Kiến Trúc",
       "position": {
         "x": -1.6,
         "y": 25.55,
@@ -79,8 +951,380 @@
       "visible": true
     },
     {
+      "partId": "hq_part_99",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 2.85,
+        "y": 15.6,
+        "z": 2.175
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.2,
+        "fr": 0.2,
+        "bl": 0.2,
+        "br": 0.2
+      }
+    },
+    {
+      "partId": "hq_part_100",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 2.85,
+        "y": 19.1,
+        "z": -9.936
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.2,
+        "fr": 0.2,
+        "bl": 0.2,
+        "br": 0.2
+      }
+    },
+    {
+      "partId": "hq_part_102",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -1.357,
+        "y": 7.79,
+        "z": -10.11
+      },
+      "scale": {
+        "x": 2.62,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_104",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -1.079,
+        "y": 9.99,
+        "z": -10.11
+      },
+      "scale": {
+        "x": 2.78,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_106",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -2.749,
+        "y": 12.19,
+        "z": -10.11
+      },
+      "scale": {
+        "x": 2.45,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_145",
+      "name": "🪟 Tấm Kính Kiến Trúc",
+      "position": {
+        "x": 1.1,
+        "y": 9,
+        "z": 4.571
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_147",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -1.81,
+        "y": 9.01,
+        "z": 4.558
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_148",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0.13,
+        "y": 9.01,
+        "z": 4.604
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_149",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 2.07,
+        "y": 9.01,
+        "z": 4.596
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_150",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 4.01,
+        "y": 9.01,
+        "z": 4.614
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_154",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 4.458,
+        "y": 9.05,
+        "z": -2.73
+      },
+      "scale": {
+        "x": 1.05,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_156",
+      "name": "🪟 Tấm Kính Kiến Trúc",
+      "position": {
+        "x": 6.372,
+        "y": 9,
+        "z": -5.55
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_158",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 6.363,
+        "y": 9.01,
+        "z": -7.575
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_159",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 6.363,
+        "y": 9.01,
+        "z": -5.55
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_160",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 6.402,
+        "y": 9.01,
+        "z": -3.525
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_161",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 6.409,
+        "y": 9.01,
+        "z": -1.5
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_163",
+      "name": "🪟 Tấm Kính Kiến Trúc",
+      "position": {
+        "x": 6.373,
+        "y": 9,
+        "z": 2.9
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_169",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 6.392,
+        "y": 11.235,
+        "z": -1.45
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
       "partId": "hq_part_172",
-      "name": "🏢 Tháp Kính Nghiêng Biểu Tượng",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
       "position": {
         "x": 0.796,
         "y": 0,
@@ -96,11 +1340,17 @@
         "y": 0,
         "z": 0
       },
-      "visible": true
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.35,
+        "fr": 0.4,
+        "bl": 0,
+        "br": 0
+      }
     },
     {
       "partId": "hq_part_173",
-      "name": "🧱 Khối Nhà Điều Hành Kỹ Thuật",
+      "name": "🧱 Khối Kiến Trúc",
       "position": {
         "x": 4.199,
         "y": 17.65,
@@ -109,7 +1359,7 @@
       "scale": {
         "x": 1.152,
         "y": 1,
-        "z": 1
+        "z": 1.02
       },
       "rotation": {
         "x": 0,
@@ -120,7 +1370,7 @@
     },
     {
       "partId": "hq_part_174",
-      "name": "🧱 Khối Nhà Điều Hành Kỹ Thuật",
+      "name": "🧱 Khối Kiến Trúc",
       "position": {
         "x": 6.28,
         "y": 15.3,
@@ -136,15 +1386,21 @@
         "y": 0,
         "z": 0
       },
-      "visible": true
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.1,
+        "fr": 0.1,
+        "bl": 0.1,
+        "br": 0.1
+      }
     },
     {
       "partId": "hq_part_422",
-      "name": "🧱 Khối Nhà Điều Hành Kỹ Thuật",
+      "name": "🧱 Khối Kiến Trúc",
       "position": {
-        "x": -8.475,
+        "x": -8.472,
         "y": 2.885,
-        "z": 7.899
+        "z": 7.793
       },
       "scale": {
         "x": 1,
@@ -159,11 +1415,91 @@
       "visible": true
     },
     {
-      "partId": "hq_part_429",
-      "name": "🧱 Khối Nhà Điều Hành Kỹ Thuật",
+      "partId": "hq_part_423",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 6.9,
+        "y": 2.185,
+        "z": 10.763
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_424",
+      "name": "🪟 Tấm Kính Kiến Trúc",
       "position": {
         "x": -0.65,
-        "y": 4.625,
+        "y": 2.282,
+        "z": 9.225
+      },
+      "scale": {
+        "x": 1,
+        "y": 1.1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_426",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -1.85,
+        "y": 2.3,
+        "z": 9.3
+      },
+      "scale": {
+        "x": 1,
+        "y": 1.1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_427",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0.55,
+        "y": 2.415,
+        "z": 9.288
+      },
+      "scale": {
+        "x": 1,
+        "y": 1.15,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_429",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -0.65,
+        "y": 4.577,
         "z": 9.7
       },
       "scale": {
@@ -180,7 +1516,7 @@
     },
     {
       "partId": "hq_part_431",
-      "name": "🧱 Khối Nhà Điều Hành Kỹ Thuật",
+      "name": "🧱 Khối Kiến Trúc",
       "position": {
         "x": 3.2,
         "y": 4.112,
@@ -196,9 +1532,432 @@
         "y": 0,
         "z": 0
       },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.25,
+        "fr": 0.25,
+        "bl": 0.25,
+        "br": 0.25
+      }
+    },
+    {
+      "partId": "hq_part_432",
+      "name": "💡 Thanh Đèn LED Chiếu Sáng",
+      "position": {
+        "x": -0.65,
+        "y": 4.577,
+        "z": 11.231
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_442",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": -0.65,
+        "y": 0.225,
+        "z": 11.36
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": false
+    },
+    {
+      "partId": "hq_part_443",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": -0.65,
+        "y": 0.31,
+        "z": 11
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": false
+    },
+    {
+      "partId": "hq_part_448",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 10.1,
+        "y": 3.55,
+        "z": 11.04
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.05,
+        "fr": 0.05,
+        "bl": 0.05,
+        "br": 0.05
+      }
+    },
+    {
+      "partId": "hq_part_449",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 10.55,
+        "y": 3.55,
+        "z": 11.04
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.05,
+        "fr": 0.05,
+        "bl": 0.05,
+        "br": 0.05
+      }
+    },
+    {
+      "partId": "hq_part_450",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 11,
+        "y": 3.55,
+        "z": 11.04
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.05,
+        "fr": 0.05,
+        "bl": 0.05,
+        "br": 0.05
+      }
+    },
+    {
+      "partId": "hq_part_451",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 11.45,
+        "y": 3.55,
+        "z": 11.04
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.05,
+        "fr": 0.05,
+        "bl": 0.05,
+        "br": 0.05
+      }
+    },
+    {
+      "partId": "hq_part_452",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 11.9,
+        "y": 3.55,
+        "z": 11.04
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.05,
+        "fr": 0.05,
+        "bl": 0.05,
+        "br": 0.05
+      }
+    },
+    {
+      "partId": "hq_part_453",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 12.35,
+        "y": 3.55,
+        "z": 11.04
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.05,
+        "fr": 0.05,
+        "bl": 0.05,
+        "br": 0.05
+      }
+    },
+    {
+      "partId": "hq_part_454",
+      "name": "🎬 Logo Nổi 3D AN PHIM",
+      "position": {
+        "x": 0,
+        "y": -0.203,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_455",
+      "name": "🎬 Logo Nổi 3D AN PHIM",
+      "position": {
+        "x": 0,
+        "y": -0.203,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_456",
+      "name": "🎬 Logo Nổi 3D AN PHIM",
+      "position": {
+        "x": 0,
+        "y": -0.203,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_457",
+      "name": "🎬 Logo Nổi 3D AN PHIM",
+      "position": {
+        "x": 0,
+        "y": -0.203,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_458",
+      "name": "🎬 Logo Nổi 3D AN PHIM",
+      "position": {
+        "x": 0,
+        "y": -0.203,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_459",
+      "name": "🎬 Logo Nổi 3D AN PHIM",
+      "position": {
+        "x": 0,
+        "y": -0.203,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_461",
+      "name": "🪟 Tấm Kính Kiến Trúc",
+      "position": {
+        "x": 3.473,
+        "y": 9.1,
+        "z": -10.005
+      },
+      "scale": {
+        "x": 0.92,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_463",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 2.731,
+        "y": 9.11,
+        "z": -10.029
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_464",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 4.517,
+        "y": 9.11,
+        "z": -10.042
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "hq_part_514",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 4.1,
+        "y": 7.34,
+        "z": 5.55
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1.249
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
       "visible": true
     }
   ],
+  "addedParts": [],
   "deletedPartIds": [
     "hq_part_434",
     "hq_part_9",
@@ -219,11 +1978,41 @@
     "hq_part_440",
     "hq_part_439",
     "hq_part_437",
-    "hq_part_28"
+    "hq_part_28",
+    "hq_part_468",
+    "hq_part_469",
+    "hq_part_470",
+    "hq_part_41",
+    "hq_part_35",
+    "hq_part_83",
+    "hq_part_76",
+    "hq_part_61",
+    "hq_part_462",
+    "hq_part_465",
+    "hq_part_157",
+    "hq_part_166",
+    "hq_part_151",
+    "hq_part_146",
+    "hq_part_433",
+    "hq_part_466",
+    "hq_part_18",
+    "hq_part_16",
+    "hq_part_49",
+    "hq_part_78",
+    "hq_part_3",
+    "hq_part_8",
+    "hq_part_85",
+    "hq_part_88",
+    "hq_part_93",
+    "hq_part_90",
+    "hq_part_71",
+    "hq_part_72",
+    "hq_part_89",
+    "hq_part_92",
+    "hq_part_91"
   ],
   "deletedParts": [
-    "🧱 Khối Nhà Điều Hành Kỹ Thuật",
-    "🏛️ Bậc Đá Tam Cấp & Bệ Apron",
-    "🏢 Tháp Kính Nghiêng Biểu Tượng"
+    "🧱 Khối Kiến Trúc",
+    "🪟 Tấm Kính Kiến Trúc"
   ]
 }

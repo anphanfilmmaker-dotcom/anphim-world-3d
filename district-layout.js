@@ -284,6 +284,7 @@ export function districtGroundPads(L, margin = 4) {
 }
 
 const lotCache = new WeakMap();
+const eastIslandPlaced = new Map(); // slotId -> [{ wx, wz }] shared across 9KOLOR & VistaX to guarantee ZERO cross-district lot overlaps!
 /**
  * Every lot of a slot, lot 1 nearest the gate: {n, id, s, u, v, side, tu, tv}; (u, v) is the lot centre and
  * (tu, tv) the direction of the road beside it. Lots stand in rows along the road, one on each side (or all on
@@ -315,6 +316,170 @@ export function slotLots(slot, template) {
     }
     return lots.every(o => Math.abs(o.s - l.s) > 45 && Math.hypot(o.u - l.u, o.v - l.v) > 20 || apart(c, o.c));
   };
+  const isSunwindScatter = slot.clientId === '9kolor' || slot.clientId === 'vistax' || slot.landscape === 'flower-hills';
+  if (isSunwindScatter) {
+    // Organic Sunwind countryside village scatter: cottages & +NEW plots are distributed naturally across
+    // the green meadow (NOT lined up in rigid rows along the asphalt road!), with STRICT clearance from
+    // the asphalt road, widened turnarounds, ALL curved dirt trails, landmarks, and each other!
+    const frame = slotFrame(slot, template);
+    let seed = 0x9e3779b9;
+    for (const ch of String(slot.id || 'sunwind')) seed = Math.imul(seed ^ ch.charCodeAt(0), 0x85ebca6b) >>> 0;
+    const rng = () => {
+      seed = (seed + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const EAST_TRAILS = [
+      { halfW: 1.55, pts: [[207, 61], [218, 56], [231, 64], [242, 59], [250, 64]] },
+      { halfW: 1.60, pts: [[186, -15], [192, -1], [181, 14], [194, 30], [186, 48]] },
+      { halfW: 1.60, pts: [[229, -18], [236, -11], [246, 2], [244, 16], [260, 32], [264, 48]] },
+      { halfW: 1.50, pts: [[158, -10], [151, 5], [163, 22], [158, 40]] }
+    ];
+    const segDist = (x, z, a, b) => {
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+      return Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz);
+    };
+    const clearOfTrails = (wx, wz, pad) => {
+      for (const tr of EAST_TRAILS) {
+        for (let i = 0; i < tr.pts.length - 1; i++) {
+          if (segDist(wx, wz, tr.pts[i], tr.pts[i + 1]) < tr.halfW + pad) return false;
+        }
+      }
+      return true;
+    };
+    const is9Kolor = slot.clientId === '9kolor' || slot.landscape === 'flower-hills';
+    const landmarks = slot.landmarks || [];
+    const clearOfLandmarks = (wx, wz) => {
+      // Partition East Island cleanly: VistaX claims North + Far-East Windmill meadow, 9KOLOR claims South-West meadow
+      if (is9Kolor && wz < 20) return false;
+      if (!is9Kolor && wz > (wx >= 248 ? 36 : 18)) return false;
+      // Keep well clear of 9KOLOR Flower Hill, Beach boardwalk, and East Bridge T-junction
+      if (Math.hypot(wx - 262, wz - 66) < 22.0) return false;
+      if (Math.hypot(wx - 130, wz - 15) < 16.0) return false;
+      // Follow the real dry coastal meadow boundary of VistaX (inland of sea cliff & northeast beach!)
+      const northShoreZ = -49.0 + Math.max(0, (wx - 195) * 0.28);
+      if (wx < 144 || wx > 276 || wz < northShoreZ || wz > 73) return false;
+      for (const m of landmarks) {
+        if (m.at && Math.hypot(wx - m.at[0], wz - m.at[1]) < 24.0) return false;
+        if (m.path?.length > 1) {
+          for (let i = 0; i < m.path.length - 1; i++) {
+            if (segDist(wx, wz, m.path[i], m.path[i + 1]) < 5.5) return false;
+          }
+        }
+      }
+      return true;
+    };
+    // Collect all lots already placed by sibling East Island districts so ZERO cross-district overlap can ever occur!
+    const otherDistrictLots = [];
+    for (const [sid, arr] of eastIslandPlaced.entries()) {
+      if (sid !== slot.id) otherDistrictLots.push(...arr);
+    }
+    const placedWorld = [];
+    const clearOfAllLots = (wx, wz, minGap) => {
+      for (let i = 0; i < placedWorld.length; i++) {
+        if (Math.hypot(wx - placedWorld[i].wx, wz - placedWorld[i].wz) < minGap) return false;
+      }
+      for (let i = 0; i < otherDistrictLots.length; i++) {
+        if (Math.hypot(wx - otherDistrictLots[i].wx, wz - otherDistrictLots[i].wz) < minGap) return false;
+      }
+      return true;
+    };
+    // Exact world Windmill position (uses frame.depth - 9 = 131.8, matching DRESS.grassland 100%!)
+    const [windWx, windWz] = slot.landscape === 'grassland'
+      ? frame.toWorld(...road.map(Math.max(10, frame.depth - 9), 20))
+      : [264.1, 6.8];
+    const maxS = is9Kolor ? Math.min(road.len - 10, 58) : Math.min(road.len - 10, 82);
+    // Sample ONLY the actual built asphalt road (s = 0 .. maxS + 10) so the unbuilt ghost road tail never blocks VistaX's eastern meadow!
+    const builtRoadPts = [];
+    const builtEnd = Math.min(road.len, maxS + 10);
+    for (let sd = 0; sd <= builtEnd; sd += 3.0) builtRoadPts.push(road.at(sd));
+    const builtRoadGap = (pu, pv) => {
+      let best = Infinity;
+      for (let i = 0; i < builtRoadPts.length; i++) {
+        const d = Math.hypot(pu - builtRoadPts[i][0], pv - builtRoadPts[i][1]);
+        if (d < best) best = d;
+      }
+      return best;
+    };
+
+    const isGoodCandidate = (l, minGap = 11.8, trailPad = 2.0) => {
+      const c = corners(l);
+      const [cwx, cwz] = frame.toWorld(l.u, l.v);
+      if (!clearOfAllLots(cwx, cwz, minGap)) return false;
+      if (!lots.every(o => apart(c, o.c))) return false;
+      if (Math.hypot(cwx - windWx, cwz - windWz) < 13.8) return false;
+      const pts = [...c, [l.u, l.v]];
+      for (const [pu, pv] of pts) {
+        if (road.gapTo(pu, pv) < keep + 1.2) return false;
+        const [wx, wz] = frame.toWorld(pu, pv);
+        if (!clearOfTrails(wx, wz, trailPad)) return false;
+        if (!clearOfLandmarks(wx, wz)) return false;
+        if (Math.hypot(wx - 198, wz - 62) < 12.2 || Math.hypot(wx - 227, wz + 27) < 12.2) return false;
+        if (Math.hypot(wx - windWx, wz - windWz) < 10.5) return false;
+      }
+      return true;
+    };
+
+    const commitLot = (cand, n) => {
+      cand.c = corners(cand);
+      const [wx, wz] = frame.toWorld(cand.u, cand.v);
+      placedWorld.push({ wx, wz });
+      lots.push({ ...cand, n, id: 'lot:' + slot.label + ':' + String(n).padStart(2, '0') });
+    };
+    for (let n = 1; n <= slot.lots; n++) {
+      let chosen = null;
+      // Pass 1: organic countryside meadow scatter across BOTH near-road AND wider north/east VistaX meadows!
+      for (let attempt = 0; attempt < 280; attempt++) {
+        let u, v, s, side, setback, baseAng;
+        if (!is9Kolor && attempt % 2 === 1) {
+          // Direct world-space scatter across VistaX's full north coastal & eastern Windmill meadows!
+          const wx = 146 + rng() * 128;
+          const wz = -47 + rng() * 82;
+          [u, v] = frame.toLocal(wx, wz);
+          s = Math.max(10, Math.min(maxS, u));
+          side = v >= 0 ? 1 : -1;
+          setback = Math.abs(v);
+          const [, , rtu, rtv] = road.at(s);
+          baseAng = Math.atan2(rtv, rtu);
+        } else {
+          s = 10 + rng() * Math.max(20, maxS - 10);
+          side = rng() < 0.5 ? -1 : 1;
+          setback = 10.0 + rng() * 28.0;
+          const [ru, rv, rtu, rtv] = road.at(s);
+          const o = side * (setback + lotD * 0.5);
+          u = ru - rtv * o;
+          v = rv + rtu * o;
+          baseAng = Math.atan2(rtv, rtu);
+        }
+        const ang = baseAng + (rng() - 0.5) * 1.25;
+        const cand = { s, side, tu: Math.cos(ang), tv: Math.sin(ang), setback, u, v };
+        if (isGoodCandidate(cand, 11.8, 2.0)) { chosen = cand; break; }
+      }
+      // Pass 2: deterministic full-territory meadow grid scan (guarantees ZERO overlaps & fills all VistaX +NEW plots!)
+      if (!chosen) {
+        const zMin = is9Kolor ? 21 : -47, zMax = is9Kolor ? 71 : 35;
+        outerScan: for (let minG of [11.6, 10.8]) {
+          for (let wx = 146; wx <= 274; wx += 4.0) {
+            for (let wz = zMin; wz <= zMax; wz += 4.0) {
+              if (!clearOfAllLots(wx, wz, minG)) continue;
+              const [u, v] = frame.toLocal(wx, wz);
+              const s = Math.max(10, Math.min(maxS, u));
+              const [, , rtu, rtv] = road.at(s);
+              const ang = Math.atan2(rtv, rtu) + (rng() - 0.5) * 0.8;
+              const cand = { s, side: v >= 0 ? 1 : -1, tu: Math.cos(ang), tv: Math.sin(ang), setback: Math.abs(v), u, v };
+              if (isGoodCandidate(cand, minG, 1.8)) { chosen = cand; break outerScan; }
+            }
+          }
+        }
+      }
+      if (chosen) commitLot(chosen, n);
+    }
+    eastIslandPlaced.set(slot.id, placedWorld);
+    lotCache.set(slot, lots);
+    return lots;
+  }
   const sides = road.lotSide ? [road.lotSide] : [-1, 1], last = road.len - (road.joins ? 0 : lotW / 2);
   let s = template.firstLotAt + template.lotPitch / 2;
   for (let n = 1, i = 0; n <= slot.lots; i++) {

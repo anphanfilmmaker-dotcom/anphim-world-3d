@@ -95,7 +95,7 @@ export function createCameraModes({
   document.body.append(root);
   const hint = document.createElement('div');
   hint.id = 'ap-walk-hint';
-  hint.innerHTML = '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> đi · <kbd>Shift</kbd> chạy · kéo chuột để nhìn · <kbd>Esc</kbd> thoát';
+  hint.innerHTML = '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> đi · <kbd>Shift</kbd> chạy · kéo chuột để nhìn · đi sát cửa chính HQ tự mở · <kbd>Esc</kbd> thoát';
   document.body.append(hint);
 
   const modeBtns = [...root.querySelectorAll('.apc-mode')];
@@ -124,15 +124,74 @@ export function createCameraModes({
   }
 
   // ---- Walk mode ----
+  const _spawnBox = new T.Box3();
+  const _spawnSocket = new T.Vector3();
+  const _spawnCenter = new T.Vector3();
+  function resolveSafeWalkSpawn(tx, tz) {
+    const list = collidables();
+    let sx = tx, sz = tz;
+    let faceTarget = null;
+    for (const obj of list) {
+      if (!obj?.visible) continue;
+      _spawnBox.setFromObject(obj);
+      if (!Number.isFinite(_spawnBox.min.x)) continue;
+      const pad = 1.2;
+      if (sx >= _spawnBox.min.x - pad && sx <= _spawnBox.max.x + pad && sz >= _spawnBox.min.z - pad && sz <= _spawnBox.max.z + pad) {
+        // Never spawn trapped inside any building! Use its front entry-socket if present, else step cleanly outside toward camera.
+        const sock = obj.getObjectByName?.('entry-socket');
+        if (sock) {
+          sock.updateWorldMatrix(true, false);
+          sock.getWorldPosition(_spawnSocket);
+          _spawnBox.getCenter(_spawnCenter);
+          let dx = _spawnSocket.x - _spawnCenter.x;
+          let dz = _spawnSocket.z - _spawnCenter.z;
+          const len = Math.hypot(dx, dz) || 1;
+          dx /= len; dz /= len;
+          const cx = _spawnSocket.x + dx * 3.0;
+          const cz = _spawnSocket.z + dz * 3.0;
+          const cgy = groundHeight(cx, cz);
+          if (Number.isFinite(cgy) && cgy > 0.15) {
+            sx = cx; sz = cz;
+            faceTarget = [_spawnSocket.x, _spawnSocket.z];
+            break;
+          }
+        }
+        // Fallback: push outward along camera direction until 2.4m clear of the building box
+        let dx = camera.position.x - tx, dz = camera.position.z - tz;
+        const len = Math.hypot(dx, dz) || 1;
+        dx /= len; dz /= len;
+        for (let dist = 2.0; dist <= 26.0; dist += 1.5) {
+          const cx = tx + dx * dist, cz = tz + dz * dist;
+          const outside = cx < _spawnBox.min.x - 1.8 || cx > _spawnBox.max.x + 1.8 || cz < _spawnBox.min.z - 1.8 || cz > _spawnBox.max.z + 1.8;
+          const cgy = groundHeight(cx, cz);
+          if (outside && Number.isFinite(cgy) && cgy > 0.15) {
+            sx = cx; sz = cz;
+            faceTarget = [tx, tz];
+            break;
+          }
+        }
+        break;
+      }
+    }
+    return { x: sx, z: sz, faceTarget };
+  }
+
   function enterWalk() {
-    // Đứng tại điểm camera đang nhìn, hướng mặt theo hướng camera hiện tại.
+    // Đứng tại điểm camera đang nhìn — nếu đang chĩa vào trong tòa nhà (như HQ), tự đưa ra ngay sảnh trước cửa để không bao giờ bị kẹt!
     const t = controls.target;
-    camera.getWorldDirection(_f);
-    yaw = Math.atan2(-_f.x, -_f.z);
-    pitch = -0.08;
-    const gy = groundHeight(t.x, t.z);
+    const safe = resolveSafeWalkSpawn(t.x, t.z);
+    if (safe.faceTarget) {
+      const fx = safe.faceTarget[0] - safe.x;
+      const fz = safe.faceTarget[1] - safe.z;
+      yaw = Math.atan2(-fx, -fz);
+    } else {
+      camera.getWorldDirection(_f);
+      yaw = Math.atan2(-_f.x, -_f.z);
+    }
+    pitch = -0.05;
+    const gy = groundHeight(safe.x, safe.z);
     eyeY = (Number.isFinite(gy) ? gy : t.y) + EYE_HEIGHT;
-    walkCam.position.set(t.x, eyeY, t.z);
+    walkCam.position.set(safe.x, eyeY, safe.z);
     walkCam.aspect = innerWidth / innerHeight;
     walkCam.updateProjectionMatrix();
     walkCam.rotation.set(pitch, yaw, 0);
@@ -171,18 +230,38 @@ export function createCameraModes({
     window.requestRender?.();
   }
 
-  // Va chạm tường: bắn 1 tia ngang ngang ngực theo hướng đi, chỉ xét các tòa nhà.
+  // Va chạm tường thông minh:
+  // - Chỉ chặn mặt tường hướng về phía người đi (dot < -0.05) -> nếu lỡ ở bên trong vẫn luôn đi thoát ra ngoài được, KHÔNG BAO GIỜ KẸT!
+  // - Bỏ qua các cánh cửa trượt đang mở (noWalkBlock) và ruột nội thất trang trí (hqNightShowcase).
+  // - Hỗ trợ trượt mượt dọc tường (wall-sliding) khi đi xiên góc.
   const wallRay = new T.Raycaster();
-  wallRay.firstHitOnly = true;
+  wallRay.firstHitOnly = false;
   const _o = new T.Vector3();
+  const _n = new T.Vector3();
+  const _slide = new T.Vector3();
+  function isVisibleWalkBlocker(obj) {
+    for (let cur = obj; cur; cur = cur.parent) {
+      if (!cur.visible) return false;
+      if (cur.userData?.noWalkBlock || cur.userData?.hqNightShowcase) return false;
+    }
+    return true;
+  }
   function blocked(dir, step) {
     const list = collidables();
     if (!list.length) return false;
     _o.set(walkCam.position.x, eyeY - EYE_HEIGHT * 0.45, walkCam.position.z);
     wallRay.set(_o, dir);
-    wallRay.far = step + 0.9;
-    const hit = wallRay.intersectObjects(list, true).find(h => h.object.visible && h.face && Math.abs(h.face.normal.y) < 0.7);
-    return !!hit;
+    wallRay.far = step + 0.72;
+    const hits = wallRay.intersectObjects(list, true);
+    for (let i = 0; i < hits.length; i++) {
+      const h = hits[i];
+      if (!h.face || !isVisibleWalkBlocker(h.object)) continue;
+      _n.copy(h.face.normal).transformDirection(h.object.matrixWorld).normalize();
+      if (Math.abs(_n.y) >= 0.7) continue;
+      // Only block when moving INTO a front-facing wall; walking outward from inside is always allowed so you can never get trapped!
+      if (_n.dot(dir) < -0.05) return true;
+    }
+    return false;
   }
 
   function stepWalk(dt) {
@@ -197,12 +276,23 @@ export function createCameraModes({
       _r.set(-_f.z, 0, _f.x);
       _m.set(0, 0, 0).addScaledVector(_f, f).addScaledVector(_r, s).normalize();
       const sp = (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? SPRINT_SPEED : WALK_SPEED;
-      const nx = walkCam.position.x + _m.x * sp * dt, nz = walkCam.position.z + _m.z * sp * dt;
-      const gy = groundHeight(nx, nz);
-      // Không đi xuống nước (mặt đất thấp hơn mực nước) và không đi xuyên tường tòa nhà.
-      if (Number.isFinite(gy) && gy > 0.15 && !blocked(_m, sp * dt)) {
-        walkCam.position.x = nx;
-        walkCam.position.z = nz;
+      const dist = sp * dt;
+      const tryStep = (dx, dz) => {
+        const len = Math.hypot(dx, dz);
+        if (len < 1e-4) return false;
+        _slide.set(dx / len, 0, dz / len);
+        const nx = walkCam.position.x + dx, nz = walkCam.position.z + dz;
+        const gy = groundHeight(nx, nz);
+        if (Number.isFinite(gy) && gy > 0.15 && !blocked(_slide, len)) {
+          walkCam.position.x = nx;
+          walkCam.position.z = nz;
+          return true;
+        }
+        return false;
+      };
+      if (!tryStep(_m.x * dist, _m.z * dist)) {
+        // Smooth wall-sliding along X or Z axis when grazing a wall or doorway
+        if (!tryStep(_m.x * dist, 0)) tryStep(0, _m.z * dist);
       }
       moved = true;
     }

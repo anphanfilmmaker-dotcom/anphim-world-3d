@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import {register} from 'node:module';
 import test from 'node:test';
 
-const three = new URL('./vendor/three.module.js', import.meta.url).href;
-register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
+await import('./node-test-setup.mjs');
 const T = await import('three');
 const {GLTFLoader} = await import('./vendor/GLTFLoader.js');
 

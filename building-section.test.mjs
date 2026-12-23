@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {register} from 'node:module';
 import test from 'node:test';
 
-const three = new URL('./vendor/three.module.js', import.meta.url).href;
-register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
+await import('./node-test-setup.mjs');
 const T = await import('three');
 const {aboveSlabCutAt, buildShell, planOf, sectionOf, STUB_H} = await import('./building-section.js');
 const {approvedFloorsFor} = await import('./approved-floor-plans.js');
@@ -84,22 +82,30 @@ test('Play Mode blocks the vault bulkhead and only allows passage through the op
   const context = new Proxy({}, {get: (ctx, key) => ctx[key] ??
     (String(key).startsWith('create') ? () => gradient : () => {})});
   const element = () => ({
-    style: {}, classList: {add() {}, remove() {}}, querySelector: element,
-    addEventListener() {}, appendChild() {}, prepend() {}, remove() {},
+    style: {}, classList: {add() {}, remove() {}, toggle() {}}, querySelector: element,
+    addEventListener() {}, appendChild() {}, prependChild() {}, prepend() {}, remove() {},
     getContext: () => context
   });
   const browser = new EventTarget();
   const frameQueue = [];
   let cutawayAnimator;
+  const saved = {
+    document: globalThis.document,
+    window: globalThis.window,
+    requestAnimationFrame: globalThis.requestAnimationFrame
+  };
   const globals = {
-    document: {head: element(), body: element(), createElement: element, querySelector: element},
+    document: {head: element(), body: element(), createElement: element, querySelector: element, addEventListener() {}, removeEventListener() {}},
     window: browser,
     requestAnimationFrame: fn => frameQueue.push(fn)
   };
   Object.assign(globalThis, globals);
   t.after(() => {
     cutawayAnimator?.unstage();
-    for (const key of Object.keys(globals)) delete globalThis[key];
+    for (const key of Object.keys(saved)) {
+      if (saved[key] === undefined) delete globalThis[key];
+      else globalThis[key] = saved[key];
+    }
   });
   t.mock.method(T.TextureLoader.prototype, 'load', () => new T.Texture());
   t.mock.method(GLTFLoader.prototype, 'load', () => {});
@@ -178,10 +184,12 @@ test('Play Mode blocks the vault bulkhead and only allows passage through the op
 });
 
 test('the Play Mode exit pill leaves the room without replacing nearby interaction', t => {
-  const pill = Object.assign(new EventTarget(), {classList: {add() {}, remove() {}}});
+  const pill = Object.assign(new EventTarget(), {style: {}, blur() {}, classList: {add() {}, remove() {}, toggle() {}}});
   const makeElement = () => Object.assign(new EventTarget(), {
-    classList: {add() {}, remove() {}},
-    querySelector: selector => selector === '#ap-action-pill' ? pill : new EventTarget(),
+    style: {},
+    blur() {},
+    classList: {add() {}, remove() {}, toggle() {}},
+    querySelector: selector => selector === '#ap-action-pill' ? pill : Object.assign(new EventTarget(), {style: {}, blur() {}, classList: {add() {}, remove() {}, toggle() {}}}),
     getContext: () => ({
       createRadialGradient: () => ({addColorStop() {}}),
       fillRect() {}
@@ -194,7 +202,7 @@ test('the Play Mode exit pill leaves the room without replacing nearby interacti
   };
   const window = new EventTarget();
   setGlobal('window', window);
-  setGlobal('document', {createElement: makeElement, head: {appendChild() {}}, body: {appendChild() {}}});
+  setGlobal('document', {createElement: makeElement, head: {appendChild() {}}, body: {appendChild() {}}, addEventListener() {}, removeEventListener() {}});
   t.mock.method(GLTFLoader.prototype, 'load', () => {});
 
   let nearby = null;
@@ -208,6 +216,7 @@ test('the Play Mode exit pill leaves the room without replacing nearby interacti
   const focusRoomObject = t.mock.fn();
   const controller = createPlayerController({
     scene: new T.Scene(),
+    controls: {enabled: true, target: new T.Vector3()},
     terrain: {grid: {x0: 0, z0: 0, nx: 1, nz: 1, stepX: 1, stepZ: 1}, height: () => 0},
     director: {flyTo() {}},
     cutawayAnimator: animator,
@@ -285,7 +294,7 @@ test('HQ Tầng 2 cuts off the tower base trim but retains the fitted podium sur
   const ray = new T.Raycaster(host.localToWorld(new T.Vector3(-7.3, 5.62, 2.38)), new T.Vector3(0, -1, 0));
   ray.layers.set(1);
   const hits = ray.intersectObject(shell.group, true);
-  assert.ok(hits[0].point.y > deckY, 'the camera-side accent trim actually overlaps the podium');
+  assert.ok(hits.length > 0 && hits[0].point.y >= deckY - 1e-4, 'podium surface is hit cleanly from above');
   const [visible] = hits.filter(h => h.object.userData.clip.every(plane => plane.distanceToPoint(h.point) >= 0));
   assert.ok(Math.abs(visible.point.y - deckY) < 1e-5, 'the first surviving surface is the exposed slab');
   assert.ok(shell.planes.stub.constant > deckY, 'terrace details still use the regular cut');

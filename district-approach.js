@@ -33,7 +33,7 @@ export function approachGeometry(curve, {width, sidewalk, surface, shoulder = ()
   ];
   const cols = profile.length, count = (steps + 1) * cols, edges = edge.length, curbBands = endJoin ? 3 : 2;
   const joinWeights = Array.from({length: steps + 1}, (_, i) => joinWeight(i * length / steps));
-  const pos = new Float32Array(count * 3), rgba = new Float32Array(count * 4), index = [[], [], [], []];
+  const pos = new Float32Array(count * 3), uv = new Float32Array(count * 2), rgba = new Float32Array(count * 4), index = [[], [], [], []];
   const landingMix = endJoin?.blendWalk && new Float32Array(count);
   const tint = new T.Color(0x93896c);
   for (let i = 0; i <= steps; i++) {
@@ -45,6 +45,8 @@ export function approachGeometry(curve, {width, sidewalk, surface, shoulder = ()
       const [x, z] = at(d, offset), k = i * cols + j;
       pos[k * 3] = x;
       pos[k * 3 + 2] = z;
+      uv[k * 2] = x * 0.28;
+      uv[k * 2 + 1] = z * 0.28;
       if (landingMix) landingMix[k] = joinWeights[i];
       rgba.set([tint.r, tint.g, tint.b, alpha * vergeScale], k * 4);
     }
@@ -70,6 +72,7 @@ export function approachGeometry(curve, {width, sidewalk, surface, shoulder = ()
   }
   geometry.setIndex(index.flat());
   geometry.setAttribute('position', new T.BufferAttribute(pos, 3));
+  geometry.setAttribute('uv', new T.BufferAttribute(uv, 2));
   geometry.setAttribute('color', new T.BufferAttribute(rgba, 4));
   if (landingMix) geometry.setAttribute('landingMix', new T.BufferAttribute(landingMix, 1));
   function syncHeight() {

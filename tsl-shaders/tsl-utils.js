@@ -9,16 +9,8 @@ import {
   Fn, Loop, If, float, int, vec2, vec3, vec4, mat2,
   uniform, sin, cos, floor, fract, dot, cross, length, normalize,
   mix, smoothstep, clamp, abs, min, max, sqrt, pow, exp, step,
-  materialColor, materialRoughness, materialEmissive, positionLocal
+  materialColor, materialRoughness, positionLocal
 } from 'three/tsl';
-
-/**
- * Wraps a TSL UniformNode while exposing a legacy `.value` property
- * so existing callers (day-night.js, main.js, cozy-nature.js, etc.) keep working unchanged.
- */
-export function tslUniform(initialValue, type = undefined) {
-  return type ? uniform(initialValue, type) : uniform(initialValue);
-}
 
 /**
  * Ensures a material is a NodeMaterial (MeshStandardNodeMaterial / MeshBasicNodeMaterial).
@@ -129,26 +121,6 @@ export function composeRoughnessNodeCached(mat, cacheKey, transformFn) {
     _cachedRoughnessNodes.set(fullKey, out);
   }
   mat.roughnessNode = out;
-  mat.needsUpdate = true;
-  return mat;
-}
-
-/**
- * Chains an additive emissive contribution onto `material.emissiveNode`.
- */
-export function composeEmissiveNode(mat, addNode) {
-  const prev = mat.emissiveNode ? vec3(mat.emissiveNode) : materialEmissive;
-  mat.emissiveNode = prev.add(addNode);
-  mat.needsUpdate = true;
-  return mat;
-}
-
-/**
- * Chains a vertex displacement onto `material.positionNode`.
- */
-export function composePositionNode(mat, transformFn) {
-  const prev = mat.positionNode ? vec3(mat.positionNode) : positionLocal;
-  mat.positionNode = transformFn(prev);
   mat.needsUpdate = true;
   return mat;
 }

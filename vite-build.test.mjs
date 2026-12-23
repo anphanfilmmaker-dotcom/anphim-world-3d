@@ -16,7 +16,8 @@ test('production build emits each tool page linked from the campus', async t => 
   const campus = await readPage('index.html');
   for (const [page, title] of [
     ['building-studio.html', /ARCHITECTURE STUDIO & BUILDING TUNER/],
-    ['model-gallery.html', /3D ASSET STUDIO & SHOWROOM/],
+    ['tree-studio.html', /XƯỞNG CÂY CỐI 3D/],
+    ['amenity-studio.html', /XƯỞNG TIỆN ÍCH 3D/],
     ['animation-studio.html', /Animation Studio/],
     ['review.html', /Art Review/]
   ]) {

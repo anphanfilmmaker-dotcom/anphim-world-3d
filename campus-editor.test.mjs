@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {register} from 'node:module';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 import {migrateHQForecourt} from './hq-forecourt-state.js';
-import * as T from './vendor/three.module.js';
+
+await import('./node-test-setup.mjs');
+const T = await import('three');
 
 const source = readFileSync(new URL('./campus-editor.js', import.meta.url), 'utf8');
 const functionSource = name =>
@@ -512,7 +513,7 @@ function nativeSurfaceFixture() {
   const finishRoadBinding = source.match(/^  document\.querySelector\('#btn-finish-road'\).*$/m)[0];
   const resetBinding = source.match(/^  document\.querySelector\('#btn-reset-native-surfaces'\)[\s\S]*?^  }\);/m)[0];
   const extendBinding = source.match(/^  document\.querySelector\('#btn-walk-add-pt'\)[\s\S]*?^  }\);/m)[0];
-  const strokeBinding = source.match(/^  renderer\.domElement\.addEventListener\('pointerup', e => \{\n    isPointerDown = false;[\s\S]*?^  }\);/m)[0];
+  const strokeBinding = source.match(/^  renderer\.domElement\.addEventListener\('pointerup', e => \{\r?\n(?:    if \(e\.button !== 0\) return;\r?\n)?    isPointerDown = false;[\s\S]*?^  }\);/m)[0];
   const clicks = new Map();
   const existing = {id: 'existing', class: 1, points: [[0, 0], [1, 0]]};
   const paths = [existing];
@@ -557,6 +558,7 @@ function nativeSurfaceFixture() {
     selectedNativeCourt: null, selectedNativeWalk: null, selectedObject: null,
     nativeProxyObj, transformControls, helper, nativeHandlesGroup: {}, rebuildNativeSurfaceHandles: noop,
     nativeWalkProxyHeight: () => 0, isAccessRoadBridgeNode: () => false, isAccessRoadBridgeSegment: () => false,
+    findConnectedRoadNodes: () => [],
     updateSelectTargetInfoUI: noop,
     setTimeout: noop, showToast: noop, syncRoadMarkings: noop, syncUI: noop,
     rebuildTerrainSurfaces: () => {
@@ -564,7 +566,7 @@ function nativeSurfaceFixture() {
       renderRoadsDynamicList();
     },
     saveStudioState: () => { saved = {paths: [...paths], height: basePosArray[1]}; },
-    renderer: {domElement: {addEventListener: (_event, handler) => { finishStroke = handler; }}},
+    renderer: {domElement: {addEventListener: (_event, handler) => { finishStroke = (e = {button: 0}) => handler(e); }}},
     document: {
       querySelector(selector) {
         if (selector === '#native-walk-controls') return walkControls;
@@ -744,8 +746,6 @@ test('redo restores a visible Orange Court after it was deleted from the list an
   assert.equal(context.selectedNativeCourt, added);
 });
 
-const three = new URL('./vendor/three.module.js', import.meta.url).href;
-register('data:text/javascript,' + encodeURIComponent(`export function resolve(s, c, next) { return s === 'three' ? {url: ${JSON.stringify(three)}, shortCircuit: true} : next(s, c); }`));
 const {createUrbanPlanningEngine} = await import('./urban-planning-engine.js');
 const catalog = readFileSync(new URL('./catalog-146.json', import.meta.url), 'utf8');
 const model = JSON.parse(catalog).find(item => item.id === '#030');
