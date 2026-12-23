@@ -144,7 +144,7 @@ const SUN = [-0.476, 0.774, 0.417];
  * `trees` what grows there.
  */
 const LAND = {
-  plain: {rise: () => 0},
+  plain: {rise: () => 0, trees: ['round', 0.24, [0x58a04c, 0x6db553, 0x4d9244]]},
   meadow: {rise: (x, z) => 1 + 4 * fbm(x / 70, z / 70), trees: ['round', 0.30, [0x58a04c, 0x6db553, 0x4d9244]]},
   grassland: {pad: 0x9ccb6b, wild: 0x8fcc5f, rise: (x, z) => 1 + 6 * fbm(x / 85, z / 85), trees: ['round', 0.22, [0x5aa64a, 0x77b955]], blossom: 0.2},
   'flower-hills': {pad: 0xc9dd9c, wild: 0xb4d28a, rise: (x, z) => 1.5 + 11 * Math.pow(fbm(x / 34, z / 34, 2), 1.4), trees: ['round', 0.16, [0xf3a6c4, 0xf7c1d6, 0xe98bb2]]},
@@ -1599,7 +1599,6 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
         const px = x + (hash(i, j + 91) - 0.5) * step * 0.94 + (hash(i * 3 + 7, j * 5 + 13) - 0.5) * step * 0.36;
         const pz = z + (hash(i + 57, j) - 0.5) * step * 0.94 + (hash(i * 5 + 19, j * 3 + 29) - 0.5) * step * 0.36;
         if (skip(px, pz) || rectGap(px, pz, world.campus) < 14 || world.onPad(px, pz, 2, false) || world.onRoad(px, pz, 4) || Math.abs(pz - terrain.riverZ(px)) < 11) continue;
-        if (world.onPad(px, pz, 2.5, true)) continue;
         const g = world.growth(px, pz);
         if (!g) continue;
         // Organic radial density feathering near the 300m inner-grid border (eliminates straight density cliff lines on distant hills!)
@@ -1674,7 +1673,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
         const chance = hash(i + 15, j + 37);
         if (chance >= 0.34) continue;
         const px = x + (hash(i + 9, j + 61) - 0.5) * 4.5, pz = z + (hash(i + 83, j + 4) - 0.5) * 4.5;
-        if (rectGap(px, pz, world.campus) < 16 || world.onPad(px, pz, 3) || world.onRoad(px, pz, 3.5) || world.onBeach(px, pz, 1.5)) continue;
+        if (rectGap(px, pz, world.campus) < 16 || world.onPad(px, pz, 3, false) || world.onRoad(px, pz, 3.5) || world.onBeach(px, pz, 1.5)) continue;
         const y = ground(px, pz), river = Math.abs(pz - terrain.riverZ(px));
         if (Math.abs(ground(px + 2, pz) - y) > 2.0 || Math.abs(ground(px, pz + 2) - y) > 2.0) continue;
         const shore = y > -1.3 && y < 1.1 && (river < 9 ? chance < 0.2 : world.isSea(px, pz) && chance < 0.34), g = !shore && y > 4 && y < 70 ? world.growth(px, pz) : null;

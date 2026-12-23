@@ -1892,11 +1892,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
           }
         }
         // Broad airy meadow grid scatter across the open grassy peninsula between roads & walkways
-        for (let u = 8; u < depth - 4; u += 10.5) {
-          for (let v = -42; v <= 42; v += 10.5) {
-            if (rand() < 0.36) continue;
-            const tu = u + (rand() - 0.5) * 6.5;
-            const tv = v + (rand() - 0.5) * 6.5;
+        for (let u = 8; u < depth - 4; u += 11.5) {
+          for (let v = -42; v <= 42; v += 11.5) {
+            if (rand() < 0.48) continue;
+            const tu = u + (rand() - 0.5) * 8.2;
+            const tv = v + (rand() - 0.5) * 8.2;
             const sc = 0.80 + rand() * 0.34;
             if (road.land(tu, tv) > 0) continue;
             if (!free(tu, tv, 4.4)) continue;
@@ -1905,7 +1905,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
               const dx = tu - l.u, dz = tv - l.v;
               return Math.abs(dx * l.tu + dz * l.tv) < lotW / 2 + 2.2 && Math.abs(dz * l.tu - dx * l.tv) < lotD / 2 + 2.2;
             })) continue;
-            if (spots.every(t => Math.hypot(t.u - tu, t.v - tv) > 6.8)) {
+            if (spots.every(t => Math.hypot(t.u - tu, t.v - tv) > 7.4)) {
               spots.push({u: tu, v: tv, r: rand(), s: sc});
             }
           }
@@ -2229,34 +2229,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
     group.add(previewGroup);
 
-    // Plant airy park-meadow ez-trees inside unclaimed reserve parcels (keeping an 8.5m clearing around the NEW CLIENT sign!)
-    // Automatically replaced when a new client opens a district on this slot.
-    group.userData.groundLift = (u, v) => frame.localHeight(u, v);
-    const resLand = LANDSCAPES[slot.landscape] || LANDSCAPES.meadow;
-    const resTreeKind = resLand.tree === 'cactus' ? 'cactus' : resLand.tree === 'palm' ? 'palm' : 'round';
-    const resRand = seeded(slot.id + ':reserve-trees');
-    const resSpots = [];
-    const spanU = Math.max(12, insetU1 - insetU0 - 8);
-    const spanV = Math.max(12, halfW * 2 - 8);
-    const rxEll = spanU * 0.5, rzEll = spanV * 0.5;
-    for (let tries = 0; tries < 90 && resSpots.length < 22; tries++) {
-      const ang = resRand() * Math.PI * 2;
-      const rad = Math.sqrt(resRand()) * 0.92;
-      const tu = cu + Math.cos(ang) * rxEll * rad;
-      const tv = Math.sin(ang) * rzEll * rad;
-      // Keep the central NEW CLIENT signpost & approach open and readable
-      if (Math.hypot(tu - cu, tv) < 8.5) continue;
-      const [wx, wz] = frame.toWorld(tu, tv);
-      const wy = terrain.height(wx, wz);
-      if (!isFinite(wy) || wy < 1.1) continue;
-      if (Math.abs(wz - terrain.riverZ(wx)) < terrain.riverR(wx) + 4.5) continue;
-      if (circulation && !circulation.clear(wx, wz, 3.0)) continue;
-      if (resSpots.some(p => Math.hypot(p.u - tu, p.v - tv) < 7.8)) continue;
-      resSpots.push({ u: tu, v: tv, r: resRand(), s: 0.78 + resRand() * 0.34 });
-    }
-    if (resSpots.length) {
-      plantTrees(group, resTreeKind, resLand.canopy, resSpots);
-    }
+    // Unclaimed reserve parcels inherit the continuous world forest seamlessly (clearLand() keeps a 7.5m clearing around the NEW CLIENT sign, and reservePlanTrees hides overlapping trees on hover).
     hlEntry.previewGroup = previewGroup;
     hlEntry.ghostMats = [
       {mat: roadGhostMat, max: 0.44},

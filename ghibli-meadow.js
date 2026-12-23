@@ -15,7 +15,8 @@ import {uniform} from 'three/tsl';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {SEA_LEVEL} from './world-landscape.js';
 import {ghibliWind} from './ghibli-foliage.js';
-import {attachMeadowBillboardTSL} from './tsl-shaders/tsl-nature.js';
+import {attachMeadowBillboardTSL, ghibliWindTSL} from './tsl-shaders/tsl-nature.js';
+import {Fn, float, vec4, clamp, diffuseColor, output} from 'three/tsl';
 
 const iHash = (ix, iz, salt = 0) => {
   let x = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263) ^ Math.imul(salt, 1442695041);
@@ -457,7 +458,14 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
     if (!isGreenGround(x, z, y)) return null;
     // Fast O(1) math road/pad clearance (NEVER call raycast streetSurfaceHeight inside 8,000-cell loop — eliminates 1s stutter!)
     if (worldApi?.onRoad?.(x, z, 2.2)) return null;
-    if (worldApi?.onPad?.(x, z, 1.0)) return null;
+    // On the East Island (9KOLOR & VistaX Sunwind countryside), grass & wildflowers bloom across ALL green lawns
+    // (districtGroundPads must NOT suppress meadow growth there; circulation & eastIslandTrailClear keep roads/trails/cottages clean!)
+    const inSunwindEast = x > 122 && x < 292 && z > -42 && z < 88;
+    if (inSunwindEast) {
+      if (typeof window !== 'undefined' && window.__eastIslandTrailClear && !window.__eastIslandTrailClear(x, z, 0.35)) return null;
+    } else {
+      if (worldApi?.onPad?.(x, z, 1.0, false)) return null;
+    }
     return y;
   };
 
@@ -536,8 +544,8 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
   daisyMesh.count = 0;
   root.add(daisyMesh);
 
-  // ---- Draw Call 4: Tall Golden Sunflowers (Y-Billboard) ----
-  const MAX_SUNFLOWERS = 650;
+  // ---- Draw Call 4: Tall Golden Sunflowers (Y-Billboard, GPU camera-distance fade-in!) ----
+  const MAX_SUNFLOWERS = 1500;
   const sfGeo = buildBillboardCardGeo(1.18, 1.65);
   const sfAttrs = attachBillboardAttrs(sfGeo, MAX_SUNFLOWERS);
   const sfMat = attachMeadowWind(new T.MeshStandardNodeMaterial({
@@ -583,7 +591,7 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
     {x: -35, z: -40, rx: 10, rz: 8.5, kind: 'garden'},    // Northwest Sakura Pocket Park
     {x: -20, z: 32,  rx: 6.5, rz: 4.5, kind: 'garden'},   // Left Gate Decorative Bed
     {x: 20,  z: 32,  rx: 6.5, rz: 4.5, kind: 'garden'},   // Right Gate Decorative Bed
-    {x: 175, z: 18,  rx: 48, rz: 42,  kind: 'meadow'},    // East Island Flower Hills (9KOLOR / VistaX)
+    {x: 215, z: 22,  rx: 96, rz: 82,  kind: 'sunwind-meadow'}, // Full East Island Sunwind Countryside (9KOLOR + VistaX + Windmill!)
     {x: 0,   z: 78,  rx: 68, rz: 14,  kind: 'sunflower'}  // South Riverbank Sunflower & Wildflower Promenade
   ];
   const flowerZoneAt = (x, z) => {
@@ -646,16 +654,18 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
 
         const inCampus = insideCampusRing(wx, wz);
         const fZone = flowerZoneAt(wx, wz);
+        const inSunwindIsland = fZone === 'sunwind-meadow';
+        if (inSunwindIsland && window.__eastIslandTrailClear && !window.__eastIslandTrailClear(wx, wz, 1.9)) continue;
         const nearLakeBank = fZone === 'lakeside' && pondNormR(wx, wz) < 1.48;
-        // Natural wild-grass clumping (lush dense carpet right along the Sunwind lake bank, airy manicured lawn elsewhere!)
+        // Natural wild-grass clumping (lush dense Sunwind carpet across East Island & lake bank, airy manicured lawn in Campus!)
         const clumpA = patchNoise(wx * 1.35 + 3.7, wz * 1.35 - 2.9);
         const clumpB = patchNoise(wx * 2.9 - 9.1, wz * 2.9 + 6.4);
         const clumpVal = clumpA * 0.62 + clumpB * 0.38;
-        const clumpCut = nearLakeBank ? 0.16 : (inCampus ? 0.45 : 0.37);
-        const growGrass = clumpVal > clumpCut || iHash(gx, gz, 19) < (nearLakeBank ? 0.55 : 0.14);
+        const clumpCut = (nearLakeBank || inSunwindIsland) ? 0.14 : (inCampus ? 0.45 : 0.37);
+        const growGrass = clumpVal > clumpCut || iHash(gx, gz, 19) < ((nearLakeBank || inSunwindIsland) ? 0.62 : 0.14);
 
-        // Trim manicured park lawn inside Campus; lush knee-high Sunwind lakeside & meadow grass on outer hills
-        const baseHeight = isPerspective ? (nearLakeBank ? 0.78 : (inCampus ? 0.54 : 0.92)) : (nearLakeBank ? 0.58 : 0.42);
+        // Trim manicured park lawn inside Campus; lush knee-high Sunwind lakeside & East Island meadow grass!
+        const baseHeight = isPerspective ? (nearLakeBank ? 0.78 : (inSunwindIsland ? 0.88 : (inCampus ? 0.54 : 0.92))) : (inSunwindIsland ? 0.62 : (nearLakeBank ? 0.58 : 0.42));
 
         // 1. Airy camera-facing Y-Billboard grass tuft (organic height & width mix, zero grid rows!)
         if (growGrass && gCount < MAX_GRASS) {
@@ -683,8 +693,8 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
         const flowerVal = pDrift * 0.65 + microClump * 0.35;
         const rPick = iHash(gx, gz, 7);
 
-        if (pCount < MAX_POPPIES && flowerVal > (nearLakeBank ? 0.34 : 0.42) && rPick < (isPerspective ? 0.30 : 0.18)) {
-          const fsc = (0.44 + iHash(gx, gz, 8) * 0.36) * (isPerspective ? 1.0 : 0.56);
+        if (pCount < MAX_POPPIES && flowerVal > ((nearLakeBank || inSunwindIsland) ? 0.30 : 0.42) && rPick < (inSunwindIsland ? (isPerspective ? 0.38 : 0.24) : (isPerspective ? 0.30 : 0.18))) {
+          const fsc = (0.44 + iHash(gx, gz, 8) * 0.36) * (isPerspective ? 1.0 : 0.62);
           dummy.position.set(wx + 0.16, y - 0.04, wz - 0.12);
           dummy.rotation.set(0, 0, 0);
           dummy.scale.set(fsc, fsc, 1.0);
@@ -693,8 +703,8 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
           poppyAttrs.posAttr.setXYZW(pCount, wx + 0.16, y - 0.04, wz - 0.12, 1.0);
           poppyAttrs.scaleAttr.setXY(pCount, fsc, fsc);
           pCount++;
-        } else if (dCount < MAX_DAISIES && flowerVal > (nearLakeBank ? 0.26 : 0.32) && rPick > (isPerspective ? 0.62 : 0.78)) {
-          const fsc = (0.42 + iHash(gx, gz, 10) * 0.34) * (isPerspective ? 1.0 : 0.55);
+        } else if (dCount < MAX_DAISIES && flowerVal > ((nearLakeBank || inSunwindIsland) ? 0.24 : 0.32) && rPick > (inSunwindIsland ? (isPerspective ? 0.54 : 0.70) : (isPerspective ? 0.62 : 0.78))) {
+          const fsc = (0.42 + iHash(gx, gz, 10) * 0.34) * (isPerspective ? 1.0 : 0.60);
           dummy.position.set(wx - 0.14, y - 0.04, wz + 0.14);
           dummy.rotation.set(0, 0, 0);
           dummy.scale.set(fsc, fsc, 1.0);
@@ -705,10 +715,19 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
           dCount++;
         }
 
-        // 3. Sunflowers in East Island Flower Hills, South Riverbank, AND scenic outer lakeside banks (clear of the bridge path!)
+        // 3. Sunflowers: lush golden Sunwind fields across East Island (especially around Windmill & sunny hills!), South Riverbank & Koi Lake!
         const lakeSunflowerSpot = nearLakeBank && Math.abs(wx) > 5.5 && pDrift > 0.46;
-        if (sCount < MAX_SUNFLOWERS && (fZone === 'sunflower' || fZone === 'meadow' || lakeSunflowerSpot) && pDrift > 0.46 && iHash(gx, gz, 12) < (lakeSunflowerSpot ? (isPerspective ? 0.22 : 0.12) : (isPerspective ? 0.13 : 0.07))) {
-          const ssc = (0.68 + iHash(gx, gz, 13) * 0.42) * (isPerspective ? 1.0 : 0.64);
+        const nearWindmill = inSunwindIsland && Math.hypot(wx - 251, wz - 7) < 28;
+        const sfChance = nearWindmill
+          ? (isPerspective ? 0.52 : 0.34)
+          : inSunwindIsland
+            ? (isPerspective ? 0.26 : 0.16)
+            : lakeSunflowerSpot
+              ? (isPerspective ? 0.22 : 0.12)
+              : (isPerspective ? 0.13 : 0.07);
+        const sfThreshold = nearWindmill ? 0.22 : (inSunwindIsland ? 0.34 : 0.46);
+        if (sCount < MAX_SUNFLOWERS && (fZone === 'sunflower' || inSunwindIsland || lakeSunflowerSpot) && pDrift > sfThreshold && iHash(gx, gz, 12) < sfChance) {
+          const ssc = (0.72 + iHash(gx, gz, 13) * 0.46) * (isPerspective ? 1.0 : 0.70);
           dummy.position.set(wx, y - 0.05, wz);
           dummy.rotation.set(0, 0, 0);
           dummy.scale.set(ssc, ssc, 1.0);
@@ -725,28 +744,37 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
     poppyMesh.count = pCount;
     daisyMesh.count = dCount;
     sfMesh.count = sCount;
-    grassMesh.instanceMatrix.needsUpdate = true;
-    grassAttrs.posAttr.needsUpdate = true;
-    grassAttrs.scaleAttr.needsUpdate = true;
-    if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
-    poppyMesh.instanceMatrix.needsUpdate = true;
-    poppyAttrs.posAttr.needsUpdate = true;
-    poppyAttrs.scaleAttr.needsUpdate = true;
-    daisyMesh.instanceMatrix.needsUpdate = true;
-    daisyAttrs.posAttr.needsUpdate = true;
-    daisyAttrs.scaleAttr.needsUpdate = true;
-    sfMesh.instanceMatrix.needsUpdate = true;
-    sfAttrs.posAttr.needsUpdate = true;
-    sfAttrs.scaleAttr.needsUpdate = true;
+    if (gCount > 0) {
+      grassMesh.instanceMatrix.needsUpdate = true;
+      grassAttrs.posAttr.needsUpdate = true;
+      grassAttrs.scaleAttr.needsUpdate = true;
+      if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
+    }
+    if (pCount > 0) {
+      poppyMesh.instanceMatrix.needsUpdate = true;
+      poppyAttrs.posAttr.needsUpdate = true;
+      poppyAttrs.scaleAttr.needsUpdate = true;
+    }
+    if (dCount > 0) {
+      daisyMesh.instanceMatrix.needsUpdate = true;
+      daisyAttrs.posAttr.needsUpdate = true;
+      daisyAttrs.scaleAttr.needsUpdate = true;
+    }
+    if (sCount > 0) {
+      sfMesh.instanceMatrix.needsUpdate = true;
+      sfAttrs.posAttr.needsUpdate = true;
+      sfAttrs.scaleAttr.needsUpdate = true;
+    }
   }
 
   const _fwd = new T.Vector3();
-  function tick(t, activeCam, isPerspective, hidden = false) {
+  let lastRebuildMs = 0;
+  function tick(t, activeCam, isPerspective, hidden = false, isPanning = false) {
     if (hidden) { root.visible = false; return; }
     ghibliWind.uTime.value = t;
 
-    // Anchor meadow ring far ahead of perspective camera (82m forward horizon!), or at ground look-point in Overview.
-    // Skip grass entirely during far panoramic vistas like Góc nhìn Hollywood!
+    // Anchor meadow ring far ahead of perspective camera (82m forward horizon!), or at ground look-point in close Overview.
+    // Skip sub-pixel 40cm micro grass tufts in high aerial overviews (camY > 44m) & far vistas -> eliminates 2.5MB/pan GPU stalls!
     let cx = 0, cz = 0, camX = 0, camZ = 0;
     if (activeCam) {
       activeCam.getWorldDirection(_fwd);
@@ -756,34 +784,202 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
         cx = camX + _fwd.x * 26;
         cz = camZ + _fwd.z * 26;
       } else {
-        if (camZ > 240 || Math.abs(camX) > 260 || _fwd.y > -0.18) {
+        if (activeCam.position.y > 44 || camZ > 260 || Math.abs(camX) > 340 || _fwd.y > -0.18) {
           root.visible = false;
           return;
         }
         const tHit = (4.0 - activeCam.position.y) / _fwd.y;
         cx = camX + _fwd.x * tHit;
         cz = camZ + _fwd.z * tHit;
-        if (Math.hypot(cx, cz) > 210) {
+        if (Math.hypot(cx, cz) > 340) {
           root.visible = false;
           return;
         }
       }
     }
     root.visible = true;
-    // Update continuous GPU fade center & range EVERY FRAME for zero-pop 100m velvet emergence!
+    // Update continuous GPU fade center & range EVERY FRAME for zero-pop velvet emergence!
     meadowUniforms.uMeadowCenter.value.set(cx, cz);
     meadowUniforms.uFadeNear.value = isPerspective ? 48.0 : 48.0;
     meadowUniforms.uFadeFar.value = isPerspective ? 63.0 : 64.0;
 
-    const moveThresh = isPerspective ? 10.0 : 8.5;
-    if (
+    // Never stall smooth aerial panning with 9,000-cell CPU rebuilds + 2.5MB buffer re-uploads mid-drag!
+    const moveThresh = isPerspective ? 12.0 : 24.0;
+    const nowMs = performance.now();
+    const needsRebuild =
       lastPersp !== isPerspective ||
       Math.hypot(cx - lastCx, cz - lastCz) > moveThresh ||
-      (isPerspective && Math.hypot(camX - lastCamX, camZ - lastCamZ) > moveThresh)
-    ) {
+      (isPerspective && Math.hypot(camX - lastCamX, camZ - lastCamZ) > moveThresh);
+    if (needsRebuild) {
+      if (!isPerspective && isPanning && nowMs - lastRebuildMs < 420) return;
+      lastRebuildMs = nowMs;
       rebuildAround(cx, cz, isPerspective, camX, camZ);
     }
   }
 
   return {root, tick, rebuildAround};
+}
+
+/** 512x512 crisp tall Ghibli poppy/cosmos spray matching createPoppyTexture silhouette (slender stems + grass spikes + large bright blooms). */
+function createColoredBlossomSprayTexture(petalMain, petalLight, coreColor) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 512, 512);
+
+  // Fine meadow grass spikes radiating from base (exact Ghibli poppy/daisy tuft style!)
+  ctx.strokeStyle = '#3f7328';
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 10; i++) {
+    const bx = 164 + i * 20;
+    ctx.beginPath();
+    ctx.moveTo(bx, 508);
+    ctx.quadraticCurveTo(bx + (i - 4.5) * 18, 395, bx + (i - 4.5) * 34, 285 + (i % 3) * 32);
+    ctx.stroke();
+  }
+
+  const blooms = [
+    [118, 170, 56], [254, 102, 66], [392, 178, 54],
+    [186, 250, 46], [336, 264, 44], [262, 206, 48]
+  ];
+  // Tall slender arching stems
+  ctx.strokeStyle = '#325f22';
+  ctx.lineWidth = 7;
+  for (const [bx, by] of blooms) {
+    ctx.beginPath();
+    ctx.moveTo(256 + (bx - 256) * 0.18, 508);
+    ctx.quadraticCurveTo(256 + (bx - 256) * 0.56, (by + 508) * 0.54, bx, by);
+    ctx.stroke();
+  }
+
+  // Crisp large sunlit 5-petal poppy/cosmos blossoms
+  for (const [bx, by, r] of blooms) {
+    ctx.save();
+    ctx.translate(bx, by);
+    for (let p = 0; p < 5; p++) {
+      const a = (p / 5) * Math.PI * 2 + bx * 0.03;
+      ctx.save();
+      ctx.rotate(a);
+      ctx.fillStyle = p % 2 === 0 ? petalMain : petalLight;
+      ctx.beginPath();
+      ctx.ellipse(r * 0.44, 0, r * 0.52, r * 0.38, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = coreColor;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new T.CanvasTexture(c);
+  tex.colorSpace = T.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+let _botanicalCache = null;
+function getBotanicalFlowerAssets() {
+  if (_botanicalCache) return _botanicalCache;
+  // 3-plane 60° crossed 3D botanical tuft (bottom at Y=0, reads lush & volumetric from EVERY angle including top-down!)
+  const makeStarGeo = (w, h) => {
+    const planes = [];
+    for (let i = 0; i < 3; i++) {
+      const p = new T.PlaneGeometry(w, h);
+      p.translate(0, h * 0.47, 0);
+      p.rotateY((i * Math.PI) / 3);
+      planes.push(p);
+    }
+    const pos = [], norm = [], uv = [], idx = [];
+    let off = 0;
+    for (const p of planes) {
+      const pa = p.attributes.position, na = p.attributes.normal, ua = p.attributes.uv, ia = p.index;
+      for (let i = 0; i < pa.count; i++) {
+        pos.push(pa.getX(i), pa.getY(i), pa.getZ(i));
+        norm.push(0, 1, 0); // Soft upward meadow normal avoids harsh dark back-faces!
+        uv.push(ua.getX(i), ua.getY(i));
+      }
+      for (let i = 0; i < ia.count; i++) idx.push(ia.getX(i) + off);
+      off += pa.count;
+      p.dispose();
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new T.Float32BufferAttribute(norm, 3));
+    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    return g;
+  };
+  const flowerDayGlowNode = Fn(() => {
+    const dayMask = clamp(float(1.0).sub(ghibliWindTSL.uNight.mul(1.15)), 0.0, 1.0);
+    // Crisp sunlit petal bounce ONLY in daytime; zero self-emission at night so flowers never glow like neon LEDs!
+    return vec4(output.rgb.add(diffuseColor.rgb.mul(0.24).mul(dayMask)), output.a);
+  })();
+  const makeMat = tex => {
+    const m = new T.MeshStandardNodeMaterial({
+      map: tex,
+      alphaTest: 0.40,
+      side: T.DoubleSide,
+      roughness: 0.72,
+      metalness: 0.0
+    });
+    m.outputNode = flowerDayGlowNode;
+    m.userData.notLamp = true;
+    return m;
+  };
+  _botanicalCache = {
+    tuftGeo: makeStarGeo(1.05, 0.84),
+    sunGeo: makeStarGeo(0.92, 1.58),
+    mats: {
+      daisy: makeMat(createDaisyTexture()),
+      poppy: makeMat(createPoppyTexture()),
+      sunflower: makeMat(createSunflowerTexture()),
+      pink: makeMat(createColoredBlossomSprayTexture('#ff70b4', '#ffc0e0', '#fff07a')),
+      lavender: makeMat(createColoredBlossomSprayTexture('#a47eff', '#d8c7ff', '#fff7b5')),
+      gold: makeMat(createColoredBlossomSprayTexture('#ffd133', '#fff08a', '#9c5418')),
+      coral: makeMat(createColoredBlossomSprayTexture('#ff853d', '#ffc18c', '#fff6b5')),
+      mint: makeMat(createColoredBlossomSprayTexture('#44dec5', '#a6f7ea', '#ffffff'))
+    }
+  };
+  return _botanicalCache;
+}
+
+/**
+ * Builds a lightweight InstancedMesh group of lush 3D Ghibli botanical flower clusters
+ * (daisy, poppy, pink, lavender, gold, coral, sunflower) — replaces all legacy floating sphere balls!
+ * @param {Array<{x:number, y:number, z:number, scale?:number, rotY?:number, kind?:string}>} items
+ */
+export function createBotanicalFlowerBed(items, name = 'botanical-flower-bed') {
+  const group = new T.Group();
+  group.name = name;
+  if (!items || !items.length) return group;
+  const assets = getBotanicalFlowerAssets();
+  const buckets = new Map();
+  for (const it of items) {
+    const k = assets.mats[it.kind] ? it.kind : 'daisy';
+    if (!buckets.has(k)) buckets.set(k, []);
+    buckets.get(k).push(it);
+  }
+  const dummy = new T.Object3D();
+  for (const [kind, list] of buckets.entries()) {
+    const geo = kind === 'sunflower' ? assets.sunGeo : assets.tuftGeo;
+    const mesh = new T.InstancedMesh(geo, assets.mats[kind], list.length);
+    mesh.name = `${name}-${kind}`;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      const sc = it.scale ?? 1.0;
+      dummy.position.set(it.x, it.y, it.z);
+      dummy.rotation.set(0, it.rotY ?? 0, 0);
+      dummy.scale.set(sc, sc * (0.92 + (i % 5) * 0.04), sc);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    group.add(mesh);
+  }
+  return group;
 }
