@@ -12,7 +12,7 @@
 
 const DB_NAME = 'anphim_campus_binary_cache_v1';
 const STORE_NAME = 'blobs';
-export const TERRAIN_CACHE_SCHEMA = 'v3.18-20261224-fill-south-beach-pocket';
+export const TERRAIN_CACHE_SCHEMA = 'v3.19-20261224-southwest-sandy-bay';
 
 function fnv1a(str, seed) {
   let h = seed >>> 0;

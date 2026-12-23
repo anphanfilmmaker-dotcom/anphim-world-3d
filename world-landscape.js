@@ -236,13 +236,22 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
     [96, 70, 9.0, 10.0],
     [101, 52, 4.0, 6.0]
   ];
+  // South-West sandy bay belt (carves the sharp grass cliff south of the river mouth into a wide sweeping golden beach!)
+  const SOUTH_WEST_BEACH_BELT = [
+    [22, 160, 12.0, 12.0],
+    [46, 166, 16.0, 17.0],
+    [59, 180, 18.0, 19.0],
+    [68, 198, 18.0, 19.0],
+    [78, 216, 16.0, 17.0],
+    [92, 234, 12.0, 14.0],
+    [106, 252, 6.0, 9.0]
+  ];
   const _sbOut = {signed: 0, dist: 0, landW: 0, seaW: 0, t: 0, endFade: 0};
-  function southBeachBeltInfo(x, z) {
-    if (x < -14 || x > 128 || z < 38 || z > 172) return null;
+  function evalBeachBelt(pts, x, z, flipNormal, endFadeFn) {
     let bestD2 = Infinity, bestSigned = 0, bestLandW = 0, bestSeaW = 0, bestT = 0;
-    const totalSegs = SOUTH_BEACH_BELT.length - 1;
+    const totalSegs = pts.length - 1;
     for (let i = 0; i < totalSegs; i++) {
-      const a = SOUTH_BEACH_BELT[i], b = SOUTH_BEACH_BELT[i + 1];
+      const a = pts[i], b = pts[i + 1];
       const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
       const t = T.MathUtils.clamp(((x - a[0]) * dx + (z - a[1]) * dz) / l2, 0, 1);
       const px = a[0] + dx * t, pz = a[1] + dz * t;
@@ -251,8 +260,8 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
       if (d2 < bestD2) {
         bestD2 = d2;
         const len = Math.sqrt(l2);
-        // Outward seaward normal to the right of polyline direction (from West-South -> East-North): (-dz/len, +dx/len) -> points South-East into ocean!
-        const nx = -dz / len, nz = dx / len;
+        const nx = flipNormal ? (dz / len) : (-dz / len);
+        const nz = flipNormal ? (-dx / len) : (dx / len);
         bestSigned = vx * nx + vz * nz; // > 0 = seaward, < 0 = landward
         bestLandW = a[2] + (b[2] - a[2]) * t;
         bestSeaW = a[3] + (b[3] - a[3]) * t;
@@ -260,10 +269,22 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
       }
     }
     const dist = Math.sqrt(bestD2);
-    // Longitudinal end taper: blends seamlessly into the river mouth (x~6) and tapers smoothly to 0 just south of bridge (t=1)
-    const endFade = (1 - smooth((bestT - 0.80) / 0.20)) * smooth((x + 2) / 14);
+    const endFade = endFadeFn(bestT, x, z);
     if (endFade <= 0 || dist > Math.max(bestLandW, bestSeaW) + 14) return null;
-    _sbOut.signed = bestSigned; _sbOut.dist = dist; _sbOut.landW = bestLandW; _sbOut.seaW = bestSeaW; _sbOut.t = bestT; _sbOut.endFade = endFade;
+    return { signed: bestSigned, dist, landW: bestLandW, seaW: bestSeaW, t: bestT, endFade };
+  }
+  function southBeachBeltInfo(x, z) {
+    if (x < -14 || x > 136 || z < 38 || z > 272) return null;
+    const north = z <= 174
+      ? evalBeachBelt(SOUTH_BEACH_BELT, x, z, false, (t, wx) => (1 - smooth((t - 0.80) / 0.20)) * smooth((wx + 2) / 14))
+      : null;
+    const south = z >= 146
+      ? evalBeachBelt(SOUTH_WEST_BEACH_BELT, x, z, true, (t, wx) => (1 - smooth((t - 0.82) / 0.18)) * smooth((wx - 14) / 16))
+      : null;
+    const pick = (north && south) ? (north.dist <= south.dist ? north : south) : (north || south);
+    if (!pick) return null;
+    _sbOut.signed = pick.signed; _sbOut.dist = pick.dist; _sbOut.landW = pick.landW;
+    _sbOut.seaW = pick.seaW; _sbOut.t = pick.t; _sbOut.endFade = pick.endFade;
     return _sbOut;
   }
   const slots = (plan?.slots || []).map(slot => {
