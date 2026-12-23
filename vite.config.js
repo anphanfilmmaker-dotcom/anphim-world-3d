@@ -30,6 +30,7 @@ function copyRuntimeAssets() {
   const shouldCopyAsset = (src) => {
     const norm = src.replace(/\\/g, '/');
     if (norm.endsWith('/models/packs')) return false;
+    if (norm.endsWith('/models/kit/tree_1_a.glb')) return false;
     if (norm.endsWith('/assets/hiker_hunyuan2mv.glb')) return false;
     if (norm.endsWith('/buildings_config/oracle_broken_backup.json')) return false;
     // Skip legacy .jpg files in assets/ whenever a compressed .webp sibling already exists

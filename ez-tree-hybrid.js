@@ -347,6 +347,44 @@ const ARCHETYPE_SPECS = [
   }
 ];
 
+/**
+ * Applies saved Tree Studio configuration (`buildings_config/trees.json`) at boot
+ * so any parameter saved in `tree-studio.html` immediately updates all Campus, District & World trees.
+ */
+export function applyTreeStudioConfig(cfg) {
+  if (!cfg || !Array.isArray(cfg.species) || !cfg.species.length) return false;
+  let updated = 0;
+  for (const incoming of cfg.species) {
+    if (!incoming?.id) continue;
+    const base = _studioById[incoming.id];
+    if (!base) continue;
+    Object.assign(base, incoming);
+    if (incoming.palette) base.palette = { ...base.palette, ...incoming.palette };
+    if (incoming.pineLush) base.pineLush = { ...(base.pineLush || {}), ...incoming.pineLush };
+    updated++;
+  }
+  if (!updated) return false;
+  const order = ['oak-a', 'oak-b', 'oak-sakura', 'oak-golden', 'pine-snow', 'pine-green'];
+  for (let i = 0; i < order.length; i++) {
+    const src = _studioById[order[i]];
+    if (src) ARCHETYPE_SPECS[i] = { ...src, name: order[i] };
+  }
+  const snow = _studioById['pine-snow'];
+  if (snow) {
+    ARCHETYPE_SPECS[6] = {
+      ...snow,
+      id: 'pine-frost',
+      name: 'pine-frost',
+      label: '🌲 Thông Ven Tuyết',
+      snowCap: false,
+      pineLush: snow.pineLush ? { ...snow.pineLush } : undefined,
+      palette: snow.palette ? { ...snow.palette } : undefined
+    };
+  }
+  _archetypeCache = null;
+  return true;
+}
+
 function ensureGeometryAttributes(geo, colorFn, normalFn = null) {
   if (!geo || !geo.attributes?.position) return null;
   const g = geo.clone();

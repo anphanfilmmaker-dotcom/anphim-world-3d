@@ -6,7 +6,7 @@ import {batchStaticGroup, freezeStaticGroup} from './batch-static.js';
 // campus-editor.js (370 KB) is dynamically lazy-loaded on first Editor/Grid interaction (Package 4)
 import {createLandscapePolish} from './landscape-polish.js?rev=121';
 import {createCampusGreenery} from './campus-greenery.js?rev=19';
-import {createEzTreeHeroGroves} from './ez-tree-hybrid.js';
+import {createEzTreeHeroGroves, applyTreeStudioConfig} from './ez-tree-hybrid.js';
 import {bakeEzTreeImpostors, bakeStaticTreeShadows, applyBakedTreeShadowsToScene, setBakedTreeShadowStrength, setBakedFoliageSelfShadow, createBakedTreeShadowNode} from './ez-tree-baker.js';
 import {MeshBVH, acceleratedRaycast} from './vendor/three-mesh-bvh.module.js';
 import {createCozyNature} from './cozy-nature.js?rev=3';
@@ -327,12 +327,15 @@ async function main() {
   let campusCache = null;
   const [, , [L, P, opGraph, sysGraph]] = await Promise.all([
     renderer.init().then(r => { step1Times.rendererInitMs = Math.round(performance.now() - tS1); return r; }),
-    Promise.all(['hq', 'telegram', 'bank', 'vault', 'hermes', 'database', 'oracle', 'documents', 'drive', 'google', 'ai'].map(async b => {
+    Promise.all(['hq', 'telegram', 'bank', 'vault', 'hermes', 'database', 'oracle', 'documents', 'drive', 'google', 'ai', 'trees'].map(async b => {
       try {
         const res = await fetch(`./buildings_config/${b}.json?t=${Date.now()}`, { cache: 'no-store' });
         if (res.ok) staticBuildingConfigs[b] = await res.json();
       } catch (_) {}
-    })).then(() => { step1Times.buildingCfgMs = Math.round(performance.now() - tS1); }),
+    })).then(() => {
+      if (staticBuildingConfigs.trees) applyTreeStudioConfig(staticBuildingConfigs.trees);
+      step1Times.buildingCfgMs = Math.round(performance.now() - tS1);
+    }),
     Promise.all([
       fetchJSON('./physical-topology.json?rev=sep_master_plan_v28'),
       fetchJSON('./campus-palette.json?rev=finalPaletteV10'),

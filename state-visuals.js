@@ -9,6 +9,7 @@
  * materials that are dropped again when the project is finished.
  */
 import * as T from 'three';
+import { applyFloorHolesTSL } from './tsl-shaders/tsl-architecture.js';
 
 const COLORS = {
   scaffold: 0x8f9aa3,
@@ -354,6 +355,7 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
   /** Clip the building at the built height and/or dim it, without touching its shared materials. */
   function setBuildingLook(o, clipPlane, dim) {
     const g = o.building;
+    o.tslClipUniforms = clipPlane ? [] : null;
     g.traverse(m => {
       if (!m.isMesh || !m.material || Array.isArray(m.material)) return;
       const original = m.userData.svOriginalMaterial || m.material;
@@ -367,11 +369,19 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
       }
       if (!m.userData.svOriginalMaterial) {
         m.userData.svOriginalMaterial = original;
-        // NodeMaterial.clone() automatically preserves all TSL shaders (archSurface, paintedWash)
-        m.material = original.clone();
+        // NodeMaterial.clone() preserves TSL shaders; attach WebGPU-native TSL horizontal uClipY when clipping
+        const cloned = original.clone();
+        m.material = clipPlane ? applyFloorHolesTSL(cloned, 1) : cloned;
+      } else if (clipPlane && !m.material.userData?._sharedHoles?.uClipY) {
+        m.material = applyFloorHolesTSL(m.material, 1);
       }
       m.material.clippingPlanes = clipPlane ? [clipPlane] : null;
       m.material.clipShadows = true;
+      const sh = m.material.userData?._sharedHoles;
+      if (sh?.uClipY) {
+        sh.uClipY.value = clipPlane ? (Number.isFinite(clipPlane.constant) ? clipPlane.constant : 1e6) : 1e6;
+        if (clipPlane && o.tslClipUniforms) o.tslClipUniforms.push(sh.uClipY);
+      }
       if (m.material.color) m.material.color.copy(original.color).multiplyScalar(dim ? 0.55 : 1);
       m.material.needsUpdate = true;
     });
@@ -829,7 +839,9 @@ export function createStateVisuals({scene, renderer, buildingObjects, dataConnec
           if (u >= 1) o.reveal = null;
           else busy = true;
         }
-        o.clip.constant = g.position.y + (o.dim.y0 + curH) * k;
+        const cutY = g.position.y + (o.dim.y0 + curH) * k;
+        o.clip.constant = cutY;
+        if (o.tslClipUniforms) for (const u of o.tslClipUniforms) u.value = cutY;
       }
       for (const fn of o.animate) fn(t);
       busy = busy || o.busy;
