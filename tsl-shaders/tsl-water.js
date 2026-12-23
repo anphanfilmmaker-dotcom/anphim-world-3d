@@ -279,36 +279,32 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const uvW1 = rot1.mul(wp.add(vec2(uTime.mul(0.95), uTime.mul(0.84))).div(24.0));
     const uvW2 = rot2.mul(wp.add(vec2(uTime.mul(1.15), uTime.mul(1.02))).div(9.5));
     const uvW3 = rot3.mul(wp.add(vec2(uTime.mul(1.35), uTime.mul(1.18))).div(3.4));
-    // Subtle, non-tiling directional wind-ripples (low amplitude so ocean looks silky & liquid, NEVER aluminum foil!)
+    // Unified 3-tier natural ocean wave normals (macro swells + mid ripples + gentle fine ripples, all rolling diagonally onshore -X, -Z)
     const wpRip = ripBasis.mul(wp);
-    const uvRipA = wpRip.mul(vec2(0.036, 0.082)).add(vec2(uTime.mul(0.006), uTime.mul(0.038)));
-    const uvRipB = wpRip.mul(vec2(0.061, 0.137)).add(vec2(uTime.mul(-0.005), uTime.mul(0.054)));
+    const uvRipA = wpRip.mul(vec2(0.042, 0.095)).add(vec2(uTime.mul(0.006), uTime.mul(0.040)));
     const wMacro = waveTexNode.sample(uvW1);
     const wMid = waveTexNode.sample(uvW2);
     const wFine = waveTexNode.sample(uvW3);
     const wRipA = waveTexNode.sample(uvRipA);
-    const wRipB = waveTexNode.sample(uvRipB);
 
     const curTone = tslNoise2(wp.mul(0.0085).add(vec2(uTime.mul(0.004), uTime.mul(0.003))));
 
     const m1 = wMacro.rg.mul(2.0).sub(1.0);
     const m2 = wMid.rg.mul(2.0).sub(1.0);
     const m3 = wFine.rg.mul(2.0).sub(1.0);
-    const mRipRaw = wRipA.rg.mul(2.0).sub(1.0).mul(0.60).add(wRipB.rg.mul(2.0).sub(1.0).mul(0.40));
-    // Transform ripple normal back from ripBasis into world XZ
+    const mRipRaw = wRipA.rg.mul(2.0).sub(1.0);
     const mRip = vec2(mRipRaw.x.mul(0.66).add(mRipRaw.y.mul(0.75)), mRipRaw.x.mul(-0.75).add(mRipRaw.y.mul(0.66)));
     const n1 = vec2(m1.x.mul(0.970).add(m1.y.mul(0.242)), m1.x.mul(-0.242).add(m1.y.mul(0.970)));
     const n2 = vec2(m2.x.mul(0.656).sub(m2.y.mul(0.755)), m2.x.mul(0.755).add(m2.y.mul(0.656)));
     const n3 = vec2(m3.x.mul(0.292).add(m3.y.mul(0.956)), m3.x.mul(-0.956).add(m3.y.mul(0.292)));
 
-    const farOceanBlend = smoothstep(90.0, 320.0, camDistW);
-    const oceanSlope = n1.mul(float(0.14).add(midDetail.mul(0.14)))
-      .add(n2.mul(float(0.14).add(midDetail.mul(0.14))))
-      .add(n3.mul(nearDetail.mul(0.22)))
-      .add(mRip.mul(float(0.14).add(farOceanBlend.mul(0.10))))
-      .add(vec2(gSlopeX, gSlopeZ).mul(2.2));
-    const fineSlope = n2.mul(0.32).add(n3.mul(float(0.32).add(nearDetail.mul(0.42)).mul(0.65))).add(mRip.mul(0.28));
-    const waveHeight = wMacro.b.mul(0.30).add(wMid.b.mul(0.28)).add(wRipA.b.mul(0.22)).add(gCrest.mul(0.20));
+    // Single unified ocean slope (ONE cohesive water surface at all zoom levels — zero 2-layer split!)
+    const oceanSlope = n1.mul(0.26)
+      .add(n2.mul(0.24))
+      .add(mRip.mul(0.22))
+      .add(n3.mul(nearDetail.mul(0.18)))
+      .add(vec2(gSlopeX, gSlopeZ).mul(2.8));
+    const waveHeight = wMacro.b.mul(0.32).add(wMid.b.mul(0.28)).add(wRipA.b.mul(0.20)).add(gCrest.mul(0.20));
 
     const flowA = tslNoise2(wp.mul(vec2(0.48, 0.92)).sub(vec2(uTime.mul(0.65), 0.0)));
     const flowB = tslNoise2(wp.mul(vec2(1.18, 1.75)).sub(vec2(uTime.mul(1.05), uTime.mul(-0.14))));
@@ -348,15 +344,13 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const swimmerFoam = smoothstep(0.42, 0.72, collarNoise.mul(collarBand).add(collarBand.mul(0.32))).mul(0.70).mul(swimActive);
 
     const viewDirW = normalize(cameraPosition.sub(positionWorld));
-    // Silky, calm ocean macro surface (gentle liquid swells, zero aluminum-foil chop)
+    // ONE unified physical water normal used for reflections, wave shading, AND sun specular so highlights hug every wave ridge seamlessly!
+    const distSoft = mix(float(1.0), float(0.62), smoothstep(140.0, 520.0, camDistW));
     const waveN = normalize(vec3(
-      mix(oceanSlope.x.mul(0.26), flowA.sub(0.5).mul(0.16).add(flowB.sub(0.5).mul(0.12)), riverMask).add(swimSlope.x),
+      mix(oceanSlope.x.mul(0.38).mul(distSoft), flowA.sub(0.5).mul(0.16).add(flowB.sub(0.5).mul(0.12)), riverMask).add(swimSlope.x),
       1.0,
-      mix(oceanSlope.y.mul(0.26), flowB.sub(0.5).mul(0.18).sub(flowA.sub(0.5).mul(0.08)), riverMask).add(swimSlope.y)
+      mix(oceanSlope.y.mul(0.38).mul(distSoft), flowB.sub(0.5).mul(0.18).sub(flowA.sub(0.5).mul(0.08)), riverMask).add(swimSlope.y)
     ));
-    // Crisp micro-facet normal dedicated to sparse pinpoint sun-glitter sparkles along the sun reflection path
-    const specAA = mix(float(1.0), float(0.42), smoothstep(140.0, 520.0, camDistW));
-    const sparkWaveN = normalize(vec3(fineSlope.x.mul(0.72).mul(specAA).add(swimSlope.x), 1.0, fineSlope.y.mul(0.72).mul(specAA).add(swimSlope.y)));
     const reflDir = reflect(viewDirW.negate(), waveN);
 
     // Physical Schlick Fresnel (F0 = 0.02): deep rich ocean blue from diorama angles -> gentle sky reflection near horizon
@@ -432,16 +426,13 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const reflW = clamp(fres.mul(mix(0.28, 0.52, smoothstep(0.10, 2.0, waterDepth))), 0.03, 0.44);
     const col = mix(baseWater, activeRefl, reflW).toVar();
 
-    // Sparse Pinpoint Sun-Glitter Sparkles: 90%+ of water stays rich calm deep blue, with crisp silver diamond glints ONLY on micro-facets facing the sun!
+    // Smooth, organic wave-hugging sun specular computed from the EXACT SAME `waveN` (ZERO disconnected dots, ZERO 2-layer split!)
     const halfOcean = normalize(uSunDir.add(viewDirW));
-    const ndhMain = max(dot(waveN, halfOcean), 0.0);
-    const ndhFine = max(dot(sparkWaveN, halfOcean), 0.0);
-    const sparkleCell = smoothstep(0.58, 0.88, wFine.b.mul(0.55).add(wRipB.b.mul(0.45)));
-    const sunSubtleSheen = pow(ndhMain, 96.0).mul(0.08);
-    const sunPinpointGlint = pow(ndhFine, 920.0).mul(sparkleCell).mul(3.6);
-    const sunSharpDiamond = smoothstep(0.22, 0.92, sunPinpointGlint).mul(1.25);
-    const sunCol = mix(vec3(1.0, 0.98, 0.94), vec3(0.65, 0.78, 0.96), uNight);
-    col.addAssign(sunCol.mul(sunSubtleSheen.add(sunSharpDiamond)).mul(coastMask).mul(float(1.0).sub(uNight.mul(0.84))).mul(smoothstep(0.08, 0.55, waterDepth)));
+    const ndh = max(dot(waveN, halfOcean), 0.0);
+    const specSoft = pow(ndh, 48.0).mul(0.16);
+    const specCrest = pow(ndh, 260.0).mul(1.65);
+    const sunCol = mix(vec3(1.0, 0.98, 0.93), vec3(0.65, 0.78, 0.96), uNight);
+    col.addAssign(sunCol.mul(specSoft.add(specCrest)).mul(coastMask).mul(float(1.0).sub(uNight.mul(0.84))).mul(smoothstep(0.08, 0.55, waterDepth)));
 
     // Organic Staggered Genshin/BotW Coastal Surf Waves (NO uniform parallel contour lines!
     // Waves arrive in natural, irregular spatial sets with varying thickness, frothy cellular breaks & calm turquoise gaps!)
