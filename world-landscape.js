@@ -145,27 +145,27 @@ const SUN = [-0.476, 0.774, 0.417];
  */
 const LAND = {
   plain: {rise: () => 0},
-  meadow: {rise: (x, z) => 1 + 4 * fbm(x / 70, z / 70), trees: ['round', 0.22, [0x58a04c, 0x6db553, 0x4d9244]]},
-  grassland: {pad: 0x9ccb6b, wild: 0x8fcc5f, rise: (x, z) => 1 + 6 * fbm(x / 85, z / 85), trees: ['round', 0.13, [0x5aa64a, 0x77b955]], blossom: 0.2},
-  'flower-hills': {pad: 0xc9dd9c, wild: 0xb4d28a, rise: (x, z) => 1.5 + 11 * Math.pow(fbm(x / 34, z / 34, 2), 1.4), trees: ['round', 0.14, [0xf3a6c4, 0xf7c1d6, 0xe98bb2]]},
+  meadow: {rise: (x, z) => 1 + 4 * fbm(x / 70, z / 70), trees: ['round', 0.30, [0x58a04c, 0x6db553, 0x4d9244]]},
+  grassland: {pad: 0x9ccb6b, wild: 0x8fcc5f, rise: (x, z) => 1 + 6 * fbm(x / 85, z / 85), trees: ['round', 0.22, [0x5aa64a, 0x77b955]], blossom: 0.2},
+  'flower-hills': {pad: 0xc9dd9c, wild: 0xb4d28a, rise: (x, z) => 1.5 + 11 * Math.pow(fbm(x / 34, z / 34, 2), 1.4), trees: ['round', 0.16, [0xf3a6c4, 0xf7c1d6, 0xe98bb2]]},
   'snow-mountain': {pad: 0xeef4f9, wild: 0xeef4f9, rise: (x, z, distant) => {
     const near = ridged(x / 72, z / 72, 3, 0.24) * 0.68 + erodedFbm(x / 58, z / 58, 4, 1.6) * 0.32;
     const ridge = distant ? T.MathUtils.lerp(near, ridged(x / 68, z / 68, 4, 0.22) * 0.62 + erodedFbm(x / 54, z / 54, 5, 1.8) * 0.38, distant) : near;
     return 2 + (8 + 52 * distant) * Math.pow(ridge, 1.12);
-  }, trees: ['conifer', 0.3, [0x2f5d4a, 0x3b6b58, 0xdfeaf0]]},
-  'film-set': {pad: 0x92bd69, wild: 0x78ae52, rise: (x, z) => 1 + 4.8 * erodedFbm(x / 52, z / 52, 4, 1.45), trees: ['conifer', 0.48, [0x2f7045, 0x3d8350]]},
-  'pine-forest': {pad: 0x6a9f58, wild: 0x528a4c, rise: (x, z) => 4 + 17.5 * (erodedFbm(x / 56, z / 56, 5, 1.65) * 0.68 + ridged(x / 84, z / 84, 3, 0.28) * 0.32), trees: ['conifer', 0.85, [0x2e6140, 0x3a7049, 0x285538]]},
+  }, trees: ['conifer', 0.28, [0x2f5d4a, 0x3b6b58, 0xdfeaf0]]},
+  'film-set': {pad: 0x92bd69, wild: 0x78ae52, rise: (x, z) => 1 + 4.8 * erodedFbm(x / 52, z / 52, 4, 1.45), trees: ['conifer', 0.32, [0x2f7045, 0x3d8350]]},
+  'pine-forest': {pad: 0x6a9f58, wild: 0x528a4c, rise: (x, z) => 4 + 17.5 * (erodedFbm(x / 56, z / 56, 5, 1.65) * 0.68 + ridged(x / 84, z / 84, 3, 0.28) * 0.32), trees: ['conifer', 0.44, [0x2e6140, 0x3a7049, 0x285538]]},
   'red-canyon': {pad: 0xd8ad82, wild: 0xc27d52, rise: (x, z, distant) => {
     const t = (5 + 30 * domainWarpFbm(x / 68, z / 68, 0.35, 3)) / 7;
     return T.MathUtils.lerp(2 + 3 * fbm(x / 68, z / 68), 7 * Math.max(0, t - 0.65), distant);
   }, trees: ['cactus', 0.044, [0x668646, 0x769450, 0x5a7840]]},
-  'tropical-beach': {pad: 0xf0deb0, wild: 0x8ccb62, rise: (x, z) => 0.4 + 1.2 * fbm(x / 30, z / 30), trees: ['round', 0.16, [0x3fa05a, 0x4fb267]]},
+  'tropical-beach': {pad: 0xf0deb0, wild: 0x8ccb62, rise: (x, z) => 0.4 + 1.2 * fbm(x / 30, z / 30), trees: ['round', 0.18, [0x3fa05a, 0x4fb267]]},
   // Inigo Quilez eroded foothills rising into sharp dendritic alpine spines towards the horizon.
   highland: {wild: 0x5aa052, rise: (x, z) => {
     const eroded = erodedFbm(x / 108, z / 108, 5, 1.75);
     const peaks = ridged(x / 170, z / 170, 4, 0.16);
     return 4 + (24 * eroded + 28 * peaks * (0.42 + 0.58 * eroded)) * smooth((Math.hypot(x, z) - 165) / 250);
-  }, trees: ['conifer', 0.55, [0x2f6b45, 0x3d7c4f]]},
+  }, trees: ['conifer', 0.38, [0x2f6b45, 0x3d7c4f]]},
   sea: {rise: () => -7}
 };
 // Beyond the campus ground: [landscape, x0, z0, x1, z1].
@@ -721,17 +721,30 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
   /** What grows at a point: {kind, density, colors} of the strongest landscape there, or null. */
   const onPinkIsland = (x, z) => x >= ISLAND[0] - 4 && x <= ISLAND[2] + 16 && z >= ISLAND[1] - 4 && z <= ISLAND[3] + 4;
   function growth(x, z) {
-    // Forest groves follow the authored geology rather than a rectangular rim.
-    const kind = sculpted.biome(x,z) || anchors[blend(x,z)].land;
+    // Domain-warp the biome transition so forest edges curve & feather organically (ZERO straight-line cutoffs!)
+    const wx = x + (fbm(x / 40 + 5.2, z / 40 - 3.1, 2) - 0.5) * 32;
+    const wz = z + (fbm(x / 40 - 7.4, z / 40 + 9.3, 2) - 0.5) * 32;
+    const kind = sculpted.biome(x, z) || anchors[blend(wx, wz)].land;
     const land = LAND[kind];
     if (!land.trees) return null;
-    const roadside = (1-smooth((roadGap(x,z)-5)/17)) * (land === LAND['snow-mountain'] || land === LAND['red-canyon'] ? 0 : 1);
-    const grove = smooth((fbm(x/26+22,z/26+6,2)-.28)/.4);
+    // Feather green tree density gently as it approaches red-canyon desert sand so groves taper naturally instead of hitting a wall
+    let canyonFeather = 1.0;
+    if (kind !== 'red-canyon') {
+      let cW = 0;
+      for (let k = 0; k < anchors.length; k++) {
+        if (anchors[k].land === 'red-canyon') cW += weights[k];
+      }
+      if (cW > 0.10) canyonFeather = 1.0 - smooth((cW - 0.10) / 0.36) * 0.72;
+    }
+    const roadside = (1 - smooth((roadGap(x, z) - 5) / 17)) * (land === LAND['snow-mountain'] || land === LAND['red-canyon'] ? 0 : 1);
+    const grove = smooth((fbm(wx / 32 + 22, wz / 32 + 6, 2) - 0.24) / 0.48);
     // Keep pink blossom trees strictly on the east VistaX / 9Kolor island; mainland trees stay green.
     const allowPink = onPinkIsland(x, z);
     const colors = !allowPink && kind === 'flower-hills' ? [0x5aa64a, 0x77b955] : land.trees[2];
-    const blossom = allowPink ? Math.max(land.blossom || 0, roadside * .26) : 0;
-    return {kind: land.trees[0], biome:kind, density: Math.min(.95,land.trees[1]*(.3+1.35*grove)+roadside*.36), colors, blossom, rocky: ['snow-mountain','red-canyon','highland'].includes(kind)};
+    const blossom = allowPink ? Math.max(land.blossom || 0, roadside * 0.26) : 0;
+    const maxCap = kind === 'red-canyon' ? 0.12 : 0.48;
+    const baseDensity = (land.trees[1] * (0.42 + 0.88 * grove) + roadside * 0.16) * canyonFeather;
+    return {kind: land.trees[0], biome: kind, density: Math.min(maxCap, baseDensity), colors, blossom, rocky: ['snow-mountain', 'red-canyon', 'highland'].includes(kind)};
   }
   /**
    * Bake a dedicated 4-channel RGBA World Splatmap DataTexture (R=Sand, G=RedCanyon, B=Snow, A=EcologicalMoisture)
@@ -1581,7 +1594,10 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     const plantRow = (x, lo, hi, step, skip) => {
       for (let z = -hi; z <= hi; z += step) {
         if (Math.max(Math.abs(x), Math.abs(z)) < lo) continue;
-        const i = Math.round(x / step), j = Math.round(z / step), px = x + (hash(i, j + 91) - 0.5) * step, pz = z + (hash(i + 57, j) - 0.5) * step;
+        const i = Math.round(x / step), j = Math.round(z / step);
+        // Stronger organic jitter (0.94 * step) so scattered trees never align into visible straight rows
+        const px = x + (hash(i, j + 91) - 0.5) * step * 0.94 + (hash(i * 3 + 7, j * 5 + 13) - 0.5) * step * 0.36;
+        const pz = z + (hash(i + 57, j) - 0.5) * step * 0.94 + (hash(i * 5 + 19, j * 3 + 29) - 0.5) * step * 0.36;
         if (skip(px, pz) || rectGap(px, pz, world.campus) < 14 || world.onPad(px, pz, 2, false) || world.onRoad(px, pz, 4) || Math.abs(pz - terrain.riverZ(px)) < 11) continue;
         if (world.onPad(px, pz, 2.5, true)) continue;
         const g = world.growth(px, pz);
