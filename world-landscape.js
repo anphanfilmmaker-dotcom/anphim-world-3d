@@ -1053,6 +1053,19 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     uDepthBounds: new T.Vector4(DEPTH_MIN_X, DEPTH_MIN_Z, 1 / (DEPTH_MAX_X - DEPTH_MIN_X), 1 / (DEPTH_MAX_Z - DEPTH_MIN_Z))
   }, DEPTH_MIN_VAL, DEPTH_MAX_VAL);
   window.__waterUniforms = waterUniforms;
+  // Hot-swap procedural fallback with real 1024px seamless Three.js ocean normal map (`assets/textures/waternormals.jpg`)
+  if (typeof document !== 'undefined') {
+    new T.TextureLoader().load('./assets/textures/waternormals.jpg', (realNormTex) => {
+      realNormTex.wrapS = T.RepeatWrapping;
+      realNormTex.wrapT = T.RepeatWrapping;
+      realNormTex.minFilter = T.LinearMipmapLinearFilter;
+      realNormTex.magFilter = T.LinearFilter;
+      realNormTex.anisotropy = 4;
+      realNormTex.colorSpace = T.NoColorSpace;
+      realNormTex.needsUpdate = true;
+      waterUniforms.uWaveTex.value = realNormTex;
+    });
+  }
   // Subdivided 160x160 ocean mesh enables TRUE WebGPU 3D Gerstner vertex waves across the bay & open sea!
   const sea = new T.Mesh(new T.PlaneGeometry(reach * 2.4, reach * 2.4, 64, 64).rotateX(-Math.PI / 2), seaMat);
   sea.position.y = SEA_LEVEL;

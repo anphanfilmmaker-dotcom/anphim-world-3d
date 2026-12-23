@@ -1500,6 +1500,7 @@ export function createPlayerController({
     if (swimRipple) swimRipple.visible = false;
     swimmerWake.clear();
     if (window.__waterUniforms?.uPlayerSwim) window.__waterUniforms.uPlayerSwim.value.set(0, 0, 0, 0);
+    window.__waterUniforms?.resetPlayerRipples?.();
     controls.enabled = true;
     chaseDragging = false;
     activeRoomPose = null;
@@ -2248,6 +2249,7 @@ export function createPlayerController({
       if (wu?.uPlayerSwim) {
         wu.uPlayerSwim.value.set(playerRoot.position.x, playerRoot.position.z, wStrength, Math.abs(curSpeed));
         wu.uPlayerDir?.value.set(Math.sin(yaw), Math.cos(yaw));
+        wu.stepPlayerRipples?.(playerRoot.position.x, playerRoot.position.z, wStrength, Math.abs(curSpeed), Math.sin(yaw), Math.cos(yaw), dt);
       }
       swimmerWake.update(swimTime, dt, {
         x: playerRoot.position.x,
