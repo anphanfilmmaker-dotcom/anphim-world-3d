@@ -12,7 +12,7 @@
 
 const DB_NAME = 'anphim_campus_binary_cache_v1';
 const STORE_NAME = 'blobs';
-export const TERRAIN_CACHE_SCHEMA = 'v3.16-20261223-hierarchical-constraints';
+export const TERRAIN_CACHE_SCHEMA = 'v3.17-20261224-soft-beach-bathymetry';
 
 function fnv1a(str, seed) {
   let h = seed >>> 0;

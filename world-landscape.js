@@ -188,15 +188,19 @@ function eastIslandLift(x, z) {
   const wz = smooth((z - (ISLAND[1] - 4)) / 20) * (1 - smooth((z - (ISLAND[3] - 12)) / 20));
   return EAST_ISLAND_LIFT * wx * wz;
 }
-// East of VistaX, give the headland a broad natural sandy cove slope tapering gracefully into turquoise shallows.
+// East of VistaX, give the headland a broad natural sandy cove slope tapering gracefully into turquoise shallows
+// using a smooth elliptical falloff (ZERO rectangular L-shaped underwater shelf corners!).
 function eastIslandShore(x, z, y) {
   const east = x - ISLAND[2];
-  if (east <= -8 || east >= 54 || z <= -50 || z >= 46) return y;
-  const along = smooth((z + 50) / 14) * (1 - smooth((z - 28) / 18));
-  const across = smooth((east + 8) / 10) * (1 - smooth((east - 42) / 12));
+  if (east <= -14 || east >= 64 || z <= -58 || z >= 54) return y;
+  const rx = (east - 16) / 38;
+  const rz = (z + 6) / 48;
+  const ell = Math.hypot(rx, rz);
+  const mask = 1 - smooth((ell - 0.55) / 0.55);
+  if (mask <= 0.001) return y;
   const shore = 14 + 4.5 * Math.cos((z + 8) / 19) + 2.5 * Math.sin(z / 11);
-  const slope = SEA_LEVEL + 4.2 * Math.tanh((shore - east) / 13.5);
-  return T.MathUtils.lerp(y, slope, along * across);
+  const slope = SEA_LEVEL + 4.2 * Math.tanh((shore - east) / 15.5);
+  return T.MathUtils.lerp(y, slope, mask);
 }
 // The strait that keeps the island off the mainland, along its west and north shores: [x, z] points and half its width.
 // Widened slightly (9.6m half-width) & deepened to -6.2m so boats/yachts cruise easily beneath the Campus–VistaX/9KOLOR bridge!

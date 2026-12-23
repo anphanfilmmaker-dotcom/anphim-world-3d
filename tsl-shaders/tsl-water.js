@@ -165,13 +165,28 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     uWaveTex: waveTexNode
   };
 
-  const sampleWaterDepth = Fn(([wp]) => {
+  const sampleRawDepth = Fn(([wp]) => {
     const duv = wp.sub(uDepthBounds.xy).mul(uDepthBounds.zw);
     const inBounds = step(0.0, duv.x).mul(step(duv.x, 1.0)).mul(step(0.0, duv.y)).mul(step(duv.y, 1.0));
     const enc = depthTexNode.sample(clamp(duv, vec2(0.002), vec2(0.998))).r;
     const d = mix(depthMinVal, depthMaxVal, enc);
-    const edgeFade = smoothstep(0.0, 0.04, min(min(duv.x, float(1.0).sub(duv.x)), min(duv.y, float(1.0).sub(duv.y)))).mul(inBounds);
-    return mix(9.5, d, edgeFade);
+    const edgeFade = smoothstep(0.0, 0.06, min(min(duv.x, float(1.0).sub(duv.x)), min(duv.y, float(1.0).sub(duv.y)))).mul(inBounds);
+    return mix(11.5, d, edgeFade);
+  });
+
+  // 5-tap softened bathymetry lookup so shallow beach shelves curve smoothly with ZERO angular corners!
+  const sampleWaterDepth = Fn(([wp]) => {
+    const dC = sampleRawDepth(wp);
+    const softR = float(5.5);
+    const dAvg = dC.mul(0.40)
+      .add(sampleRawDepth(wp.add(vec2(softR, 0.0))).mul(0.15))
+      .add(sampleRawDepth(wp.sub(vec2(softR, 0.0))).mul(0.15))
+      .add(sampleRawDepth(wp.add(vec2(0.0, softR))).mul(0.15))
+      .add(sampleRawDepth(wp.sub(vec2(0.0, softR))).mul(0.15));
+    // Keep exact raw depth right at the 0..1.4m shoreline edge so waves hug the sand accurately,
+    // and smoothly blend into the 5-tap softened bathymetry across the 1.4m..8m shelf!
+    const shelfSoft = smoothstep(0.9, 3.2, max(dC, dAvg));
+    return mix(dC, dAvg, shelfSoft);
   });
 
   const seaMat = new T.MeshStandardNodeMaterial({
@@ -368,17 +383,31 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const refrUV = mix(screenUV, candUV, validRefr);
     const refrBg = viewportSharedTexture(refrUV).rgb;
 
-    // Physically-based Beer-Lambert RGB Depth Absorption (Crystal turquoise shallows -> Rich Mediterranean azure deep!)
+    // 5-Band Physical Bathymetric Depth Gradient (Crystal shallow aqua -> Turquoise cove -> Mediterranean azure -> Deep Cobalt -> Abyssal Offshore Navy!)
     const beerAbsorb = vec3(
       exp(waterDepth.mul(-0.52)),
       exp(waterDepth.mul(-0.17)),
       exp(waterDepth.mul(-0.08))
     );
     const dayScale = mix(float(1.0), float(0.16), uNight);
-    const deepA = vec3(0.010, 0.185, 0.44).mul(dayScale);
-    const deepB = vec3(0.022, 0.275, 0.56).mul(dayScale);
-    const turqMid = vec3(0.024, 0.52, 0.64).mul(dayScale);
-    const deepScatter = mix(turqMid, mix(deepA, deepB, smoothstep(0.18, 0.82, curTone)), smoothstep(1.4, 6.0, waterDepth));
+    // Subtle organic contour warp across the mid-depth shelf so shallow-to-deep color bands flow naturally
+    const shelfNoise = tslNoise2(wp.mul(0.022).add(3.7)).sub(0.5).mul(1.35);
+    const effDepth = max(0.0, waterDepth.add(shelfNoise.mul(smoothstep(1.2, 4.0, waterDepth))));
+    // Progressive offshore abyssal deepening as distance from the island rises (180m -> 780m)
+    const islandDist = length(wp.sub(vec2(80.0, 10.0)));
+    const offshoreAbyss = smoothstep(190.0, 720.0, islandDist).mul(smoothstep(3.5, 7.5, waterDepth));
+
+    const aquaShallow = vec3(0.070, 0.68, 0.72).mul(dayScale);   // Band 1: 0..1.4m sunlit sandy shallows
+    const turqCove    = vec3(0.024, 0.50, 0.66).mul(dayScale);   // Band 2: 1.4..3.4m tropical cove shelf
+    const azureMid    = vec3(0.015, 0.29, 0.58).mul(dayScale);   // Band 3: 3.4..6.5m continental drop-off
+    const cobaltDeep  = vec3(0.008, 0.145, 0.39).mul(dayScale);  // Band 4: 6.5..10.5m deep open sea
+    const abyssalNavy = vec3(0.004, 0.068, 0.22).mul(dayScale);  // Band 5: far offshore abyssal ocean
+
+    const b12 = mix(aquaShallow, turqCove, smoothstep(0.6, 2.5, effDepth));
+    const b23 = mix(b12, azureMid, smoothstep(2.2, 5.2, effDepth));
+    const b34 = mix(b23, cobaltDeep, smoothstep(4.8, 9.2, effDepth));
+    const deepVaried = mix(b34, b34.mul(vec3(0.86, 0.94, 1.06)), smoothstep(0.20, 0.80, curTone));
+    const deepScatter = mix(deepVaried, abyssalNavy, offshoreAbyss.mul(0.82));
 
     // Refracted seabed tinted by Beer-Lambert optical transmission + crisp dancing sunlit Voronoi caustics!
     const litSeabed = refrBg.mul(beerAbsorb).add(vec3(0.46, 0.94, 0.88).mul(causticWeb).mul(0.58));
