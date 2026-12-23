@@ -8,7 +8,7 @@
  */
 import * as T from 'three';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
-import {ghibliWindTSL, attachGhibliLeafTSL} from './tsl-shaders/tsl-nature.js';
+import {ghibliWindTSL, attachGhibliLeafTSL, attachTreeBillboardTSL} from './tsl-shaders/tsl-nature.js';
 
 export const ghibliWind = ghibliWindTSL;
 
@@ -19,16 +19,248 @@ const hash = n => {
 };
 
 let _leafTex = null;
+let _pineNeedleTex = null;
 let _barkTex = null;
 let _barkNorTex = null;
 let _pineTex = null;
 let _snowPineTex = null;
 let _palmTex = null;
+let _palmBarkMat = null;
 let _leafMat = null;
 let _pineMat = null;
 let _snowPineMat = null;
 let _palmMat = null;
 let _barkMat = null;
+const _treeBillboardMats = new Map();
+const _bakedImpostorTex = new Map();
+const _bakedImpostorAspect = new Map();
+
+/**
+ * Registers a live GPU-photographed 3D `ez-tree` RenderTarget texture + exact physical aspect ratio
+ * for distant 2D tree billboards (called once at boot by `ez-tree-baker.js`).
+ */
+export function setBakedTreeImpostor(kind, texture, aspect) {
+  if (!kind || !texture) return;
+  _bakedImpostorTex.set(kind, texture);
+  if (Number.isFinite(aspect) && aspect > 0.2 && aspect < 2.5) {
+    _bakedImpostorAspect.set(kind, aspect);
+  }
+  const existing = _treeBillboardMats.get(kind);
+  if (existing) {
+    existing.map = texture;
+    existing.needsUpdate = true;
+  }
+}
+
+export function getBakedTreeImpostorAspect(kind, fallback = 0.72) {
+  return _bakedImpostorAspect.get(kind) ?? fallback;
+}
+
+/**
+ * 256x256 painted Ghibli-Sunwind 2D Tree Billboard textures ('pine' | 'snowpine' | 'oak' | 'sakura')
+ * for ultra-lightweight distant forests (2 triangles / tree via GPU camera-facing TSL billboarding).
+ */
+function createTreeBillboardTexture(kind = 'pine') {
+  if (typeof document === 'undefined') return null;
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, S, S);
+
+  if (kind === 'pine' || kind === 'snowpine') {
+    const isSnow = kind === 'snowpine';
+    // Woody spruce trunk anchored cleanly at bottom center (y=252)
+    ctx.fillStyle = '#5c4938';
+    ctx.beginPath();
+    ctx.moveTo(118, 252);
+    ctx.lineTo(138, 252);
+    ctx.lineTo(133, 180);
+    ctx.lineTo(123, 180);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#8a735c';
+    ctx.fillRect(122, 184, 5, 67);
+
+    // Organic painterly drooping spruce boughs (asymmetrical feathery clusters — ZERO even horizontal zebra bars!)
+    const deepC = isSnow ? '#1b4a36' : '#1b4f2b';
+    const midC  = isSnow ? '#2d6d4d' : '#31793c';
+    const litC  = isSnow ? '#4a8e68' : '#56a446';
+    const tipC  = isSnow ? '#d4eaf8' : '#8bc958';
+    const hiC   = isSnow ? '#f8fcff' : '#bae484';
+
+    const drawCluster = (cx, cy, r, ang, col, seedIdx) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(ang);
+      ctx.fillStyle = col;
+      // Paint 5 feathery needle leaflets fanning organically downward/outward
+      for (let k = 0; k < 5; k++) {
+        const a = (k - 2) * 0.28 + (hash(seedIdx * 17 + k) - 0.5) * 0.16;
+        const len = r * (0.78 + hash(seedIdx * 23 + k) * 0.42);
+        const wid = r * (0.34 + hash(seedIdx * 31 + k) * 0.16);
+        ctx.save();
+        ctx.rotate(a);
+        ctx.beginPath();
+        ctx.moveTo(0, -wid * 0.7);
+        ctx.quadraticCurveTo(len * 0.65, -wid * 0.4, len, wid * 0.25);
+        ctx.quadraticCurveTo(len * 0.45, wid * 0.85, 0, wid * 0.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    };
+
+    // 1. Solid organic evergreen inner mass (irregular jagged conifer silhouette, no hollow gaps)
+    const levels = 14;
+    for (let lv = 0; lv < levels; lv++) {
+      const t = lv / (levels - 1); // 0 = base (y=218), 1 = apex (y=22)
+      const y = 218 - t * 194;
+      const halfSpan = (84 * Math.pow(1 - t, 0.86) + 8) * (0.90 + hash(lv * 41) * 0.20);
+      const boughR = 18 + (1 - t) * 16;
+      const count = Math.max(3, Math.round(7 - t * 4));
+      for (let b = 0; b < count; b++) {
+        const u = count > 1 ? (b / (count - 1)) * 2 - 1 : 0; // -1..+1
+        const jx = (hash(lv * 53 + b * 19) - 0.5) * 14;
+        const jy = (hash(lv * 29 + b * 37) - 0.5) * 10;
+        const px = 128 + u * halfSpan * 0.85 + jx;
+        const py = y + Math.abs(u) * (10 + (1 - t) * 10) + jy;
+        const dirAng = u >= 0 ? (0.35 + u * 0.45) : (Math.PI - 0.35 + u * 0.45);
+        drawCluster(px, py + 4, boughR * 1.05, dirAng, deepC, lv * 100 + b * 11);
+        drawCluster(px, py, boughR * 0.92, dirAng, midC, lv * 100 + b * 11 + 3);
+      }
+    }
+
+    // 2. Painterly sunlit bough highlights (or dappled alpine snow pillows on upper-outer branches!)
+    for (let lv = 0; lv < levels; lv++) {
+      const t = lv / (levels - 1);
+      const y = 215 - t * 194;
+      const halfSpan = (80 * Math.pow(1 - t, 0.88) + 6) * (0.90 + hash(lv * 41) * 0.20);
+      const boughR = 13 + (1 - t) * 12;
+      const count = Math.max(2, Math.round(6 - t * 3.5));
+      for (let b = 0; b < count; b++) {
+        const u = count > 1 ? (b / (count - 1)) * 2 - 1 : 0;
+        const rSkip = hash(lv * 73 + b * 23);
+        if (isSnow && t < 0.22 && rSkip < 0.42) continue; // Keep deep green lower skirt peeking under snow!
+        const jx = (hash(lv * 61 + b * 13) - 0.5) * 13;
+        const jy = (hash(lv * 47 + b * 31) - 0.5) * 9;
+        const px = 128 + u * halfSpan * 0.80 + jx;
+        const py = y + Math.abs(u) * (8 + (1 - t) * 8) + jy;
+        const dirAng = u >= 0 ? (0.28 + u * 0.42) : (Math.PI - 0.28 + u * 0.42);
+        if (!isSnow) {
+          drawCluster(px, py - 2, boughR * 0.85, dirAng, t > 0.35 || rSkip > 0.45 ? litC : midC, lv * 200 + b * 17);
+          if (t > 0.48 || (rSkip > 0.62 && t > 0.18)) {
+            drawCluster(px, py - 5, boughR * 0.58, dirAng, t > 0.72 ? hiC : tipC, lv * 300 + b * 19);
+          }
+        } else {
+          // Soft organic snow tufts resting asymmetrically on sunlit upper bough faces (like ez-tree pine-snow!)
+          drawCluster(px, py - 3, boughR * 0.76, dirAng, tipC, lv * 200 + b * 17);
+          if (t > 0.28 || rSkip > 0.45) {
+            drawCluster(px, py - 6, boughR * 0.54, dirAng, hiC, lv * 300 + b * 19);
+          }
+        }
+      }
+    }
+    // Natural slender pine spire tip
+    drawCluster(128, 17, 13, -Math.PI * 0.5, isSnow ? '#e4f3ff' : litC, 901);
+    drawCluster(128, 12, 9, -Math.PI * 0.5, hiC, 907);
+  } else {
+    // Lush multi-lobe Ghibli Oak / Sakura silhouette matching ez-tree Oak Medium proportions!
+    const isSakura = kind === 'sakura';
+    const pal = isSakura
+      ? { core: '#79468c', mid: '#b674c2', sun: '#eab4ee', hi: '#fff0fb' }
+      : { core: '#2d7232', mid: '#509e3c', sun: '#9cd454', hi: '#eefad0' };
+
+    // Forked warm bark trunk anchored cleanly at bottom center (y=252)
+    ctx.strokeStyle = '#6c5642';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 17;
+    ctx.beginPath(); ctx.moveTo(128, 250); ctx.lineTo(128, 162); ctx.stroke();
+    ctx.lineWidth = 10;
+    ctx.beginPath(); ctx.moveTo(128, 182); ctx.lineTo(94, 138); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(128, 178); ctx.lineTo(164, 136); ctx.stroke();
+    ctx.strokeStyle = '#9e886e';
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(125, 248); ctx.lineTo(125, 166); ctx.stroke();
+
+    // Organic sculpted crown puffs (back deep layer -> mid canopy -> sunlit upper clusters -> pale leaf sparkles)
+    const lobes = [
+      [128, 132, 62], [82, 136, 48], [174, 134, 48], [62, 108, 42], [194, 106, 42],
+      [96, 86, 48], [160, 84, 48], [128, 62, 50], [82, 64, 34], [174, 64, 34],
+      [128, 106, 54], [108, 44, 30], [148, 44, 30]
+    ];
+    const paintSpray = (cx, cy, r, count, col, seedBase) => {
+      ctx.fillStyle = col;
+      for (let i = 0; i < count; i++) {
+        const a = hash(seedBase + i * 17) * Math.PI * 2;
+        const d = Math.sqrt(hash(seedBase + i * 29)) * r;
+        const px = cx + Math.cos(a) * d;
+        const py = cy + Math.sin(a) * d * 0.88;
+        const lr = 7 + hash(seedBase + i * 43) * 11;
+        ctx.beginPath();
+        ctx.ellipse(px, py, lr, lr * 0.74, a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+    lobes.forEach(([lx, ly, lr], idx) => paintSpray(lx, ly + 8, lr * 0.96, 16, pal.core, 100 + idx * 97));
+    lobes.forEach(([lx, ly, lr], idx) => paintSpray(lx, ly, lr * 0.92, 18, pal.mid, 500 + idx * 83));
+    lobes.forEach(([lx, ly, lr], idx) => {
+      if (ly < 130) paintSpray(lx, ly - 8, lr * 0.78, 14, pal.sun, 900 + idx * 71);
+    });
+    lobes.forEach(([lx, ly, lr], idx) => {
+      if (ly < 100) paintSpray(lx, ly - 14, lr * 0.56, 8, pal.hi, 1400 + idx * 59);
+    });
+  }
+
+  const tex = new T.CanvasTexture(c);
+  tex.colorSpace = T.SRGBColorSpace;
+  tex.minFilter = T.LinearMipmapLinearFilter;
+  tex.magFilter = T.LinearFilter;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Shared GPU Camera-Facing 2D Billboard Material for distant world forests (`pine` | `snowpine` | `oak` | `sakura`).
+ * Uses 2 triangles/tree, respects scene.fog + Day/Night lighting + directional sun shading + breeze sway!
+ */
+export function getTreeBillboardMaterial(kind = 'pine') {
+  if (_treeBillboardMats.has(kind)) return _treeBillboardMats.get(kind);
+  const mapTex = _bakedImpostorTex.get(kind) || createTreeBillboardTexture(kind);
+  const mat = attachTreeBillboardTSL(new T.MeshStandardNodeMaterial({
+    map: mapTex,
+    alphaTest: 0.34,
+    color: 0xffffff,
+    side: T.DoubleSide,
+    roughness: 0.82,
+    metalness: 0.0
+  }), {
+    sway: (kind === 'pine' || kind === 'snowpine') ? 0.18 : 0.24,
+    tiltMax: (kind === 'pine' || kind === 'snowpine') ? 0.36 : 0.44,
+    kindKey: kind
+  });
+  mat.name = `ghibli-tree-billboard-${kind}`;
+  mat.userData.noDedup = true;
+  _treeBillboardMats.set(kind, mat);
+  return mat;
+}
+
+/**
+ * Builds a base-anchored 1x1 unit quad (2 triangles) with upward dome normals (0, 1, 0)
+ * for camera-facing 2D tree billboard `InstancedMesh`es.
+ */
+export function createTreeBillboardQuadGeo() {
+  const g = new T.PlaneGeometry(1, 1);
+  g.translate(0, 0.5, 0);
+  const n = g.attributes.normal;
+  for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
+  n.needsUpdate = true;
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
 
 /**
  * 512x512 AIRY botanical twig & pointed leaf spray texture (45% open sky gaps!).
@@ -117,13 +349,220 @@ export function getLeafClusterTexture() {
 
   _leafTex = new T.CanvasTexture(c);
   _leafTex.colorSpace = T.SRGBColorSpace;
-  _leafTex.anisotropy = 8;
+  _leafTex.anisotropy = 4;
   _leafTex.needsUpdate = true;
   return _leafTex;
 }
 
+/**
+ * 512x512 lacy airy Pine bough needle-cluster texture (UV v=0 inner twig stem -> v=1 outer upturned branch tip).
+ * Fine radiating needle tufts with ~50% open sky gaps along branching woody sub-shoots (matches Eastern White / Scots Pine
+ * reference photo: airy lacy needle tufts, ZERO flat fern combs and ZERO opaque green flame blobs!).
+/**
+ * High-resolution 1024x1024 Authentic Botanical Pine Bough Spray Texture (`getPineNeedleClusterTexture`).
+ * Replaces circular starburst tufts with true directional forward-swept conifer needle fascicles
+ * branching asymmetrically along curved woody shoots (herringbone/chevron feathery pine boughs),
+ * matching Eastern White / Scots Pine foliage both up close and across mipmap distances.
+ */
+export function getPineNeedleClusterTexture() {
+  if (_pineNeedleTex) return _pineNeedleTex;
+  if (typeof document === 'undefined') return null;
+  const S = 1024;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, S, S);
+
+  // Evaluate quadratic Bezier point & normalized forward tangent at t in [0..1]
+  const evalQuad = (p0, p1, p2, t) => {
+    const mt = 1 - t;
+    const x = mt * mt * p0[0] + 2 * mt * t * p1[0] + t * t * p2[0];
+    const y = mt * mt * p0[1] + 2 * mt * t * p1[1] + t * t * p2[1];
+    let dx = 2 * mt * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0]);
+    let dy = 2 * mt * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1]);
+    const len = Math.hypot(dx, dy) || 1;
+    return { x, y, tx: dx / len, ty: dy / len };
+  };
+
+  // Asymmetric, naturally curved conifer bough skeleton (base at bottom-center (512, 978) -> tip at (508, 72))
+  const shoots = [
+    // Main central woody leader shoot
+    { p0: [512, 978], p1: [506, 560], p2: [510, 82],  w0: 11.5, w1: 2.6, nLen: 74, dens: 78, seed: 101, startT: 0.08 },
+    // Lower alternating primary lateral shoots (wide feathery pine bough fan)
+    { p0: [510, 868], p1: [345, 795], p2: [148, 668], w0: 7.4,  w1: 2.0, nLen: 68, dens: 62, seed: 211, startT: 0.04 },
+    { p0: [511, 838], p1: [678, 762], p2: [872, 628], w0: 7.2,  w1: 2.0, nLen: 68, dens: 62, seed: 307, startT: 0.04 },
+    // Sub-branchlets forking forward off lower lateral shoots (realistic branching silhouette!)
+    { p0: [358, 792], p1: [272, 712], p2: [188, 565], w0: 4.5,  w1: 1.6, nLen: 56, dens: 44, seed: 401, startT: 0.05 },
+    { p0: [305, 760], p1: [204, 744], p2: [108, 720], w0: 4.0,  w1: 1.5, nLen: 52, dens: 36, seed: 449, startT: 0.06 },
+    { p0: [662, 760], p1: [754, 678], p2: [842, 535], w0: 4.5,  w1: 1.6, nLen: 56, dens: 44, seed: 503, startT: 0.05 },
+    { p0: [718, 726], p1: [818, 712], p2: [912, 686], w0: 4.0,  w1: 1.5, nLen: 52, dens: 36, seed: 557, startT: 0.06 },
+    // Mid-height alternating lateral shoots
+    { p0: [508, 688], p1: [348, 608], p2: [165, 458], w0: 6.4,  w1: 1.8, nLen: 64, dens: 56, seed: 607, startT: 0.04 },
+    { p0: [509, 646], p1: [672, 568], p2: [856, 422], w0: 6.2,  w1: 1.8, nLen: 64, dens: 56, seed: 709, startT: 0.04 },
+    // Sub-twigs off mid lateral shoots
+    { p0: [358, 602], p1: [298, 502], p2: [248, 376], w0: 3.8,  w1: 1.4, nLen: 50, dens: 38, seed: 811, startT: 0.05 },
+    { p0: [664, 562], p1: [726, 464], p2: [778, 344], w0: 3.8,  w1: 1.4, nLen: 50, dens: 38, seed: 907, startT: 0.05 },
+    // Upper alternating lateral shoots tapering into pointed pine candle-tip
+    { p0: [507, 492], p1: [386, 412], p2: [256, 286], w0: 5.0,  w1: 1.6, nLen: 56, dens: 46, seed: 1013, startT: 0.04 },
+    { p0: [509, 448], p1: [634, 370], p2: [762, 248], w0: 5.0,  w1: 1.6, nLen: 56, dens: 46, seed: 1109, startT: 0.04 },
+    { p0: [508, 318], p1: [430, 250], p2: [356, 162], w0: 3.8,  w1: 1.4, nLen: 48, dens: 34, seed: 1217, startT: 0.04 },
+    { p0: [510, 286], p1: [586, 222], p2: [656, 138], w0: 3.8,  w1: 1.4, nLen: 48, dens: 34, seed: 1307, startT: 0.04 }
+  ];
+
+  // Draw directional forward-swept tapered pine needle fascicles (pointed needle tips + zero outer dark halo!)
+  const drawTaperedNeedle = (sx, sy, mx, my, ex, ey, halfW, fillCol) => {
+    const dx = ex - sx, dy = ey - sy;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len, ny = dx / len;
+    const midW = halfW * 0.62;
+    const tipW = Math.max(0.22, halfW * 0.14);
+    ctx.fillStyle = fillCol;
+    ctx.beginPath();
+    ctx.moveTo(sx + nx * halfW, sy + ny * halfW);
+    ctx.quadraticCurveTo(mx + nx * midW, my + ny * midW, ex + nx * tipW, ey + ny * tipW);
+    ctx.lineTo(ex - nx * tipW, ey - ny * tipW);
+    ctx.quadraticCurveTo(mx - nx * midW, my - ny * midW, sx - nx * halfW, sy - ny * halfW);
+    ctx.closePath();
+    ctx.fill();
+  };
+
+  const drawShootNeedles = (sh, pass) => {
+    const count = Math.round(sh.dens * pass.densityMult);
+    for (let i = 0; i < count; i++) {
+      const u = i / Math.max(1, count - 1);
+      const t = sh.startT + u * (1.0 - sh.startT);
+      const pt = evalQuad(sh.p0, sh.p1, sh.p2, t);
+      const baseAng = Math.atan2(pt.ty, pt.tx);
+
+      // Taper needle length & sweep angle tightly toward the pointed shoot tip (classic conifer silhouette!)
+      const tipFactor = u > 0.72 ? (1.0 - ((u - 0.72) / 0.28) * 0.46) : (0.82 + 0.18 * Math.sin(u * Math.PI));
+      const tipAngleNarrow = u > 0.70 ? (1.0 - ((u - 0.70) / 0.30) * 0.56) : 1.0;
+
+      // Alternate left (-1) and right (+1) needle fascicles
+      for (const side of [-1, 1]) {
+        const sKey = sh.seed * 17 + i * 31 + (side > 0 ? 7 : 19) + pass.seedOff;
+        const h1 = hash(sKey);
+        const h2 = hash(sKey + 13);
+        const h3 = hash(sKey + 29);
+
+        const bundleCount = pass.bundle;
+        for (let b = 0; b < bundleCount; b++) {
+          const hb = hash(sKey + b * 47 + 5);
+          const spreadRad = (pass.angMin + (pass.angMax - pass.angMin) * (0.25 * h1 + 0.75 * hb)) * tipAngleNarrow;
+          const ang = baseAng + side * spreadRad;
+          const len = sh.nLen * tipFactor * pass.lenMult * (0.76 + h2 * 0.40) * (b === 0 ? 1.0 : 0.90);
+
+          const offR = (h3 - 0.5) * 3.2;
+          const sx = pt.x - pt.ty * offR + pt.tx * (b * 2.2);
+          const sy = pt.y + pt.tx * offR + pt.ty * (b * 2.2);
+          const ex = sx + Math.cos(ang) * len;
+          const ey = sy + Math.sin(ang) * len;
+          const bend = side * len * (0.09 + (h1 - 0.5) * 0.07);
+          const mx = (sx + ex) * 0.5 - Math.sin(ang) * bend;
+          const my = (sy + ey) * 0.5 + Math.cos(ang) * bend;
+
+          const pIdx = Math.min(pass.pal.length - 1, Math.floor(u * 0.85 + h3 * (pass.pal.length - 0.4)));
+          const halfW = pass.lw * 0.5 * (0.78 + h2 * 0.38) * (0.85 + 0.15 * tipFactor);
+          drawTaperedNeedle(sx, sy, mx, my, ex, ey, halfW, pass.pal[Math.max(0, pIdx)]);
+        }
+      }
+
+      // Terminal apical needle cluster pointing forward at the very tip of each shoot
+      if (i === count - 1) {
+        for (let k = -2; k <= 2; k++) {
+          const hk = hash(sh.seed * 53 + k * 19 + pass.seedOff);
+          const ang = baseAng + k * 0.12 + (hk - 0.5) * 0.07;
+          const len = sh.nLen * pass.lenMult * (0.60 - Math.abs(k) * 0.05 + hk * 0.18);
+          const ex = pt.x + Math.cos(ang) * len;
+          const ey = pt.y + Math.sin(ang) * len;
+          drawTaperedNeedle(pt.x, pt.y, (pt.x + ex) * 0.5, (pt.y + ey) * 0.5, ex, ey, pass.lw * 0.44, pass.pal[pass.pal.length - 1]);
+        }
+      }
+    }
+  };
+
+  // Pass 1: Compact shadowed inner needle bed tucked tightly along the woody core (SHORTER so it NEVER forms an outer dark/green outline!)
+  const passCore = {
+    densityMult: 0.92, bundle: 2, lenMult: 0.72, angMin: 0.24, angMax: 0.74, lw: 4.0, seedOff: 0,
+    pal: ['#939b91', '#a0a89d', '#adb4aa']
+  };
+  for (const sh of shoots) drawShootNeedles(sh, passCore);
+
+  // Draw crisp woody pine branchlets nestled subtly inside the inner needle core
+  ctx.lineCap = 'round';
+  for (const sh of shoots) {
+    const steps = 10;
+    for (let s = 0; s < steps; s++) {
+      const t0 = s / steps, t1 = (s + 1) / steps;
+      const a = evalQuad(sh.p0, sh.p1, sh.p2, t0);
+      const b = evalQuad(sh.p0, sh.p1, sh.p2, t1);
+      ctx.strokeStyle = s < 4 ? '#6b5746' : '#7d6855';
+      ctx.lineWidth = sh.w0 + (sh.w1 - sh.w0) * ((t0 + t1) * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+  }
+
+  // Pass 2: Main lush tapered pine needle body (neutral light sage-white so species vertex colors control green vs snow cleanly!)
+  const passMid = {
+    densityMult: 1.05, bundle: 2, lenMult: 0.96, angMin: 0.24, angMax: 0.88, lw: 3.0, seedOff: 4000,
+    pal: ['#c6cfc3', '#d2dbd0', '#dce4da', '#e5ede3']
+  };
+  for (const sh of shoots) drawShootNeedles(sh, passMid);
+
+  // Pass 3: LONGEST fine sunlit outer needle tips extending cleanly past the inner core (zero dark/green outer border!)
+  const passTip = {
+    densityMult: 0.86, bundle: 2, lenMult: 1.12, angMin: 0.18, angMax: 0.94, lw: 2.15, seedOff: 8000,
+    pal: ['#e7eee5', '#eff5ed', '#f7fbf6']
+  };
+  for (const sh of shoots) drawShootNeedles(sh, passTip);
+
+  // 4-pass RGB alpha-edge color bleeding (dilation into alpha=0 border pixels)
+  // Eliminates dark/green mipmap & bilinear edge halos on WebGPU alphaTest cutouts!
+  const img = ctx.getImageData(0, 0, S, S);
+  const data = img.data;
+  const totalPx = S * S;
+  let mask = new Uint8Array(totalPx);
+  for (let p = 0; p < totalPx; p++) {
+    if (data[p * 4 + 3] >= 24) mask[p] = 1;
+  }
+  for (let iter = 0; iter < 4; iter++) {
+    const nextMask = new Uint8Array(mask);
+    for (let y = 1; y < S - 1; y++) {
+      const row = y * S;
+      for (let x = 1; x < S - 1; x++) {
+        const p = row + x;
+        if (mask[p]) continue;
+        let r = 0, g = 0, b = 0, cnt = 0;
+        const n0 = p - 1, n1 = p + 1, n2 = p - S, n3 = p + S;
+        if (mask[n0]) { r += data[n0 * 4]; g += data[n0 * 4 + 1]; b += data[n0 * 4 + 2]; cnt++; }
+        if (mask[n1]) { r += data[n1 * 4]; g += data[n1 * 4 + 1]; b += data[n1 * 4 + 2]; cnt++; }
+        if (mask[n2]) { r += data[n2 * 4]; g += data[n2 * 4 + 1]; b += data[n2 * 4 + 2]; cnt++; }
+        if (mask[n3]) { r += data[n3 * 4]; g += data[n3 * 4 + 1]; b += data[n3 * 4 + 2]; cnt++; }
+        if (cnt > 0) {
+          const i4 = p * 4;
+          data[i4] = Math.round(r / cnt);
+          data[i4 + 1] = Math.round(g / cnt);
+          data[i4 + 2] = Math.round(b / cnt);
+          nextMask[p] = 1;
+        }
+      }
+    }
+    mask = nextMask;
+  }
+  ctx.putImageData(img, 0, 0);
+
+  _pineNeedleTex = new T.CanvasTexture(c);
+  _pineNeedleTex.colorSpace = T.SRGBColorSpace;
+  _pineNeedleTex.anisotropy = 4;
+  _pineNeedleTex.needsUpdate = true;
+  return _pineNeedleTex;
+}
+
 /** 256x512 seamless warm light grey-brown grooved wood bark texture (bright readable ridges like Sunwind Photo 2, never black!). */
-export function getBarkTexture() {
+function getBarkTexture() {
   if (_barkTex) return _barkTex;
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
@@ -189,13 +628,13 @@ export function getBarkTexture() {
   _barkTex.colorSpace = T.SRGBColorSpace;
   _barkTex.wrapS = T.RepeatWrapping;
   _barkTex.wrapT = T.RepeatWrapping;
-  _barkTex.anisotropy = 8;
+  _barkTex.anisotropy = 4;
   _barkTex.needsUpdate = true;
   return _barkTex;
 }
 
 /** 256x512 Sobel tangent-space normal map derived from getBarkTexture() (NoColorSpace per threejs-textures). */
-export function getBarkNormalTexture() {
+function getBarkNormalTexture() {
   if (_barkNorTex) return _barkNorTex;
   const barkTex = getBarkTexture();
   if (!barkTex || !barkTex.image) return null;
@@ -231,7 +670,7 @@ export function getBarkNormalTexture() {
   _barkNorTex.minFilter = T.LinearMipmapLinearFilter;
   _barkNorTex.magFilter = T.LinearFilter;
   _barkNorTex.generateMipmaps = true;
-  _barkNorTex.anisotropy = 8;
+  _barkNorTex.anisotropy = 4;
   _barkNorTex.needsUpdate = true;
   return _barkNorTex;
 }
@@ -240,7 +679,7 @@ export function getBarkNormalTexture() {
  * 512x512 seamless wrap-around drooping alpine spruce/pine bough skirt texture (v=1 top collar -> v=0 feathery tips).
  * Replaces old round pom-pom starbursts with layered downward-sweeping feathered evergreen branches!
  */
-export function getPineBoughTexture() {
+function getPineBoughTexture() {
   if (_pineTex) return _pineTex;
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
@@ -321,13 +760,13 @@ export function getPineBoughTexture() {
   _pineTex.colorSpace = T.SRGBColorSpace;
   _pineTex.wrapS = T.RepeatWrapping;
   _pineTex.wrapT = T.ClampToEdgeWrapping;
-  _pineTex.anisotropy = 8;
+  _pineTex.anisotropy = 4;
   _pineTex.needsUpdate = true;
   return _pineTex;
 }
 
 /** 512x512 snow-laden alpine spruce skirt (frosted emerald drooping tips blanketed under thick white snow pillows). */
-export function getSnowPineBoughTexture() {
+function getSnowPineBoughTexture() {
   if (_snowPineTex) return _snowPineTex;
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
@@ -388,69 +827,182 @@ export function getSnowPineBoughTexture() {
   _snowPineTex.colorSpace = T.SRGBColorSpace;
   _snowPineTex.wrapS = T.RepeatWrapping;
   _snowPineTex.wrapT = T.ClampToEdgeWrapping;
-  _snowPineTex.anisotropy = 8;
+  _snowPineTex.anisotropy = 4;
   _snowPineTex.needsUpdate = true;
   return _snowPineTex;
 }
 
-/** 512x512 lush tropical pinnate palm frond texture (curved central stem + 36 individual feathered leaflets). */
-export function getPalmFrondTexture() {
+/**
+ * 1024x1024 Photoreal Botanical Coconut Palm Frond Texture (matches real coastal Cocos nucifera!):
+ * - Tapered warm yellow-green central rachis spine
+ * - 54 pairs of long, slender, pointed ribbon leaflets with realistic sky gaps, subtle natural irregularity & central midribs
+ * - 4-pass RGB alpha-edge color bleeding dilation to eliminate dark/green mipmap halos
+ */
+function getPalmFrondTexture() {
   if (_palmTex) return _palmTex;
   if (typeof document === 'undefined') return null;
+  const W = 1024, H = 1024;
   const c = document.createElement('canvas');
-  c.width = c.height = 512;
+  c.width = W; c.height = H;
   const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, 512, 512);
+  ctx.clearRect(0, 0, W, H);
 
-  // Tapered warm lime-green central frond spine (rachis) running vertically from bottom (y=504) to tip (y=16)
-  const spineGrad = ctx.createLinearGradient(256, 504, 256, 16);
-  spineGrad.addColorStop(0, '#6c9c38');
-  spineGrad.addColorStop(0.5, '#8bc444');
-  spineGrad.addColorStop(1, '#b5e363');
-  ctx.strokeStyle = spineGrad;
-  ctx.lineWidth = 10;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(256, 504);
-  ctx.lineTo(256, 22);
-  ctx.stroke();
+  // Bold sunlit yellow-green central rachis spine (matches real Cocos nucifera petiole!)
+  for (let s = 0; s < 32; s++) {
+    const t0 = s / 32, t1 = (s + 1) / 32;
+    const y0 = 1014 - t0 * 994, y1 = 1014 - t1 * 994;
+    const w = 24 * (1 - t0 * 0.78);
+    ctx.strokeStyle = t0 < 0.25 ? '#c8d63e' : (t0 < 0.65 ? '#a8cc38' : '#c4e052');
+    ctx.lineWidth = Math.max(4.0, w);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(W * 0.5, y0);
+    ctx.lineTo(W * 0.5, y1);
+    ctx.stroke();
+  }
 
-  // Individual feathered pinnate palm leaflets fanning gracefully along both sides
-  const pairs = 20;
+  // 36 bold, lush, feathery coconut palm leaflet pairs (wide enough to stay crisp & lush at all mipmap distances!)
+  const pairs = 36;
   for (let i = 0; i < pairs; i++) {
-    const t = i / (pairs - 1); // 0 = base near trunk, 1 = frond tip
-    const y = 474 - t * 444;
-    const env = Math.sin(Math.pow(t, 0.78) * Math.PI * 0.94 + 0.14);
-    const len = 36 + env * 204;
-    const sweepUp = 18 + t * 52;
-    const droop = 16 + (1 - t) * 14;
-    const wid = 7 + env * 7;
+    const t = i / (pairs - 1); // 0 = base near crownshaft, 1 = frond tip
+    const y = 932 - t * 892;
+    const env = Math.sin(Math.pow(t, 0.66) * Math.PI * 0.94 + 0.12);
+    const jitter = ((Math.sin(i * 19.7) * 0.5 + 0.5) - 0.5) * 0.12;
+    const len = (95 + env * 395) * (1.0 + jitter);
+    // Natural sweeping V-angle along the rachis with drooping outer tips
+    const fwd = 44 + t * 115 + (1 - env) * 22;
+    const baseW = 14.5 + env * 8.5; // lush, readable coconut leaflet ribbons!
 
     for (const side of [-1, 1]) {
-      const tipX = 256 + side * len;
-      const tipY = y - sweepUp + droop * 0.6;
-      const ctrlX = 256 + side * len * 0.56;
-      const ctrlY = y - sweepUp * 0.92;
-      const shade = i % 3 === 0 ? '#4d9b3b' : (i % 3 === 1 ? '#64b545' : '#7ec950');
-      const tipCol = t > 0.65 ? '#a8de5e' : '#74c24a';
-      const g = ctx.createLinearGradient(256, y, tipX, tipY);
-      g.addColorStop(0, shade);
-      g.addColorStop(1, tipCol);
+      const sideVar = (Math.sin(i * 13.3 + side * 2.1) * 0.5 + 0.5);
+      const l = len * (0.94 + sideVar * 0.12);
+      const tipX = W * 0.5 + side * l;
+      const tipY = y - fwd * (0.72 + sideVar * 0.26);
+      const ctrlX = W * 0.5 + side * l * 0.52;
+      const ctrlY = y - fwd * 1.02;
+
+      // Rich sunlit coconut palm emerald -> warm sunlit lime tips
+      const g = ctx.createLinearGradient(W * 0.5, y, tipX, tipY);
+      if (i % 3 === 0) {
+        g.addColorStop(0, '#72ab36');
+        g.addColorStop(0.55, '#8ec944');
+        g.addColorStop(1, '#c2e868');
+      } else {
+        g.addColorStop(0, '#5a9932');
+        g.addColorStop(0.55, '#78ba3c');
+        g.addColorStop(1, '#a8dc58');
+      }
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.moveTo(256, y + wid * 0.35);
-      ctx.quadraticCurveTo(ctrlX, ctrlY - wid * 0.65, tipX, tipY);
-      ctx.quadraticCurveTo(ctrlX, ctrlY + wid * 0.75, 256, y - wid * 0.35);
+      ctx.moveTo(W * 0.5, y + baseW * 0.54);
+      ctx.quadraticCurveTo(ctrlX, ctrlY - baseW * 0.58, tipX, tipY);
+      ctx.quadraticCurveTo(ctrlX, ctrlY + baseW * 0.62, W * 0.5, y - baseW * 0.44);
       ctx.closePath();
       ctx.fill();
+
+      // Crisp pale yellow-green central leaflet midrib
+      ctx.strokeStyle = 'rgba(232, 248, 155, 0.72)';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(W * 0.5, y);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, tipX, tipY);
+      ctx.stroke();
     }
   }
 
+  // 4-pass RGB alpha-edge bleeding dilation to prevent dark/green mipmap halo on transparent edges
+  const img = ctx.getImageData(0, 0, W, H);
+  const d = img.data;
+  for (let pass = 0; pass < 4; pass++) {
+    const src = new Uint8ClampedArray(d);
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const idx = (y * W + x) * 4;
+        if (src[idx + 3] > 20) continue;
+        let r = 0, g = 0, b = 0, n = 0;
+        const nbs = [idx - 4, idx + 4, idx - W * 4, idx + W * 4];
+        for (const ni of nbs) {
+          if (src[ni + 3] > 20) { r += src[ni]; g += src[ni + 1]; b += src[ni + 2]; n++; }
+        }
+        if (n > 0) { d[idx] = r / n; d[idx + 1] = g / n; d[idx + 2] = b / n; }
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
   _palmTex = new T.CanvasTexture(c);
   _palmTex.colorSpace = T.SRGBColorSpace;
-  _palmTex.anisotropy = 8;
+  _palmTex.anisotropy = 4;
   _palmTex.needsUpdate = true;
   return _palmTex;
+}
+
+/**
+ * Dedicated Horizontal-Ringed Coconut Palm Bark Material (weathered coastal grey-brown with crisp leaf-scar rings,
+ * completely distinct from vertical oak/pine bark!).
+ */
+export function getGhibliPalmBarkMaterial() {
+  if (_palmBarkMat) return _palmBarkMat;
+  if (typeof document === 'undefined') {
+    _palmBarkMat = new T.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.90, metalness: 0.0 });
+    return _palmBarkMat;
+  }
+  const W = 256, H = 512;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#d4c9b8';
+  ctx.fillRect(0, 0, W, H);
+
+  // Horizontal closely-spaced coconut leaf-scar rings (đốt dừa ngang rõ nét)
+  const rings = 34;
+  const step = H / rings;
+  for (let i = 0; i < rings; i++) {
+    const y = i * step;
+    const shade = ((i * 37) % 15) - 7;
+    ctx.fillStyle = `rgb(${208 + shade}, ${196 + shade}, ${178 + shade})`;
+    ctx.fillRect(0, y, W, step);
+    // Crisp recessed scar crease at the bottom of each ring
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 16) {
+      const wy = y + step * 0.82 + Math.sin((x / W) * Math.PI * 2 + i * 0.7) * 1.6;
+      if (x === 0) ctx.moveTo(x, wy); else ctx.lineTo(x, wy);
+    }
+    ctx.lineWidth = 3.0;
+    ctx.strokeStyle = 'rgba(72, 58, 44, 0.72)';
+    ctx.stroke();
+    // Sunlit pale rim ridge just above the scar crease
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 16) {
+      const wy = y + step * 0.60 + Math.sin((x / W) * Math.PI * 2 + i * 0.7) * 1.6;
+      if (x === 0) ctx.moveTo(x, wy); else ctx.lineTo(x, wy);
+    }
+    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = 'rgba(244, 238, 226, 0.62)';
+    ctx.stroke();
+  }
+  // Fine vertical coastal fibrous striations
+  for (let i = 0; i < 90; i++) {
+    const x = (i * 29) % W;
+    ctx.fillStyle = i % 2 ? 'rgba(65,55,44,0.12)' : 'rgba(220,210,196,0.10)';
+    ctx.fillRect(x, 0, 1.5, H);
+  }
+
+  const tex = new T.CanvasTexture(c);
+  tex.colorSpace = T.SRGBColorSpace;
+  tex.wrapS = T.RepeatWrapping;
+  tex.wrapT = T.RepeatWrapping;
+  tex.repeat.set(1, 3.0);
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+
+  _palmBarkMat = new T.MeshStandardNodeMaterial({
+    map: tex,
+    vertexColors: true,
+    roughness: 0.90,
+    metalness: 0.0
+  });
+  return _palmBarkMat;
 }
 
 /**
@@ -511,12 +1063,12 @@ export function getGhibliPalmMaterial() {
   if (_palmMat) return _palmMat;
   _palmMat = attachGhibliLeafShader(new T.MeshStandardNodeMaterial({
     map: getPalmFrondTexture(),
-    alphaTest: 0.36,
+    alphaTest: 0.28,
     side: T.DoubleSide,
     vertexColors: true,
-    roughness: 0.74,
+    roughness: 0.64,
     metalness: 0.0
-  }), { sway: 0.088, key: 'palm', domeY: 4.1, domeR: 2.2, normalBlend: 0.48, sssStrength: 0.42, sssTint: [0.74, 0.86, 0.20] });
+  }), { sway: 0.078, key: 'palm', domeY: 3.6, domeR: 2.4, normalBlend: 0.42, sssStrength: 0.48, sssTint: [0.88, 0.94, 0.28] });
   return _palmMat;
 }
 
@@ -639,16 +1191,26 @@ function buildGhibliTreePartsUncached(kind, distant, variant) {
   // ---- 1. Real-Scale Curved Multi-Branch Trunk (optimized low-poly geometry, ~3-8x fewer tris!) ----
   let trunkGeo = null;
   const branchTips = [];
-  const palmCrown = [0.64, 4.18, 0.16];
+  const palmCrown = [0.46, 3.52, 0.12];
 
   if (!isBush) {
     const tParts = [];
     if (isPalm) {
-      // Gracefully curving coastal palm trunk (deep-rooted y=-0.30 so slopes never expose base!) + 4 coconuts
+      // Gracefully curving coastal coconut palm trunk (natural ~5.5-6.5m scaled height matching campus trees!) + fibrous crownshaft + coconuts
       tParts.push(buildTaperedBranch(
-        [[0, -0.30, 0], [0.16, 1.35, 0.05], [0.44, 2.75, 0.12], palmCrown],
-        0.21, 0.095, 6, 7, barkDark, barkMid, 0.04
+        [[0, -0.30, 0], [0.14, 1.15, 0.04], [0.34, 2.35, 0.09], palmCrown],
+        0.22, 0.115, 6, 7, barkDark, barkMid, 0.04
       ));
+      // Fibrous tan/brown palm crownshaft collar right beneath the emerging yellow-green petioles
+      const sheathGeo = new T.CylinderGeometry(0.22, 0.15, 0.42, 7).toNonIndexed();
+      sheathGeo.translate(palmCrown[0], palmCrown[1] - 0.10, palmCrown[2]);
+      const sc = new T.Color(0x9a8262);
+      const sCols = new Float32Array(sheathGeo.attributes.position.count * 3);
+      for (let k = 0; k < sheathGeo.attributes.position.count; k++) {
+        sCols[k * 3] = sc.r; sCols[k * 3 + 1] = sc.g; sCols[k * 3 + 2] = sc.b;
+      }
+      sheathGeo.setAttribute('color', new T.BufferAttribute(sCols, 3));
+      tParts.push(sheathGeo);
       const nutCol = new T.Color(0x5d3d22);
       const greenNutCol = new T.Color(0x6b7a2e);
       for (let i = 0; i < 4; i++) {
@@ -1015,32 +1577,32 @@ function buildGhibliTreePartsUncached(kind, distant, variant) {
   };
 
   if (isPalm) {
-    // 11 gracefully arched 3D V-folded pinnate palm fronds radiating from the curved trunk crown
+    // 14 gracefully arched 3D V-folded pinnate coconut palm fronds (matches real coastal Cocos nucifera!)
     const buildArchedFrond = (yaw, len, wid, rise, droop, seedIdx) => {
-      const segs = 4;
+      const segs = 6;
       const pos = [], uvs = [], norm = [], colArr = [], idx = [];
       const ca = Math.cos(yaw), sa = Math.sin(yaw);
       const sx = -sa, sz = ca;
-      const fc0 = new T.Color(pal[0]), fc1 = new T.Color(pal[2]), fc2 = new T.Color(pal[3]);
+      const fc0 = new T.Color(0x92c44c), fc1 = new T.Color(0xbce26a), fc2 = new T.Color(0xebf7b0);
       for (let i = 0; i <= segs; i++) {
         const t = i / segs;
         const dist = t * len;
-        const archY = Math.sin(t * Math.PI * 0.78) * rise - t * t * droop;
+        const archY = Math.sin(t * Math.PI * 0.74) * rise - Math.pow(t, 1.85) * droop;
         const cx = palmCrown[0] + ca * dist;
         const cy = palmCrown[1] + archY;
         const cz = palmCrown[2] + sa * dist;
         const hw = wid * 0.5;
-        const vFold = wid * 0.11;
+        const vFold = wid * 0.16;
         pos.push(
           cx - sx * hw, cy - vFold, cz - sz * hw,
-          cx,           cy + vFold * 0.35, cz,
+          cx,           cy + vFold * 0.42, cz,
           cx + sx * hw, cy - vFold, cz + sz * hw
         );
         uvs.push(0, t, 0.5, t, 1, t);
         norm.push(
-          -sx * 0.25, 0.96, -sz * 0.25,
+          -sx * 0.30, 0.95, -sz * 0.30,
           0, 1, 0,
-          sx * 0.25, 0.96, sz * 0.25
+          sx * 0.30, 0.95, sz * 0.30
         );
         const shade = t < 0.5 ? tmpC.lerpColors(fc0, fc1, t * 2) : tmpC.lerpColors(fc1, fc2, (t - 0.5) * 2);
         const varJ = 0.94 + hash(seedIdx * 17 + i) * 0.12;
@@ -1061,15 +1623,15 @@ function buildGhibliTreePartsUncached(kind, distant, variant) {
       g.dispose();
       cards.push(ng);
     };
-    // Lower sweeping coastal fronds (7 fronds)
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2 + 0.18 + (hash(i * 19) - 0.5) * 0.16;
-      buildArchedFrond(a, 2.55 + hash(i * 23) * 0.35, 1.18, 0.62, 1.18, i + 1);
+    // Lower sweeping coastal fronds (8 lush arched fronds)
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.14 + (hash(i * 19) - 0.5) * 0.16;
+      buildArchedFrond(a, 2.45 + hash(i * 23) * 0.32, 1.56, 0.58, 1.12, i + 1);
     }
-    // Upper sun-catching young crown fronds (4 fronds)
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + 0.62;
-      buildArchedFrond(a, 1.95 + hash(i * 31) * 0.25, 0.96, 1.05, 0.55, i + 20);
+    // Upper sun-catching young crown fronds (6 lively upward-sweeping fronds)
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.48 + (hash(i * 29) - 0.5) * 0.14;
+      buildArchedFrond(a, 1.92 + hash(i * 31) * 0.24, 1.32, 1.12, 0.50, i + 20);
     }
   } else if (isPine) {
     // Unified 3D SOLID VOLUMETRIC ALPINE SPRUCE & SNOW PINE (exact same lush green spruce species & lifted luminous lighting as ez-tree;
@@ -1259,24 +1821,4 @@ function buildGhibliTreePartsUncached(kind, distant, variant) {
     cards.forEach(c => c.dispose());
   }
   return {trunk: trunkGeo, canopy: canopyGeo, isPine, isSnowPine, isPalm};
-}
-
-export function buildGhibliTreeGroup(kind = 'lush') {
-  const {trunk, canopy, isPine, isSnowPine, isPalm} = createGhibliTreeParts(kind);
-  const g = new T.Group();
-  if (trunk) {
-    const tm = new T.Mesh(trunk, getGhibliBarkMaterial());
-    tm.castShadow = true;
-    tm.receiveShadow = true;
-    g.add(tm);
-  }
-  const cMat = isSnowPine ? getGhibliSnowPineMaterial()
-    : isPalm ? getGhibliPalmMaterial()
-    : isPine ? getGhibliPineMaterial()
-    : getGhibliCanopyMaterial();
-  const cm = new T.Mesh(canopy, cMat);
-  cm.castShadow = true;
-  cm.receiveShadow = true;
-  g.add(cm);
-  return g;
 }

@@ -11,6 +11,9 @@
  * a building in the topology (AN PHIM's internal ones) stay where they are.
  */
 import * as T from 'three';
+import {createBotanicalFlowerBed} from './ghibli-meadow.js';
+import {getDistrictEzTreeVariants} from './ez-tree-hybrid.js';
+import {getSunwindDirtMaterials, getGhibliCottageMaterials, createSunwindDirtTrailMesh} from './sunwind-craft.js';
 import {buildHillsideHomes} from './hillside-homes.js';
 import {districtRoadCurve,campusRingCurve} from './road-surfaces.js?rev=1';
 import {accessRoadAlignment} from './access-roads.js';
@@ -25,7 +28,7 @@ import {applyDistrictJunctionSDFMaterial, applyStoneGrain} from './paving-patter
 import {applyLandingWalkBlendTSL} from './tsl-shaders/tsl-paving.js';
 import {getStudioModelById} from './asset-pack-extractor.js';
 import {batchStaticGroup} from './batch-static.js';
-import {createGhibliTreeParts, getGhibliBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial, getGhibliSnowPineMaterial, getGhibliPalmMaterial} from './ghibli-foliage.js';
+import {createGhibliTreeParts, getGhibliBarkMaterial, getGhibliPalmBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial, getGhibliSnowPineMaterial, getGhibliPalmMaterial} from './ghibli-foliage.js';
 import {applyArchSurface} from './architecture.js';
 import {idbPutBlob} from './terrain-cache.js';
 
@@ -78,7 +81,7 @@ function buildReserveSignWoodMat() {
   woodTex.colorSpace = T.SRGBColorSpace;
   woodTex.wrapS = T.RepeatWrapping;
   woodTex.wrapT = T.RepeatWrapping;
-  woodTex.anisotropy = 8;
+  woodTex.anisotropy = 4;
   woodTex.needsUpdate = true;
 
   // Derive Sobel tangent-space normal map from wood luminance
@@ -107,7 +110,7 @@ function buildReserveSignWoodMat() {
   woodNor.minFilter = T.LinearMipmapLinearFilter;
   woodNor.magFilter = T.LinearFilter;
   woodNor.generateMipmaps = true;
-  woodNor.anisotropy = 8;
+  woodNor.anisotropy = 4;
   woodNor.needsUpdate = true;
 
   const woodMat = new T.MeshStandardMaterial({
@@ -132,7 +135,7 @@ const LANDSCAPES = {
   grassland: {label: 'Đồng cỏ', ground: 0x9ccb6b, verge: 0x7fb659, lot: 0xe4dcc4, accent: 0x2f8f4e, walls: [0xf4efe2, 0xe6edd8, 0xfbf6ea], tree: 'round', canopy: [0x4f9c46, 0x6bb04f]},
   'flower-hills': {label: 'Đồi hoa', ground: 0xc9dd9c, verge: 0xb4d28a, lot: 0xf3e3da, accent: 0xd9488f, walls: [0xfff1f4, 0xfdf3d7, 0xeaf3ff], tree: 'round', canopy: [0xf3a6c4, 0xf7c1d6, 0xe98bb2]},
   'snow-mountain': {label: 'Núi tuyết', ground: 0xeef4f9, verge: 0xdbe7f0, lot: 0xc9d6e2, accent: 0x2f6fb5, walls: [0xf7fafc, 0xdfeaf3, 0xcfdcea], tree: 'snowpine', canopy: [0x2f5d4a, 0x3b6b58]},
-  'film-set': {label: 'Phố phim trường', ground: 0xb9b2a6, verge: 0xa39c90, lot: 0xd8d2c6, accent: 0xc0392b, walls: [0xf2e6d0, 0xe9d3b4, 0xd9dde2], tree: 'palm', canopy: [0x3f8a4c]},
+  'film-set': {label: 'Phố phim trường', ground: 0xb9b2a6, verge: 0xa39c90, lot: 0xd8d2c6, accent: 0xc0392b, walls: [0xf2e6d0, 0xe9d3b4, 0xd9dde2], tree: 'round', canopy: [0x4c9448, 0x62aa4c]},
   'pine-forest': {label: 'Rừng thông', ground: 0x5f8f57, verge: 0x4c7a48, lot: 0xd6ceb6, accent: 0x7a4b2a, walls: [0xefe6d2, 0xd9c7a6, 0xe7ead9], tree: 'pine', canopy: [0x2e6140, 0x3a7049, 0x285538]},
   'red-canyon': {label: 'Hẻm núi đá đỏ', ground: 0xdfa46e, verge: 0xcf8e58, lot: 0xf0d6b4, accent: 0xb5482a, walls: [0xf6e2c6, 0xeccba2, 0xf9efdd], tree: 'cactus', canopy: [0x5f9150]},
   'tropical-beach': {label: 'Bãi biển', ground: 0xf0deb0, verge: 0xe6cf98, lot: 0xfaf0d8, accent: 0x1596a8, walls: [0xffffff, 0xfdeccf, 0xdff3f4], tree: 'palm', canopy: [0x3fa05a, 0x4fb267]},
@@ -190,7 +193,7 @@ function sanitizeDistrictRoadPoints(localPts) {
   return pts;
 }
 
-export function restoreDistrictRoadNodes(L, storage) {
+function restoreDistrictRoadNodes(L, storage) {
   const slots = districtPlan(L)?.slots || [];
   const baseline = new Map();
   for (const s of slots) {
@@ -510,7 +513,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       const g = new T.BufferGeometry();
       g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
       g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
-      g.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
+      const uvs = new Float32Array(pos.length / 3 * 2);
+      for (let k = 0, vi = 0; k < pos.length; k += 3, vi += 2) {
+        uvs[vi] = pos[k] * 0.28;
+        uvs[vi + 1] = pos[k + 2] * 0.28;
+      }
+      g.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2));
       raw.add(material, g, undefined, streetHeight ? null : surfaceGrade, !!surfaceGrade);
     };
     const build = (parent, options) => {
@@ -587,11 +595,13 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   /** Height a road runs at: the ground, or the deck of a bridge where one carries it over water. */
   const roadHeight = (x, z) => Math.max(terrain.height(x, z), terrain.world?.deck?.(x, z) ?? -Infinity);
   const approachMaterials = [M.asphalt, M.curb, M.walk, mat(0xffffff, {vertexColors: true, transparent: true, depthWrite: false})];
+  const sunwindApproachWalk = getSunwindDirtMaterials().stepDirt;
+  const sunwindApproachMaterials = [M.asphalt, sunwindApproachWalk, sunwindApproachWalk, approachMaterials[3]];
   const landingWalk = applyLandingWalkBlendTSL(M.walk.clone(), M.walk.color);
   const landingMaterials = [M.asphalt, M.curb, landingWalk, approachMaterials[3]];
-  function approach(curve, width, shoulder, verge, endJoin) {
+  function approach(curve, width, shoulder, verge, endJoin, useSunwindWalk = false) {
     const {geometry, syncHeight, at} = approachGeometry(curve, {width, sidewalk: tpl.sidewalkWidth, surface: roadHeight, shoulder, verge, endJoin});
-    const materials = endJoin?.blendWalk ? landingMaterials : approachMaterials;
+    const materials = useSunwindWalk ? sunwindApproachMaterials : (endJoin?.blendWalk ? landingMaterials : approachMaterials);
     const mesh = new T.Mesh(geometry, materials);
     mesh.name = 'district-approach-surface';
     mesh.receiveShadow = true;
@@ -708,9 +718,57 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   function plantTrees(parent, kind, colors, spots) {
     if (!spots.length) return;
     const dummy = new T.Object3D(), tint = new T.Color(), whiteCol = new T.Color(0xffffff);
+    // Unify ALL walkable district trees ('round', 'pine', 'snowpine' — VistaX, 9KOLOR, Inverse, Film Studio, K87K...) onto hardware-instanced ez-tree!
+    // Keep only sandy-beach coconut 'palm' (CleverGroup / coastal beach landmarks) and desert 'cactus' (F35STORY canyon) on their biome silhouettes.
+    if (kind === 'round' || kind === 'pine' || kind === 'snowpine') {
+      const { variants, leafMat } = getDistrictEzTreeVariants(kind, colors);
+      const barkMat = getGhibliBarkMaterial();
+      const buckets = new Map();
+      spots.forEach((s, i) => {
+        const v = variants[Math.floor((s.r * 97 + i) % variants.length)];
+        if (!buckets.has(v.idx)) buckets.set(v.idx, { v, list: [] });
+        buckets.get(v.idx).list.push(s);
+      });
+      const baseScale = kind === 'snowpine' ? 0.90 : kind === 'pine' ? 0.88 : 0.84;
+      for (const { v, list } of buckets.values()) {
+        if (!v.trunk || !v.leaf || !list.length) continue;
+        const tm = new T.InstancedMesh(v.trunk, barkMat, list.length);
+        const lm = new T.InstancedMesh(v.leaf, leafMat, list.length);
+        tm.name = `ez-district-${kind}-trunk-${v.idx}`;
+        lm.name = `ez-district-${kind}-leaf-${v.idx}`;
+        tm.castShadow = false; // Real trunk + dappled leaf shadows are baked ONCE at boot (0ms runtime cost!)
+        tm.receiveShadow = true;
+        lm.castShadow = false;
+        lm.receiveShadow = true;
+        for (let i = 0; i < list.length; i++) {
+          const s = list[i];
+          dummy.position.set(s.u, (parent.userData.groundLift?.(s.u, s.v) || 0) - 0.08, s.v);
+          dummy.rotation.y = s.r * Math.PI * 2;
+          dummy.scale.setScalar(s.s * baseScale);
+          dummy.updateMatrix();
+          tm.setMatrixAt(i, dummy.matrix);
+          lm.setMatrixAt(i, dummy.matrix);
+          if (kind === 'snowpine') {
+            lm.setColorAt(i, whiteCol);
+          } else {
+            const shade = 0.96 + (s.r - 0.5) * 0.08;
+            lm.setColorAt(i, tint.setRGB(shade, shade, shade));
+          }
+        }
+        tm.instanceMatrix.needsUpdate = true;
+        lm.instanceMatrix.needsUpdate = true;
+        if (lm.instanceColor) lm.instanceColor.needsUpdate = true;
+        tm.computeBoundingBox();
+        tm.computeBoundingSphere();
+        lm.computeBoundingBox();
+        lm.computeBoundingSphere();
+        parent.add(tm, lm);
+      }
+      return;
+    }
     for (const part of treeGeometry(kind)) {
       const material = part.m === 'trunk' ? M.trunk
-        : part.m === 'ghibliTrunk' ? getGhibliBarkMaterial()
+        : part.m === 'ghibliTrunk' ? (kind === 'palm' ? getGhibliPalmBarkMaterial() : getGhibliBarkMaterial())
         : part.m === 'ghibliSnowPine' ? getGhibliSnowPineMaterial()
         : part.m === 'ghibliPine' ? getGhibliPineMaterial()
         : part.m === 'ghibliPalm' ? getGhibliPalmMaterial()
@@ -718,12 +776,13 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         : part.m === 'snow' ? M.snow
         : mat(0xffffff, {roughness: 0.82});
       const mesh = new T.InstancedMesh(part.g, material, spots.length);
+      mesh.name = `district-tree:${kind}:${part.m}`;
       spots.forEach((s, i) => {
         dummy.position.set(s.u, parent.userData.groundLift?.(s.u,s.v)||0, s.v);
         dummy.rotation.y = s.r * Math.PI * 2;
-        const gScale = (part.m === 'ghibliPalm') ? 1.08
+        const gScale = (part.m === 'ghibliPalm') ? 0.82
           : (part.m === 'ghibliSnowPine') ? 1.02
-          : (part.m === 'ghibliTrunk' || part.m === 'ghibliLeaf' || part.m === 'ghibliPine') ? (kind === 'palm' ? 1.08 : kind === 'snowpine' ? 1.02 : 1.02)
+          : (part.m === 'ghibliTrunk' || part.m === 'ghibliLeaf' || part.m === 'ghibliPine') ? (kind === 'palm' ? 0.82 : kind === 'snowpine' ? 1.02 : 1.02)
           : 1.0;
         dummy.scale.setScalar(s.s * gScale);
         dummy.updateMatrix();
@@ -750,6 +809,50 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
   }
 
+  // Gracefully S-curved Sunwind inter-district dirt trails on the East Island (9KOLOR <-> VistaX <-> Windmill <-> Flower Hill)
+  // Pre-sampled before district build so BOTH trees, wildflowers AND unplanned +NEW lots strictly avoid every curved dirt path!
+  // Compute exact world turnaround centers for 9KOLOR & VistaX so curved dirt trails weld seamlessly to their outer dirt rings!
+  const sunwindTurnCenters = [];
+  let k9Turn = [198, 62], vxTurn = [227, -27];
+  for (const sl of plan.slots || []) {
+    if (sl.clientId !== '9kolor' && sl.clientId !== 'vistax') continue;
+    const f = slotFrame(sl, tpl);
+    const re = spineEnd(sl, tpl, openLotCount(sl, tpl, 0));
+    const tc = f.toWorld(...f.road.map(re, 0));
+    sunwindTurnCenters.push([tc[0], tc[1], 7.6]);
+    if (sl.clientId === '9kolor') k9Turn = tc;
+    if (sl.clientId === 'vistax') vxTurn = tc;
+  }
+  if (typeof window !== 'undefined') window.__sunwindTurnarounds = sunwindTurnCenters;
+
+  const EAST_TRAIL_SPECS = [
+    { name: 'trail-9kolor-flowerhill', w: 3.1, pts: [[k9Turn[0] + 9.0, k9Turn[1] - 0.8], [218, 56], [231, 64], [242, 59], [250, 64]] },
+    { name: 'trail-vistax-9kolor-mid', w: 3.2, pts: [[187.5, -12.8], [192, -1], [181, 14], [194, 30], [186, 46.8]] },
+    { name: 'trail-windmill-flowerhill', w: 3.2, pts: [[vxTurn[0] + 1.8, vxTurn[1] + 9.0], [236, -11], [246, 2], [244, 16], [260, 32], [264, 48]] },
+    { name: 'trail-vistax-9kolor-west', w: 3.0, pts: [[158, -8.2], [151, 5], [163, 22], [158, 38.2]] }
+  ];
+  const eastTrailSamples = [];
+  for (const ts of EAST_TRAIL_SPECS) {
+    const curve = new T.CatmullRomCurve3(ts.pts.map(([x, z]) => new T.Vector3(x, 0, z)));
+    const count = Math.max(16, Math.round(curve.getLength() / 1.6));
+    const halfW = ts.w * 0.5;
+    for (let i = 0; i <= count; i++) {
+      const p = curve.getPointAt(i / count);
+      eastTrailSamples.push({ x: p.x, z: p.z, r: halfW });
+    }
+  }
+  const eastIslandTrailClear = (wx, wz, pad = 2.0) => {
+    if (wx < 142 || wx > 276 || wz < -24 || wz > 76) return true;
+    for (let i = 0; i < eastTrailSamples.length; i++) {
+      const s = eastTrailSamples[i];
+      const d = s.r + pad;
+      const dx = wx - s.x, dz = wz - s.z;
+      if (dx * dx + dz * dz < d * d) return false;
+    }
+    return true;
+  };
+  window.__eastIslandTrailClear = eastIslandTrailClear;
+
   // Ground under a point of the world: the campus ground, and the far land past its edge.
   const fine = new T.Box3().setFromBufferAttribute(new T.BufferAttribute(terrain.basePosArray, 3));
   const ground = (x, z) => x >= fine.min.x && x <= fine.max.x && z >= fine.min.z && z <= fine.max.z ? terrain.height(x, z) : terrain.designHeight(x, z);
@@ -772,29 +875,272 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   }
 
   // ---- landscape dressing; every function works in the slot's own (u, v) ----
+  const windmillRotors = [];
   const DRESS = {
     grassland(b, ctx) {
-      const {rand, depth} = ctx;
-      for (const [at, offset] of [[0.21, 19.3], [0.47, -21.4], [0.62, 20.3], [0.86, -21.2]]) for (let i = 0; i < 35; i++) {
-        const u = at * depth + (rand() - 0.5) * 16, v = offset + (rand() - 0.5) * 3;
-        b.solid(mat(rand() < 0.6 ? 0xf7d94c : 0xffffff), new T.SphereGeometry(0.15, 7, 5), u, 0.18, v);
-      }
-      // A windmill at the far end marks the district from the campus.
-      const u = depth - 9, v = 20;
-      if (!ctx.clear(u, v, 3.8)) return;
-      b.solid(mat(0xf3efe6), new T.CylinderGeometry(0.9, 1.6, 9, 16), u, 4.5, v);
-      b.solid(mat(0xb5482a), new T.ConeGeometry(1.25, 1.6, 16), u, 9.8, v);
-      for (let i = 0; i < 4; i++) b.solid(mat(0xfaf7f0), new T.BoxGeometry(0.16, 5.2, 1.0).translate(0, 2.9, 0).rotateX(i * Math.PI / 2 + 0.4), u - 1.15, 8.6, v);
-    },
-    'flower-hills'(b, ctx) {
-      const {rand, depth} = ctx, petals = [0xec82b6, 0xf7ce69, 0x966cca];
-      for (const [start, end, side] of [[13, 28, 1], [43, 59, 1], [65, 81, -1], [85, 97, 1]]) {
-        for (let row = 0; row < petals.length; row++) {
-          const o = side * (19 + row * 1.65), h = 0.22 + row * 0.18, finish = Math.min(depth - 4, end - row * 1.2);
-          b.strip(mat(0x7b8950), start + row, finish, o, 1.5, 0, h);
-          for (let s = start + row + 0.4; s < finish - 0.3; s += 0.65) b.solid(mat(petals[row]), new T.SphereGeometry(0.19, 8, 6), s, h + 0.1, o + (rand() - 0.5) * 0.85);
+      const {rand, depth, map, gy, group, clear} = ctx;
+      // Abundant dreamy Sunwind wildflower meadows & roadside poppy/daisy/sunflower drifts!
+      const items = [];
+      const kinds = ['daisy', 'poppy', 'gold', 'lavender', 'pink', 'daisy'];
+      // Sweeping meadow flower clusters
+      for (const [at, offset] of [[0.14, 18.8], [0.26, -19.8], [0.40, 20.2], [0.54, -20.8], [0.68, 19.6], [0.80, -20.5], [0.90, 18.4]]) {
+        for (let c = 0; c < 4; c++) {
+          const cu = at * depth + (c - 1.5) * 3.0 + (rand() - 0.5) * 1.4;
+          const cv = offset + (rand() - 0.5) * 2.4;
+          if (!clear(cu, cv, 1.3)) continue;
+          const baseKind = kinds[(c + Math.floor(at * 13)) % kinds.length];
+          for (let k = 0; k < 14; k++) {
+            const ang = rand() * Math.PI * 2, rad = Math.sqrt(rand()) * 2.15;
+            const s = cu + Math.cos(ang) * rad, o = cv + Math.sin(ang) * rad;
+            const [u, v] = map(s, o);
+            if (ctx.toWorld && !eastIslandTrailClear(...ctx.toWorld(u, v), 1.8)) continue;
+            const y = gy(u, v);
+            if (!Number.isFinite(y)) continue;
+            const kind = (k === 0 && rand() < 0.50) ? 'sunflower' : (rand() < 0.65 ? baseKind : 'daisy');
+            items.push({ x: u, y: y - 0.04, z: v, scale: (kind === 'sunflower' ? 0.90 : 0.85) + rand() * 0.36, rotY: rand() * Math.PI * 2, kind });
+          }
         }
       }
+      // Romantic wildflower verges bordering both sides of the winding Sunwind dirt road!
+      for (let s = 8; s < Math.min(depth - 6, (ctx.roadEnd ?? depth) - 10.5); s += 2.6) {
+        for (const side of [-1, 1]) {
+          if (rand() < 0.25) continue;
+          const o = side * (6.6 + rand() * 1.6);
+          if (!clear(s, o, 0.9)) continue;
+          const [u, v] = map(s, o);
+          if (ctx.toWorld && !eastIslandTrailClear(...ctx.toWorld(u, v), 1.8)) continue;
+          const y = gy(u, v);
+          if (!Number.isFinite(y)) continue;
+          const k = kinds[Math.floor(s * 0.35 + (side > 0 ? 2 : 0)) % kinds.length];
+          for (let j = 0; j < 3; j++) {
+            const fx = u + (rand() - 0.5) * 0.9, fz = v + (rand() - 0.5) * 0.9;
+            if (ctx.toWorld && !eastIslandTrailClear(...ctx.toWorld(fx, fz), 1.6)) continue;
+            items.push({
+              x: fx, y: y - 0.04, z: fz,
+              scale: 0.78 + rand() * 0.34, rotY: rand() * Math.PI * 2,
+              kind: j === 0 ? 'daisy' : k
+            });
+          }
+        }
+      }
+      if (group && items.length) group.add(createBotanicalFlowerBed(items, 'grassland-flowers'));
+      // Authentic Sunwind / Studio Ghibli Windmill Tower built in TRUE rigid local 3D space (ZERO curved-road warping, ZERO floating parts, solid roof soffit!)
+      const u = depth - 9, v = 20;
+      if (!ctx.clear(u, v, 4.6) || !group) return;
+      const cm = getGhibliCottageMaterials();
+      const canvasSailMat = mat(0xf4ecda, {roughness: 0.86, side: T.DoubleSide});
+      const ironMat = mat(0x3a3e44, {roughness: 0.55, metalness: 0.55});
+      const brassMat = mat(0xd8b25a, {roughness: 0.38, metalness: 0.65});
+
+      const [wu, wv] = map(u, v);
+      const [wuNext, wvNext] = map(u + 1.0, v);
+      const millYaw = Math.atan2(-(wvNext - wv), wuNext - wu);
+      const millGroup = new T.Group();
+      millGroup.name = 'sunwind-windmill-rigid';
+      millGroup.position.set(wu, 0, wv);
+      millGroup.rotation.y = millYaw;
+
+      const millStatic = new T.Group();
+      const mAdd = (material, geo, x, y, z) => {
+        const mesh = new T.Mesh(geo, material);
+        mesh.position.set(x, y, z);
+        mesh.castShadow = mesh.receiveShadow = true;
+        millStatic.add(mesh);
+      };
+
+      // 1. Cut-stone ashlar masonry base + projecting stone cornice ledge + tapered weathered-plaster 2-story tower
+      mAdd(cm.stoneQuoin, new T.CylinderGeometry(2.08, 2.24, 2.18, 24), 0, 1.08, 0);
+      mAdd(cm.stoneQuoin, new T.CylinderGeometry(2.22, 2.14, 0.24, 24), 0, 2.22, 0);
+      mAdd(cm.creamPlaster, new T.CylinderGeometry(1.64, 2.04, 5.24, 24), 0, 4.88, 0);
+
+      // 2. Arched wooden front door with cut-stone arch surround & stone steps facing west (-X)
+      mAdd(cm.stoneQuoin, new T.CylinderGeometry(0.68, 0.68, 0.44, 16).rotateZ(Math.PI / 2), -1.96, 1.62, 0);
+      mAdd(cm.stoneQuoin, new T.BoxGeometry(0.44, 1.62, 1.36), -1.96, 0.81, 0);
+      mAdd(cm.cedarBeam, new T.CylinderGeometry(0.52, 0.52, 0.48, 16).rotateZ(Math.PI / 2), -2.00, 1.56, 0);
+      mAdd(cm.cedarBeam, new T.BoxGeometry(0.48, 1.56, 1.04), -2.00, 0.78, 0);
+      mAdd(cm.stoneQuoin, new T.BoxGeometry(0.65, 0.24, 1.55), -2.36, 0.12, 0);
+
+      // 3. Authentic Sunwind windows tilted to the EXACT 4.4-deg taper of the tower wall so frame, sill & shutters hug the curved wall 100% flush!
+      const darkWindowGlass = mat(0x26323a, {roughness: 0.22, metalness: 0.18});
+      const wallSlope = Math.atan2(2.04 - 1.64, 5.24);
+      const addMillWindow = (ang, wy) => {
+        const wallR = 2.04 - ((wy - 2.26) / 5.24) * 0.40;
+        const winMount = new T.Group();
+        winMount.position.set(Math.cos(ang) * (wallR - 0.02), wy, Math.sin(ang) * (wallR - 0.02));
+        winMount.rotation.y = -ang + Math.PI / 2;
+        // Tilt back by wallSlope so the entire window & shutters lie 100% flush along the tapered cylinder!
+        const winG = new T.Group();
+        winG.rotation.x = -wallSlope;
+        winMount.add(winG);
+        const wPart = (material, w, h, d, lx, ly, lz, ry = 0) => {
+          const m = new T.Mesh(new T.BoxGeometry(w, h, d).rotateY(ry), material);
+          m.position.set(lx, ly, lz);
+          m.castShadow = m.receiveShadow = true;
+          winG.add(m);
+        };
+        // Deep recessed dark-slate glass pane + dark walnut 2x3 wooden mullions (matches Sunwind reference!)
+        wPart(darkWindowGlass, 0.80, 1.06, 0.14, 0, 0, -0.02);
+        wPart(cm.cedarBeam, 0.88, 0.08, 0.18, 0, 0.54, 0.01);
+        wPart(cm.cedarBeam, 0.88, 0.08, 0.18, 0, -0.54, 0.01);
+        wPart(cm.cedarBeam, 0.08, 1.12, 0.18, -0.41, 0, 0.01);
+        wPart(cm.cedarBeam, 0.08, 1.12, 0.18, 0.41, 0, 0.01);
+        // 2x3 crisp mullions (1 vertical + 2 horizontal)
+        wPart(cm.cedarBeam, 0.045, 1.04, 0.17, 0, 0, 0.015);
+        wPart(cm.cedarBeam, 0.80, 0.045, 0.17, 0, 0.18, 0.015);
+        wPart(cm.cedarBeam, 0.80, 0.045, 0.17, 0, -0.18, 0.015);
+        // Matching warm limestone sill & subtle top lintel (unified with stone base!)
+        wPart(cm.stoneQuoin, 1.02, 0.13, 0.28, 0, -0.61, 0.04);
+        wPart(cm.stoneQuoin, 0.98, 0.11, 0.22, 0, 0.61, 0.02);
+        // Deep teal shutters curved inward slightly (+-14 deg) to hug the cylindrical tower wall flush!
+        for (const s of [-1, 1]) {
+          wPart(cm.tealShutter, 0.34, 1.08, 0.07, s * 0.62, 0, -0.02, -s * 0.24);
+        }
+        millStatic.add(winMount);
+      };
+      for (const ang of [0.95, -0.95, 2.35]) addMillWindow(ang, 3.18);
+      for (const ang of [0.55, -0.55, 2.65]) addMillWindow(ang, 6.22);
+
+      // 4. Stone bench with 3 tied canvas flour sacks beside the doorway (no fake low-poly ivy spheres!)
+      mAdd(cm.stoneQuoin, new T.BoxGeometry(1.55, 0.58, 0.72).rotateY(0.55), 1.55, 0.29, -1.55);
+      for (const off of [-0.42, 0.0, 0.42]) {
+        const sx = 1.55 + Math.cos(0.55) * off, sz = -1.55 - Math.sin(0.55) * off;
+        mAdd(canvasSailMat, new T.SphereGeometry(0.27, 10, 8).scale(0.95, 1.32, 0.95), sx, 0.86, sz);
+        mAdd(cm.cedarBeam, new T.TorusGeometry(0.11, 0.025, 6, 10).rotateX(Math.PI / 2), sx, 1.16, sz);
+      }
+
+      // 5. Rigid wrap-around rustic wooden balcony: solid deck, 14 wall-anchored timber corbels, 14 seated posts & tight X-braced railing!
+      const balY = 4.68, balR = 2.48;
+      mAdd(cm.cedarBeam, new T.CylinderGeometry(balR + 0.08, balR, 0.26, 28), 0, balY, 0);
+      mAdd(cm.cedarBeam, new T.TorusGeometry(balR - 0.02, 0.07, 8, 32).rotateX(Math.PI / 2), 0, balY + 0.98, 0);
+      mAdd(cm.cedarBeam, new T.TorusGeometry(balR - 0.02, 0.055, 8, 32).rotateX(Math.PI / 2), 0, balY + 0.18, 0);
+      const postN = 14;
+      for (let i = 0; i < postN; i++) {
+        const a0 = (i / postN) * Math.PI * 2;
+        const a1 = ((i + 1) / postN) * Math.PI * 2;
+        const aMid = (a0 + a1) * 0.5;
+        // Angled timber corbel firmly anchored from the plaster wall (r=1.65) out to the balcony rim (r=2.40)
+        const brk = new T.BoxGeometry(1.18, 0.16, 0.16).rotateZ(0.68).rotateY(-a0);
+        mAdd(cm.cedarBeam, brk, Math.cos(a0) * 1.94, balY - 0.42, Math.sin(a0) * 1.94);
+        // Vertical railing post seated solidly into balcony deck & top rail
+        mAdd(cm.cedarBeam, new T.BoxGeometry(0.11, 0.98, 0.11).rotateY(-a0), Math.cos(a0) * (balR - 0.02), balY + 0.50, Math.sin(a0) * (balR - 0.02));
+        // Tight X-braced wooden diagonals meeting cleanly at the adjacent posts
+        const chord = 2 * (balR - 0.03) * Math.sin(Math.PI / postN);
+        const diagLen = Math.hypot(chord, 0.78);
+        const diagAng = Math.atan2(0.78, chord);
+        const midR = (balR - 0.03) * Math.cos(Math.PI / postN);
+        for (const s of [-1, 1]) {
+          const xBar = new T.BoxGeometry(diagLen, 0.06, 0.055).rotateZ(s * diagAng).rotateY(-aMid + Math.PI / 2);
+          mAdd(cm.cedarBeam, xBar, Math.cos(aMid) * midR, balY + 0.58, Math.sin(aMid) * midR);
+        }
+      }
+
+      // 6. Solid cedar-shingle cupola dome roof + SOLID wooden soffit cap underneath (NEVER see-through sky!) + 16 socketed roof rafters + brass weathervane!
+      const domePts = [];
+      for (let i = 0; i <= 12; i++) {
+        const t = i / 12;
+        const dr = 2.28 * Math.pow(1 - t, 0.72);
+        const dy = 2.15 * Math.sin(t * Math.PI * 0.5);
+        domePts.push(new T.Vector2(dr, dy));
+      }
+      mAdd(cm.cedarShingles, new T.LatheGeometry(domePts, 28), 0, 7.38, 0);
+      // Solid underside roof soffit disc sealing the eaves completely from below
+      mAdd(cm.cedarBeam, new T.CylinderGeometry(2.26, 2.26, 0.16, 28), 0, 7.36, 0);
+      mAdd(cm.cedarBeam, new T.TorusGeometry(2.26, 0.09, 8, 28).rotateX(Math.PI / 2), 0, 7.38, 0);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const rafter = new T.BoxGeometry(0.95, 0.16, 0.15).rotateY(-a);
+        mAdd(cm.cedarBeam, rafter, Math.cos(a) * 1.82, 7.22, Math.sin(a) * 1.82);
+      }
+      // Brass spire & arrow weathervane at cupola apex
+      mAdd(ironMat, new T.CylinderGeometry(0.04, 0.07, 0.95, 8), 0, 9.85, 0);
+      mAdd(brassMat, new T.BoxGeometry(0.05, 0.08, 0.92), 0, 10.18, 0);
+      mAdd(brassMat, new T.ConeGeometry(0.14, 0.30, 4).rotateX(Math.PI / 2), 0, 10.18, 0.45);
+
+      // 7. Extended horizontal cedar windshaft (-3.05m -> 57cm CLEAR of 2.48m balcony!) + animated 4-sail rotor
+      const shaftTipX = -3.05, hubY = 7.28;
+      mAdd(cm.cedarBeam, new T.CylinderGeometry(0.28, 0.40, 2.30, 14).rotateZ(Math.PI / 2), -1.96, hubY, 0);
+      mAdd(ironMat, new T.CylinderGeometry(0.36, 0.36, 0.24, 14).rotateZ(Math.PI / 2), shaftTipX + 0.16, hubY, 0);
+      batchStaticGroup(millStatic);
+      millGroup.add(millStatic);
+
+      const spinHub = new T.Group();
+      spinHub.name = 'sunwind-windmill-sails';
+      spinHub.position.set(shaftTipX, hubY, 0);
+      const woodParts = [], clothParts = [];
+      woodParts.push(new T.CylinderGeometry(0.38, 0.38, 0.32, 14).rotateZ(Math.PI / 2));
+      for (let i = 0; i < 4; i++) {
+        const ang = i * Math.PI / 2 + 0.42;
+        woodParts.push(new T.BoxGeometry(0.14, 5.40, 0.16).translate(0, 2.78, 0).rotateX(ang));
+        woodParts.push(new T.BoxGeometry(0.07, 4.45, 0.08).translate(0, 3.16, 1.16).rotateX(ang));
+        woodParts.push(new T.BoxGeometry(0.06, 4.45, 0.06).translate(0, 3.16, 0.58).rotateX(ang));
+        for (let r = 0; r < 10; r++) {
+          woodParts.push(new T.BoxGeometry(0.06, 0.055, 1.22).translate(0, 1.12 + r * 0.45, 0.59).rotateX(ang));
+        }
+        clothParts.push(new T.BoxGeometry(0.025, 4.08, 0.94).translate(-0.04, 3.14, 0.56).rotateX(ang));
+      }
+      const woodGeo = mergeGeometries(woodParts, false);
+      const clothGeo = mergeGeometries(clothParts, false);
+      woodParts.forEach(g => g.dispose());
+      clothParts.forEach(g => g.dispose());
+      if (woodGeo) {
+        const wm = new T.Mesh(woodGeo, cm.cedarBeam);
+        wm.castShadow = wm.receiveShadow = true;
+        spinHub.add(wm);
+      }
+      if (clothGeo) {
+        const cmMesh = new T.Mesh(clothGeo, canvasSailMat);
+        cmMesh.castShadow = cmMesh.receiveShadow = true;
+        spinHub.add(cmMesh);
+      }
+      millGroup.add(spinHub);
+      group.add(millGroup);
+      windmillRotors.push(spinHub);
+    },
+    'flower-hills'(b, ctx) {
+      const {rand, depth, map, gy, group, clear, toWorld} = ctx;
+      // Natural airy Sunwind wildflower meadow clusters (strictly clear of ALL dirt trails, roads & turnarounds!)
+      const rowKinds = ['pink', 'gold', 'lavender', 'poppy', 'mint'];
+      const items = [];
+      for (let c = 0; c < 14; c++) {
+        const cs = 12 + rand() * Math.max(20, (ctx.roadEnd ?? depth) - 20);
+        const co = (c % 2 ? 1 : -1) * (10.5 + rand() * 14.0);
+        if (!clear(cs, co, 1.4)) continue;
+        const baseKind = rowKinds[c % rowKinds.length];
+        for (let k = 0; k < 10; k++) {
+          const ang = rand() * Math.PI * 2, rad = Math.sqrt(rand()) * 2.2;
+          const s = cs + Math.cos(ang) * rad, o = co + Math.sin(ang) * rad;
+          if (!clear(s, o, 0.9)) continue;
+          const [u, v] = map(s, o);
+          if (toWorld && !eastIslandTrailClear(...toWorld(u, v), 1.9)) continue;
+          const y = gy(u, v);
+          if (!Number.isFinite(y)) continue;
+          const kind = (k === 0 && rand() < 0.45) ? 'sunflower' : (rand() < 0.62 ? baseKind : 'daisy');
+          items.push({ x: u, y: y - 0.04, z: v, scale: 0.82 + rand() * 0.34, rotY: rand() * Math.PI * 2, kind });
+        }
+      }
+      // Subtle wildflower tufts outside the flanking dirt footpaths (strictly clear of trails & turnaround!)
+      for (let s = 8; s < Math.min(depth - 6, (ctx.roadEnd ?? depth) - 10.5); s += 2.8) {
+        for (const side of [-1, 1]) {
+          if (rand() < 0.30) continue;
+          const o = side * (6.8 + rand() * 1.6);
+          if (!clear(s, o, 0.95)) continue;
+          const [u, v] = map(s, o);
+          if (toWorld && !eastIslandTrailClear(...toWorld(u, v), 1.8)) continue;
+          const y = gy(u, v);
+          if (!Number.isFinite(y)) continue;
+          const k = rowKinds[Math.floor(s * 0.4 + (side > 0 ? 1 : 3)) % rowKinds.length];
+          for (let j = 0; j < 2; j++) {
+            const fx = u + (rand() - 0.5) * 0.8, fz = v + (rand() - 0.5) * 0.8;
+            if (toWorld && !eastIslandTrailClear(...toWorld(fx, fz), 1.6)) continue;
+            items.push({
+              x: fx, y: y - 0.04, z: fz,
+              scale: 0.78 + rand() * 0.32, rotY: rand() * Math.PI * 2,
+              kind: j === 0 ? 'daisy' : k
+            });
+          }
+        }
+      }
+      if (group && items.length) group.add(createBotanicalFlowerBed(items, 'flower-hills-beds'));
     },
     'snow-mountain'(b, ctx) {
       const {rand, depth, roadEnd} = ctx;
@@ -940,8 +1286,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     drape(fillGeo, 0.14);
     drape(ringGeo, 0.19);
 
-    const fillMat = new T.MeshBasicMaterial({color: fillHex, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3});
-    const ringMat = new T.MeshBasicMaterial({color: borderHex, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4});
+    const fillMat = new T.MeshBasicMaterial({color: fillHex, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3});
+    const ringMat = new T.MeshBasicMaterial({color: borderHex, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4});
     const hlGroup = new T.Group();
     hlGroup.name = 'plot-hover:' + id;
     hlGroup.position.set(center[0], 0, center[1]);
@@ -1000,14 +1346,18 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     });
     const streetTop = DISTRICT_PAVING.asphalt, streetStart = hasJoinedAccess ? 0 : -1.5;
     const flushStart = streetStart === 0;
+    const isSunwindCountry = slot.clientId === '9kolor' || slot.clientId === 'vistax' || slot.landscape === 'flower-hills';
+    const sunwindMats = isSunwindCountry ? getSunwindDirtMaterials() : null;
     const paint = (s, o, length, width, thickness) => {
       if (street === b) flatB.box(M.line, length, thickness, width, s, 0.125, o);
       else if (road.clear(s, o)) street.strip(M.line, s - length / 2, s + length / 2, o, width, streetTop + 0.03, thickness);
     };
     const open = openLotCount(slot, tpl, used), roadEnd = spineEnd(slot, tpl, slot.road?.tierRise?slot.lots:open);
     const rw = tpl.roadWidth / 2, sw = tpl.sidewalkWidth, loop = tpl.walkLoopOffset, lots = slotLots(slot, tpl);
-    const form = DISTRICT_FORM[slot.landscape], surface = form?.surface ? mat(form.surface) : M.asphalt;
-    const walk = form?.walk ? mat(form.walk) : M.walk, boardwalk = mat(0xbd966f);
+    const form = DISTRICT_FORM[slot.landscape];
+    // Keep crisp asphalt on the main driving roads, while ALL pedestrian walkways & garden paths in 9KOLOR & VistaX are sunlit Sunwind dirt trails!
+    const surface = form?.surface ? mat(form.surface) : M.asphalt;
+    const walk = sunwindMats ? sunwindMats.walk : (form?.walk ? mat(form.walk) : M.walk), boardwalk = mat(0xbd966f);
     const walkWidth = side => side === form?.promenade ? 3.5 : sw;
     const sides = road.lotSide ? [road.lotSide] : [-1, 1];
     const [lotW, lotD] = tpl.lotSize, accent = mat(land.accent), rand = seeded(slot.id);
@@ -1065,20 +1415,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       }
       if (backlot) spokes.push(service);
     } else if (slot.landscape === 'flower-hills') {
-      const garden = -18.2, end = gaps[0];
-      if (end != null) {
-        flatB.strip(walk, 9, end, garden, 1.8, 0.12, 0.025);
-        strip(9, end, garden, 1.8);
-        link(walk, 9, -10.8, garden);
-        link(walk, end, -rw - sw, garden);
-        spokes.push(end);
-      }
+      // 9KOLOR Sunwind countryside: NO straight 90-deg box walkways — only central asphalt + flanking dirt + organic curved dirt trails!
+      if (gaps[0] != null) spokes.push(gaps[0]);
     } else if (slot.landscape === 'grassland' && gaps.length) {
-      const s = gaps[0];
-      link(walk, s, rw + sw, 18.8);
-      flatB.disc(M.plaza, 2.6, s, 0.15, 18.8);
-      disk(...road.map(s, 18.8), 2.6);
-      spokes.push(s);
+      // VistaX Sunwind countryside: NO straight rectangular stub or stone plaza disc — only central asphalt + flanking dirt + curved dirt trails!
+      spokes.push(gaps[0]);
     } else if (slot.landscape === 'red-canyon' && gaps.length) {
       const s = gaps[0];
       link(walk, s, rw + sw, 18.4);
@@ -1094,40 +1435,173 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
 
     street.strip(surface, streetStart, roadEnd, 0, tpl.roadWidth, 0, streetTop, road.streetGrade, flushStart);
     const streetSpine = {id: `road:${slot.id}:spine`, points: strip(streetStart, roadEnd, 0, tpl.roadWidth), halfW: rw};
+    const turnR = isSunwindCountry ? 7.6 : tpl.turnaroundRadius;
     if (!road.joins) {
       if (form?.end === 'court' && !slot.road?.tierRise) {
         flatB.box(surface, 4, 0.025, 10.4, roadEnd, 0.103, 0);
         box(roadEnd, 0, 4, 10.4);
       } else {
-        flatB.disc(surface, tpl.turnaroundRadius, roadEnd, 0.125, 0);
-        disk(...road.map(roadEnd, 0), tpl.turnaroundRadius);
-        b.solid(mat(land.verge), new T.CylinderGeometry(1.8, 1.8, 0.3, 18), roadEnd, 0.2, 0);
+        flatB.disc(surface, turnR, roadEnd, 0.125, 0, isSunwindCountry ? 48 : 36);
+        const turnSwW = sides.length ? Math.max(...sides.map(s => walkWidth(s))) : 0;
+        disk(...road.map(roadEnd, 0), isSunwindCountry ? turnR + 3.2 : turnR + turnSwW + 0.5);
+        const islandR = isSunwindCountry ? 2.45 : 1.8;
+        b.solid(mat(land.verge), new T.CylinderGeometry(islandR, islandR, 0.3, 32), roadEnd, 0.2, 0);
+        if (isSunwindCountry && sunwindMats) {
+          // Open C-arc sunlit Sunwind dirt footpath with a UNIFORM ~0.65m green grass verge separating it from the asphalt turnaround!
+          const [tcx, tcz] = frame.toWorld(...road.map(roadEnd, 0));
+          const [px0, pz0] = frame.toWorld(...road.map(Math.max(0, roadEnd - 2.2), 0));
+          const inAng = Math.atan2(pz0 - tcz, px0 - tcx);
+          const vergeGap = 0.58;
+          const rIn = turnR + vergeGap;
+          const rOut = rIn + 2.45;
+          const mouthHalf = Math.asin(Math.min(0.95, (rw + vergeGap + 0.12) / rIn));
+          const aStart = inAng + mouthHalf;
+          const aSpan = Math.PI * 2 - mouthHalf * 2;
+          const ringSeg = 56;
+          const midR = (rIn + rOut) * 0.5;
+          const rWidth = rOut - rIn;
+          const rPos = [], rUv = [], rIdx = [];
+          for (let i = 0; i <= ringSeg; i++) {
+            const ang = aStart + (i / ringSeg) * aSpan;
+            const ca = Math.cos(ang), sa = Math.sin(ang);
+            const uCoord = ((i / ringSeg) * aSpan * midR) / rWidth;
+            for (let j = 0; j <= 2; j++) {
+              const frac = j / 2;
+              const rr = rIn + frac * rWidth;
+              const wx = tcx + ca * rr;
+              const wz = tcz + sa * rr;
+              const wy = ground(wx, wz) + 0.082;
+              const dx = wx - slot.gateXZ[0], dz = wz - slot.gateXZ[1];
+              const cRot = Math.cos(-frame.rotY), sRot = Math.sin(-frame.rotY);
+              const lx = dx * cRot + dz * sRot;
+              const lz = -dx * sRot + dz * cRot;
+              rPos.push(lx, wy - frame.y, lz);
+              rUv.push(uCoord, frac);
+            }
+          }
+          for (let i = 0; i < ringSeg; i++) {
+            for (let j = 0; j < 2; j++) {
+              const a = i * 3 + j;
+              const c = (i + 1) * 3 + j;
+              rIdx.push(a, c, a + 1, a + 1, c, c + 1);
+            }
+          }
+          const ringGeo = new T.BufferGeometry();
+          ringGeo.setAttribute('position', new T.Float32BufferAttribute(rPos, 3));
+          ringGeo.setAttribute('uv', new T.Float32BufferAttribute(rUv, 2));
+          ringGeo.setIndex(rIdx);
+          ringGeo.computeVertexNormals();
+          const ringMesh = new T.Mesh(ringGeo, sunwindMats.trailRibbon);
+          ringMesh.name = 'sunwind-turnaround-dirt-ring';
+          ringMesh.receiveShadow = true;
+          ringMesh.userData.studioPassThrough = true;
+          group.add(ringMesh);
+        } else {
+          // Seamless raised stone curb + matching sidewalk C-arc wrapping the outer perimeter of standard district turnarounds (e.g. Inverse) + inner island curb!
+          const [tu, tv] = road.map(roadEnd, 0);
+          const [pu, pv] = road.map(Math.max(0, roadEnd - 2.2), 0);
+          const inAng = Math.atan2(pv - tv, pu - tu);
+          const turnGroundY = ground(...frame.toWorld(tu, tv)) - frame.y;
+          const curbW = DISTRICT_PAVING.curbWidth;
+          const mouthHalf = Math.asin(Math.min(0.95, (rw + 0.02) / turnR));
+          const a0 = inAng + mouthHalf;
+          const a1 = inAng + Math.PI * 2 - mouthHalf;
+          const makeArcShape = (r0, r1, startA, endA, seg = 36) => {
+            const s = new T.Shape();
+            for (let i = 0; i <= seg; i++) {
+              const a = startA + (endA - startA) * (i / seg);
+              const px = Math.cos(a) * r1, py = -Math.sin(a) * r1;
+              if (i === 0) s.moveTo(px, py); else s.lineTo(px, py);
+            }
+            for (let i = seg; i >= 0; i--) {
+              const a = startA + (endA - startA) * (i / seg);
+              s.lineTo(Math.cos(a) * r0, -Math.sin(a) * r0);
+            }
+            s.closePath();
+            return s;
+          };
+          const curbGeo = new T.ExtrudeGeometry(makeArcShape(turnR - 0.02, turnR + curbW, a0, a1, 36), {depth: 0.42, bevelEnabled: false}).rotateX(-Math.PI / 2);
+          const curbRing = new T.Mesh(curbGeo, M.curb);
+          curbRing.name = 'district-turnaround-curb';
+          curbRing.position.set(tu, turnGroundY + DISTRICT_PAVING.curb - 0.42, tv);
+          curbRing.receiveShadow = true;
+          curbRing.userData.studioPassThrough = true;
+          group.add(curbRing);
+
+          if (turnSwW > curbW) {
+            const swGeo = new T.ExtrudeGeometry(makeArcShape(turnR + curbW - 0.02, turnR + turnSwW, a0, a1, 36), {depth: 0.38, bevelEnabled: false}).rotateX(-Math.PI / 2);
+            const swRing = new T.Mesh(swGeo, walk);
+            swRing.name = 'district-turnaround-sidewalk';
+            swRing.position.set(tu, turnGroundY + DISTRICT_PAVING.sidewalk - 0.38, tv);
+            swRing.receiveShadow = true;
+            swRing.userData.studioPassThrough = true;
+            group.add(swRing);
+          }
+
+          // Crisp raised stone curb framing the center green island
+          const islShape = new T.Shape();
+          islShape.absarc(0, 0, islandR + 0.18, 0, Math.PI * 2, false);
+          const islHole = new T.Path();
+          islHole.absarc(0, 0, Math.max(0.2, islandR - 0.06), 0, Math.PI * 2, true);
+          islShape.holes.push(islHole);
+          const islCurbGeo = new T.ExtrudeGeometry(islShape, {depth: 0.36, bevelEnabled: false, curveSegments: 28}).rotateX(-Math.PI / 2);
+          const islCurb = new T.Mesh(islCurbGeo, M.curb);
+          islCurb.name = 'district-turnaround-island-curb';
+          islCurb.position.set(tu, turnGroundY + 0.24 - 0.36, tv);
+          islCurb.receiveShadow = true;
+          islCurb.userData.studioPassThrough = true;
+          group.add(islCurb);
+        }
       }
     }
-    if (!form?.unmarked) for (let u = 0.2; u < roadEnd - tpl.turnaroundRadius - 1; u += 3.2) {
+    if (!form?.unmarked) for (let u = 0.2; u < roadEnd - turnR - 1; u += 3.2) {
       if (!spokes.some(c => Math.abs(u + 0.8 - c) < 2.2)) paint(u + 0.8, 0, 1.6, 0.16, 0.01);
     }
+    const turnAttachS = isSunwindCountry
+      ? (roadEnd - Math.sqrt(Math.max(1, (turnR + 0.58) ** 2 - (rw + 0.58) ** 2)) - 0.25)
+      : (roadEnd - Math.sqrt(Math.max(1, turnR * turnR - rw * rw)) + 0.12);
     for (const side of [-1, 1]) {
       const outside = sides.includes(side), width = walkWidth(side);
-      const end = roadEnd - (road.joins && !outside ? tpl.roadWidth : 3);
+      const end = road.joins && !outside ? roadEnd - tpl.roadWidth : turnAttachS;
       const cut = side < 0 && backlot ? [service - 2.2, service + 2.2] : !outside && parkAccess != null ? [parkAccess - 1.2, parkAccess + 1.2] : null;
       const bands = start => cut ? [[start, cut[0]], [cut[1], end]] : [[start, end]];
       if (outside) for (const [from, to] of bands(streetStart)) {
-        street.strip(walk, from, to, side * (rw + width / 2), width, 0, DISTRICT_PAVING.sidewalk, road.streetGrade, flushStart && from === 0);
+        if (isSunwindCountry && sunwindMats && to > from + 0.5) {
+          // Crisp 1:1 textured Sunwind dirt footpath with a UNIFORM ~0.65m green grass verge beside BOTH edges of the central asphalt road!
+          const steps = Math.max(4, Math.ceil((to - from) / 4));
+          const ptsW = [];
+          for (let i = 0; i <= steps; i++) {
+            const s = from + (to - from) * (i / steps);
+            ptsW.push(frame.toWorld(...road.map(s, side * (rw + 0.58 + width * 0.5))));
+          }
+          const sideTrail = createSunwindDirtTrailMesh(ptsW, width + 0.42, ground, `sunwind-sidewalk-${side > 0 ? 'r' : 'l'}`).mesh;
+          // Place world-space ribbon into root-aligned space via local inverse transform
+          sideTrail.position.set(0, 0, 0);
+          const invPos = new T.Vector3(-slot.gateXZ[0], -frame.y, -slot.gateXZ[1]);
+          sideTrail.geometry.translate(invPos.x, invPos.y, invPos.z);
+          sideTrail.geometry.rotateY(-frame.rotY);
+          sideTrail.geometry.computeBoundingSphere();
+          sideTrail.userData.studioPassThrough = true;
+          group.add(sideTrail);
+        } else {
+          street.strip(walk, from, to, side * (rw + width / 2), width, 0, DISTRICT_PAVING.sidewalk, road.streetGrade, flushStart && from === 0);
+        }
         strip(from, to, side * (rw + width / 2), width);
       }
-      const curbWidth = DISTRICT_PAVING.curbWidth;
-      const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : streetStart;
-      for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + curbWidth / 2), curbWidth, 0, DISTRICT_PAVING.curb, road.streetGrade, flushStart && from === 0);
+      if (!isSunwindCountry) {
+        const curbWidth = DISTRICT_PAVING.curbWidth;
+        const curbStart = road.joins && !outside ? tpl.gatePlaza[1] + tpl.roadWidth : side < 0 && backlot ? 10.2 : streetStart;
+        for (const [from, to] of bands(curbStart)) street.strip(M.curb, from, to, side * (rw + curbWidth / 2), curbWidth, 0, DISTRICT_PAVING.curb, road.streetGrade, flushStart && from === 0);
+      }
     }
-    for (const u of spokes.filter(u => u < roadEnd - tpl.turnaroundRadius)) for (let i = -2; i <= 2; i++) paint(u, i * 1.1, 2.2, 0.55, 0.012);
+    for (const u of spokes.filter(u => u < roadEnd - turnR)) for (let i = -2; i <= 2; i++) paint(u, i * 1.1, 2.2, 0.55, 0.012);
 
-    for (const lot of lots.slice(0, open)) {
+    if (!isSunwindCountry) for (const lot of lots.slice(0, open)) {
       if (!isPaved(lot)) continue;
       const curb = rw + walkWidth(lot.side);
       link(walk, lot.s, lot.side * curb, lot.side * (lot.setback + 0.1), 1.4, 0.12);
     }
-    const park = road.joins ? landmarks.park(road, b, flatB, {accent, rand, path, disk, free, defer, entry: parkAccess == null ? null : road.map(parkAccess, -rw)}) : null;
+    const park = road.joins ? landmarks.park(road, b, flatB, {accent, rand, path, disk, free, defer, group, gy: (u, v) => ground(...frame.toWorld(u, v)) - frame.y, entry: parkAccess == null ? null : road.map(parkAccess, -rw)}) : null;
     const built = {group, open, roadEnd, marks: null, newPlotHits, streetSpine};
     defer(() => {
 
@@ -1173,6 +1647,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         }
       }
       const invisibleHitMat = new T.MeshBasicMaterial({visible: false});
+      const allYardFlowers = [];
+      const newSignQueue = [];
       for (const lot of lots) {
         // A lot is a rectangle beside the road: `on(a, c)` is the point a metres along it and c metres across from its centre.
         const turn = Math.atan2(-lot.tv, lot.tu), on = (a, c) => [lot.u + a * lot.tu - c * lot.tv, lot.v + a * lot.tv + c * lot.tu];
@@ -1182,9 +1658,28 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         // On hillside districts (Film Studio & K87K), keep the lower entrance area open & airy:
         // hide empty unplanned plots near the gate (lots 1..6) so planned +NEW lots sit cleanly on the upper hill.
         const hideLowerUnplanned = !!slot.road?.tierRise && !paved && !occupied && lot.n <= 6;
-        if (hideLowerUnplanned) continue;
+        // Keep winding East Island Sunwind dirt trails 100% free of overlapping empty +NEW plots!
+        const [lotWx, lotWz] = frame.toWorld(lot.u, lot.v);
+        const blockedByTrail = isSunwindCountry && !paved && !occupied && !eastIslandTrailClear(lotWx, lotWz, 4.8);
+        if (hideLowerUnplanned || blockedByTrail) continue;
         if (paved) {
-          raw(b, mat(land.lot), lotW, 0.16, lotD, 0, 0.02, 0);
+          // On Sunwind countryside districts (9KOLOR & VistaX), NO concrete lot slab! Cottages sit directly on lush green grass surrounded by flowers!
+          if (!isSunwindCountry) {
+            raw(b, mat(land.lot), lotW, 0.16, lotD, 0, 0.02, 0);
+          } else {
+            // Collect wildflower clusters across ALL cottages in the district into 1 single batched BotanicalFlowerBed (-18 draw calls/district!)
+            const yardKinds = ['poppy', 'daisy', 'lavender', 'gold', 'pink', 'sunflower'];
+            for (let k = 0; k < 14; k++) {
+              const ang = (k / 14) * Math.PI * 2 + rand() * 0.35;
+              const rx = lotW * 0.44 + (rand() - 0.5) * 0.9;
+              const rz = lotD * 0.44 + (rand() - 0.5) * 0.9;
+              const [fu, fv] = on(Math.cos(ang) * rx, Math.sin(ang) * rz);
+              if (!eastIslandTrailClear(...frame.toWorld(fu, fv), 1.4)) continue;
+              const fy = frame.localHeight(fu, fv);
+              const kind = (k % 6 === 0) ? 'sunflower' : yardKinds[(k + lot.n) % 5];
+              allYardFlowers.push({ x: fu, y: fy - 0.04, z: fv, scale: (kind === 'sunflower' ? 0.85 : 0.82) + rand() * 0.30, rotY: rand() * Math.PI * 2, kind });
+            }
+          }
           const plate = board('lot:' + lot.n, 1.5, 0.9, 80, (ctx, w, h) => {
             ctx.fillStyle = '#20262d';
             ctx.fillRect(0, 0, w, h);
@@ -1209,58 +1704,26 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
             const segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y) * 0.72;
             const ang = Math.atan2(-(p1.y - p0.y), p1.x - p0.x);
             const [du, dv] = on(mx, mz);
-            flatB.raw.box(M.line, segLen, 0.016, 0.16, du, 0.065, dv, turn + ang);
+            const dy = isSunwindCountry ? (ground(...frame.toWorld(du, dv)) - frame.y) + 0.085 : 0.065;
+            flatB.raw.box(M.line, segLen, 0.016, 0.16, du, dy, dv, turn + ang);
           }
           // 4 soft cylindrical corner bollards inset along the smooth rounded corner arcs
           const pegGeo = new T.CylinderGeometry(0.11, 0.14, 0.76, 8);
           for (const du of [-1, 1]) for (const dv of [-1, 1]) {
             const [pu, pv] = on(du * (lotW / 2 - rLot * 0.28), dv * (lotD / 2 - rLot * 0.28));
-            b.raw.solid(peg, pegGeo.clone(), pu, 0.40, pv, 0);
+            const py = isSunwindCountry ? (ground(...frame.toWorld(pu, pv)) - frame.y) + 0.38 : 0.40;
+            b.raw.solid(peg, pegGeo.clone(), pu, py, pv, 0);
           }
           pegGeo.dispose();
         }
-        // Any empty lot (especially pegged NEW plots) gets a clickable NEW signboard + rounded 3D hover highlight!
+        // Any empty lot (especially pegged NEW plots) gets an instanced clickable NEW signboard + rounded 3D hover highlight!
         if (!occupied) {
           const [su, sv] = on(0, -lot.side * (paved ? lotD / 2 - 1.1 : 0));
           const sy = frame.localHeight(su, sv);
-          let signGroup = null;
-          if (!paved) {
-            raw(b, signPostMat, 0.16, 1.85, 0.16, 0, 0.02, 0);
-            signGroup = new T.Group();
-            signGroup.position.set(su, sy + 2.05, sv);
-            signGroup.rotation.y = turn + (lot.side > 0 ? Math.PI : 0);
-            const signBoard = board('new-lot-sign', 3.1, 1.25, 84, (ctx, w, h) => {
-              ctx.fillStyle = '#18242c';
-              ctx.fillRect(0, 0, w, h);
-              ctx.strokeStyle = '#f7941d';
-              ctx.lineWidth = 10;
-              ctx.strokeRect(5, 5, w - 10, h - 10);
-              ctx.fillStyle = '#f7941d';
-              ctx.fillRect(14, 14, 62, h - 28);
-              ctx.fillStyle = '#18242c';
-              ctx.textAlign = 'center';
-              ctx.textBaseline = 'middle';
-              ctx.font = '900 54px "Be Vietnam Pro", Arial, sans-serif';
-              ctx.fillText('+', 45, h / 2 + 2);
-              ctx.fillStyle = '#ffffff';
-              ctx.font = '900 52px "Be Vietnam Pro", Arial, sans-serif';
-              ctx.fillText('NEW', 164, h / 2 + 3);
-            });
-            signBoard.material.side = T.FrontSide;
-            // Gộp 2 mặt trước/sau của biển +NEW vào 1 mesh duy nhất (giảm 1 draw call cho mỗi lô trống).
-            const frontGeo = signBoard.geometry.clone().translate(0, 0, 0.04);
-            const backGeo = signBoard.geometry.clone().rotateY(Math.PI).translate(0, 0, -0.04);
-            const dualGeo = mergeGeometries([frontGeo, backGeo], false);
-            frontGeo.dispose(); backGeo.dispose(); signBoard.geometry.dispose();
-            const signFaces = new T.Mesh(dualGeo, signBoard.material);
-            const signCore = new T.Mesh(new T.BoxGeometry(3.12, 1.27, 0.06), signPostMat);
-            signGroup.add(signCore, signFaces);
-            group.add(signGroup);
-          }
           const [wx, wz] = frame.toWorld(lot.u, lot.v);
           const wy = frame.y + frame.localHeight(lot.u, lot.v);
           const plotId = 'newlot:' + lot.id;
-          createPlotHighlight(group, {
+          const hlEntry = createPlotHighlight(group, {
             id: plotId,
             x0: -lotW / 2 - 0.3, z0: -lotD / 2 - 0.3,
             x1: lotW / 2 + 0.3, z1: lotD / 2 + 0.3,
@@ -1271,8 +1734,18 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
             yAt: (u, v) => frame.localHeight(u, v),
             rotY: turn,
             center: [lot.u, lot.v],
-            signGroup
+            signGroup: null
           });
+          if (!paved) {
+            raw(b, signPostMat, 0.16, 1.85, 0.16, 0, 0.02, 0);
+            newSignQueue.push({
+              x: su,
+              y: sy + 2.05,
+              z: sv,
+              ry: turn + (lot.side > 0 ? Math.PI : 0),
+              hlEntry
+            });
+          }
           const hit = new T.Mesh(new T.BoxGeometry(lotW, 2.6, lotD), invisibleHitMat);
           hit.position.set(lot.u, frame.localHeight(lot.u, lot.v) + 1.3, lot.v);
           hit.rotation.y = turn;
@@ -1293,6 +1766,67 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
           clickable?.push(hit);
         }
       }
+      if (allYardFlowers.length) {
+        group.add(createBotanicalFlowerBed(allYardFlowers, 'cottage-yard-flowers'));
+      }
+      if (newSignQueue.length) {
+        // Hardware-instance ALL +NEW lot signboards in the district into 2 draw calls instead of ~26 separate meshes!
+        if (!buildDistrict._newSignAssets) {
+          const sample = board('new-lot-sign', 3.1, 1.25, 84, (ctx, w, h) => {
+            ctx.fillStyle = '#18242c';
+            ctx.fillRect(0, 0, w, h);
+            ctx.strokeStyle = '#f7941d';
+            ctx.lineWidth = 10;
+            ctx.strokeRect(5, 5, w - 10, h - 10);
+            ctx.fillStyle = '#f7941d';
+            ctx.fillRect(14, 14, 62, h - 28);
+            ctx.fillStyle = '#18242c';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.font = '900 54px "Be Vietnam Pro", Arial, sans-serif';
+            ctx.fillText('+', 45, h / 2 + 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '900 52px "Be Vietnam Pro", Arial, sans-serif';
+            ctx.fillText('NEW', 164, h / 2 + 3);
+          });
+          sample.material.side = T.FrontSide;
+          const frontGeo = sample.geometry.clone().translate(0, 0, 0.04);
+          const backGeo = sample.geometry.clone().rotateY(Math.PI).translate(0, 0, -0.04);
+          const dualGeo = mergeGeometries([frontGeo, backGeo], false);
+          frontGeo.dispose(); backGeo.dispose(); sample.geometry.dispose();
+          buildDistrict._newSignAssets = {
+            dualGeo,
+            faceMat: sample.material,
+            coreGeo: new T.BoxGeometry(3.12, 1.27, 0.06)
+          };
+        }
+        const { dualGeo, faceMat, coreGeo } = buildDistrict._newSignAssets;
+        const coresInst = new T.InstancedMesh(coreGeo, signPostMat, newSignQueue.length);
+        const facesInst = new T.InstancedMesh(dualGeo, faceMat, newSignQueue.length);
+        coresInst.name = 'district-new-lot-sign-cores';
+        facesInst.name = 'district-new-lot-sign-faces';
+        coresInst.castShadow = false;
+        facesInst.castShadow = false;
+        const sDummy = new T.Object3D();
+        newSignQueue.forEach((sq, i) => {
+          sDummy.position.set(sq.x, sq.y, sq.z);
+          sDummy.rotation.set(0, sq.ry, 0);
+          sDummy.scale.set(1, 1, 1);
+          sDummy.updateMatrix();
+          coresInst.setMatrixAt(i, sDummy.matrix);
+          facesInst.setMatrixAt(i, sDummy.matrix);
+          if (sq.hlEntry) {
+            sq.hlEntry.signInst = { idx: i, x: sq.x, y: sq.y, z: sq.z, ry: sq.ry, meshes: [coresInst, facesInst] };
+          }
+        });
+        coresInst.instanceMatrix.needsUpdate = true;
+        facesInst.instanceMatrix.needsUpdate = true;
+        coresInst.computeBoundingBox();
+        coresInst.computeBoundingSphere();
+        facesInst.computeBoundingBox();
+        facesInst.computeBoundingSphere();
+        group.add(coresInst, facesInst);
+      }
 
       const spots = [];
       const spot = (u, v, s = 1) => {
@@ -1300,6 +1834,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         const x = pu + jitter[0], z = pv + jitter[1];
         const radius = jitter[3] * (land.tree === 'palm' ? PALM_RADIUS : 1.8);
         if (!road.clear(u, v) || road.land(x, z) > 0 || !free(x, z, radius) || spots.some(t => Math.hypot(t.u - x, t.v - z) < 1.35)) return;
+        if (isSunwindCountry && !eastIslandTrailClear(...frame.toWorld(x, z), 3.4)) return;
         if (lots.some(l => {
           const dx = x - l.u, dz = z - l.v;
           return Math.abs(dx * l.tu + dz * l.tv) < lotW / 2 + 1.1 && Math.abs(dz * l.tu - dx * l.tv) < lotD / 2 + 1.1;
@@ -1315,9 +1850,27 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         const a = phase + i * 2.4, r = 1.65 * Math.sqrt(i);
         spot(depth * at + Math.cos(a) * r * 1.35, offset + Math.sin(a) * r);
       }
+      // Extra lush Sunwind-style tree groves & romantic shade trees lining both sides of 9KOLOR & VistaX dirt roads!
+      if (isSunwindCountry) {
+        for (let s = 10; s < depth - 6; s += 9.5) {
+          for (const side of [-1, 1]) {
+            if (rand() < 0.22) continue;
+            spot(s + (rand() - 0.5) * 3.0, side * (17.5 + rand() * 5.8), 0.92 + rand() * 0.25);
+          }
+        }
+        // Extra scenic outer meadow clusters framing the coastal slopes
+        for (const [at, offset, count] of [[0.12, -22, 5], [0.34, 23, 6], [0.56, -24, 6], [0.78, 24, 6], [0.92, -21, 5]]) {
+          for (let i = 0, phase = rand() * Math.PI * 2; i < count; i++) {
+            const a = phase + i * 2.3, r = 2.0 * Math.sqrt(i);
+            spot(depth * at + Math.cos(a) * r * 1.4, offset + Math.sin(a) * r, 0.88 + rand() * 0.30);
+          }
+        }
+      }
       for (const s of [-1, 1]) spot(6.2, s * 10, 0.85);
-      // No tree of the district stands on its landmark, or in front of the letters on its hill.
+      // No tree of the district stands on its landmark, Windmill, scattered cottages, or in front of the letters on its hill.
       const marked = (slot.landmarks || []).flatMap(m => landmarkClearings(m).map(([x, z, r]) => [...frame.toLocal(x, z), r + (m.kind === 'hill-sign' ? 6 : 2)]));
+      if (slot.landscape === 'grassland') marked.push([...road.map(depth - 9, 20), 9.5]);
+      if (isSunwindCountry) for (const l of lots) marked.push([l.u, l.v, 8.6]);
       const planted = spots.filter(t => marked.every(([u, v, r]) => Math.hypot(t.u - u, t.v - v) > r));
       plantTrees(group, land.tree, land.canopy, planted);
       const treeClear = (s, o, r) => {
@@ -1342,7 +1895,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
           }
           b.strip(material, start, to, o, width, y, h);
         }
-      }, {rand, depth, roadEnd, accent, clear: footprint, treeClear, map: road.map});
+      }, {rand, depth, roadEnd, accent, clear: footprint, treeClear, map: road.map, toWorld: frame.toWorld, group, gy: (u, v) => ground(...frame.toWorld(u, v)) - frame.y});
 
       flatB.build(group, {shadow: false});
       b.build(group);
@@ -1568,9 +2121,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const previewGroup = new T.Group();
     previewGroup.name = 'reserve-blueprint:' + slot.id;
     previewGroup.visible = false;
-    const roadGhostMat = new T.MeshBasicMaterial({color: 0x5eead4, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5});
-    const lineGhostMat = new T.MeshBasicMaterial({color: 0xe0fdfa, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6});
-    const bldGhostMat = new T.MeshBasicMaterial({color: 0x2dd4bf, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide});
+    const roadGhostMat = new T.MeshBasicMaterial({color: 0x5eead4, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5});
+    const lineGhostMat = new T.MeshBasicMaterial({color: 0xe0fdfa, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6});
+    const bldGhostMat = new T.MeshBasicMaterial({color: 0x2dd4bf, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, forceSinglePass: true});
     const edgeGhostMat = new T.LineBasicMaterial({color: 0x99f6e4, transparent: true, opacity: 0, depthWrite: false});
 
     const roadEndS = spineEnd(slot, tpl, slot.lots || 8);
@@ -1673,7 +2226,154 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   }
 
   // ---- project buildings ----
-  function buildProjectBuilding(project, land, seed) {
+  function buildProjectBuilding(project, land, seed, { sunwindGhibli = false } = {}) {
+    if (sunwindGhibli) {
+      // Authentic Sunwind / Studio Ghibli Countryside Cottages & Weathered Cedar Barns for 9KOLOR & VistaX!
+      const g = new T.Group(), rand = seeded(seed);
+      const bLower = batch(), bUpper = batch(), bRoof = batch();
+      const cm = getGhibliCottageMaterials();
+      const variant = Math.floor(rand() * 3); // 0: Cream Stone Cottage, 1: Cedar Timber Barn, 2: 2-Story Half-Timber Villa
+      const w = variant === 2 ? 6.6 : (variant === 1 ? 6.4 : 6.2);
+      const d = variant === 2 ? 5.8 : 5.4;
+      const wallH = variant === 2 ? 4.3 : (variant === 1 ? 3.2 : 3.0);
+      const roofH = variant === 2 ? 2.4 : 2.2;
+      const cz = -0.6;
+      g.userData.storeyBlocks = [{ x: 0, z: cz, w, d, y: 0, count: variant === 2 ? 2 : 1, height: wallH / (variant === 2 ? 2 : 1) }];
+
+      // Helper: extruded pitched gable roof (2 sloping terracotta clay-tile planes + ridge cap + triangular gable walls!)
+      const addPitchedGableRoof = (rw, rd, rx, ry, rz, rh, gableMat) => {
+        const halfD = rd * 0.5 + 0.55;
+        const slopeLen = Math.hypot(halfD, rh);
+        const pitch = Math.atan2(rh, halfD);
+        const roofW = rw + 0.85;
+        for (const side of [-1, 1]) {
+          const planeG = new T.BoxGeometry(roofW, 0.16, slopeLen);
+          planeG.rotateX(side * pitch);
+          bRoof.solid(cm.terracottaRoof, planeG, rx, ry + rh * 0.5 + 0.04, rz + side * halfD * 0.5);
+        }
+        // Terracotta ridge cap along roof peak
+        bRoof.box(cm.terracottaTrim, roofW + 0.08, 0.22, 0.28, rx, ry + rh - 0.02, rz);
+        // Triangular gable end walls (left & right +-X ends)
+        const tri = new T.Shape();
+        tri.moveTo(-rd * 0.5, 0);
+        tri.lineTo(rd * 0.5, 0);
+        tri.lineTo(0, rh);
+        tri.closePath();
+        const gableGeo = new T.ExtrudeGeometry(tri, { depth: 0.24, bevelEnabled: false });
+        gableGeo.rotateY(Math.PI / 2);
+        bRoof.solid(gableMat, gableGeo.clone(), rx - rw * 0.5, ry, rz);
+        bRoof.solid(gableMat, gableGeo, rx + rw * 0.5 - 0.24, ry, rz);
+        // Round attic louver vent on both gable ends (signature Sunwind/Ghibli cottage detail!)
+        const ventRing = new T.CylinderGeometry(0.46, 0.46, 0.14, 16).rotateZ(Math.PI / 2);
+        const ventInner = new T.CylinderGeometry(0.34, 0.34, 0.18, 16).rotateZ(Math.PI / 2);
+        for (const sx of [-1, 1]) {
+          bRoof.solid(cm.terracottaTrim, ventRing.clone(), rx + sx * (rw * 0.5 + 0.02), ry + rh * 0.48, rz);
+          bRoof.solid(cm.cedarBeam, ventInner.clone(), rx + sx * (rw * 0.5 + 0.03), ry + rh * 0.48, rz);
+        }
+      };
+
+      // Helper: Ghibli cottage window with white cross-muntins & deep teal-slate wooden shutters!
+      const addShutteredWindow = (target, wx, wy, wz, rotY = 0) => {
+        const frameW = 1.05, frameH = 1.15;
+        const cos = Math.cos(rotY), sin = Math.sin(rotY);
+        const put = (matUse, bw, bh, bd, lx, ly, lz) => {
+          const bx = wx + lx * cos + lz * sin;
+          const bz = wz - lx * sin + lz * cos;
+          target.box(matUse, rotY ? bd : bw, bh, rotY ? bw : bd, bx, wy + ly, bz);
+        };
+        put(cm.windowTrim, frameW, frameH, 0.10, 0, 0, 0);
+        put(cm.warmGlass, frameW - 0.16, frameH - 0.16, 0.12, 0, 0.08, 0);
+        put(cm.windowTrim, 0.07, frameH - 0.12, 0.14, 0, 0.06, 0);
+        put(cm.windowTrim, frameW - 0.12, 0.07, 0.14, 0, frameH * 0.48, 0);
+        // Twin deep teal-slate wooden shutters flanking the window
+        for (const s of [-1, 1]) {
+          put(cm.tealShutter, 0.38, frameH, 0.08, s * (frameW * 0.5 + 0.21), 0, 0.03);
+        }
+        // Stone windowsill
+        put(cm.stoneQuoin, frameW + 0.24, 0.12, 0.22, 0, -0.06, 0.04);
+      };
+
+      // Stone foundation plinth for all 3 Ghibli cottage variants
+      bLower.box(cm.stoneQuoin, w + 0.24, 0.48, d + 0.24, 0, 0, cz);
+
+      if (variant === 1) {
+        // Variant 1: Sunwind Weathered Cedar Timber Barn / Studio (matches Reference Photo 5!)
+        bLower.box(cm.cedarPlanks, w, wallH, d, 0, 0.44, cz);
+        // Exposed horizontal & corner cedar timber framing beams
+        bUpper.box(cm.cedarBeam, w + 0.18, 0.22, d + 0.18, 0, wallH + 0.24, cz);
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+          bUpper.box(cm.cedarBeam, 0.24, wallH + 0.2, 0.24, sx * (w * 0.5 - 0.04), 0.44, cz + sz * (d * 0.5 - 0.04));
+        }
+        // Woven terracotta lattice shutters on the front facade + leaning wooden ladder!
+        for (const sx of [-1.75, 1.75]) {
+          bUpper.box(cm.terracottaTrim, 1.65, 1.55, 0.12, sx, 1.15, cz + d * 0.5 + 0.04);
+          bUpper.box(cm.cedarBeam, 1.82, 0.14, 0.18, sx, 2.72, cz + d * 0.5 + 0.06);
+          bUpper.box(cm.cedarBeam, 1.82, 0.14, 0.18, sx, 1.06, cz + d * 0.5 + 0.06);
+        }
+        // Cozy leaning wooden ladder between the two barn windows
+        for (const lx of [-0.30, 0.30]) {
+          const rail = new T.BoxGeometry(0.08, 2.95, 0.08).rotateX(-0.16);
+          bUpper.solid(cm.cedarBeam, rail, lx, 1.55, cz + d * 0.5 + 0.28);
+        }
+        for (let r = 0; r < 7; r++) {
+          bUpper.box(cm.cedarBeam, 0.66, 0.06, 0.07, 0, 0.45 + r * 0.38, cz + d * 0.5 + 0.44 - r * 0.055);
+        }
+        // Climbing green ivy on right corner wall
+        bUpper.box(cm.ivyGreen, 0.16, 2.5, 0.85, w * 0.5 + 0.06, 0.45, cz + 0.9);
+        addPitchedGableRoof(w, d, 0, wallH + 0.42, cz, roofH, cm.cedarPlanks);
+      } else {
+        // Variant 0 (1-Story Cream-Stone Cottage) & Variant 2 (2-Story Ghibli Half-Timbered Villa)
+        const wallMat = variant === 0 ? cm.warmPlaster : cm.creamPlaster;
+        bLower.box(wallMat, w, wallH, d, 0, 0.44, cz);
+        // Rustic stone corner quoins alternating up all 4 corners (exact detail from Reference Photo 4!)
+        const qCount = Math.floor(wallH / 0.44);
+        for (let q = 0; q < qCount; q++) {
+          const qy = 0.50 + q * 0.44;
+          const wideX = q % 2 === 0;
+          for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+            bUpper.box(cm.stoneQuoin, wideX ? 0.46 : 0.28, 0.36, wideX ? 0.28 : 0.46,
+              sx * (w * 0.5 - (wideX ? 0.14 : 0.05)), qy, cz + sz * (d * 0.5 - (wideX ? 0.05 : 0.14)));
+          }
+        }
+        if (variant === 2) {
+          // Half-timber mid-floor cedar belt + vertical timber posts on upper story
+          bUpper.box(cm.cedarBeam, w + 0.16, 0.20, d + 0.16, 0, 2.45, cz);
+          for (const sx of [-2.2, 0, 2.2]) {
+            bUpper.box(cm.cedarBeam, 0.16, 2.1, 0.14, sx, 2.60, cz + d * 0.5 + 0.03);
+            bUpper.box(cm.cedarBeam, 0.16, 2.1, 0.14, sx, 2.60, cz - d * 0.5 - 0.03);
+          }
+          addShutteredWindow(bUpper, -1.65, 2.95, cz + d * 0.5 + 0.04, 0);
+          addShutteredWindow(bUpper,  1.65, 2.95, cz + d * 0.5 + 0.04, 0);
+        }
+        // Ground-floor shuttered cottage windows (front & sides)
+        addShutteredWindow(bUpper, -1.75, 1.15, cz + d * 0.5 + 0.04, 0);
+        addShutteredWindow(bUpper,  1.75, 1.15, cz + d * 0.5 + 0.04, 0);
+        addShutteredWindow(bUpper, w * 0.5 + 0.04, 1.15, cz, Math.PI / 2);
+        addShutteredWindow(bUpper, -w * 0.5 - 0.04, 1.15, cz, Math.PI / 2);
+        // Cozy wooden cottage front door + rustic timber porch awning
+        bUpper.box(cm.cedarBeam, 1.18, 2.05, 0.14, 0, 0.46, cz + d * 0.5 + 0.04);
+        const awning = new T.BoxGeometry(2.15, 0.14, 1.25).rotateX(0.28);
+        bUpper.solid(cm.terracottaRoof, awning, 0, 2.70, cz + d * 0.5 + 0.55);
+        for (const px of [-0.92, 0.92]) {
+          bUpper.box(cm.cedarBeam, 0.12, 2.25, 0.12, px, 0.44, cz + d * 0.5 + 1.02);
+        }
+        // Cozy brick/stone chimney rising through the terracotta roof + climbing ivy!
+        bRoof.box(cm.stoneQuoin, 0.72, roofH + 1.15, 0.72, w * 0.28, wallH + 0.2, cz - d * 0.22);
+        bRoof.box(cm.terracottaTrim, 0.86, 0.18, 0.86, w * 0.28, wallH + roofH + 1.32, cz - d * 0.22);
+        bUpper.box(cm.ivyGreen, 0.75, 2.35, 0.16, -w * 0.38, 0.46, cz + d * 0.5 + 0.06);
+        addPitchedGableRoof(w, d, 0, wallH + 0.42, cz, roofH, wallMat);
+      }
+
+      const lowerGrp = new T.Group(); lowerGrp.name = 'stage:lower';
+      const upperGrp = new T.Group(); upperGrp.name = 'stage:upper'; upperGrp.userData.stageBaseY = 0;
+      const roofGrp = new T.Group(); roofGrp.name = 'stage:roof';
+      bLower.build(lowerGrp);
+      bUpper.build(upperGrp);
+      bRoof.build(roofGrp);
+      g.add(lowerGrp, upperGrp, roofGrp);
+      return g;
+    }
+
     const g = new T.Group(), rand = seeded(seed);
     const bLower = batch(), bUpper = batch(), bRoof = batch();
     g.userData.storeyBlocks = [];
@@ -1906,10 +2606,13 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       for (const [n, p] of taken) {
         const num = projectNumber(p.id);
         if (byProject.has(num)) continue;
-        const lot = lots[n - 1], [x, z] = frame.toWorld(lot.u, lot.v);
-        const g = buildProjectBuilding(p, land, p.id);
-        const lotY=frame.y+frame.road.elevation(lot.s);
-        g.position.set(x, lotY + 0.18, z);
+        const lot = lots.find(l => l.n === n);
+        if (!lot) continue;
+        const [x, z] = frame.toWorld(lot.u, lot.v);
+        const isSunwindSlot = slot.clientId === '9kolor' || slot.clientId === 'vistax' || slot.landscape === 'flower-hills';
+        const g = buildProjectBuilding(p, land, p.id, { sunwindGhibli: isSunwindSlot });
+        const lotY = isSunwindSlot ? ground(x, z) : (frame.y + frame.road.elevation(lot.s));
+        g.position.set(x, lotY + (isSunwindSlot ? 0.02 : 0.18), z);
         g.rotation.y = frame.rotY + Math.atan2(-lot.tv, lot.tu) + (lot.side > 0 ? Math.PI : 0);
         const id = 'bld:project:proj_' + String(num).padStart(2, '0');
         const binding = {id, legacyId: 'proj_' + String(num).padStart(2, '0'), projectId: p.id, kind: 'project', name: p.name, clientLabel: client.name, department: slot.id, lotId: lot.id, grade: 'B', position: [x, lotY + 0.18, z], front: '+Z', level: 0};
@@ -1940,8 +2643,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
           const [sx, sz] = anchor;
           sign.position.set(sx, lotY + 1.25, sz);
           sign.rotation.y = frame.rotY + Math.atan2(-lot.tv, lot.tu) + (lot.side > 0 ? 0 : Math.PI);
+          sign.castShadow = false;
+          sign.userData.districtSlotId = slot.id;
           post = new T.Mesh(new T.BoxGeometry(0.12, 0.9, 0.12), M.pole);
           post.position.set(sx, lotY + 0.62, sz);
+          post.castShadow = false;
+          post.userData.districtSlotId = slot.id;
           signs.add(sign, post);
         }
         Object.assign(entry, {sign, post});
@@ -1968,6 +2675,67 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   const access = new T.Group();
   access.name = 'client-district-access';
   root.add(access);
+
+  // Sunwind Inter-District Curved Dirt-Trail Network & Blooming Meadow connecting 9KOLOR & VistaX across the East Island!
+  {
+    const trailNet = new T.Group();
+    trailNet.name = 'east-island-sunwind-trails';
+    const trailRand = seeded('east-island-sunwind-meadow');
+    const trailKinds = ['poppy', 'daisy', 'lavender', 'gold', 'pink', 'mint'];
+    const meadowFlowers = [];
+    for (const ts of EAST_TRAIL_SPECS) {
+      const { mesh, curve, totalLen } = createSunwindDirtTrailMesh(ts.pts, ts.w, ground, ts.name);
+      trailNet.add(mesh);
+      // Plant wildflowers bordering both sides of every inter-district dirt trail!
+      const steps = Math.max(8, Math.round(totalLen / 2.2));
+      for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        const p = curve.getPointAt(t);
+        const tan = curve.getTangentAt(t);
+        const nx = -tan.z, nz = tan.x;
+        for (const side of [-1, 1]) {
+          if (trailRand() < 0.25) continue;
+          const off = side * (ts.w * 0.5 + 0.95 + trailRand() * 1.25);
+          const fx = p.x + nx * off, fz = p.z + nz * off;
+          if (!circulation.clear(fx, fz, 1.0) || !eastIslandTrailClear(fx, fz, 0.85) || sunwindTurnCenters.some(([tx, tz]) => Math.hypot(fx - tx, fz - tz) < 10.6)) continue;
+          const fy = ground(fx, fz);
+          if (!Number.isFinite(fy) || fy < 0.8) continue;
+          const k = trailKinds[Math.floor(i * 0.6 + (side > 0 ? 0 : 3)) % trailKinds.length];
+          for (let j = 0; j < 2; j++) {
+            const jx = fx + (trailRand() - 0.5) * 0.65, jz = fz + (trailRand() - 0.5) * 0.65;
+            if (!eastIslandTrailClear(jx, jz, 0.65)) continue;
+            meadowFlowers.push({
+              x: jx, y: fy - 0.04, z: jz,
+              scale: 0.82 + trailRand() * 0.34, rotY: trailRand() * Math.PI * 2,
+              kind: j === 0 ? 'daisy' : k
+            });
+          }
+        }
+      }
+    }
+    // Lush wildflower meadow drifts blooming across the open green park between VistaX & 9KOLOR
+    for (let c = 0; c < 18; c++) {
+      const cx = 166 + trailRand() * 84;
+      const cz = 4 + trailRand() * 32;
+      const baseKind = trailKinds[c % trailKinds.length];
+      for (let k = 0; k < 12; k++) {
+        const ang = trailRand() * Math.PI * 2, rad = Math.sqrt(trailRand()) * 2.6;
+        const fx = cx + Math.cos(ang) * rad, fz = cz + Math.sin(ang) * rad;
+        if (!circulation.clear(fx, fz, 1.0) || !eastIslandTrailClear(fx, fz, 1.45)) continue;
+        const fy = ground(fx, fz);
+        if (!Number.isFinite(fy) || fy < 1.0) continue;
+        const kind = (k === 0 && trailRand() < 0.45) ? 'sunflower' : (trailRand() < 0.60 ? baseKind : 'daisy');
+        meadowFlowers.push({
+          x: fx, y: fy - 0.04, z: fz,
+          scale: (kind === 'sunflower' ? 0.90 : 0.84) + trailRand() * 0.34,
+          rotY: trailRand() * Math.PI * 2,
+          kind
+        });
+      }
+    }
+    if (meadowFlowers.length) trailNet.add(createBotanicalFlowerBed(meadowFlowers, 'east-island-meadow-flowers'));
+    root.add(trailNet);
+  }
   // Bridges: a deck under the road and its sidewalks, parapets, and piers down to the bed of the water.
   for (const road of plan.accessRoads || []) for (const [from, to] of road.bridges || []) {
     const a = road.points[from], b = road.points[to], len = Math.hypot(b[0] - a[0], b[1] - a[1]), wide = road.width + 2 * tpl.sidewalkWidth + 0.8;
@@ -2244,12 +3012,43 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         const [x, z] = f.toWorld(tu, tv);
         endJoin = {height: f.y, tangent: new T.Vector3(x - joinedSlot.gateXZ[0], 0, z - joinedSlot.gateXZ[1]).normalize(), blendWalk: false};
       }
+      const isEastIslandRoad = road.id === 'road:district-island-north' || road.id === 'road:district-island-south';
+      const isEastBridge = road.id === 'road:district-bridge-east';
       const mesh = approach(curve, road.width,
-        (d, s, at) => free(at(d, s * (reach - tpl.sidewalkWidth / 2)), tpl.sidewalkWidth / 2 + 0.2) && (!myCul || d < len - myCul.radius + 0.7),
-        (d, s, at) => free(at(d, s * reach), 1.05) && railTop(road, at(d, s * reach)) == null && (!myCul || d < len - myCul.radius + 0.7),
+        (d, s, at) => !isEastIslandRoad && (!isEastBridge || at(d, 0)[0] <= 122.1) && free(at(d, s * (reach - tpl.sidewalkWidth / 2)), tpl.sidewalkWidth / 2 + 0.2) && (!myCul || d < len - myCul.radius + 0.7),
+        (d, s, at) => !isEastIslandRoad && (!isEastBridge || at(d, 0)[0] <= 122.1) && free(at(d, s * reach), 1.05) && railTop(road, at(d, s * reach)) == null && (!myCul || d < len - myCul.radius + 0.7),
         endJoin);
       const at = mesh.userData.approachAt;
       branchDress.add(mesh);
+      // Unified Sunwind dirt footpaths (EXACT same createSunwindDirtTrailMesh + trailRibbon material as inside 9KOLOR & VistaX!)
+      if (isEastIslandRoad) {
+        const dirtGround = (wx, wz) => roadHeight(wx, wz) + 0.012;
+        for (const side of [-1, 1]) {
+          const ptsW = [];
+          const steps = Math.max(8, Math.ceil(len / 2.2));
+          for (let i = 0; i <= steps; i++) {
+            const d = (i / steps) * len;
+            const p = at(d, side * (road.width * 0.5 + 0.58 + tpl.sidewalkWidth * 0.5));
+            if (d < 4.5 && !free(p, tpl.sidewalkWidth * 0.35)) continue;
+            ptsW.push(p);
+          }
+          if (ptsW.length >= 2) {
+            const branchDirt = createSunwindDirtTrailMesh(ptsW, tpl.sidewalkWidth + 0.42, dirtGround, `east-branch-dirt-${road.id}-${side > 0 ? 'r' : 'l'}`).mesh;
+            branchDirt.userData.studioPassThrough = true;
+            branchDress.add(branchDirt);
+          }
+        }
+      }
+      // Right after exiting the East Bridge (x > 122), immediately transition BOTH sidewalks to unified sunlit Sunwind dirt with matching grass verge!
+      if (isEastBridge) {
+        const dirtGround = (wx, wz) => roadHeight(wx, wz) + 0.012;
+        for (const side of [-1, 1]) {
+          const zOff = 15 + side * (road.width * 0.5 + 0.58 + tpl.sidewalkWidth * 0.5);
+          const dirtExit = createSunwindDirtTrailMesh([[122.0, zOff], [124.8, zOff], [127.6, zOff]], tpl.sidewalkWidth + 0.42, dirtGround, `east-bridge-exit-dirt-${side > 0 ? 's' : 'n'}`).mesh;
+          dirtExit.userData.studioPassThrough = true;
+          branchDress.add(dirtExit);
+        }
+      }
       const dashEnd = myCul ? len - myCul.radius - 1.2 : len - 3.5;
       for (let d = 2; d < dashEnd; d += 3.2) {
         const dash = [at(d, 0), at(d + 0.8, 0), at(d + 1.6, 0)];
@@ -2363,8 +3162,11 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       }
     }
     for (const patch of juncPatches) {
+      patch.geometry.computeBoundingBox();
+      const patchCx = patch.geometry.boundingBox ? (patch.geometry.boundingBox.min.x + patch.geometry.boundingBox.max.x) * 0.5 : 0;
+      const isEastIslandJunc = patchCx > 120;
       const jMat = M.asphalt.clone();
-      applyDistrictJunctionSDFMaterial(jMat, patch.sdfTexture, patch.sdfRange, M.walk.color.getHex(), 0xb9bec4);
+      applyDistrictJunctionSDFMaterial(jMat, patch.sdfTexture, patch.sdfRange, isEastIslandJunc ? 0xdec79b : M.walk.color.getHex(), isEastIslandJunc ? 0xdec79b : 0xb9bec4);
       const jm = new T.Mesh(patch.geometry, jMat);
       jm.name = 'district-junction-sdf';
       jm.receiveShadow = true;
@@ -2525,6 +3327,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       applyReserveTreeVisibility(hoveredPlotId, false);
     }
   };
+  const _hoverSignDummy = new T.Object3D();
   api.tickHover = (t = 0) => {
     let moving = false;
     const pulse = 0.88 + 0.12 * Math.sin(t * 4.5);
@@ -2548,6 +3351,16 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         if (o.target > 0) moving = true;
       }
       if (o.signGroup) o.signGroup.position.y = o.signBaseY + o.cur * 0.22;
+      if (o.signInst && (vis || Math.abs(diff) > 0.005)) {
+        _hoverSignDummy.position.set(o.signInst.x, o.signInst.y + o.cur * 0.22, o.signInst.z);
+        _hoverSignDummy.rotation.set(0, o.signInst.ry, 0);
+        _hoverSignDummy.scale.set(1, 1, 1);
+        _hoverSignDummy.updateMatrix();
+        for (const im of o.signInst.meshes) {
+          im.setMatrixAt(o.signInst.idx, _hoverSignDummy.matrix);
+          im.instanceMatrix.needsUpdate = true;
+        }
+      }
     }
     return moving;
   };
@@ -2785,7 +3598,94 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     }
     api.rebuildAccessRoads();
   };
-  api.tickBoats = (t, dt) => { seaBoatsGroup?.userData?.tick?.(t, dt); };
+  api.tickBoats = (t, dt) => {
+    seaBoatsGroup?.userData?.tick?.(t, dt);
+    for (let i = 0; i < windmillRotors.length; i++) {
+      windmillRotors[i].rotation.x = t * 0.28 + i * 1.1;
+    }
+  };
+
+  // Distance-based LOD cho 11 quận xa: ẩn tiểu tiết nhỏ (cọc rào, bảng lô nhỏ, hoa bụi, đèn nhỏ) khi camera > 155m,
+  // giữ nguyên 100% tòa nhà chính, đường xá và cây lớn; hiện lại mượt ngay khi kéo camera tới gần (< 138m)!
+  const LOD_HIDE_DIST = 155;
+  const LOD_SHOW_DIST = 138;
+  const LOD_DETAIL_RE = /sign|fence|flower|shrub|meadow|grass|stake|post|lamp|prop|marker|new-lot|empty|bench|bush|decal|flowerbed/i;
+  let _lastLodAt = 0;
+  const _lodBox = new T.Box3();
+  const _lodSize = new T.Vector3();
+  api.updateLOD = (camPos, force = false) => {
+    if (!camPos || !hydrated) return;
+    const now = performance.now();
+    if (!force && now - _lastLodAt < 250) return;
+    _lastLodAt = now;
+    for (const d of districts.values()) {
+      const grp = d?.group;
+      if (!grp || !grp.parent) continue;
+      // Lazy-collect fine-detail children and shadow casters once per hydrated district
+      if (!d._lodDetails || d._lodChildCount !== grp.children.length) {
+        const list = [];
+        const casters = [];
+        grp.updateWorldMatrix(true, false);
+        grp.traverse(o => {
+          if (o.isMesh && o.castShadow) casters.push(o);
+        });
+        for (const ch of grp.children) {
+          if (ch.userData?.project || ch.userData?.isDistrictBuilding || ch.userData?.syncRoadHeight) continue;
+          const nm = ch.name || '';
+          if (/building|house|lodge|studio|road|street|bridge|tree|canopy|landmark|windmill/i.test(nm)) continue;
+          let isDetail = LOD_DETAIL_RE.test(nm) || !!ch.userData?.newLotSlot;
+          if (!isDetail && (ch.isMesh || ch.isGroup)) {
+            _lodBox.setFromObject(ch);
+            if (!_lodBox.isEmpty()) {
+              _lodBox.getSize(_lodSize);
+              if (_lodSize.y < 2.2 && Math.max(_lodSize.x, _lodSize.z) < 3.2) isDetail = true;
+            }
+          }
+          if (isDetail) list.push(ch);
+        }
+        d._lodDetails = list;
+        d._lodCasters = casters;
+        d._lodChildCount = grp.children.length;
+        d._lodHidden = false;
+        d._lodShadowCulled = false;
+      }
+      const ctr = d._worldCenter || (d._worldCenter = (() => {
+        if (d.slot?.center) return d.slot.center;
+        if (d.center) return d.center;
+        if (d.slot) {
+          const f = slotFrame(d.slot, tpl);
+          return [f.center[0], f.y, f.center[1]];
+        }
+        return null;
+      })());
+      if (!ctr) continue;
+      const dist = Math.hypot(camPos.x - ctr[0], camPos.z - (ctr.length === 3 ? ctr[2] : ctr[1]));
+      // Disable dynamic shadow casting on far off-frustum districts (> 285m) to slash shadow-rebuild cost during pans!
+      if (d._lodCasters?.length) {
+        if (!d._lodShadowCulled && dist > 285) {
+          for (const m of d._lodCasters) m.castShadow = false;
+          d._lodShadowCulled = true;
+        } else if (d._lodShadowCulled && dist < 255) {
+          for (const m of d._lodCasters) m.castShadow = true;
+          d._lodShadowCulled = false;
+        }
+      }
+      if (!d._lodDetails.length) continue;
+      if (!d._lodHidden && dist > LOD_HIDE_DIST) {
+        for (const ch of d._lodDetails) ch.visible = false;
+        for (const sObj of signs.children) {
+          if (sObj.userData?.districtSlotId === d.slot?.id) sObj.visible = false;
+        }
+        d._lodHidden = true;
+      } else if (d._lodHidden && dist < LOD_SHOW_DIST) {
+        for (const ch of d._lodDetails) ch.visible = true;
+        for (const sObj of signs.children) {
+          if (sObj.userData?.districtSlotId === d.slot?.id) sObj.visible = true;
+        }
+        d._lodHidden = false;
+      }
+    }
+  };
   if (typeof window !== 'undefined') window.__ANPHIM_DISTRICTS__ = api;
   syncJoinedRoadTangents();
   if (deferBuild) {
