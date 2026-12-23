@@ -2957,8 +2957,12 @@ async function main() {
   keepRendering();
   markShadowsDirty();
 
-  // ---- HQ & Bank Night Showcase Sync + Daytime Walk Glass Peek ----
+  // ---- HQ & Bank Night Showcase Sync (Distance LOD: golden windows far, 3D interior near) + Daytime Walk Glass Peek ----
   let hqNightShowcaseActive = false;
+  let hqNightNear = true;
+  let bankNightNear = true;
+  const NIGHT_INTERIOR_IN = 120;
+  const NIGHT_INTERIOR_OUT = 128;
   let hqWalkPeekOn = false;
   let hqWalkPeekAlpha = 0;
   let bankWalkPeekOn = false;
@@ -3018,10 +3022,21 @@ async function main() {
 
   function syncHqNightShowcaseCampus(force = false) {
     const wantNight = !!(dayNight && dayNight.amount > 0.45);
-    if (!force && wantNight === hqNightShowcaseActive) return;
+    const activeCam = activeCamera();
+    const host = buildingObjects.get('bld:facility:hq');
+    const bankHost = buildingObjects.get('bld:facility:bank');
+    const camZoom = activeCam?.isOrthographicCamera ? Math.max(0.25, activeCam.zoom || 1) : 1;
+    const distHq = (host && activeCam) ? activeCam.position.distanceTo(host.position) / camZoom : 0;
+    const distBank = (bankHost && activeCam) ? activeCam.position.distanceTo(bankHost.position) / camZoom : 0;
+    const nextHqNear = wantNight ? (hqNightNear ? distHq < NIGHT_INTERIOR_OUT : distHq < NIGHT_INTERIOR_IN) : false;
+    const nextBankNear = wantNight ? (bankNightNear ? distBank < NIGHT_INTERIOR_OUT : distBank < NIGHT_INTERIOR_IN) : false;
+
+    if (!force && wantNight === hqNightShowcaseActive && nextHqNear === hqNightNear && nextBankNear === bankNightNear) return;
     hqNightShowcaseActive = wantNight;
+    hqNightNear = nextHqNear;
+    bankNightNear = nextBankNear;
     if (hqNightShowcaseActive) {
-      // At Night: keep HQ & Bank glass fixed at 75% (zero change during Walk!)
+      // At Night: distance LOD handles glass (72m..118m golden glow <-> see-through 3D interior)
       hqWalkPeekAlpha = 0;
       hqWalkPeekOn = false;
       bankWalkPeekAlpha = 0;
@@ -3029,10 +3044,8 @@ async function main() {
       if (archGlassUniforms.uHqGlassWalkFade) archGlassUniforms.uHqGlassWalkFade.value = 0;
       if (archGlassUniforms.uBankGlassWalkFade) archGlassUniforms.uBankGlassWalkFade.value = 0;
     }
-    const host = buildingObjects.get('bld:facility:hq');
-    if (host) setHqNightShowcaseState(host, hqNightShowcaseActive || hqWalkPeekOn, 0.86);
-    const bankHost = buildingObjects.get('bld:facility:bank');
-    if (bankHost) setBankNightShowcaseState(bankHost, hqNightShowcaseActive || bankWalkPeekOn);
+    if (host) setHqNightShowcaseState(host, (hqNightShowcaseActive && hqNightNear) || hqWalkPeekOn, 0.86);
+    if (bankHost) setBankNightShowcaseState(bankHost, (hqNightShowcaseActive && bankNightNear) || bankWalkPeekOn);
   }
 
   function applyHqDayWalkGlass(host, alpha) {

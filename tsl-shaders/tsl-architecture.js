@@ -125,16 +125,33 @@ function buildGlassOutputNode(walkFadeNode, useHqInteriorParallax = false) {
       const dayWalkAlpha = mix(float(1.0), mix(float(0.45), float(0.72), gFresSoft), uWalkFade);
       outA.mulAssign(mix(float(1.0), dayWalkAlpha, dayF));
 
-      // NIGHTTIME (Hướng B): Fixed ~75% deep dark emerald-green architectural glass (matches daytime jade-green, never pale or blue!)
+      // NIGHTTIME LOD:
+      //  - Zoomed IN (<= 72m): clear emerald-green glass showing full 3D interior showcase!
+      //  - Transition (72m -> 118m): smoothly cross-fades into warm golden-amber glowing windows (0 pop!).
+      //  - Zoomed OUT (>= 118m): 100% warm golden glowing windows (interior 3D meshes culled by main.js LOD!).
       If(nightF.greaterThan(0.01), () => {
         const facade = float(1.0).sub(smoothstep(0.55, 0.85, abs(gNorm.y)));
         const nightEnvLum = clamp(dot(envRefl, vec3(0.299, 0.587, 0.114)), 0.22, 0.95);
         const nightRefl = mix(vec3(0.010, 0.092, 0.056), vec3(0.014, 0.125, 0.076).mul(nightEnvLum), _uGlassEnvCubeReady);
         const nightGlassCol = mix(vec3(0.004, 0.048, 0.028), nightRefl, clamp(float(0.22).add(gFresSoft.mul(0.70)), 0.0, 0.88));
         const clearAlpha = mix(float(0.73), float(0.86), gFresSoft);
+
+        // Warm golden-amber window glow for zoomed-out Night LOD (matches all other Campus buildings!)
+        const along = abs(gNorm.x).greaterThan(abs(gNorm.z)).select(positionWorld.z, positionWorld.x);
+        const fp = vec2(along, positionWorld.y);
+        const roomN = tslNoise2(fp.mul(vec2(0.16, 0.22)).add(vec2(positionWorld.x.mul(0.013), positionWorld.z.mul(0.017)).mul(9.0)));
+        const dimN = tslNoise2(fp.mul(vec2(0.09, 0.13)).add(31.7));
+        const level = mix(0.58, 1.0, roomN).mul(mix(0.35, 1.0, smoothstep(0.20, 0.46, dimN)));
+        const pools = float(0.90).add(sin(along.mul(1.35).add(positionWorld.y.mul(0.4))).mul(sin(positionWorld.y.mul(2.05))).mul(0.10));
+        const roomCol = mix(vec3(1.00, 0.72, 0.40), vec3(1.00, 0.90, 0.72), tslNoise2(fp.mul(0.07).add(5.3)));
+        const farGoldenGlow = roomCol.mul(level).mul(pools).mul(0.92);
+
+        const farLod = smoothstep(72.0, 118.0, camD);
+        const targetNightCol = mix(nightGlassCol, farGoldenGlow, farLod);
+        const targetNightAlpha = mix(clearAlpha, float(1.0), farLod);
         const nightFactor = nightF.mul(facade);
-        outCol.assign(mix(outCol, nightGlassCol, nightFactor));
-        outA.assign(mix(outA, clearAlpha, nightFactor));
+        outCol.assign(mix(outCol, targetNightCol, nightFactor));
+        outA.assign(mix(outA, targetNightAlpha, nightFactor));
       });
     } else {
       outCol.assign(mix(outCol, tintedRefl, reflAmt));
