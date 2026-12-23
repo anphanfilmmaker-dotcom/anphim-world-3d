@@ -843,6 +843,54 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     { name: 'trail-windmill-flowerhill', w: 3.2, pts: [[vxTurn[0] + 1.8, vxTurn[1] + 9.0], [236, -11], [246, 2], [244, 16], [260, 32], [264, 48]] },
     { name: 'trail-vistax-9kolor-west', w: 3.0, pts: [[158, -8.2], [151, 5], [163, 22], [158, 38.2]] }
   ];
+  // Parametric weld: snap every inter-district dirt trail endpoint directly onto the exact centerline
+  // of the nearest VistaX/9KOLOR sandy sidewalk, turnaround dirt ring, or Flower Hill loop (ZERO grass gaps!)
+  {
+    const snapTargets = [];
+    const rw0 = tpl.roadWidth / 2, sw0 = tpl.sidewalkWidth;
+    const dirtMidOff0 = rw0 + 0.58 + sw0 * 0.5;
+    for (const sl of plan.slots || []) {
+      if (sl.clientId !== '9kolor' && sl.clientId !== 'vistax') continue;
+      const f = slotFrame(sl, tpl);
+      const re = spineEnd(sl, tpl, openLotCount(sl, tpl, 0));
+      const [tcx, tcz] = f.toWorld(...f.road.map(re, 0));
+      const ringMidR = 7.6 + 0.58 + 2.45 * 0.5;
+      // Turnaround dirt ring centerline samples
+      for (let i = 0; i < 48; i++) {
+        const a = (i / 48) * Math.PI * 2;
+        snapTargets.push([tcx + Math.cos(a) * ringMidR, tcz + Math.sin(a) * ringMidR]);
+      }
+      // Left & right sandy sidewalk centerline samples
+      const sMax = Math.max(4, re - tpl.turnaroundRadius);
+      for (const side of [-1, 1]) {
+        for (let s = 0; s <= sMax; s += 1.2) {
+          snapTargets.push(f.toWorld(...f.road.map(s, side * dirtMidOff0)));
+        }
+      }
+      // Flower Hill 360° dirt walking loop centerline
+      for (const m of sl.landmarks || []) {
+        if (m.kind === 'flower-hill' && m.at) {
+          for (let i = 0; i < 48; i++) {
+            const a = (i / 48) * Math.PI * 2;
+            snapTargets.push([m.at[0] + Math.cos(a) * 16.5, m.at[1] + Math.sin(a) * 16.5]);
+          }
+        }
+      }
+    }
+    const snapEndpoint = (pt) => {
+      let best = null, bestD2 = 7.0 * 7.0;
+      for (let i = 0; i < snapTargets.length; i++) {
+        const dx = pt[0] - snapTargets[i][0], dz = pt[1] - snapTargets[i][1];
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD2) { bestD2 = d2; best = snapTargets[i]; }
+      }
+      return best ? [best[0], best[1]] : pt;
+    };
+    for (const ts of EAST_TRAIL_SPECS) {
+      ts.pts[0] = snapEndpoint(ts.pts[0]);
+      ts.pts[ts.pts.length - 1] = snapEndpoint(ts.pts[ts.pts.length - 1]);
+    }
+  }
   const eastTrailSamples = [];
   const eastTrailZone = circulation ? circulation.zone('east-island-trails') : null;
   for (const ts of EAST_TRAIL_SPECS) {
@@ -1485,6 +1533,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     street.strip(surface, streetStart, roadEnd, 0, tpl.roadWidth, 0, streetTop, road.streetGrade, flushStart);
     const streetSpine = {id: `road:${slot.id}:spine`, points: strip(streetStart, roadEnd, 0, tpl.roadWidth), halfW: rw};
     const turnR = isSunwindCountry ? 7.6 : tpl.turnaroundRadius;
+    const sunwindSideAttach = {};
     if (!road.joins) {
       if (form?.end === 'court' && !slot.road?.tierRise) {
         flatB.box(surface, 4, 0.025, 10.4, roadEnd, 0.103, 0);
@@ -1496,55 +1545,96 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         const islandR = isSunwindCountry ? 2.45 : 1.8;
         b.solid(mat(land.verge), new T.CylinderGeometry(islandR, islandR, 0.3, 32), roadEnd, 0.2, 0);
         if (isSunwindCountry && sunwindMats) {
-          // Open C-arc sunlit Sunwind dirt footpath with a UNIFORM ~0.65m green grass verge separating it from the asphalt turnaround!
+          // Exact geometric weld between curved left/right sandy sidewalks and the turnaround dirt ring:
+          // Find each side's exact intersection with the ring centerline so curved roads NEVER leave a grass gap or overlap flap!
           const [tcx, tcz] = frame.toWorld(...road.map(roadEnd, 0));
-          const [px0, pz0] = frame.toWorld(...road.map(Math.max(0, roadEnd - 2.2), 0));
-          const inAng = Math.atan2(pz0 - tcz, px0 - tcx);
-          const vergeGap = 0.58;
-          const rIn = turnR + vergeGap;
-          const rOut = rIn + 2.45;
-          const mouthHalf = Math.asin(Math.min(0.95, (rw + vergeGap + 0.12) / rIn));
-          const aStart = inAng + mouthHalf;
-          const aSpan = Math.PI * 2 - mouthHalf * 2;
-          const ringSeg = 56;
-          const midR = (rIn + rOut) * 0.5;
-          const rWidth = rOut - rIn;
-          const rPos = [], rUv = [], rIdx = [];
-          for (let i = 0; i <= ringSeg; i++) {
-            const ang = aStart + (i / ringSeg) * aSpan;
-            const ca = Math.cos(ang), sa = Math.sin(ang);
-            const uCoord = ((i / ringSeg) * aSpan * midR) / rWidth;
-            for (let j = 0; j <= 2; j++) {
-              const frac = j / 2;
-              const rr = rIn + frac * rWidth;
-              const wx = tcx + ca * rr;
-              const wz = tcz + sa * rr;
-              const wy = ground(wx, wz) + 0.082;
-              const dx = wx - slot.gateXZ[0], dz = wz - slot.gateXZ[1];
-              const cRot = Math.cos(-frame.rotY), sRot = Math.sin(-frame.rotY);
-              const lx = dx * cRot + dz * sRot;
-              const lz = -dx * sRot + dz * cRot;
-              rPos.push(lx, wy - frame.y, lz);
-              rUv.push(uCoord, frac);
-            }
+      const [px0, pz0] = frame.toWorld(...road.map(Math.max(0, roadEnd - 2.2), 0));
+      const inAng = Math.atan2(pz0 - tcz, px0 - tcx);
+      const vergeGap = 0.58;
+      const rIn = turnR + vergeGap;
+      const rOut = rIn + 2.45;
+      const midR = (rIn + rOut) * 0.5;
+      const rWidth = rOut - rIn;
+
+      for (const side of [-1, 1]) {
+        const dirtOff = side * (rw + vergeGap + walkWidth(side) * 0.5);
+        let prevS = roadEnd, [prevX, prevZ] = frame.toWorld(...road.map(roadEnd, dirtOff));
+        let prevD = Math.hypot(prevX - tcx, prevZ - tcz);
+        let hit = null;
+        const sStop = Math.max(0, roadEnd - turnR - 16);
+        for (let s = roadEnd - 0.15; s >= sStop; s -= 0.15) {
+          const [wx, wz] = frame.toWorld(...road.map(s, dirtOff));
+          const d = Math.hypot(wx - tcx, wz - tcz);
+          if (d >= midR) {
+            const frac = (midR - prevD) / Math.max(1e-5, d - prevD);
+            const sHit = prevS + (s - prevS) * frac;
+            const xHit = prevX + (wx - prevX) * frac;
+            const zHit = prevZ + (wz - prevZ) * frac;
+            hit = { s: sHit, wx: xHit, wz: zHit, ang: Math.atan2(zHit - tcz, xHit - tcx) };
+            break;
           }
-          for (let i = 0; i < ringSeg; i++) {
-            for (let j = 0; j < 2; j++) {
-              const a = i * 3 + j;
-              const c = (i + 1) * 3 + j;
-              rIdx.push(a, c, a + 1, a + 1, c, c + 1);
-            }
-          }
-          const ringGeo = new T.BufferGeometry();
-          ringGeo.setAttribute('position', new T.Float32BufferAttribute(rPos, 3));
-          ringGeo.setAttribute('uv', new T.Float32BufferAttribute(rUv, 2));
-          ringGeo.setIndex(rIdx);
-          ringGeo.computeVertexNormals();
-          const ringMesh = new T.Mesh(ringGeo, sunwindMats.trailRibbon);
-          ringMesh.name = 'sunwind-turnaround-dirt-ring';
-          ringMesh.receiveShadow = true;
-          ringMesh.userData.studioPassThrough = true;
-          group.add(ringMesh);
+          prevS = s; prevX = wx; prevZ = wz; prevD = d;
+        }
+        if (hit) sunwindSideAttach[side] = hit;
+      }
+
+      const normPos = a => ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      let aStart, aSpan;
+      if (sunwindSideAttach[-1] && sunwindSideAttach[1]) {
+        const aL = sunwindSideAttach[-1].ang;
+        const aR = sunwindSideAttach[1].ang;
+        const spanLR = normPos(aR - aL);
+        const spanRL = normPos(aL - aR);
+        // Pick the outer turnaround arc (> PI, wrapping away from incoming road) and overlap slightly by 0.04 rad for a seamless weld
+        if (spanLR >= spanRL) {
+          aStart = aL - 0.04;
+          aSpan = spanLR + 0.08;
+        } else {
+          aStart = aR - 0.04;
+          aSpan = spanRL + 0.08;
+        }
+      } else {
+        const mouthHalf = Math.asin(Math.min(0.95, (rw + vergeGap + 0.12) / rIn));
+        aStart = inAng + mouthHalf;
+        aSpan = Math.PI * 2 - mouthHalf * 2;
+      }
+      const ringSeg = 56;
+      const rPos = [], rUv = [], rIdx = [];
+      for (let i = 0; i <= ringSeg; i++) {
+        const ang = aStart + (i / ringSeg) * aSpan;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const uCoord = ((i / ringSeg) * aSpan * midR) / rWidth;
+        for (let j = 0; j <= 2; j++) {
+          const frac = j / 2;
+          const rr = rIn + frac * rWidth;
+          const wx = tcx + ca * rr;
+          const wz = tcz + sa * rr;
+          const wy = ground(wx, wz) + 0.082;
+          const dx = wx - slot.gateXZ[0], dz = wz - slot.gateXZ[1];
+          const cRot = Math.cos(-frame.rotY), sRot = Math.sin(-frame.rotY);
+          const lx = dx * cRot + dz * sRot;
+          const lz = -dx * sRot + dz * cRot;
+          rPos.push(lx, wy - frame.y, lz);
+          rUv.push(uCoord, frac);
+        }
+      }
+      for (let i = 0; i < ringSeg; i++) {
+        for (let j = 0; j < 2; j++) {
+          const a = i * 3 + j;
+          const c = (i + 1) * 3 + j;
+          rIdx.push(a, c, a + 1, a + 1, c, c + 1);
+        }
+      }
+      const ringGeo = new T.BufferGeometry();
+      ringGeo.setAttribute('position', new T.Float32BufferAttribute(rPos, 3));
+      ringGeo.setAttribute('uv', new T.Float32BufferAttribute(rUv, 2));
+      ringGeo.setIndex(rIdx);
+      ringGeo.computeVertexNormals();
+      const ringMesh = new T.Mesh(ringGeo, sunwindMats.trailRibbon);
+      ringMesh.name = 'sunwind-turnaround-dirt-ring';
+      ringMesh.receiveShadow = true;
+      ringMesh.userData.studioPassThrough = true;
+      group.add(ringMesh);
         } else {
           // Seamless raised stone curb + matching sidewalk C-arc wrapping the outer perimeter of standard district turnarounds (e.g. Inverse) + inner island curb!
           const [tu, tv] = road.map(roadEnd, 0);
@@ -1611,17 +1701,22 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       : (roadEnd - Math.sqrt(Math.max(1, turnR * turnR - rw * rw)) + 0.12);
     for (const side of [-1, 1]) {
       const outside = sides.includes(side), width = walkWidth(side);
-      const end = road.joins && !outside ? roadEnd - tpl.roadWidth : turnAttachS;
+      const end = road.joins && !outside
+        ? roadEnd - tpl.roadWidth
+        : (isSunwindCountry && sunwindSideAttach[side] ? sunwindSideAttach[side].s : turnAttachS);
       const cut = side < 0 && backlot ? [service - 2.2, service + 2.2] : !outside && parkAccess != null ? [parkAccess - 1.2, parkAccess + 1.2] : null;
       const bands = start => cut ? [[start, cut[0]], [cut[1], end]] : [[start, end]];
       if (outside) for (const [from, to] of bands(streetStart)) {
         if (isSunwindCountry && sunwindMats && to > from + 0.5) {
           // Crisp 1:1 textured Sunwind dirt footpath with a UNIFORM ~0.65m green grass verge beside BOTH edges of the central asphalt road!
-          const steps = Math.max(4, Math.ceil((to - from) / 4));
+          const steps = Math.max(4, Math.ceil((to - from) / 3.5));
           const ptsW = [];
           for (let i = 0; i <= steps; i++) {
             const s = from + (to - from) * (i / steps);
             ptsW.push(frame.toWorld(...road.map(s, side * (rw + 0.58 + width * 0.5))));
+          }
+          if (sunwindSideAttach[side] && Math.abs(to - sunwindSideAttach[side].s) < 0.05) {
+            ptsW[ptsW.length - 1] = [sunwindSideAttach[side].wx, sunwindSideAttach[side].wz];
           }
           const sideTrail = createSunwindDirtTrailMesh(ptsW, width + 0.42, ground, `sunwind-sidewalk-${side > 0 ? 'r' : 'l'}`).mesh;
           // Place world-space ribbon into root-aligned space via local inverse transform
