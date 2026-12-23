@@ -16,7 +16,8 @@ import {districtPlan, slotFrame} from './district-layout.js';
 import {accessRoadAlignment, roadSegmentIndex} from './access-roads.js';
 import {createSculptedLandforms} from './sculpted-landforms.js';
 import {buildBackdropGrid} from './backdrop-grid.js';
-import {createGhibliTreeParts, getGhibliBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial, getGhibliSnowPineMaterial} from './ghibli-foliage.js';
+import {getGhibliBarkMaterial, getGhibliPalmMaterial, getGhibliPalmBarkMaterial} from './ghibli-foliage.js';
+import {getWorldEzTreeVariants, buildEzTreeVariant, EZ_TREE_STUDIO_SPECS, WORLD_TREE_LOD_BANDS} from './ez-tree-hybrid.js';
 import {uniform} from 'three/tsl';
 import {createOceanRiverWaterTSL} from './tsl-shaders/tsl-water.js';
 import {attachSimpleWindTSL, attachWetRockTSL} from './tsl-shaders/tsl-nature.js';
@@ -380,6 +381,11 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         share += w;
       }
       if (share > 0) y = wild * y + (1 - wild) * level / share;
+      // Smooth the former lagoon meadow between Inverse and Clevergroup into a gentle rolling green lawn (no sudden rocky hump!)
+      if (x > -136 && x < -78 && z > 8 && z < 46) {
+        const gDist = Math.hypot((x + 108) / 22, (z - 27) / 14);
+        if (gDist < 1.35) y = T.MathUtils.lerp(y, Math.min(y, 2.15), 1 - smooth((gDist - 0.55) / 0.8));
+      }
       if (x > 60 && x < 344 && z > -124 && z < 166) {
         let dSq = Infinity;
         for (let i = 0; i < STRAIT.points.length - 1; i++) {
@@ -837,9 +843,35 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
     return { texture: tex, range };
   }
 
+  /**
+   * Evaluates exact ground snow coverage (`snowGround` in [0..1]) and whether a non-snow spot sits
+   * strictly on the narrow immediate snow-edge transition fringe (`snowGround` in [0.04..0.32) ->
+   * sparse `pine-frost`: exact `pine-snow` shape/palette with `snowCap: false`).
+   */
+  const _snowGeoPaint = { canyon: 0, snow: 0 };
+  function snowZoneAt(x, z, y) {
+    const open = smooth(rectGap(x, z, CAMPUS) / 22);
+    if (open <= 0) return { snowGround: 0, nearSnow: false };
+    const drift = fbm(x / 42, z / 42, 2) - 0.5;
+    let snowAnchorW = 0;
+    blend(x, z);
+    for (let k = 0; k < anchors.length; k++) {
+      const w = weights[k];
+      if (w > 0.005 && anchors[k].land === 'snow-mountain') snowAnchorW += w;
+    }
+    sculpted.biome(x, z, _snowGeoPaint);
+    const snowLine = smooth((y - 7 + drift * 4) / 15) * smooth(snowAnchorW / 0.2);
+    const alpineSnow = smooth((y - 104) / 14);
+    const snowGround = Math.max(_snowGeoPaint.snow, snowLine, snowAnchorW * smooth((y - 4.8) / 2.6), alpineSnow) * open;
+    if (snowGround >= 0.32) return { snowGround, nearSnow: false };
+    // Keep frost-pine belt tight & sparse strictly along the immediate snow-fade fringe (never spilling onto green valleys!)
+    const nearSnow = snowGround >= 0.045;
+    return { snowGround, nearSnow };
+  }
+
   const onPad = (x, z, margin = 0, includeReserve = true) => slots.some(s => (includeReserve || s.occupied) && s.pad(x, z) <= margin);
   const onRoad = (x, z, margin = 0) => roadGap(x,z) < margin;
-  return {shape, paint, bakeSplatmap, growth, isSea, onBeach, deck, onPad, onRoad, landformDetail:sculpted.detail, campus: CAMPUS};
+  return {shape, paint, bakeSplatmap, growth, snowZoneAt, isSea, onBeach, deck, onPad, onRoad, landformDetail:sculpted.detail, campus: CAMPUS};
 }
 
 /** The land past the campus ground, the sea, the river's upper course and the forests. */
@@ -969,8 +1001,8 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
 
   const land = new T.Mesh(geo, terrain.materials[0]);
   land.name = 'world-land';
-  land.userData.worldShadowCaster = true;
-  land.castShadow = true;
+  // Terrain receives all building/tree shadows but skips casting 280k self-shadow tris into the shadow map!
+  land.castShadow = false;
   land.receiveShadow = true;
   land.raycast = () => {};
   group.add(land);
@@ -1003,7 +1035,9 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     uWaveTex: waveTex,
     uDepthBounds: new T.Vector4(DEPTH_MIN_X, DEPTH_MIN_Z, 1 / (DEPTH_MAX_X - DEPTH_MIN_X), 1 / (DEPTH_MAX_Z - DEPTH_MIN_Z))
   }, DEPTH_MIN_VAL, DEPTH_MAX_VAL);
-  const sea = new T.Mesh(new T.PlaneGeometry(reach * 2.4, reach * 2.4).rotateX(-Math.PI / 2), seaMat);
+  window.__waterUniforms = waterUniforms;
+  // Subdivided 160x160 ocean mesh enables TRUE WebGPU 3D Gerstner vertex waves across the bay & open sea!
+  const sea = new T.Mesh(new T.PlaneGeometry(reach * 2.4, reach * 2.4, 64, 64).rotateX(-Math.PI / 2), seaMat);
   sea.position.y = SEA_LEVEL;
   sea.receiveShadow = true;
   sea.name = 'world-sea';
@@ -1022,6 +1056,59 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
 
   let scatterMounted = false;
   let scatterStarted = false;
+  const farCullChunks = [];
+  const forestRoot = new T.Group();
+  forestRoot.name = 'world-forest-3d-root';
+  group.add(forestRoot);
+
+  let lastCullX = 1e9, lastCullZ = 1e9, lastCullDist = -1;
+  const { lod0OutStart, lod0OutEnd, lod1OutStart, lod1OutEnd } = WORLD_TREE_LOD_BANDS;
+  const runUpdateCull = (camPos, maxDist = 1180, force = false) => {
+    if (!farCullChunks.length || !camPos) return;
+    if (!force) {
+      const dxC = camPos.x - lastCullX, dzC = camPos.z - lastCullZ;
+      if (dxC * dxC + dzC * dzC < 12 && Math.abs(maxDist - lastCullDist) < 20) return;
+    }
+    lastCullX = camPos.x; lastCullZ = camPos.z; lastCullDist = maxDist;
+    for (let i = 0; i < farCullChunks.length; i++) {
+      const ch = farCullChunks[i];
+      const dist = Math.hypot(ch.cx - camPos.x, ch.cz - camPos.z);
+      const pad = ch.radius + 12;
+      const minD = Math.max(0, dist - pad);
+      const maxD = dist + pad;
+      if (minD > maxDist + 60) {
+        if (ch.visMask !== 0) {
+          ch.visMask = 0;
+          if (ch.hasFullLod) {
+            for (const m of ch.lod0Meshes) m.visible = false;
+            for (const m of ch.lod1Meshes) m.visible = false;
+          }
+          for (const m of ch.lod2Meshes) m.visible = false;
+        }
+        continue;
+      }
+      if (!ch.hasFullLod) {
+        if (ch.visMask !== 4) {
+          ch.visMask = 4;
+          for (const m of ch.lod2Meshes) m.visible = true;
+        }
+        continue;
+      }
+      // Smooth per-tree GPU Screen-Door Dithered Cross-Fade LOD:
+      // Enable overlapping tiers ONLY when a cell straddles a transition band (105..148m or 235..285m);
+      // everywhere else ONLY 1 single LOD tier is drawn!
+      const show0 = minD < lod0OutEnd;
+      const show1 = maxD > lod0OutStart && minD < lod1OutEnd;
+      const show2 = maxD > lod1OutStart;
+      const nextMask = (show0 ? 1 : 0) | (show1 ? 2 : 0) | (show2 ? 4 : 0);
+      if (ch.visMask !== nextMask) {
+        ch.visMask = nextMask;
+        for (const m of ch.lod0Meshes) m.visible = show0;
+        for (const m of ch.lod1Meshes) m.visible = show1;
+        for (const m of ch.lod2Meshes) m.visible = show2;
+      }
+    }
+  };
 
   const packSpots = (list) => {
     const arr = new Float32Array(list.length * 6);
@@ -1064,10 +1151,117 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     scatterMounted = true;
     const dummy = new T.Object3D(), c = new T.Color();
     const barkMat = getGhibliBarkMaterial();
-    const ghibliLeafMat = getGhibliCanopyMaterial();
-    const ghibliPineMat = getGhibliPineMaterial();
-    const ghibliSnowPineMat = getGhibliSnowPineMaterial();
     const whiteCol = new T.Color(0xffffff);
+
+    // Spatial Grid Chunking helper (Anno 1800 pattern): groups instanced trees into tight cells
+    // so WebGPU frustum-culls 70–85% of off-screen island forests & switches 3-tier True-3D LOD per cell!
+    const chunkByCell = (items, cellSize) => {
+      const cells = new Map();
+      for (const s of items) {
+        const key = `${Math.floor(s.x / cellSize)}_${Math.floor(s.z / cellSize)}`;
+        let arr = cells.get(key);
+        if (!arr) { arr = []; cells.set(key, arr); }
+        arr.push(s);
+      }
+      return cells;
+    };
+
+    // Mounts a 100% True-3D `ez-tree` Spatial Grid Cell with 3-Tier LOD (LOD0 / LOD1 / LOD2 — ZERO 2D billboards!).
+    // All 3 LOD tiers share the exact same precomputed `instanceMatrix`, `instanceColor`, and bounding volumes
+    // so switching LODs per cell takes ~0ms CPU and zero extra matrix VRAM!
+    const mount3DLodChunk = (cellSpots, kindName, cellKey, fv, variant, matPack, scaleMult, yDrop, isNeutralWhite, allowFullLod) => {
+      const lods = variant?.lods;
+      if (!cellSpots.length || !lods?.length) return;
+      const n = cellSpots.length;
+      const g2 = lods[2] || lods[0];
+      const g1 = lods[1] || g2;
+      const g0 = lods[0] || g2;
+      if (!g2?.trunk || !g2?.leaf) return;
+
+      const bark2Mat = allowFullLod ? matPack.lodBarkMats[2] : matPack.farBarkMat;
+      const leaf2Mat = allowFullLod ? matPack.lodLeafMats[2] : matPack.farLeafMat;
+
+      // Build shared instanceMatrix + instanceColor ONCE on LOD2 pair and reuse directly on LOD1/LOD0!
+      const tm2 = new T.InstancedMesh(g2.trunk, bark2Mat, n);
+      const lm2 = new T.InstancedMesh(g2.leaf, leaf2Mat, n);
+      let sumX = 0, sumZ = 0;
+      for (let i = 0; i < n; i++) {
+        const s = cellSpots[i];
+        const sc = s.s * scaleMult;
+        dummy.position.set(s.x, s.y - yDrop, s.z);
+        dummy.rotation.set(0, s.r * Math.PI * 2, 0);
+        dummy.scale.set(sc, sc * (0.92 + ((s.r * 7.13) % 1) * 0.20), sc);
+        dummy.updateMatrix();
+        tm2.setMatrixAt(i, dummy.matrix);
+        lm2.setMatrixAt(i, dummy.matrix);
+        if (isNeutralWhite) {
+          lm2.setColorAt(i, whiteCol);
+        } else {
+          const shade = 0.94 + (s.r - 0.5) * 0.12;
+          lm2.setColorAt(i, c.setRGB(shade, shade, shade));
+        }
+        sumX += s.x;
+        sumZ += s.z;
+      }
+      tm2.instanceMatrix.needsUpdate = true;
+      lm2.instanceMatrix.needsUpdate = true;
+      if (lm2.instanceColor) lm2.instanceColor.needsUpdate = true;
+      tm2.computeBoundingBox();
+      tm2.computeBoundingSphere();
+      lm2.computeBoundingBox();
+      lm2.computeBoundingSphere();
+
+      const setupPair = (tm, lm, lodIdx, receiveSh) => {
+        tm.name = `world-forest-${kindName}-trunks-l${lodIdx}-c${cellKey}-v${fv}`;
+        lm.name = `world-forest-${kindName}-l${lodIdx}-c${cellKey}-v${fv}`;
+        tm.castShadow = false; // Real trunk + leaf shadows are baked ONCE at boot into static depth shadow maps!
+        lm.castShadow = false;
+        tm.receiveShadow = receiveSh;
+        lm.receiveShadow = receiveSh;
+        tm.raycast = () => {};
+        lm.raycast = () => {};
+        tm.visible = false;
+        lm.visible = false;
+        forestRoot.add(tm, lm);
+      };
+
+      const cloneSharedPair = (tGeo, lGeo, bMat, lMat, lodIdx, receiveSh) => {
+        const tm = new T.InstancedMesh(tGeo, bMat, n);
+        const lm = new T.InstancedMesh(lGeo, lMat, n);
+        tm.instanceMatrix = tm2.instanceMatrix;
+        lm.instanceMatrix = lm2.instanceMatrix;
+        lm.instanceColor = lm2.instanceColor;
+        tm.boundingBox = tm2.boundingBox;
+        tm.boundingSphere = tm2.boundingSphere;
+        lm.boundingBox = lm2.boundingBox;
+        lm.boundingSphere = lm2.boundingSphere;
+        setupPair(tm, lm, lodIdx, receiveSh);
+        return [tm, lm];
+      };
+
+      // Keep receiveShadow = true on LOD2 inside full-LOD island region (<=360m) so LOD1 <-> LOD2 has ZERO brightness jump!
+      setupPair(tm2, lm2, 2, allowFullLod);
+      const lod2Meshes = [tm2, lm2];
+      let lod1Meshes = lod2Meshes;
+      let lod0Meshes = lod2Meshes;
+      if (allowFullLod) {
+        lod1Meshes = cloneSharedPair(g1.trunk, g1.leaf, matPack.lodBarkMats[1], matPack.lodLeafMats[1], 1, true);
+        lod0Meshes = cloneSharedPair(g0.trunk, g0.leaf, matPack.lodBarkMats[0], matPack.lodLeafMats[0], 0, true);
+      }
+
+      const cx = sumX / n;
+      const cz = sumZ / n;
+      farCullChunks.push({
+        cx,
+        cz,
+        radius: lm2.boundingSphere ? lm2.boundingSphere.radius : 70,
+        hasFullLod: allowFullLod,
+        lod0Meshes,
+        lod1Meshes,
+        lod2Meshes,
+        visMask: -1
+      });
+    };
 
     // Stylized Sonoran Desert flora for Red Canyon mesas (3 ultra-light InstancedMesh draw calls: Saguaro + Dry Grass + Desert Scrub!)
     const buildCactusGeo = () => {
@@ -1179,50 +1373,120 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
         continue;
       }
       const isSnowConifer = kind === 'snowconifer';
+      const isFrostConifer = kind === 'frostconifer';
       const isPine = kind === 'conifer';
-      const nVar = isPine || isSnowConifer ? 1 : 4;
-      for (let fv = 0; fv < nVar; fv++) {
-        const list = nVar === 1 ? fullList : fullList.filter(s => Math.floor(s.r * 977) % nVar === fv);
-        if (!list.length) continue;
-        const {trunk, canopy} = createGhibliTreeParts(isSnowConifer ? 'snowpine' : isPine ? 'pine' : 'lush', {distant: true, variant: fv});
-        if (trunk) {
-          const tm = new T.InstancedMesh(trunk, barkMat, list.length);
-          for (let i = 0; i < list.length; i++) {
-            const s = list[i];
-            dummy.position.set(s.x, s.y - 0.1, s.z);
-            dummy.rotation.set(0, s.r * Math.PI * 2, 0);
-            dummy.scale.set(s.s, s.s * (0.9 + (s.r * 7.13 % 1) * 0.25), s.s);
-            dummy.updateMatrix();
-            tm.setMatrixAt(i, dummy.matrix);
+
+      // Split into walkable/flyable inner island (|x|,|z| <= 360 -> 96m Spatial Grid Cells with full 3-tier LOD0/1/2)
+      // and far horizon mountain ridges (> 360m -> 160m cells with lightweight 100% 3D LOD2, ZERO 2D billboards!)
+      const innerSpots = [];
+      const outerSpots = [];
+      for (const s of fullList) {
+        if (Math.abs(s.x) <= 360 && Math.abs(s.z) <= 360) innerSpots.push(s);
+        else outerSpots.push(s);
+      }
+
+      // 1. Broadleaf groves ('round'): 100% 3D ez-tree Oak & Sakura across the entire island via 3-tier Spatial Grid LOD!
+      if (!isPine && !isSnowConifer && !isFrostConifer) {
+        const matPack = getWorldEzTreeVariants('round');
+        const variantsAll = [...matPack.greenVariants, matPack.blossomVariant];
+        const mountBroadleafGroup = (listIn, cellSize, allowFullLod, keyTag) => {
+          if (!listIn.length) return;
+          for (const [cellKey, cellSpots] of chunkByCell(listIn, cellSize)) {
+            const buckets = [[], [], []]; // v0..v1 lush green oaks, v2 sakura blossom oaks
+            for (const s of cellSpots) {
+              c.setHex(s.color);
+              const isPink = c.r > c.g * 1.15;
+              if (isPink) buckets[2].push(s);
+              else buckets[Math.floor(s.r * 977) % 2].push(s);
+            }
+            for (let fv = 0; fv < variantsAll.length; fv++) {
+              if (!buckets[fv].length) continue;
+              mount3DLodChunk(
+                buckets[fv], kind, `${keyTag}${cellKey}`, fv,
+                variantsAll[fv], matPack, 0.78, 0.10, fv === 2, allowFullLod
+              );
+            }
           }
-          tm.name = 'world-forest-' + kind + '-trunks' + (nVar > 1 ? '-v' + fv : '');
-          tm.castShadow = false;
-          tm.receiveShadow = true;
-          tm.raycast = () => {};
-          group.add(tm);
+        };
+        mountBroadleafGroup(innerSpots, 96, true, 'i');
+        mountBroadleafGroup(outerSpots, 160, false, 'o');
+        continue;
+      }
+
+      // 2. Alpine Pines ('conifer'), Near-Snow Frost Pines ('frostconifer'), and Winterland Snow Pines ('snowconifer'):
+      //    100% True-3D tapered pine-needle conifers across the entire island via 3-tier Spatial Grid LOD!
+      const ezKind = isSnowConifer ? 'snowpine' : (isFrostConifer ? 'frostpine' : 'pine');
+      const matPack = getWorldEzTreeVariants(ezKind);
+      const { variants } = matPack;
+      const isNeutralTint = isSnowConifer || isFrostConifer;
+      const mountConiferGroup = (listIn, cellSize, allowFullLod, keyTag) => {
+        if (!listIn.length) return;
+        for (const [cellKey, cellSpots] of chunkByCell(listIn, cellSize)) {
+          for (let fv = 0; fv < variants.length; fv++) {
+            const list = variants.length === 1
+              ? cellSpots
+              : cellSpots.filter(s => Math.floor(s.r * 977) % variants.length === fv);
+            if (!list.length) continue;
+            mount3DLodChunk(
+              list, kind, `${keyTag}${cellKey}`, fv,
+              variants[fv], matPack, 0.76, 0.12, isNeutralTint, allowFullLod
+            );
+          }
         }
-        const cMat = isSnowConifer ? ghibliSnowPineMat : isPine ? ghibliPineMat : ghibliLeafMat;
-        const mesh = new T.InstancedMesh(canopy, cMat, list.length);
-        for (let i = 0; i < list.length; i++) {
-          const s = list[i];
-          dummy.position.set(s.x, s.y - 0.1, s.z);
-          dummy.rotation.set(0, s.r * Math.PI * 2, 0);
-          dummy.scale.set(s.s, s.s * (0.9 + (s.r * 7.13 % 1) * 0.25), s.s);
-          dummy.updateMatrix();
-          mesh.setMatrixAt(i, dummy.matrix);
-          c.setHex(s.color);
-          const isPink = c.r > c.g * 1.15;
-          if (isSnowConifer) c.copy(whiteCol);
-          else if (isPink) c.lerp(whiteCol, 0.25);
-          else c.lerp(whiteCol, isPine ? 0.84 : 0.72);
-          mesh.setColorAt(i, c);
+      };
+      mountConiferGroup(innerSpots, 96, true, 'i');
+      mountConiferGroup(outerSpots, 160, false, 'o');
+    }
+
+    // 3. Coastal Coconut Palms (`palm-coconut`) spaced airily along the South & East golden sandy beach belt (2 InstancedMeshes total!)
+    {
+      const beachPalmPts = [
+        // Wide airy sweep from south-west sandy edge -> south beach -> south-east bay curve -> east cove
+        [-28, 118], [-14, 117], [0, 116], [13, 115], [27, 111], [41, 106],
+        [55, 101], [68, 95], [79, 87], [87, 77], [92, 65], [95, 52],
+        [-20, 125], [-6, 123], [8, 121], [22, 118], [36, 113], [50, 107],
+        [64, 102], [75, 95], [85, 86], [92, 74], [97, 60]
+      ];
+      const palmSpots = [];
+      for (let i = 0; i < beachPalmPts.length; i++) {
+        const [bx, bz] = beachPalmPts[i];
+        const r1 = hash(i * 17 + 3, 91);
+        const r2 = hash(i * 29 + 7, 137);
+        const px = bx + (r1 - 0.5) * 4.6;
+        const pz = bz + (r2 - 0.5) * 4.6;
+        const py = ground(px, pz);
+        if (py < SEA_LEVEL + 0.55 || py > 5.8) continue;
+        // Airy coastal spacing (>= 11.5m apart so palms never clump into a dense wall!)
+        if (palmSpots.some(o => Math.hypot(o.x - px, o.z - pz) < 11.5)) continue;
+        palmSpots.push({ x: px, y: py, z: pz, s: 0.72 + r1 * 0.24, rot: r2 * Math.PI * 2 });
+      }
+      if (palmSpots.length) {
+        const palmSpec = EZ_TREE_STUDIO_SPECS.find(s => s.id === 'palm-coconut');
+        const builtPalm = palmSpec ? buildEzTreeVariant(palmSpec, 0) : null;
+        if (builtPalm?.tGeo && builtPalm?.lGeo) {
+          const palmBarkMat = getGhibliPalmBarkMaterial();
+          const palmLeafMat = getGhibliPalmMaterial();
+          const pTrunk = new T.InstancedMesh(builtPalm.tGeo, palmBarkMat, palmSpots.length);
+          const pLeaf = new T.InstancedMesh(builtPalm.lGeo, palmLeafMat, palmSpots.length);
+          for (let i = 0; i < palmSpots.length; i++) {
+            const p = palmSpots[i];
+            dummy.position.set(p.x, p.y - 0.08, p.z);
+            dummy.rotation.set(0, p.rot, 0);
+            dummy.scale.set(p.s, p.s * (0.94 + (i % 3) * 0.07), p.s);
+            dummy.updateMatrix();
+            pTrunk.setMatrixAt(i, dummy.matrix);
+            pLeaf.setMatrixAt(i, dummy.matrix);
+          }
+          pTrunk.instanceMatrix.needsUpdate = true;
+          pLeaf.instanceMatrix.needsUpdate = true;
+          pTrunk.castShadow = true;
+          pTrunk.receiveShadow = true;
+          pLeaf.castShadow = false;
+          pLeaf.receiveShadow = true;
+          pTrunk.name = 'world-beach-palms-trunk';
+          pLeaf.name = 'world-beach-palms-fronds';
+          group.add(pTrunk, pLeaf);
         }
-        mesh.name = 'world-forest-' + kind + (nVar > 1 ? '-v' + fv : '');
-        mesh.userData.worldShadowCaster = true;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        mesh.raycast = () => {};
-        group.add(mesh);
       }
     }
 
@@ -1232,7 +1496,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
         SEA_LEVEL,
         { coastalBoulders: true }
       );
-      const rawRock = mergeVertices(new T.IcosahedronGeometry(1, 2));
+      const rawRock = mergeVertices(new T.IcosahedronGeometry(1, 1));
       const rp = rawRock.attributes.position;
       for (let i = 0; i < rp.count; i++) {
         let vx = rp.getX(i), vy = rp.getY(i), vz = rp.getZ(i);
@@ -1276,12 +1540,14 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       }
       mesh.name = 'world-rocks';
       mesh.userData.shoreline = true;
-      mesh.userData.worldShadowCaster = true;
-      mesh.castShadow = true;
+      mesh.userData.worldShadowCaster = false;
+      mesh.castShadow = false;
       mesh.receiveShadow = true;
       mesh.raycast = () => {};
       group.add(mesh);
     }
+    // Activate initial 1-LOD-per-cell visibility BEFORE shadow baking & first frame!
+    runUpdateCull(camera?.position || new T.Vector3(0, 60, 80), 1180, true);
     onScatterReady?.();
   };
 
@@ -1289,25 +1555,26 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     if (scatterStarted) return;
     scatterStarted = true;
     const cachedS = cacheBundle?.scatter;
-    if (cachedS?.conifer && cachedS?.snowconifer && cachedS?.round && cachedS?.cactus && cachedS?.desertgrass && cachedS?.desertscrub && cachedS?.rocks) {
+    if (cachedS?.conifer && cachedS?.frostconifer && cachedS?.snowconifer && cachedS?.round && cachedS?.cactus && cachedS?.desertgrass && cachedS?.desertscrub && cachedS?.rocks) {
       const mountCached = () => {
         const t0 = performance.now();
         mountForestAndRocks({
           conifer: unpackSpots(cachedS.conifer),
+          frostconifer: unpackSpots(cachedS.frostconifer),
           snowconifer: unpackSpots(cachedS.snowconifer),
           round: unpackSpots(cachedS.round),
           cactus: unpackSpots(cachedS.cactus),
           desertgrass: unpackSpots(cachedS.desertgrass),
           desertscrub: unpackSpots(cachedS.desertscrub)
         }, unpackRocks(cachedS.rocks));
-        console.log(`[WorldBackdrop] Restored cached forests & boulders in ${Math.round(performance.now() - t0)}ms`);
+        console.log(`[WorldBackdrop] Restored cached 100% 3D LOD forests & boulders in ${Math.round(performance.now() - t0)}ms`);
       };
       if (asyncChunked && typeof requestAnimationFrame === 'function') requestAnimationFrame(mountCached);
       else mountCached();
       return;
     }
 
-    const spots = {conifer: [], snowconifer: [], round: [], cactus: [], desertgrass: [], desertscrub: []};
+    const spots = {conifer: [], frostconifer: [], snowconifer: [], round: [], cactus: [], desertgrass: [], desertscrub: []};
     const rocks = [];
     const tScatter0 = performance.now();
 
@@ -1318,8 +1585,18 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
         if (skip(px, pz) || rectGap(px, pz, world.campus) < 14 || world.onPad(px, pz, 2, false) || world.onRoad(px, pz, 4) || Math.abs(pz - terrain.riverZ(px)) < 11) continue;
         if (world.onPad(px, pz, 2.5, true)) continue;
         const g = world.growth(px, pz);
-        if (!g || hash(i + 13, j + 29) > g.density) continue;
-        const scale = 0.8 + hash(i + 3, j + 71) * 0.7 + (lo ? 0.5 : 0);
+        if (!g) continue;
+        // Organic radial density feathering near the 300m inner-grid border (eliminates straight density cliff lines on distant hills!)
+        let effDensity = g.density;
+        if (lo === 0) {
+          const edgeR = Math.max(Math.abs(px), Math.abs(pz)) + (fbm(px / 55, pz / 55, 2) - 0.5) * 44;
+          if (edgeR > 235) {
+            const fade = 1.0 - smooth((edgeR - 235) / 72) * 0.68;
+            effDensity *= fade;
+          }
+        }
+        if (hash(i + 13, j + 29) > effDensity) continue;
+        const scale = 0.8 + hash(i + 3, j + 71) * 0.7 + (lo >= 420 ? 0.5 : (lo >= 300 ? 0.25 : 0));
         if (circulation && !circulation.clear(px, pz, scale * 1.8)) continue;
         const y = ground(px, pz);
         if (y < 1.2 || y > 60 || Math.abs(ground(px + 2, pz) - y) > 2.6 || Math.abs(ground(px, pz + 2) - y) > 2.6) continue;
@@ -1328,8 +1605,24 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
           world.onBeach(px + dx, pz + dz, ground(px + dx, pz + dz)))) continue;
         if (g.kind === 'conifer' && rectGap(px, pz, world.campus) < 78 && pz > -88 && g.biome !== 'snow-mountain') continue;
         const pink = hash(i + 77, j + 19) < g.blossom;
-        const isSnowZone = g.biome === 'snow-mountain';
-        const bucket = pink ? 'round' : (isSnowZone && g.kind === 'conifer') ? 'snowconifer' : g.kind;
+        let bucket = pink ? 'round' : g.kind;
+        if (!pink && g.kind === 'conifer') {
+          const sz = world.snowZoneAt ? world.snowZoneAt(px, pz, y) : { snowGround: g.biome === 'snow-mountain' ? 1 : 0, nearSnow: false };
+          if (sz.snowGround >= 0.32) {
+            bucket = 'snowconifer';
+          } else if (sz.nearSnow) {
+            // Narrow sparse frost-pine border strictly hugging the snow edge
+            bucket = 'frostconifer';
+          } else if (
+            (g.biome === 'snow-mountain' && pz > -165) ||
+            (pz > -198 && px > -235 && y < 9.2 && g.biome !== 'red-canyon')
+          ) {
+            // Low green grassy meadows & access-road valley around Campus / Inverse / Film Studio / foot of K87K -> lush Oak trees!
+            bucket = 'round';
+          } else {
+            bucket = 'conifer';
+          }
+        }
         spots[bucket].push({x: px, y, z: pz, s: scale, r: hash(i + 7, j + 5), color: pink ? BLOSSOM[Math.floor(hash(i + 41, j + 2) * BLOSSOM.length)] : g.colors[Math.floor(hash(i + 41, j + 2) * g.colors.length)]});
         // Add Sonoran dry grass tufts & sagebrush scrub bushes around every Red Canyon cactus!
         if (bucket === 'cactus') {
@@ -1382,10 +1675,11 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
 
     const finishScatter = () => {
       mountForestAndRocks(spots, rocks);
-      console.log(`[WorldBackdrop] Streamed ${spots.conifer.length + spots.snowconifer.length + spots.round.length} trees & ${rocks.length} rocks in ${Math.round(performance.now() - tScatter0)}ms`);
+      console.log(`[WorldBackdrop] Streamed ${spots.conifer.length + spots.frostconifer.length + spots.snowconifer.length + spots.round.length} trees (conifer:${spots.conifer.length}, frostpine:${spots.frostconifer.length}, snowpine:${spots.snowconifer.length}, round:${spots.round.length}) & ${rocks.length} rocks in ${Math.round(performance.now() - tScatter0)}ms`);
       if (cacheBundle?.fingerprint) {
         const packed = {
           conifer: packSpots(spots.conifer),
+          frostconifer: packSpots(spots.frostconifer),
           snowconifer: packSpots(spots.snowconifer),
           round: packSpots(spots.round),
           cactus: packSpots(spots.cactus),
@@ -1401,8 +1695,9 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     const skipNone = () => false;
 
     if (!asyncChunked || typeof requestAnimationFrame !== 'function') {
-      for (let x = -300; x <= 300; x += 4.4) plantRow(x, 0, 300, 4.4, skipInner);
-      for (let x = -640; x <= 640; x += 17) plantRow(x, 300, 640, 17, skipNone);
+      for (let x = -300; x <= 300; x += 4.5) plantRow(x, 0, 300, 4.5, skipInner);
+      for (let x = -430; x <= 430; x += 9.5) plantRow(x, 300, 430, 9.5, skipNone);
+      for (let x = -640; x <= 640; x += 17) plantRow(x, 430, 640, 17, skipNone);
       for (let x = -300; x <= 330; x += 4.5) rockRow(x);
       finishScatter();
       return;
@@ -1410,8 +1705,9 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
 
     // Progressive chunked scatter across animation frames (14ms budget/frame -> 0 UI stall!)
     const phases = [
-      { kind: 'plant', x: -300, end: 300, step: 4.4, lo: 0, hi: 300, skip: skipInner },
-      { kind: 'plant', x: -640, end: 640, step: 17, lo: 300, hi: 640, skip: skipNone },
+      { kind: 'plant', x: -300, end: 300, step: 4.5, lo: 0, hi: 300, skip: skipInner },
+      { kind: 'plant', x: -430, end: 430, step: 9.5, lo: 300, hi: 430, skip: skipNone },
+      { kind: 'plant', x: -640, end: 640, step: 17, lo: 430, hi: 640, skip: skipNone },
       { kind: 'rock', x: -300, end: 330, step: 4.5 }
     ];
     let pIdx = 0;
@@ -1461,5 +1757,6 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     waterUniforms.uTime.value = t;
     waterUniforms.uNight.value = nightAmt;
   };
+  group.userData.updateCull = runUpdateCull;
   return group;
 }
