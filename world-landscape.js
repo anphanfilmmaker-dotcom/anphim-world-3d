@@ -228,17 +228,17 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
   // Continuous sweeping South-East Campus golden beach belt (from the south river mouth, wrapping broadly around the beach cove & tapering smoothly up the East shore toward the bridge!)
   // Each control point: [worldX, worldZ, landwardSandDepth, seawardShallowReach]
   const SOUTH_BEACH_BELT = [
-    [6, 126, 15.0, 14.0],
-    [28, 122, 16.5, 15.0],
-    [52, 115, 17.5, 16.0],
-    [74, 104, 17.5, 16.0],
-    [89, 88, 13.5, 13.0],
+    [6, 145, 30.0, 12.0],
+    [28, 142, 30.0, 13.0],
+    [52, 132, 26.0, 15.0],
+    [74, 110, 20.0, 16.0],
+    [89, 89, 14.0, 13.0],
     [96, 70, 9.0, 10.0],
     [101, 52, 4.0, 6.0]
   ];
   const _sbOut = {signed: 0, dist: 0, landW: 0, seaW: 0, t: 0, endFade: 0};
   function southBeachBeltInfo(x, z) {
-    if (x < -14 || x > 128 || z < 38 || z > 152) return null;
+    if (x < -14 || x > 128 || z < 38 || z > 172) return null;
     let bestD2 = Infinity, bestSigned = 0, bestLandW = 0, bestSeaW = 0, bestT = 0;
     const totalSegs = SOUTH_BEACH_BELT.length - 1;
     for (let i = 0; i < totalSegs; i++) {
