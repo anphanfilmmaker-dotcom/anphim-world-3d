@@ -1295,3 +1295,75 @@ export function createBoatWakeSystemTSL(parent) {
 
   return { mesh, emitVessel, tick };
 }
+
+/**
+ * 5. Pure WebGPU TSL Animated Mountain Waterfall Cascade + Plunge Pool Foam + Rising Mist!
+ * Shares `waterUniforms.uTime` & `waterUniforms.uNight` (0 extra JS tick cost!).
+ */
+export function createWaterfallTSL(uTime, uNight) {
+  const cascadeMat = new T.MeshBasicNodeMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    fog: true
+  });
+  cascadeMat.outputNode = Fn(() => {
+    const v = uv();
+    // Fast downward-rushing vertical water streams (v.y = 1 at top cliff lip -> 0 at plunge pool)
+    const flowA = tslFbm4(vec2(v.x.mul(7.5), v.y.mul(3.2).add(uTime.mul(1.55))));
+    const flowB = tslFbm4(vec2(v.x.mul(14.0).add(3.7), v.y.mul(5.8).add(uTime.mul(2.35))));
+    const streaks = clamp(flowA.mul(0.58).add(flowB.mul(0.42)), 0.0, 1.0);
+
+    // Feathered irregular side edges so the cascade hugs the flanking cliff rocks naturally
+    const edgeDist = min(v.x, float(1.0).sub(v.x));
+    const sideFade = smoothstep(0.02, 0.22, edgeDist.add(flowA.sub(0.5).mul(0.14)));
+    // Bright white aerated foam at top lip (v.y -> 1) and heavy churning white plunge foam at base (v.y -> 0)
+    const topLip = smoothstep(0.82, 0.99, v.y);
+    const bottomPlunge = float(1.0).sub(smoothstep(0.0, 0.26, v.y));
+    const foamMask = clamp(smoothstep(0.42, 0.80, streaks).mul(0.85).add(topLip.mul(0.65)).add(bottomPlunge.mul(0.85)), 0.0, 1.0);
+
+    const dayScale = mix(float(1.0), float(0.24), uNight);
+    const aquaCore = vec3(0.16, 0.64, 0.78).mul(dayScale);
+    const whiteFoam = vec3(0.95, 0.99, 1.0).mul(mix(float(1.0), float(0.36), uNight));
+    const col = mix(aquaCore, whiteFoam, foamMask);
+    const alpha = sideFade.mul(mix(0.74, 0.96, foamMask)).mul(smoothstep(0.0, 0.05, float(1.0).sub(v.y)));
+    return vec4(col, alpha);
+  })();
+
+  const plungeMat = new T.MeshBasicNodeMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    fog: true
+  });
+  plungeMat.outputNode = Fn(() => {
+    const v = uv();
+    const d = length(v.sub(0.5)).mul(2.0);
+    const ang = v.x.sub(0.5).mul(6.0);
+    const rings = sin(d.mul(14.0).sub(uTime.mul(4.2))).mul(0.5).add(0.5);
+    const froth = tslFbm4(v.mul(6.5).add(vec2(uTime.mul(0.35), ang.mul(0.2))));
+    const radial = float(1.0).sub(smoothstep(0.15, 0.98, d));
+    const white = mix(vec3(0.70, 0.92, 0.98), vec3(0.97, 0.995, 1.0), smoothstep(0.35, 0.75, froth.add(rings.mul(0.35))));
+    const col = white.mul(mix(float(1.0), float(0.32), uNight));
+    const alpha = radial.mul(smoothstep(0.18, 0.65, froth.add(radial.mul(0.55)))).mul(0.88);
+    return vec4(col, alpha);
+  })();
+
+  const mistMat = new T.MeshBasicNodeMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    fog: true
+  });
+  mistMat.outputNode = Fn(() => {
+    const v = uv();
+    const d = length(v.sub(0.5)).mul(2.0);
+    const n = tslFbm4(vec2(v.x.mul(3.5), v.y.mul(3.5).sub(uTime.mul(0.38))));
+    const radial = float(1.0).sub(smoothstep(0.05, 0.95, d));
+    const alpha = radial.mul(smoothstep(0.28, 0.78, n)).mul(0.42);
+    const col = vec3(0.92, 0.97, 1.0).mul(mix(float(1.0), float(0.28), uNight));
+    return vec4(col, alpha);
+  })();
+
+  return { cascadeMat, plungeMat, mistMat };
+}
