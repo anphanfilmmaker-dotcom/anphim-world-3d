@@ -3460,12 +3460,96 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       return {id: slot.id, label: slot.label, client, landscape: client ? (LANDSCAPES[slot.landscape] || LANDSCAPES.meadow).label : null, lots: slot.lots, depth: slot.depth, open: 0, projects, center: [f.center[0], f.y, f.center[1]], gate: [slot.gateXZ[0], f.y, slot.gateXZ[1]]};
     });
   }
+  let eastIslandParkGroup = null;
+  function buildEastIslandParkTrees() {
+    if (eastIslandParkGroup) {
+      release(eastIslandParkGroup);
+      root.remove(eastIslandParkGroup);
+      eastIslandParkGroup = null;
+    }
+    const g = new T.Group();
+    g.name = 'east-island-park-trees';
+    g.userData.groundLift = (u, v) => ground(u, v);
+
+    // Collect every cottage lot, Windmill, and landmark clearing on the East Island in world space
+    const excl = [];
+    for (const sl of plan.slots || []) {
+      const isEast = sl.clientId === '9kolor' || sl.clientId === 'vistax' || sl.landscape === 'flower-hills';
+      if (!isEast) continue;
+      const f = slotFrame(sl, tpl);
+      for (const l of slotLots(sl, tpl)) {
+        const [wx, wz] = f.toWorld(l.u, l.v);
+        excl.push([wx, wz, 8.2]);
+      }
+      if (sl.landscape === 'grassland') {
+        const [wx, wz] = f.toWorld(...f.road.map(f.depth - 9, 20));
+        excl.push([wx, wz, 9.5]);
+      }
+      for (const m of sl.landmarks || []) {
+        for (const [mx, mz, mr] of landmarkClearings(m)) excl.push([mx, mz, mr + 2.6]);
+      }
+    }
+    for (const m of plan.landmarks || []) {
+      for (const [mx, mz, mr] of landmarkClearings(m)) excl.push([mx, mz, mr + 2.6]);
+    }
+
+    const parkRand = seeded('east-island-organic-groves-v1');
+    const parkSpots = [];
+    const canPlant = (wx, wz, minGap = 5.6) => {
+      if (wx < 130 || wx > 282 || wz < -56 || wz > 86) return false;
+      const y = ground(wx, wz);
+      if (!Number.isFinite(y) || y < 2.2) return false;
+      // Stay cleanly back from steep sea cliffs & shoreline edges
+      if (Math.abs(ground(wx + 3.0, wz) - y) > 1.25 || Math.abs(ground(wx - 3.0, wz) - y) > 1.25) return false;
+      if (Math.abs(ground(wx, wz + 3.0) - y) > 1.25 || Math.abs(ground(wx, wz - 3.0) - y) > 1.25) return false;
+      if (ground(wx + 5.0, wz) < 1.3 || ground(wx - 5.0, wz) < 1.3 || ground(wx, wz + 5.0) < 1.3 || ground(wx, wz - 5.0) < 1.3) return false;
+      // Unified circulation + curved dirt trails exclusion (ZERO trees on roads or footpaths!)
+      if (circulation && !circulation.clear(wx, wz, 4.3)) return false;
+      if (!eastIslandTrailClear(wx, wz, 3.6)) return false;
+      if (excl.some(([ex, ez, er]) => Math.hypot(wx - ex, wz - ez) < er)) return false;
+      if (parkSpots.some(t => Math.hypot(t.u - wx, t.v - wz) < minGap)) return false;
+      return true;
+    };
+
+    // 1. Natural organic groves of 2-5 trees across the open rolling meadows of the East Island
+    // (west lawn near bridge, central park between VistaX & 9KOLOR, windmill meadows, NE hillside, south slopes)
+    for (let c = 0; c < 36; c++) {
+      const cx = 136 + parkRand() * 140;
+      const cz = -52 + parkRand() * 132;
+      const count = 2 + Math.floor(parkRand() * 4);
+      const phase = parkRand() * Math.PI * 2;
+      for (let k = 0; k < count; k++) {
+        const ang = phase + k * 2.399 + (parkRand() - 0.5) * 0.6;
+        const rad = k === 0 ? parkRand() * 2.0 : (3.6 + Math.sqrt(k) * 3.8 + parkRand() * 2.4);
+        const wx = cx + Math.cos(ang) * rad;
+        const wz = cz + Math.sin(ang) * rad;
+        if (!canPlant(wx, wz, 5.8)) continue;
+        parkSpots.push({ u: wx, v: wz, r: parkRand(), s: 0.78 + parkRand() * 0.38 });
+      }
+    }
+
+    // 2. Airy solo/paired accent trees in open grassy clearings for natural visual rhythm
+    for (let tries = 0; tries < 140 && parkSpots.length < 96; tries++) {
+      const wx = 134 + parkRand() * 144;
+      const wz = -52 + parkRand() * 134;
+      if (!canPlant(wx, wz, 7.6)) continue;
+      parkSpots.push({ u: wx, v: wz, r: parkRand(), s: 0.80 + parkRand() * 0.36 });
+    }
+
+    if (parkSpots.length) {
+      plantTrees(g, 'round', LANDSCAPES.grassland.canopy, parkSpots);
+      root.add(g);
+      eastIslandParkGroup = g;
+    }
+  }
+
   function hydrateDistrictsNow() {
     if (hydrated) return;
     hydrated = true;
     const t0 = performance.now();
     refresh();
     dressBranches();
+    buildEastIslandParkTrees();
     clearLand();
     const ms = Math.round(performance.now() - t0);
     console.log(`[client-districts] Progressive stream hydrated ${districts.size} districts in ${ms}ms`);
@@ -3764,6 +3848,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   } else {
     refresh();
     dressBranches();
+    buildEastIslandParkTrees();
   }
   function syncDistrictStreetHeights(brush) {
     const radius = brush && brush.radius + Math.hypot(terrain.grid.stepX, terrain.grid.stepZ);
