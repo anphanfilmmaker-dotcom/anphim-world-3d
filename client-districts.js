@@ -814,8 +814,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
           mesh.setColorAt(i, tint);
         }
       });
-      // Opaque trunks cast crisp grounded shadows without expensive alpha-test fragment discard on distant district canopies
-      mesh.castShadow = (part.m === 'ghibliTrunk' || part.m === 'trunk' || part.m === 'canopy');
+      // Opaque trunks & coastal coconut palm fronds cast crisp grounded shadows
+      mesh.castShadow = (part.m === 'ghibliTrunk' || part.m === 'trunk' || part.m === 'canopy' || part.m === 'ghibliPalm');
       mesh.receiveShadow = true;
       parent.add(mesh);
     }

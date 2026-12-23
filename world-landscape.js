@@ -1494,7 +1494,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
           pLeaf.instanceMatrix.needsUpdate = true;
           pTrunk.castShadow = true;
           pTrunk.receiveShadow = true;
-          pLeaf.castShadow = false;
+          pLeaf.castShadow = true;
           pLeaf.receiveShadow = true;
           pTrunk.name = 'world-beach-palms-trunk';
           pLeaf.name = 'world-beach-palms-fronds';

@@ -34,7 +34,7 @@ import { getLeafClusterTexture, getPineNeedleClusterTexture, setBakedTreeImposto
 // ---- Shared GPU 1-Shot Hardware DepthTexture Shadow Maps & Uniforms (renderGroup: 0 per-draw UBO bloat!) ----
 // 4096px Campus (~4.3 cm/texel) for razor-sharp dappled leaf-on-leaf & ground shadows + 1024px World (baked ONCE at boot, 0ms runtime!)
 const CAMPUS_SHADOW_RES = 4096;
-const WORLD_SHADOW_RES = 1024;
+const WORLD_SHADOW_RES = 2048;
 
 let _campusShadowRT = null;
 let _worldShadowRT = null;
@@ -221,9 +221,12 @@ export function bakeEzTreeImpostors(renderer) {
 function getTreeShadowBakeMaterials() {
   if (!_bakeShadowPassMat) {
     // Exact native WebGPURenderer depth-only shadow pass material (mirrors ShadowNode._getShadowMaterial!)
+    // DoubleSide is CRITICAL so crossed ez-tree leaf cards cast full lush canopy shadows from BOTH faces!
     _bakeShadowPassMat = new T.NodeMaterial();
     _bakeShadowPassMat.colorNode = vec4(0, 0, 0, 1);
     _bakeShadowPassMat.isShadowPassMaterial = true;
+    _bakeShadowPassMat.side = T.DoubleSide;
+    _bakeShadowPassMat.shadowSide = T.DoubleSide;
     _bakeShadowPassMat.name = 'BakedTreeShadowPassMaterial';
     _bakeShadowPassMat.blending = T.NoBlending;
     _bakeShadowPassMat.fog = false;
@@ -237,10 +240,10 @@ function getTreeShadowBakeMaterials() {
     _bakeTrunkMat.userData.noDedup = true;
   }
   if (!_bakeLeafMat) {
-    // Still (no wind sway) leaf cutout material with slightly fuller alphaTest=0.26 so dappled shadows look lush & rich!
+    // Still (no wind sway) leaf cutout material with lush alphaTest=0.16 so baked canopy shadows look full & rounded!
     _bakeLeafMat = new T.MeshBasicNodeMaterial({
       map: getLeafClusterTexture(),
-      alphaTest: 0.26,
+      alphaTest: 0.16,
       side: T.DoubleSide,
       shadowSide: T.DoubleSide,
       fog: false
@@ -250,7 +253,7 @@ function getTreeShadowBakeMaterials() {
   if (!_bakePineLeafMat) {
     _bakePineLeafMat = new T.MeshBasicNodeMaterial({
       map: getPineNeedleClusterTexture(),
-      alphaTest: 0.24,
+      alphaTest: 0.16,
       side: T.DoubleSide,
       shadowSide: T.DoubleSide,
       fog: false
@@ -305,21 +308,34 @@ export function bakeStaticTreeShadows(renderer, scene, sunDirVec) {
   const sunToLight = sunDirVec.clone().normalize();
   const { bakeShadowPassMat, bakeTrunkMat, bakeLeafMat, bakePineLeafMat } = getTreeShadowBakeMaterials();
 
-  // Collect all real 3D ez-tree trunks & canopies in the scene (respecting parent visibility!)
+  // Collect all real 3D ez-tree trunks & canopies in the scene.
+  // For multi-LOD `world-forest-*` cells, ALWAYS bake full lush LOD0 (`-l0-`) canopies even if currently culled to LOD1/LOD2!
   const treeMeshes = [];
   const keepPath = new Set();
+  const shownRestore = [];
   scene.updateMatrixWorld(true);
   scene.traverse(o => {
     const kind = isBakeableTreeMesh(o);
     if (!kind) return;
-    let p = o;
-    while (p) {
-      if (p.visible === false) return;
-      p = p.parent;
+    const n = o.name || '';
+    const isWorldLod = n.startsWith('world-forest-') && /-l[012]-/.test(n);
+    if (isWorldLod) {
+      // Skip sparse LOD1/LOD2 duplicates during shadow bake so every forest tree casts its full LOD0 canopy shadow!
+      if (!n.includes('-l0-')) return;
+    } else {
+      let p = o;
+      while (p) {
+        if (p.visible === false) return;
+        p = p.parent;
+      }
     }
     treeMeshes.push({ mesh: o, kind, origMat: o.material });
     let anc = o;
     while (anc) {
+      if (isWorldLod && anc.visible === false) {
+        anc.visible = true;
+        shownRestore.push(anc);
+      }
       keepPath.add(anc);
       anc = anc.parent;
     }
@@ -419,6 +435,9 @@ export function bakeStaticTreeShadows(renderer, scene, sunDirVec) {
     for (const ch of hiddenRestore) {
       ch.visible = true;
     }
+    for (const ch of shownRestore) {
+      ch.visible = false;
+    }
     scene.overrideMaterial = prevOverrideMat;
     scene.fog = prevFog;
     scene.background = prevBg;
@@ -482,7 +501,7 @@ function buildBakedTreeVisibilityNode(builder, isFoliageSelfShadow = false) {
     return vec2(mix(float(1.0), vis, inBounds), inBounds);
   };
 
-  const sampleWorldCascade = (depthTex, mat4U, biasVal, pBiased) => {
+  const sampleWorldCascade = (depthTex, mat4U, biasVal, pBiased, rotDir) => {
     const clip = mat4U.mul(vec4(pBiased, float(1.0)));
     const sc = clip.xyz.div(max(clip.w, float(0.0001)));
     const coordXY = vec2(sc.x, float(1.0).sub(sc.y));
@@ -494,8 +513,12 @@ function buildBakedTreeVisibilityNode(builder, isFoliageSelfShadow = false) {
 
     const uvC = clamp(coordXY, vec2(0.0005), vec2(0.9995));
     const zC = clamp(coordZ, float(0.0), float(1.0));
-    // Single hardware 2x2 bilinear PCF compare tap (4 HW taps in 1 instruction!)
-    const vis = texture(depthTex, uvC).compare(zC);
+    // Soft 2-tap Vogel-disk PCF compare over 2048px world cascade (eliminates blocky pixel squares!)
+    const off = rotDir.mul(1.25 / WORLD_SHADOW_RES);
+    const vis = add(
+      texture(depthTex, uvC.add(off)).compare(zC),
+      texture(depthTex, uvC.sub(off)).compare(zC)
+    ).mul(0.5);
 
     return vec2(mix(float(1.0), vis, inBounds), inBounds);
   };
@@ -512,7 +535,7 @@ function buildBakedTreeVisibilityNode(builder, isFoliageSelfShadow = false) {
     const rotDir = vogelDiskSample(1, 3, phi);
 
     const cRes = sampleCampusCascade(_campusShadowRT.depthTexture, uCampusMat, isFoliageSelfShadow ? 1.10 : 1.55, CAMPUS_SHADOW_RES, campusBias, pBiased, rotDir);
-    const wRes = sampleWorldCascade(_worldShadowRT.depthTexture, uWorldMat, worldBias, pBiased);
+    const wRes = sampleWorldCascade(_worldShadowRT.depthTexture, uWorldMat, worldBias, pBiased, rotDir);
     const rawVis = mix(wRes.x, cRes.x, cRes.y);
     const finalVis = isFoliageSelfShadow
       ? mix(float(1.0), mix(float(0.06), float(1.0), rawVis), uFoliageSelfShadow)
