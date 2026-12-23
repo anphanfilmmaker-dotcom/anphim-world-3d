@@ -832,13 +832,35 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     { name: 'trail-vistax-9kolor-west', w: 3.0, pts: [[158, -8.2], [151, 5], [163, 22], [158, 38.2]] }
   ];
   const eastTrailSamples = [];
+  const eastTrailZone = circulation ? circulation.zone('east-island-trails') : null;
   for (const ts of EAST_TRAIL_SPECS) {
     const curve = new T.CatmullRomCurve3(ts.pts.map(([x, z]) => new T.Vector3(x, 0, z)));
     const count = Math.max(16, Math.round(curve.getLength() / 1.6));
     const halfW = ts.w * 0.5;
+    const poly = [];
     for (let i = 0; i <= count; i++) {
       const p = curve.getPointAt(i / count);
       eastTrailSamples.push({ x: p.x, z: p.z, r: halfW });
+      poly.push([p.x, p.z]);
+    }
+    // Register every curved dirt trail into the unified global circulation exclusion grid
+    // so NO tree, bush, grass blade, or wildflower anywhere in the engine can ever grow on a footpath!
+    eastTrailZone?.path(poly, ts.w + 0.8);
+  }
+  // Also register Sunwind turnarounds, Flower Hill perimeter dirt loop, and landmark footpaths (e.g. beach-dirt-trail)
+  if (eastTrailZone) {
+    for (const [tcx, tcz, tR] of sunwindTurnCenters) eastTrailZone.disk(tcx, tcz, tR + 2.8);
+    for (const sl of plan.slots || []) {
+      for (const m of sl.landmarks || []) {
+        if (m.path?.length > 1 && m.kind !== 'hill-sign') {
+          const curve = new T.CatmullRomCurve3(m.path.map(([x, z]) => new T.Vector3(x, 0, z)));
+          const n = Math.max(12, Math.round(curve.getLength() / 1.6));
+          const pts = [];
+          for (let i = 0; i <= n; i++) { const p = curve.getPointAt(i / n); pts.push([p.x, p.z]); }
+          eastTrailZone.path(pts, 3.6);
+        }
+        if (m.kind === 'flower-hill' && m.at) eastTrailZone.disk(m.at[0], m.at[1], 19.2);
+      }
     }
   }
   const eastIslandTrailClear = (wx, wz, pad = 2.0) => {
@@ -1586,7 +1608,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         } else {
           street.strip(walk, from, to, side * (rw + width / 2), width, 0, DISTRICT_PAVING.sidewalk, road.streetGrade, flushStart && from === 0);
         }
-        strip(from, to, side * (rw + width / 2), width);
+        strip(from, to, side * (isSunwindCountry ? (rw + 0.58 + width * 0.5) : (rw + width / 2)), isSunwindCountry ? (width + 0.65) : width);
       }
       if (!isSunwindCountry) {
         const curbWidth = DISTRICT_PAVING.curbWidth;
@@ -1876,7 +1898,14 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
             const tu = u + (rand() - 0.5) * 6.5;
             const tv = v + (rand() - 0.5) * 6.5;
             const sc = 0.80 + rand() * 0.34;
-            if (free(tu, tv, 4.2) && spots.every(t => Math.hypot(t.u - tu, t.v - tv) > 6.8)) {
+            if (road.land(tu, tv) > 0) continue;
+            if (!free(tu, tv, 4.4)) continue;
+            if (!eastIslandTrailClear(...frame.toWorld(tu, tv), 3.6)) continue;
+            if (lots.some(l => {
+              const dx = tu - l.u, dz = tv - l.v;
+              return Math.abs(dx * l.tu + dz * l.tv) < lotW / 2 + 2.2 && Math.abs(dz * l.tu - dx * l.tv) < lotD / 2 + 2.2;
+            })) continue;
+            if (spots.every(t => Math.hypot(t.u - tu, t.v - tv) > 6.8)) {
               spots.push({u: tu, v: tv, r: rand(), s: sc});
             }
           }
