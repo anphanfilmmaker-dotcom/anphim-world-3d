@@ -196,15 +196,16 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const groupEnv = float(0.72).add(sin(wp.x.mul(0.021).sub(wp.y.mul(0.017)).add(uTime.mul(0.32))).mul(0.34));
     const amp = deepGate.add(shoalBoost).mul(isOcean).mul(groupEnv);
 
-    // 8 cross-angled directional ocean swells (broad primary swells -> mid chop -> sharp crests)
-    const p1 = wp.x.mul(0.088).add(wp.y.mul(0.064)).add(uTime.mul(1.32));
-    const p2 = wp.x.mul(-0.068).add(wp.y.mul(0.128)).add(uTime.mul(1.68));
-    const p3 = wp.x.mul(0.175).sub(wp.y.mul(0.148)).sub(uTime.mul(2.14));
-    const p4 = wp.x.mul(-0.23).sub(wp.y.mul(0.185)).add(uTime.mul(2.60));
-    const p5 = wp.x.mul(0.30).add(wp.y.mul(-0.26)).add(uTime.mul(3.02));
-    const p6 = wp.x.mul(-0.14).add(wp.y.mul(-0.29)).add(uTime.mul(2.42));
-    const p7 = wp.x.mul(0.38).add(wp.y.mul(0.22)).sub(uTime.mul(3.35));
-    const p8 = wp.x.mul(-0.42).add(wp.y.mul(0.33)).add(uTime.mul(3.75));
+    // 8 directional ocean swells rolling diagonally onshore from Bottom-Right (+X, +Z) -> Top-Left (-X, -Z)!
+    // (Positive kx*x + kz*z + omega*t => constant phase moves in (-X, -Z) = Right->Left & Up toward shore!)
+    const p1 = wp.x.mul(0.088).add(wp.y.mul(0.076)).add(uTime.mul(1.38));
+    const p2 = wp.x.mul(0.064).add(wp.y.mul(0.118)).add(uTime.mul(1.72));
+    const p3 = wp.x.mul(0.155).add(wp.y.mul(0.115)).add(uTime.mul(2.14));
+    const p4 = wp.x.mul(0.125).add(wp.y.mul(0.210)).add(uTime.mul(2.58));
+    const p5 = wp.x.mul(0.260).add(wp.y.mul(0.165)).add(uTime.mul(3.02));
+    const p6 = wp.x.mul(0.145).add(wp.y.mul(0.255)).add(uTime.mul(2.42));
+    const p7 = wp.x.mul(0.320).add(wp.y.mul(0.240)).add(uTime.mul(3.35));
+    const p8 = wp.x.mul(0.240).add(wp.y.mul(0.350)).add(uTime.mul(3.75));
 
     const dy = sin(p1).mul(0.27)
       .add(sin(p2).mul(0.19))
@@ -245,37 +246,42 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const shoalBoostF = smoothstep(0.35, 1.35, waterDepth).mul(float(1.0).sub(smoothstep(2.2, 5.5, waterDepth))).mul(0.32);
     const groupEnvF = float(0.72).add(sin(wp.x.mul(0.021).sub(wp.y.mul(0.017)).add(uTime.mul(0.32))).mul(0.34));
     const deepGateF = smoothstep(0.40, 4.5, waterDepth).add(shoalBoostF).mul(coastMask).mul(groupEnvF);
-    const p1 = wp.x.mul(0.088).add(wp.y.mul(0.064)).add(uTime.mul(1.32));
-    const p2 = wp.x.mul(-0.068).add(wp.y.mul(0.128)).add(uTime.mul(1.68));
-    const p3 = wp.x.mul(0.175).sub(wp.y.mul(0.148)).sub(uTime.mul(2.14));
-    const p4 = wp.x.mul(-0.23).sub(wp.y.mul(0.185)).add(uTime.mul(2.60));
-    const p6 = wp.x.mul(-0.14).add(wp.y.mul(-0.29)).add(uTime.mul(2.42));
-    const gSlopeX = cos(p1).mul(0.026).add(cos(p2).mul(-0.014)).add(cos(p3).mul(0.020)).add(cos(p4).mul(-0.017)).add(cos(p6).mul(-0.010)).mul(deepGateF);
-    const gSlopeZ = cos(p1).mul(0.018).add(cos(p2).mul(0.026)).add(cos(p3).mul(-0.017)).add(cos(p4).mul(-0.014)).add(cos(p6).mul(-0.018)).mul(deepGateF);
+    const p1 = wp.x.mul(0.088).add(wp.y.mul(0.076)).add(uTime.mul(1.38));
+    const p2 = wp.x.mul(0.064).add(wp.y.mul(0.118)).add(uTime.mul(1.72));
+    const p3 = wp.x.mul(0.155).add(wp.y.mul(0.115)).add(uTime.mul(2.14));
+    const p4 = wp.x.mul(0.125).add(wp.y.mul(0.210)).add(uTime.mul(2.58));
+    const p6 = wp.x.mul(0.145).add(wp.y.mul(0.255)).add(uTime.mul(2.42));
+    const gSlopeX = cos(p1).mul(0.024).add(cos(p2).mul(0.012)).add(cos(p3).mul(0.018)).add(cos(p4).mul(0.010)).add(cos(p6).mul(0.009)).mul(deepGateF);
+    const gSlopeZ = cos(p1).mul(0.021).add(cos(p2).mul(0.022)).add(cos(p3).mul(0.013)).add(cos(p4).mul(0.016)).add(cos(p6).mul(0.016)).mul(deepGateF);
     const gCrest = clamp(sin(p1).mul(0.40).add(sin(p2).mul(0.28)).add(sin(p3).mul(0.20)).add(sin(p6).mul(0.12)).mul(0.5).add(0.5), 0.0, 1.0);
 
-    // 3-tier cross-rotated high-frequency wave normal maps (capillary chop + mid-scale ripples)
+    // 3-tier wave normal maps + 2 anisotropic wind-ripple layers all rolling diagonally onshore (-X, -Z: Right->Left & Up!)
+    // Basis aligned with onshore travel dir (-0.75, -0.66): crestAxis = (0.66, -0.75), travelAxis = (0.75, 0.66)
     const rot1 = mat2(0.970, -0.242, 0.242, 0.970);
     const rot2 = mat2(0.656, 0.755, -0.755, 0.656);
     const rot3 = mat2(0.292, -0.956, 0.956, 0.292);
-    const uvW1 = rot1.mul(wp.div(24.0)).add(vec2(uTime.mul(0.036), uTime.mul(-0.024)));
-    const uvW2 = rot2.mul(wp.div(9.5)).add(vec2(uTime.mul(-0.055), uTime.mul(0.044)));
-    const uvW3 = rot3.mul(wp.div(3.4)).add(vec2(uTime.mul(0.095), uTime.mul(0.072)));
-    // Anisotropic directional wind-ripple layers (2.4x wider across wave crests) for crisp, silky Mediterranean ripples from far away!
-    const uvRipA = wp.mul(vec2(0.052, 0.135)).add(vec2(uTime.mul(0.024), uTime.mul(-0.042)));
-    const uvRipB = wp.mul(vec2(0.088, 0.220)).add(vec2(uTime.mul(-0.032), uTime.mul(0.056)));
+    const ripBasis = mat2(0.66, -0.75, 0.75, 0.66);
+    const uvW1 = rot1.mul(wp.add(vec2(uTime.mul(0.95), uTime.mul(0.84))).div(24.0));
+    const uvW2 = rot2.mul(wp.add(vec2(uTime.mul(1.15), uTime.mul(1.02))).div(9.5));
+    const uvW3 = rot3.mul(wp.add(vec2(uTime.mul(1.35), uTime.mul(1.18))).div(3.4));
+    // Anisotropic directional wind-ripples: crests stretched 2.4x perpendicular to travel, rolling diagonally Right->Left & Up (-X, -Z)!
+    const wpRip = ripBasis.mul(wp);
+    const uvRipA = wpRip.mul(vec2(0.052, 0.135)).add(vec2(uTime.mul(0.008), uTime.mul(0.052)));
+    const uvRipB = wpRip.mul(vec2(0.088, 0.220)).add(vec2(uTime.mul(-0.006), uTime.mul(0.078)));
     const wMacro = waveTexNode.sample(uvW1);
     const wMid = waveTexNode.sample(uvW2);
     const wFine = waveTexNode.sample(uvW3);
     const wRipA = waveTexNode.sample(uvRipA);
     const wRipB = waveTexNode.sample(uvRipB);
 
-    const curTone = tslNoise2(wp.mul(0.0085).add(vec2(uTime.mul(0.004), uTime.mul(-0.003))));
+    const curTone = tslNoise2(wp.mul(0.0085).add(vec2(uTime.mul(0.004), uTime.mul(0.003))));
 
     const m1 = wMacro.rg.mul(2.0).sub(1.0);
     const m2 = wMid.rg.mul(2.0).sub(1.0);
     const m3 = wFine.rg.mul(2.0).sub(1.0);
-    const mRip = wRipA.rg.mul(2.0).sub(1.0).mul(0.62).add(wRipB.rg.mul(2.0).sub(1.0).mul(0.38));
+    const mRipRaw = wRipA.rg.mul(2.0).sub(1.0).mul(0.62).add(wRipB.rg.mul(2.0).sub(1.0).mul(0.38));
+    // Transform ripple normal back from ripBasis into world XZ
+    const mRip = vec2(mRipRaw.x.mul(0.66).add(mRipRaw.y.mul(0.75)), mRipRaw.x.mul(-0.75).add(mRipRaw.y.mul(0.66)));
     const n1 = vec2(m1.x.mul(0.970).add(m1.y.mul(0.242)), m1.x.mul(-0.242).add(m1.y.mul(0.970)));
     const n2 = vec2(m2.x.mul(0.656).sub(m2.y.mul(0.755)), m2.x.mul(0.755).add(m2.y.mul(0.656)));
     const n3 = vec2(m3.x.mul(0.292).add(m3.y.mul(0.956)), m3.x.mul(-0.956).add(m3.y.mul(0.292)));
