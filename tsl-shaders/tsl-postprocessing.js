@@ -84,7 +84,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   const uStrokePx = uniform(2.8);
   const uHoverColor = uniform(new T.Color(1.55, 1.30, 0.52));
   const uSaturation = uniform(1.22);
-  const uContrast = uniform(1.10);
+  const uContrast = uniform(1.14);
   const uBrightness = uniform(0.015);
   const uWarmth = uniform(0.025);
 
@@ -272,9 +272,9 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
       const baseRgb = stageNode.rgb;
       const col = (needBloom ? baseRgb.add(bloomNode.rgb.mul(uBloomMix)) : baseRgb).toVar();
 
-      // Subtle zero-cost architectural clarity & vibrance (makes Ghibli colors & GTAO pop crisply without extra passes!)
+      // Subtle zero-cost architectural clarity, contrast & vibrance (pivoted at linear mid-grey 0.38 so highlights stay clean and shadows gain crisp depth!)
       const cLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col.assign(max(mix(vec3(cLum), col, float(1.07)).sub(0.5).mul(1.035).add(0.5), vec3(0.0)));
+      col.assign(max(mix(vec3(cLum), col, float(1.08)).sub(0.38).mul(1.11).add(0.38), vec3(0.0)));
 
       // Optional diorama miniature Tilt-Shift blur band (top/bottom edges)
       if (needTilt && aaTexNode) {
