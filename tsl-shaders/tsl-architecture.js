@@ -1081,8 +1081,9 @@ function getCampusNightShellMaskNode() {
     If(_campusCutActiveRef.greaterThan(0.5).and(abs(normalWorld.y).lessThan(0.65)), () => {
       const startI = int(_campusCutStartRef);
       const endI = int(_campusCutEndRef);
-      Loop({ start: startI, end: endI, type: 'int', name: 'cwi' }, ({ cwi }) => {
-        If(keep.greaterThan(0.5), () => {
+      Loop({ start: 0, end: 32, type: 'int', name: 'ci' }, ({ ci }) => {
+        const cwi = startI.add(ci);
+        If(cwi.lessThan(endI).and(keep.greaterThan(0.5)), () => {
           const wc = _uCampusWinCenters.element(cwi);
           const wh = _uCampusWinHalfs.element(cwi);
           const dx = positionWorld.x.sub(wc.x);
