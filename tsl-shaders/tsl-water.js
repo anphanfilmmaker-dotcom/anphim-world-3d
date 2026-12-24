@@ -1297,8 +1297,9 @@ export function createBoatWakeSystemTSL(parent) {
 }
 
 /**
- * 5. Pure WebGPU TSL Animated Mountain Waterfall Cascade + Plunge Pool Foam + Rising Mist!
- * Shares `waterUniforms.uTime` & `waterUniforms.uNight` (0 extra JS tick cost!).
+ * 5. Pure WebGPU TSL Animated Ban Gioc Multi-Tier Waterfall Cascade + Emerald Plunge Pool + Rising Mist!
+ * Uses `colorNode` + `opacityNode` (NEVER overrides `outputNode`) so WebGPU applies `scene.fog`
+ * naturally into the distant mountain haze. Shares `waterUniforms.uTime` & `waterUniforms.uNight`.
  */
 export function createWaterfallTSL(uTime, uNight) {
   const cascadeMat = new T.MeshBasicNodeMaterial({
@@ -1307,28 +1308,33 @@ export function createWaterfallTSL(uTime, uNight) {
     side: T.DoubleSide,
     fog: true
   });
-  cascadeMat.outputNode = Fn(() => {
+  const _wfData = Fn(() => {
     const v = uv();
-    // Fast downward-rushing vertical water streams (v.y = 1 at top cliff lip -> 0 at plunge pool)
-    const flowA = tslFbm4(vec2(v.x.mul(7.5), v.y.mul(3.2).add(uTime.mul(1.55))));
-    const flowB = tslFbm4(vec2(v.x.mul(14.0).add(3.7), v.y.mul(5.8).add(uTime.mul(2.35))));
-    const streaks = clamp(flowA.mul(0.58).add(flowB.mul(0.42)), 0.0, 1.0);
+    // Multi-scale vertical silk-ribbon water streams rushing downward (v.y = 1 top lip -> 0 plunge pool)
+    const flowA = tslFbm4(vec2(v.x.mul(9.5), v.y.mul(3.0).add(uTime.mul(1.65))));
+    const flowB = tslFbm4(vec2(v.x.mul(22.0).add(4.1), v.y.mul(6.2).add(uTime.mul(2.55))));
+    const ribbons = clamp(flowA.mul(0.55).add(flowB.mul(0.45)), 0.0, 1.0);
 
-    // Feathered irregular side edges so the cascade hugs the flanking cliff rocks naturally
+    // Organic feathered side edges + slight internal ribbon splits like Ban Gioc curtains
     const edgeDist = min(v.x, float(1.0).sub(v.x));
-    const sideFade = smoothstep(0.02, 0.22, edgeDist.add(flowA.sub(0.5).mul(0.14)));
-    // Bright white aerated foam at top lip (v.y -> 1) and heavy churning white plunge foam at base (v.y -> 0)
-    const topLip = smoothstep(0.82, 0.99, v.y);
-    const bottomPlunge = float(1.0).sub(smoothstep(0.0, 0.26, v.y));
-    const foamMask = clamp(smoothstep(0.42, 0.80, streaks).mul(0.85).add(topLip.mul(0.65)).add(bottomPlunge.mul(0.85)), 0.0, 1.0);
+    const sideFade = smoothstep(0.02, 0.20, edgeDist.add(flowA.sub(0.5).mul(0.16)));
+    const topLip = smoothstep(0.84, 0.99, v.y);
+    const bottomPlunge = float(1.0).sub(smoothstep(0.0, 0.24, v.y));
+    const foamMask = clamp(
+      smoothstep(0.34, 0.74, ribbons).mul(0.92).add(topLip.mul(0.65)).add(bottomPlunge.mul(0.88)),
+      0.0,
+      1.0
+    );
 
     const dayScale = mix(float(1.0), float(0.24), uNight);
-    const aquaCore = vec3(0.16, 0.64, 0.78).mul(dayScale);
-    const whiteFoam = vec3(0.95, 0.99, 1.0).mul(mix(float(1.0), float(0.36), uNight));
-    const col = mix(aquaCore, whiteFoam, foamMask);
-    const alpha = sideFade.mul(mix(0.74, 0.96, foamMask)).mul(smoothstep(0.0, 0.05, float(1.0).sub(v.y)));
+    const emeraldTint = vec3(0.10, 0.58, 0.54).mul(dayScale);
+    const whiteSilk = vec3(0.96, 0.995, 1.0).mul(mix(float(1.0), float(0.36), uNight));
+    const col = mix(emeraldTint, whiteSilk, foamMask);
+    const alpha = sideFade.mul(mix(0.62, 0.96, foamMask)).mul(smoothstep(0.0, 0.05, float(1.0).sub(v.y)));
     return vec4(col, alpha);
   })();
+  cascadeMat.colorNode = _wfData.xyz;
+  cascadeMat.opacityNode = _wfData.w;
 
   const plungeMat = new T.MeshBasicNodeMaterial({
     transparent: true,
@@ -1336,18 +1342,48 @@ export function createWaterfallTSL(uTime, uNight) {
     side: T.DoubleSide,
     fog: true
   });
-  plungeMat.outputNode = Fn(() => {
+  const _plungeData = Fn(() => {
     const v = uv();
     const d = length(v.sub(0.5)).mul(2.0);
-    const ang = v.x.sub(0.5).mul(6.0);
-    const rings = sin(d.mul(14.0).sub(uTime.mul(4.2))).mul(0.5).add(0.5);
-    const froth = tslFbm4(v.mul(6.5).add(vec2(uTime.mul(0.35), ang.mul(0.2))));
-    const radial = float(1.0).sub(smoothstep(0.15, 0.98, d));
-    const white = mix(vec3(0.70, 0.92, 0.98), vec3(0.97, 0.995, 1.0), smoothstep(0.35, 0.75, froth.add(rings.mul(0.35))));
+    const rings = sin(d.mul(15.0).sub(uTime.mul(4.0))).mul(0.5).add(0.5);
+    const froth = tslFbm4(v.mul(7.0).add(vec2(uTime.mul(0.32), uTime.mul(-0.18))));
+    const radial = float(1.0).sub(smoothstep(0.12, 0.98, d));
+    const white = mix(vec3(0.52, 0.90, 0.86), vec3(0.97, 0.995, 1.0), smoothstep(0.32, 0.74, froth.add(rings.mul(0.32))));
     const col = white.mul(mix(float(1.0), float(0.32), uNight));
-    const alpha = radial.mul(smoothstep(0.18, 0.65, froth.add(radial.mul(0.55)))).mul(0.88);
+    const alpha = radial.mul(smoothstep(0.16, 0.64, froth.add(radial.mul(0.52)))).mul(0.90);
     return vec4(col, alpha);
   })();
+  plungeMat.colorNode = _plungeData.xyz;
+  plungeMat.opacityNode = _plungeData.w;
+
+  // Ban Gioc Emerald-Turquoise Plunge Pool + travertine spillway ripple foam
+  const emeraldPoolMat = new T.MeshBasicNodeMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    fog: true
+  });
+  const _poolData = Fn(() => {
+    const v = uv();
+    const p = v.sub(0.5).mul(2.0);
+    const d = length(p);
+    const rip = tslFbm4(v.mul(8.5).add(vec2(uTime.mul(0.18), uTime.mul(0.11))));
+    const caust = tslFbm4(v.mul(14.0).sub(vec2(uTime.mul(0.24), uTime.mul(-0.14))));
+    const dayScale = mix(float(1.0), float(0.24), uNight);
+    const deepEmerald = vec3(0.02, 0.44, 0.36);
+    const brightJade = vec3(0.08, 0.72, 0.58);
+    const shallowTurq = vec3(0.26, 0.84, 0.74);
+    let col = mix(deepEmerald, brightJade, smoothstep(0.15, 0.78, d.add(rip.sub(0.5).mul(0.28))));
+    col = mix(col, shallowTurq, smoothstep(0.55, 0.88, caust).mul(0.38));
+    // Subtle frothy travertine rim spillover on the eastern outlet edge (p.x > 0.42)
+    const spillBand = smoothstep(0.56, 0.76, d).mul(float(1.0).sub(smoothstep(0.76, 0.94, d))).mul(smoothstep(0.15, 0.55, p.x));
+    const spillFoam = spillBand.mul(smoothstep(0.38, 0.72, rip)).mul(0.85);
+    col = mix(col, vec3(0.95, 0.99, 1.0), spillFoam).mul(dayScale);
+    const alpha = float(1.0).sub(smoothstep(0.58, 0.98, d.add(rip.sub(0.5).mul(0.16)))).mul(0.86);
+    return vec4(col, alpha);
+  })();
+  emeraldPoolMat.colorNode = _poolData.xyz;
+  emeraldPoolMat.opacityNode = _poolData.w;
 
   const mistMat = new T.MeshBasicNodeMaterial({
     transparent: true,
@@ -1355,15 +1391,17 @@ export function createWaterfallTSL(uTime, uNight) {
     side: T.DoubleSide,
     fog: true
   });
-  mistMat.outputNode = Fn(() => {
+  const _mistData = Fn(() => {
     const v = uv();
     const d = length(v.sub(0.5)).mul(2.0);
     const n = tslFbm4(vec2(v.x.mul(3.5), v.y.mul(3.5).sub(uTime.mul(0.38))));
     const radial = float(1.0).sub(smoothstep(0.05, 0.95, d));
-    const alpha = radial.mul(smoothstep(0.28, 0.78, n)).mul(0.42);
+    const alpha = radial.mul(smoothstep(0.28, 0.78, n)).mul(0.38);
     const col = vec3(0.92, 0.97, 1.0).mul(mix(float(1.0), float(0.28), uNight));
     return vec4(col, alpha);
   })();
+  mistMat.colorNode = _mistData.xyz;
+  mistMat.opacityNode = _mistData.w;
 
-  return { cascadeMat, plungeMat, mistMat };
+  return { cascadeMat, plungeMat, emeraldPoolMat, mistMat };
 }

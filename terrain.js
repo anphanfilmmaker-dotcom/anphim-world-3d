@@ -61,8 +61,8 @@ export function createTerrain(scene,P,L,cacheBundle=null){
  const dist=Math.abs(z-riverZ(x)),rr=riverR(x)+farStream*4.6;
  const bankW=5+farStream*7.5;
  if(headFade>0&&dist<rr+bankW){const bedY=T.MathUtils.lerp(-.25,-1.95,farStream);const cutY=T.MathUtils.lerp(bedY,y,smooth((dist-rr)/bankW));y=Math.min(y,T.MathUtils.lerp(y,cutY,headFade));}
- // Circular headwater plunge pool right at the foot of the far western mountain waterfall (-520, riverZ(-536))
- {const pd=Math.hypot(x+520,z-riverZ(-536));if(pd<24)y=Math.min(y,T.MathUtils.lerp(-2.4,y,smooth((pd-12)/12)));}
+ // Broad Ban Gioc emerald plunge basin right at the foot of the far western mountain waterfall (-510, riverZ(-540))
+ {const pd=Math.hypot((x+510)/1.05,(z-riverZ(-540))/1.35);if(pd<38)y=Math.min(y,T.MathUtils.lerp(-2.6,y,smooth((pd-22)/16)));}
  return y;}
  function designHeight(x,z){
   let y=unroundedHeight(x,z);

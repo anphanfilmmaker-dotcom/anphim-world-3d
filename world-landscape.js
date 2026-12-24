@@ -1109,74 +1109,212 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   group.add(sea);
   if (stream) stream.visible = false;
 
-  // 3D Animated Mountain Waterfall tucked deep inside the misty western mountain amphitheater (x ≈ -526)
+  // Ban Gioc-Inspired Multi-Tier Karst Mountain Waterfall tucked deep inside the misty western mountains (x ≈ -524)
   {
     const wfGroup = new T.Group();
     wfGroup.name = 'world-headwater-waterfall';
     const wfZ = terrain.riverZ(-540);
     const wfXBase = -524.0;
-    const wfLipX = wfXBase - 24.0;
-    const cliffCrownY = ground(wfLipX - 6, wfZ);
-    const wfTopY = T.MathUtils.clamp(cliffCrownY - 2.0, 38.0, 62.0);
-    const { cascadeMat, plungeMat, mistMat } = createWaterfallTSL(waterUniforms.uTime, waterUniforms.uNight);
+    const cliffCrownY = ground(wfXBase - 30, wfZ);
+    const topY = T.MathUtils.clamp(cliffCrownY - 2.0, 36.0, 56.0);
+    const { cascadeMat, plungeMat, emeraldPoolMat, mistMat } = createWaterfallTSL(waterUniforms.uTime, waterUniforms.uNight);
 
-    // Parabolic curved 3D cascading water sheet pouring down the mountain cliff into the plunge pool
-    const segU = 16, segV = 28, wfW = 22.0;
-    const cGeo = new T.PlaneGeometry(wfW, 1.0, segU, segV);
-    const cp = cGeo.attributes.position;
-    const cuv = cGeo.attributes.uv;
-    for (let i = 0; i < cp.count; i++) {
-      const u = cuv.getX(i); // 0..1 across width
-      const v = cuv.getY(i); // 0 = bottom plunge pool, 1 = top cliff lip
-      const fall = 1.0 - v;
-      // Parabolic outward arc pouring forward (+X) from mountain cliff lip (-548) into plunge pool (-524)
-      const px = wfXBase - 24.0 * Math.pow(v, 1.25) + Math.sin(u * Math.PI) * 2.2 * Math.sin(fall * Math.PI);
-      const py = SEA_LEVEL - 0.5 + (wfTopY - SEA_LEVEL + 0.5) * Math.pow(v, 0.88);
-      const pz = wfZ + (u - 0.5) * wfW * (0.74 + 0.34 * fall);
-      cp.setXYZ(i, px, py, pz);
+    // Helper: build one parabolic 3D cascading water curtain from mountain lip down into the emerald pool
+    const addCascadeCurtain = (name, xBase, lipReach, zCenter, width, yTop, yBot, bulge = 2.0) => {
+      const cGeo = new T.PlaneGeometry(width, 1.0, 12, 22);
+      const cp = cGeo.attributes.position;
+      const cuv = cGeo.attributes.uv;
+      for (let i = 0; i < cp.count; i++) {
+        const u = cuv.getX(i), v = cuv.getY(i), fall = 1.0 - v;
+        const px = xBase - lipReach * Math.pow(v, 1.22) + Math.sin(u * Math.PI) * bulge * Math.sin(fall * Math.PI);
+        const py = yBot + (yTop - yBot) * Math.pow(v, 0.88);
+        const pz = zCenter + (u - 0.5) * width * (0.76 + 0.30 * fall);
+        cp.setXYZ(i, px, py, pz);
+      }
+      cGeo.computeVertexNormals();
+      const mesh = new T.Mesh(cGeo, cascadeMat);
+      mesh.name = name;
+      mesh.renderOrder = 4;
+      wfGroup.add(mesh);
+    };
+
+    // 1. Multi-ribbon Ban Gioc cascades: wide split right curtain, central thick pillar, and tiered left cascades!
+    addCascadeCurtain('wf-main-right-a', wfXBase - 1.5, 22.0, wfZ - 14.5, 13.5, topY * 0.96, SEA_LEVEL - 0.5, 2.2);
+    addCascadeCurtain('wf-main-right-b', wfXBase - 4.0, 21.0, wfZ - 26.5, 11.5, topY * 0.90, SEA_LEVEL - 0.5, 1.8);
+    addCascadeCurtain('wf-main-right-c', wfXBase - 6.5, 16.0, wfZ - 35.5, 8.0, topY * 0.68, SEA_LEVEL - 0.5, 1.4);
+    addCascadeCurtain('wf-center-pillar', wfXBase + 0.5, 21.0, wfZ + 9.5, 11.5, topY * 1.00, SEA_LEVEL - 0.5, 2.4);
+    // Left tiered twin-step waterfall pouring onto a mossy mid-ledge then fanning into the pool
+    addCascadeCurtain('wf-left-upper', wfXBase - 14.0, 14.0, wfZ + 29.0, 7.2, topY * 0.95, topY * 0.42, 1.4);
+    addCascadeCurtain('wf-left-lower', wfXBase - 3.0, 12.5, wfZ + 24.5, 10.5, topY * 0.45, SEA_LEVEL - 0.5, 1.8);
+
+    // 2. Emerald-Turquoise Ban Gioc Plunge Pool + travertine spillway rim
+    const poolMesh = new T.Mesh(new T.PlaneGeometry(72.0, 88.0).rotateX(-Math.PI / 2), emeraldPoolMat);
+    poolMesh.position.set(wfXBase + 16.0, SEA_LEVEL + 0.12, wfZ - 3.0);
+    poolMesh.name = 'waterfall-emerald-pool';
+    poolMesh.renderOrder = 3;
+    wfGroup.add(poolMesh);
+
+    // 3. Churning frothy plunge rings under each major curtain
+    const plungeSpots = [
+      [wfXBase + 1.5, wfZ - 14.5, 24.0],
+      [wfXBase - 1.0, wfZ - 27.5, 22.0],
+      [wfXBase + 3.0, wfZ + 9.5, 22.0],
+      [wfXBase - 0.5, wfZ + 24.5, 18.0]
+    ];
+    for (let k = 0; k < plungeSpots.length; k++) {
+      const [px, pz, sz] = plungeSpots[k];
+      const pm = new T.Mesh(new T.PlaneGeometry(sz, sz).rotateX(-Math.PI / 2), plungeMat);
+      pm.position.set(px, SEA_LEVEL + 0.22 + k * 0.01, pz);
+      pm.name = `waterfall-plunge-foam-${k}`;
+      pm.renderOrder = 5;
+      wfGroup.add(pm);
     }
-    cGeo.computeVertexNormals();
-    const cascadeMesh = new T.Mesh(cGeo, cascadeMat);
-    cascadeMesh.name = 'waterfall-cascade';
-    cascadeMesh.renderOrder = 3;
-    wfGroup.add(cascadeMesh);
 
-    // Bubbling frothy white plunge pool ring at the base of the cascade
-    const plungeMesh = new T.Mesh(new T.PlaneGeometry(34.0, 34.0).rotateX(-Math.PI / 2), plungeMat);
-    plungeMesh.position.set(wfXBase + 3.0, SEA_LEVEL + 0.18, wfZ);
-    plungeMesh.name = 'waterfall-plunge-foam';
-    plungeMesh.renderOrder = 4;
-    wfGroup.add(plungeMesh);
-
-    // Soft rising mist spray plumes at the foot of the waterfall
-    for (let k = 0; k < 3; k++) {
-      const mist = new T.Mesh(new T.PlaneGeometry(26.0, 17.5), mistMat);
-      mist.position.set(wfXBase + 3.5 + k * 1.8, SEA_LEVEL + 6.5 + (k % 2) * 2.6, wfZ + (k - 1) * 6.5);
-      mist.rotation.y = Math.PI * 0.5 + (k - 1) * 0.22;
+    // 4. Soft rising mist spray plumes drifting across the plunge basin
+    for (let k = 0; k < 5; k++) {
+      const mist = new T.Mesh(new T.PlaneGeometry(24.0, 16.0), mistMat);
+      mist.position.set(wfXBase + 4.0 + (k % 2) * 2.5, SEA_LEVEL + 6.2 + (k % 3) * 1.8, wfZ - 28.0 + k * 14.0);
+      mist.rotation.y = Math.PI * 0.5 + (k - 2) * 0.14;
       mist.name = `waterfall-mist-${k}`;
-      mist.renderOrder = 5;
+      mist.renderOrder = 6;
       wfGroup.add(mist);
     }
 
-    // Flanking wet dark cliff boulders framing the mountain waterfall gorge & top lip
-    const cliffRockMat = new T.MeshStandardNodeMaterial({ color: 0x4b5358, roughness: 0.84, metalness: 0.04 });
+    // 5. Towering Cao Bang Karst Limestone Peaks (backdrop) + Mossy Cliff Buttresses & Travertine Spillway Rocks
+    const karstMat = new T.MeshStandardNodeMaterial({ color: 0x5c6858, roughness: 0.92, metalness: 0.02 });
+    const cliffRockMat = new T.MeshStandardNodeMaterial({ color: 0x4b534c, roughness: 0.86, metalness: 0.04 });
+    const travertineMat = new T.MeshStandardNodeMaterial({ color: 0x8f8268, roughness: 0.88, metalness: 0.02 });
+
+    // Karst limestone spire peaks rising behind the waterfall into the mountain mist
+    const karstPeaks = [
+      [wfXBase - 58, wfZ + 4, 24, 96, 26],
+      [wfXBase - 84, wfZ - 42, 34, 134, 38],
+      [wfXBase - 96, wfZ + 22, 38, 148, 42],
+      [wfXBase - 78, wfZ + 66, 30, 118, 34],
+      [wfXBase - 115, wfZ - 14, 44, 162, 48],
+      [wfXBase - 72, wfZ - 82, 32, 112, 36]
+    ];
+    for (const [kx, kz, rx, h, rz] of karstPeaks) {
+      const kGeo = new T.ConeGeometry(1.0, 1.0, 7, 3);
+      const kp = kGeo.attributes.position;
+      for (let i = 0; i < kp.count; i++) {
+        const vx = kp.getX(i), vy = kp.getY(i), vz = kp.getZ(i);
+        const hNorm = vy + 0.5; // 0 bottom -> 1 peak
+        const dome = Math.pow(1.0 - hNorm * 0.68, 0.55); // rounded karst limestone spire profile
+        const crag = 0.84 + 0.30 * hash(Math.round(kx + vx * 19 + i), Math.round(kz + vz * 19));
+        kp.setXYZ(i, vx * dome * crag, vy, vz * dome * crag);
+      }
+      kGeo.computeVertexNormals();
+      const km = new T.Mesh(kGeo, karstMat);
+      km.position.set(kx, h * 0.44, kz);
+      km.scale.set(rx, h, rz);
+      km.rotation.y = (kx * 0.13 + kz * 0.07) % Math.PI;
+      km.receiveShadow = true;
+      wfGroup.add(km);
+    }
+
+    // Mossy limestone cliff pillars separating the cascades + flanking gorge boulders
     const rockSpecs = [
-      [wfXBase - 14, wfTopY * 0.35, wfZ - 15.0, 10.5, 22.0, 11.5],
-      [wfXBase - 14, wfTopY * 0.38, wfZ + 15.0, 11.0, 23.5, 12.0],
-      [wfXBase - 5, 5.2, wfZ - 16.5, 8.8, 10.5, 9.5],
-      [wfXBase - 5, 5.5, wfZ + 16.8, 9.2, 11.0, 9.8],
-      [wfLipX - 2, wfTopY * 0.82, wfZ - 13.5, 12.5, 18.0, 11.0],
-      [wfLipX - 2, wfTopY * 0.84, wfZ + 13.5, 13.0, 19.0, 11.5]
+      // Central signature vegetated cliff pillar between Center Pillar & Main Right Curtain
+      [wfXBase - 13, topY * 0.48, wfZ - 2.5, 11.5, topY * 0.58, 9.0],
+      // Narrow wet rock ribs splitting the right curtain ribbons
+      [wfXBase - 13, topY * 0.42, wfZ - 20.5, 7.5, topY * 0.48, 5.2],
+      [wfXBase - 14, topY * 0.36, wfZ - 31.5, 7.0, topY * 0.40, 4.8],
+      // Left tiered rock shelf under left upper cascade
+      [wfXBase - 15, topY * 0.22, wfZ + 25.5, 12.0, topY * 0.28, 12.0],
+      [wfXBase - 14, topY * 0.48, wfZ + 18.5, 8.5, topY * 0.52, 6.5],
+      // Outer canyon walls framing both ends of the waterfall amphitheater
+      [wfXBase - 10, topY * 0.52, wfZ - 44.0, 16.0, topY * 0.65, 16.0],
+      [wfXBase - 10, topY * 0.54, wfZ + 39.0, 16.5, topY * 0.68, 16.5],
+      // Wet boulders sitting inside the emerald plunge pool
+      [wfXBase + 6, 1.8, wfZ - 4.0, 4.8, 3.2, 4.4],
+      [wfXBase + 2, 1.4, wfZ - 19.5, 4.2, 2.8, 3.8],
+      [wfXBase + 14, 1.2, wfZ - 24.0, 5.5, 2.4, 5.0]
     ];
     for (const [rx, ry, rz, sx, sy, sz] of rockSpecs) {
-      const bGeo = new T.DodecahedronGeometry(1.0, 1);
-      const rm = new T.Mesh(bGeo, cliffRockMat);
+      const rm = new T.Mesh(new T.DodecahedronGeometry(1.0, 1), cliffRockMat);
       rm.position.set(rx, ry, rz);
       rm.scale.set(sx, sy, sz);
       rm.rotation.set(rx * 0.1, rz * 0.15, ry * 0.08);
       rm.receiveShadow = true;
       wfGroup.add(rm);
     }
+
+    // Curved natural travertine stone spillway rim bordering the front of the emerald pool
+    for (let s = 0; s < 14; s++) {
+      const t = s / 13;
+      const ang = (t - 0.5) * 1.45;
+      const sx = wfXBase + 38.0 + Math.cos(ang) * 10.0;
+      const sz = wfZ - 3.0 + Math.sin(ang) * 34.0;
+      // Leave a natural center-stream opening so water flows cleanly out into the river
+      if (Math.abs(sz - wfZ) < 6.5) continue;
+      const rimRock = new T.Mesh(new T.DodecahedronGeometry(1.0, 1), travertineMat);
+      rimRock.position.set(sx, SEA_LEVEL + 0.35, sz);
+      rimRock.scale.set(3.4 + (s % 3) * 1.1, 1.15, 4.2 + ((s + 1) % 3) * 1.2);
+      rimRock.rotation.y = ang;
+      wfGroup.add(rimRock);
+    }
+
+    // 6. Lush Tropical Canopy Clumps crowning the cliff lip, central pillar & flanks (1 single InstancedMesh draw call!)
+    const canopyGeo = new T.IcosahedronGeometry(1.0, 1);
+    const canopyMat = new T.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 0.90, metalness: 0.0 });
+    const canopyPalette = [0x24582a, 0x316d30, 0x417e34, 0x588e36, 0x6f993a];
+    const canopySpots = [];
+    // Dense green jungle crown along the top lip of the entire waterfall cliff
+    for (let i = 0; i < 42; i++) {
+      const t = i / 41;
+      const cz = wfZ - 48.0 + t * 92.0 + (hash(i, 11) - 0.5) * 5.0;
+      const cx = wfXBase - 24.0 - hash(i, 23) * 18.0;
+      const cy = topY + 2.5 + hash(i, 37) * 9.0;
+      const r = 6.2 + hash(i, 41) * 6.5;
+      canopySpots.push([cx, cy, cz, r, r * (0.72 + hash(i, 43) * 0.35), r * (0.85 + hash(i, 47) * 0.3)]);
+    }
+    // Lush foliage cascading down the central cliff pillar, left mid-ledge, and flanking gorge walls
+    const featureClusters = [
+      // Central pillar greenery
+      [wfXBase - 11, topY * 0.96, wfZ - 2.5, 8.5, 7.5, 8.0],
+      [wfXBase - 9, topY * 0.72, wfZ - 2.5, 7.0, 6.5, 6.8],
+      [wfXBase - 8, topY * 0.45, wfZ - 2.0, 6.0, 5.5, 5.8],
+      // Left mid-ledge & upper flanks
+      [wfXBase - 11, topY * 0.50, wfZ + 18.5, 7.5, 6.0, 7.0],
+      [wfXBase - 12, topY * 0.35, wfZ + 32.0, 9.0, 7.5, 8.5],
+      [wfXBase - 5, 9.0, wfZ + 38.0, 10.5, 8.5, 10.0],
+      [wfXBase + 4, 6.5, wfZ + 35.0, 9.0, 7.0, 8.5],
+      // Right lush gorge wall & shoreline bushes
+      [wfXBase - 7, topY * 0.65, wfZ - 43.0, 11.5, 9.5, 10.5],
+      [wfXBase - 2, topY * 0.35, wfZ - 42.0, 10.5, 8.5, 10.0],
+      [wfXBase + 6, 7.5, wfZ - 39.0, 9.5, 7.5, 9.0],
+      [wfXBase + 16, 4.8, wfZ - 35.0, 8.0, 5.8, 7.8],
+      [wfXBase + 22, 3.8, wfZ - 28.0, 6.5, 4.8, 6.5]
+    ];
+    for (const fc of featureClusters) canopySpots.push(fc);
+    // Second upper tier of forest framing the karst spire foothills behind the waterfall
+    for (let i = 0; i < 28; i++) {
+      const t = i / 27;
+      const cz = wfZ - 58.0 + t * 116.0;
+      const cx = wfXBase - 42.0 - hash(i + 80, 13) * 24.0;
+      const cy = topY + 11.0 + hash(i + 80, 29) * 16.0;
+      const r = 8.0 + hash(i + 80, 53) * 7.5;
+      canopySpots.push([cx, cy, cz, r, r * 0.85, r]);
+    }
+    const canopyInst = new T.InstancedMesh(canopyGeo, canopyMat, canopySpots.length);
+    canopyInst.name = 'waterfall-jungle-canopy';
+    const _dm = new T.Object3D(), _cc = new T.Color();
+    for (let i = 0; i < canopySpots.length; i++) {
+      const [cx, cy, cz, sx, sy, sz] = canopySpots[i];
+      _dm.position.set(cx, cy, cz);
+      _dm.scale.set(sx, sy, sz);
+      _dm.rotation.set(hash(i, 3) * 0.8, hash(i, 7) * Math.PI * 2, hash(i, 9) * 0.8);
+      _dm.updateMatrix();
+      canopyInst.setMatrixAt(i, _dm.matrix);
+      _cc.setHex(canopyPalette[i % canopyPalette.length]);
+      canopyInst.setColorAt(i, _cc);
+    }
+    canopyInst.instanceMatrix.needsUpdate = true;
+    if (canopyInst.instanceColor) canopyInst.instanceColor.needsUpdate = true;
+    canopyInst.receiveShadow = true;
+    wfGroup.add(canopyInst);
+
     group.add(wfGroup);
   }
 
