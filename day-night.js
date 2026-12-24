@@ -218,12 +218,6 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
           if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
           if (o.geometry.boundingSphere.radius < 1.5) head(o, o.geometry.boundingSphere.center);
         }
-        else if (LAMP_NAME.test(o.name)) {
-          // A whole lamp merged into one mesh (path lamps in campus-greenery.js): the head is its top.
-          if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
-          const b = o.geometry.boundingBox;
-          head(o, new T.Vector3((b.min.x + b.max.x) / 2, b.max.y - 0.15, (b.min.z + b.max.z) / 2), named);
-        }
       }
       for (const c of o.children) visit(c);
     };
@@ -271,13 +265,12 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
       updateStudioLights(studioLights, on);
     }
     clusteredLights.setNightFactor(on);
-    // On WebGPU Forward+ ClusteredLighting, turn OFF fake ground light decals completely (100% real PointLights!);
-    // keep pools only as fallback when ClusteredLighting is unavailable (WebGL2).
-    const useFakePools = !clusteredLights.active;
-    if (pools) pools.visible = useFakePools && on > 0;
-    poolMaterial.opacity = useFakePools ? (on * NIGHT.poolOpacity) : 0.0;
-    haloMaterial.uniforms.opacity.value = on * NIGHT.haloOpacity;
-    group.visible = on > 0;
+    // Removed all fake billboard halo balls & fake ground-decal light pools (100% real 3D emissive fixtures + real PointLights!)
+    if (pools) pools.visible = false;
+    if (halos) halos.visible = false;
+    poolMaterial.opacity = 0.0;
+    haloMaterial.uniforms.opacity.value = 0.0;
+    group.visible = false;
   }
 
   function go(now = performance.now()) {

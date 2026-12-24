@@ -1525,11 +1525,12 @@
       </div>
       <div style="border-top:1px dashed #99f6e4;padding-top:6px;display:flex;flex-direction:column;gap:5px;">
         <div style="font-size:9.5px;font-weight:800;color:#b45309;text-transform:uppercase;letter-spacing:0.4px;">💡 Đèn Kiến Trúc (Tự đồng bộ Ban Đêm trên Campus):</div>
-        <div class="pro-btn-row-4">
+        <div class="pro-btn-row-4" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;">
           <button type="button" class="pro-mini-btn accent" id="btn-add-led" title="Thêm thanh Line LED chạy viền mái, ban công, cột (kéo Scale X để nối dài)">💡 + Line LED</button>
           <button type="button" class="pro-mini-btn accent" id="btn-add-ceiling" title="Thêm đèn ốp trần / âm trần phát sáng hắt xuống dưới">🔆 + Đèn Trần</button>
           <button type="button" class="pro-mini-btn accent" id="btn-add-uplight" title="Thêm đèn rọi tường / cột kiến trúc hắt ánh sáng lên mặt tiền">🔦 + Đèn Hắt</button>
           <button type="button" class="pro-mini-btn accent" id="btn-add-glowpanel" title="Thêm hộp đèn / khe hắt sáng cho biển hiệu hoặc trần khe">✨ + Hộp Đèn</button>
+          <button type="button" class="pro-mini-btn accent" id="btn-add-globe" title="Thêm bóng đèn cầu tròn 360° cho đèn công viên, đèn trụ sân vườn">🔮 + Đèn Cầu</button>
         </div>
       </div>
     </div>
@@ -5144,10 +5145,12 @@
     const btnAddCeiling = document.getElementById('btn-add-ceiling');
     const btnAddUplight = document.getElementById('btn-add-uplight');
     const btnAddGlowPanel = document.getElementById('btn-add-glowpanel');
+    const btnAddGlobe = document.getElementById('btn-add-globe');
     if (btnAddLed) btnAddLed.onclick = () => addNewLightFixture('led_strip');
     if (btnAddCeiling) btnAddCeiling.onclick = () => addNewLightFixture('ceiling_light');
     if (btnAddUplight) btnAddUplight.onclick = () => addNewLightFixture('wall_uplight');
     if (btnAddGlowPanel) btnAddGlowPanel.onclick = () => addNewLightFixture('glow_panel');
+    if (btnAddGlobe) btnAddGlobe.onclick = () => addNewLightFixture('globe_lamp');
 
     const btnDup = document.getElementById('btn-duplicate-part');
     const btnMirX = document.getElementById('btn-mirror-x');

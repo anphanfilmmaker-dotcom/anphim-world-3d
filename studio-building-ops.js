@@ -218,6 +218,15 @@ export const STUDIO_LIGHT_SHAPES = {
     defaultCastRadius: 5.5,
     lightOffset: [0, 0, 1.8],
     spawnY: 3.00
+  },
+  globe_lamp: {
+    name: '🔮 Đèn Cầu Tròn',
+    defaultScale: { x: 0.42, y: 0.42, z: 0.42 },
+    defaultColor: '#ffd28a',
+    defaultIntensity: 3.0,
+    defaultCastRadius: 9.0,
+    lightOffset: [0, 0, 0],
+    spawnY: 2.20
   }
 };
 
@@ -392,7 +401,9 @@ export function createAddedStudioPart(spec, sourceMeshMap, { nightFactor = 1.0, 
     const info = STUDIO_LIGHT_SHAPES[shape];
     const geo = shape === 'ceiling_light'
       ? new T.CylinderGeometry(0.5, 0.5, 1.0, 24)
-      : new T.BoxGeometry(1.0, 1.0, 1.0);
+      : shape === 'globe_lamp'
+        ? new T.SphereGeometry(0.5, 24, 18)
+        : new T.BoxGeometry(1.0, 1.0, 1.0);
     const lightColor = spec.lightColor || spec.color || info.defaultColor;
     const mat = new T.MeshStandardMaterial({
       color: new T.Color(lightColor),
