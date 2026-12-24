@@ -377,13 +377,19 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         const rise = weights[k] * LAND[anchors[k].land].rise(x, z, distant);
         if (rise > 0) hills += rise; else deep += rise;
       }
-      const valleyOpen = Math.max(smooth((Math.abs(z - riverZ(x)) - 9) / 60), 1 - smooth((x + 206) / 18));
+      const valleyOpen = Math.max(smooth((Math.abs(z - riverZ(x)) - 9) / 60), 1 - smooth((x + 545) / 68));
       y += open * (hills * (1 + 1.5 * smooth((Math.hypot(x, z) - 260) / 380)) * valleyOpen + deep);
-      // Close the western river canyon behind x = -205 into a lush alpine cliff headwall feeding the waterfall!
-      if (x < -196) {
-        const dzHead = Math.abs(z - riverZ(-206));
-        const cliffWall = (1 - smooth((x + 205) / 16)) * (1 - smooth((dzHead - 18) / 48));
-        if (cliffWall > 0) y += 22.0 * cliffWall;
+      // Close the far western river canyon around x = -540 into a towering U-shaped mountain amphitheater & cliff headwall feeding the waterfall!
+      if (x < -450) {
+        const wfCenterZ = riverZ(-540);
+        const dzHead = Math.abs(z - wfCenterZ);
+        // Main rear mountain massif behind the waterfall (blends naturally into surrounding highlands)
+        const rearWall = (1 - smooth((x + 538) / 48)) * (1 - smooth((dzHead - 42) / 135));
+        // Flanking canyon shoulders hugging both sides of the waterfall gorge
+        const flankX = smooth((-455 - x) / 65) * (1 - smooth((-595 - x) / 55));
+        const flankZ = smooth((dzHead - 22) / 34) * (1 - smooth((dzHead - 110) / 85));
+        const mountainRing = rearWall * 44.0 + flankX * flankZ * 26.0;
+        if (mountainRing > 0) y += mountainRing;
       }
       y = sculpted.height(x,z,y);
       y += eastIslandLift(x, z);
@@ -734,9 +740,9 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         c.lerp(s1.copy(sand).lerp(seabed, Math.max(damp, smooth((depth - 0.38) / 1.15))).lerp(abyss, smooth((depth - 1.6) / 3.5)), shore);
         cover = Math.max(cover, shore);
       }
-      // Keep riverbed sand strictly inside the submerged channel (and stop cleanly at the western waterfall plunge pool!)
+      // Keep riverbed sand strictly inside the submerged channel (and stop cleanly at the far western waterfall plunge pool!)
       const river = Math.abs(z - riverZ(x));
-      if (x > -206 && depth > -0.15 && river < 8) {
+      if (x > -536 && depth > -0.15 && river < 12) {
         const bed = (1 - coast) * (1 - smooth((river - 4.2) / 3.8)) * (1 - smooth((-depth + 0.02) / 0.28)) * (1 - smooth((depth - 0.65) / 0.65));
         if (!cover) c.copy(b);
         c.lerp(s1.copy(sand).lerp(seabed, 0.42 + 0.45 * (1 - smooth(depth / 0.4))), bed);
@@ -1103,17 +1109,19 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   group.add(sea);
   if (stream) stream.visible = false;
 
-  // 3D Animated Mountain Waterfall at the western river headwater (replaces the endless horizon water strip!)
+  // 3D Animated Mountain Waterfall tucked deep inside the misty western mountain amphitheater (x ≈ -526)
   {
     const wfGroup = new T.Group();
     wfGroup.name = 'world-headwater-waterfall';
-    const wfZ = terrain.riverZ(-204);
-    const wfXBase = -199.5;
-    const wfTopY = 23.5;
+    const wfZ = terrain.riverZ(-540);
+    const wfXBase = -524.0;
+    const wfLipX = wfXBase - 24.0;
+    const cliffCrownY = ground(wfLipX - 6, wfZ);
+    const wfTopY = T.MathUtils.clamp(cliffCrownY - 2.0, 38.0, 62.0);
     const { cascadeMat, plungeMat, mistMat } = createWaterfallTSL(waterUniforms.uTime, waterUniforms.uNight);
 
-    // Parabolic curved 3D cascading water sheet pouring down the cliff into the plunge pool
-    const segU = 14, segV = 24, wfW = 11.5;
+    // Parabolic curved 3D cascading water sheet pouring down the mountain cliff into the plunge pool
+    const segU = 16, segV = 28, wfW = 22.0;
     const cGeo = new T.PlaneGeometry(wfW, 1.0, segU, segV);
     const cp = cGeo.attributes.position;
     const cuv = cGeo.attributes.uv;
@@ -1121,10 +1129,10 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       const u = cuv.getX(i); // 0..1 across width
       const v = cuv.getY(i); // 0 = bottom plunge pool, 1 = top cliff lip
       const fall = 1.0 - v;
-      // Parabolic outward arc pouring forward (+X) from top lip (-211.5) into plunge pool (-199.5)
-      const px = wfXBase - 12.0 * Math.pow(v, 1.25) + Math.sin(u * Math.PI) * 1.15 * Math.sin(fall * Math.PI);
-      const py = SEA_LEVEL - 0.35 + (wfTopY - SEA_LEVEL + 0.35) * Math.pow(v, 0.88);
-      const pz = wfZ + (u - 0.5) * wfW * (0.78 + 0.28 * fall);
+      // Parabolic outward arc pouring forward (+X) from mountain cliff lip (-548) into plunge pool (-524)
+      const px = wfXBase - 24.0 * Math.pow(v, 1.25) + Math.sin(u * Math.PI) * 2.2 * Math.sin(fall * Math.PI);
+      const py = SEA_LEVEL - 0.5 + (wfTopY - SEA_LEVEL + 0.5) * Math.pow(v, 0.88);
+      const pz = wfZ + (u - 0.5) * wfW * (0.74 + 0.34 * fall);
       cp.setXYZ(i, px, py, pz);
     }
     cGeo.computeVertexNormals();
@@ -1134,31 +1142,31 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     wfGroup.add(cascadeMesh);
 
     // Bubbling frothy white plunge pool ring at the base of the cascade
-    const plungeMesh = new T.Mesh(new T.PlaneGeometry(16.5, 16.5).rotateX(-Math.PI / 2), plungeMat);
-    plungeMesh.position.set(wfXBase + 1.5, SEA_LEVEL + 0.14, wfZ);
+    const plungeMesh = new T.Mesh(new T.PlaneGeometry(34.0, 34.0).rotateX(-Math.PI / 2), plungeMat);
+    plungeMesh.position.set(wfXBase + 3.0, SEA_LEVEL + 0.18, wfZ);
     plungeMesh.name = 'waterfall-plunge-foam';
     plungeMesh.renderOrder = 4;
     wfGroup.add(plungeMesh);
 
     // Soft rising mist spray plumes at the foot of the waterfall
     for (let k = 0; k < 3; k++) {
-      const mist = new T.Mesh(new T.PlaneGeometry(13.5, 9.5), mistMat);
-      mist.position.set(wfXBase + 1.8 + k * 0.9, SEA_LEVEL + 3.2 + (k % 2) * 1.4, wfZ + (k - 1) * 3.4);
+      const mist = new T.Mesh(new T.PlaneGeometry(26.0, 17.5), mistMat);
+      mist.position.set(wfXBase + 3.5 + k * 1.8, SEA_LEVEL + 6.5 + (k % 2) * 2.6, wfZ + (k - 1) * 6.5);
       mist.rotation.y = Math.PI * 0.5 + (k - 1) * 0.22;
       mist.name = `waterfall-mist-${k}`;
       mist.renderOrder = 5;
       wfGroup.add(mist);
     }
 
-    // Flanking wet dark cliff boulders framing the waterfall & top lip
-    const cliffRockMat = new T.MeshStandardNodeMaterial({ color: 0x4f565b, roughness: 0.82, metalness: 0.04 });
+    // Flanking wet dark cliff boulders framing the mountain waterfall gorge & top lip
+    const cliffRockMat = new T.MeshStandardNodeMaterial({ color: 0x4b5358, roughness: 0.84, metalness: 0.04 });
     const rockSpecs = [
-      [-208, 7.5, wfZ - 7.5, 5.2, 11.5, 5.8],
-      [-208, 8.0, wfZ + 7.5, 5.5, 12.2, 6.0],
-      [-203, 2.6, wfZ - 8.2, 4.4, 5.2, 4.8],
-      [-203, 2.8, wfZ + 8.4, 4.6, 5.5, 5.0],
-      [-212, 17.5, wfZ - 6.8, 6.2, 9.5, 5.5],
-      [-212, 18.0, wfZ + 6.8, 6.4, 10.0, 5.8]
+      [wfXBase - 14, wfTopY * 0.35, wfZ - 15.0, 10.5, 22.0, 11.5],
+      [wfXBase - 14, wfTopY * 0.38, wfZ + 15.0, 11.0, 23.5, 12.0],
+      [wfXBase - 5, 5.2, wfZ - 16.5, 8.8, 10.5, 9.5],
+      [wfXBase - 5, 5.5, wfZ + 16.8, 9.2, 11.0, 9.8],
+      [wfLipX - 2, wfTopY * 0.82, wfZ - 13.5, 12.5, 18.0, 11.0],
+      [wfLipX - 2, wfTopY * 0.84, wfZ + 13.5, 13.0, 19.0, 11.5]
     ];
     for (const [rx, ry, rz, sx, sy, sz] of rockSpecs) {
       const bGeo = new T.DodecahedronGeometry(1.0, 1);

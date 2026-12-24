@@ -56,11 +56,13 @@ export function createTerrain(scene,P,L,cacheBundle=null){
  // Deep Excavated Japanese Koi Lake basin (x=0, z=-38.5, 27.6m x 15.6m, 2.95m deep below lawn!):
  // Levels outer garden lawn to 4.24m, drops a crisp excavated retaining embankment inside pR<1.06, and deepens to a 2.95m bowl!
  {const px=x,pz=z+38.5;if(Math.abs(px)<26&&Math.abs(pz)<16){const pa=Math.atan2(pz,px),pPinch=1-0.14*Math.cos(2*pa-0.30)+0.09*Math.sin(3*pa+0.4)-0.04*Math.cos(5*pa),pR=Math.hypot(px/(13.8*pPinch),pz/(7.8*pPinch));if(pR<1.72){const rimY=4.24,rimW=1-smooth((pR-1.08)/0.64);y=T.MathUtils.lerp(y,rimY,rimW);if(pR<1.07){const wallDrop=1-smooth((pR-0.91)/0.16);const deepFloor=1-smooth((pR-0.22)/0.68);y-=1.25*wallDrop+1.70*deepFloor;}}}}
- const headFade=smooth((x+206)/14);
- const dist=Math.abs(z-riverZ(x)),rr=riverR(x);
- if(headFade>0&&dist<rr+5){const cutY=T.MathUtils.lerp(-.25,y,smooth((dist-rr)/5));y=Math.min(y,T.MathUtils.lerp(y,cutY,headFade));}
- // Circular headwater plunge pool right at the foot of the western mountain waterfall (-198, riverZ(-198))
- {const pd=Math.hypot(x+198,z-riverZ(-198));if(pd<11.5)y=Math.min(y,T.MathUtils.lerp(-1.1,y,smooth((pd-5.5)/6)));}
+ const headFade=smooth((x+536)/26);
+ const farStream=smooth((-215-x)/90);
+ const dist=Math.abs(z-riverZ(x)),rr=riverR(x)+farStream*4.6;
+ const bankW=5+farStream*7.5;
+ if(headFade>0&&dist<rr+bankW){const bedY=T.MathUtils.lerp(-.25,-1.95,farStream);const cutY=T.MathUtils.lerp(bedY,y,smooth((dist-rr)/bankW));y=Math.min(y,T.MathUtils.lerp(y,cutY,headFade));}
+ // Circular headwater plunge pool right at the foot of the far western mountain waterfall (-520, riverZ(-536))
+ {const pd=Math.hypot(x+520,z-riverZ(-536));if(pd<24)y=Math.min(y,T.MathUtils.lerp(-2.4,y,smooth((pd-12)/12)));}
  return y;}
  function designHeight(x,z){
   let y=unroundedHeight(x,z);

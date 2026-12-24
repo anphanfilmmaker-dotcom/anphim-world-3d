@@ -3222,22 +3222,25 @@ async function main() {
     const hqPeekMoving = updateHqWalkPeek(walking, chaseCam, inEdit, viewCam, dtFrame, now * 0.001);
     ghibliMeadow?.tick(now * 0.001, viewCam, !!(walking || chaseCam), !!cutawayAnimator?.isInspecting, _pointerDragging || cameraMoving);
     if (scene.fog) {
-      const dHolly = Math.hypot(viewCam.position.x - (-42), viewCam.position.z - (-336));
+      let targetNear, targetFar;
       if (walking || chaseCam) {
         // Atmospheric Ghibli distance haze in Walk / Character perspective views (soft blue-white depth + clean Fog Culling!)
-        scene.fog.near = 85;
-        scene.fog.far = 390;
-      } else if (dHolly > 550) {
-        scene.fog.near = dHolly + 150;
-        scene.fog.far = scene.fog.near + 850;
+        targetNear = 85;
+        targetFar = 390;
       } else {
-        scene.fog.near = 460;
-        scene.fog.far = 1180;
+        // Smooth continuous distance fog anchored to orbit zoom (camDist) — zero abrupt pops when rotating 360°!
+        const camDist = controls?.target ? viewCam.position.distanceTo(controls.target) : viewCam.position.length();
+        const zoomExt = Math.max(0, camDist - 240);
+        targetNear = 460 + zoomExt * 0.90;
+        targetFar = 1180 + zoomExt * 1.35;
       }
+      const fogAlpha = 1 - Math.exp(-5.0 * dtFrame);
+      scene.fog.near += (targetNear - scene.fog.near) * fogAlpha;
+      scene.fog.far += (targetFar - scene.fog.far) * fogAlpha;
     }
     terrain?.tick?.(now * 0.001);
     worldBackdrop?.userData?.tick?.(now * 0.001, dayNight.amount);
-    worldBackdrop?.userData?.updateCull?.(viewCam.position, scene.fog ? scene.fog.far : 1180);
+    worldBackdrop?.userData?.updateCull?.(viewCam.position, scene.fog ? Math.max(1180, scene.fog.far + 80) : 1180);
     const skyMoving = dayNight.tick(now);
     if (bakedTreeShadowReady) {
       const bStr = (bakedTreeShadowsEnabled && cinematicShadowsOn && !cutawayAnimator?.isInspecting)
