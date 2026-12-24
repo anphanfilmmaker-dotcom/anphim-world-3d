@@ -9,6 +9,7 @@ import {uniform} from 'three/tsl';
 import {createKoiPondWaterTSL} from './tsl-shaders/tsl-water.js';
 import {attachSimpleWindTSL, attachKoiSwimTSL, attachWetRockTSL} from './tsl-shaders/tsl-nature.js';
 import {getSharedNatureMaterials, getArchPalette} from './shared-materials.js';
+import {cloneOutdoorAmenity} from './outdoor-amenities.js';
 
 /**
  * cozy-nature.js (GPU-Batched High-FPS Edition)
@@ -621,40 +622,23 @@ export function createCozyNature(scene, terrain, L, circulation) {
     }
   });
 
-  // Two refined smooth Japanese stone lanterns seated cleanly at full garden lawn height beside each bridge abutment!
-  const lanternGlowMat = archPalette?.warmLamp || sharedNature.warmLamp;
-  lanternGlowMat.userData.nightLamp = true;
+  // Two refined Japanese stone lanterns (`a_lantern_stone` from Xưởng Tiện Ích!) beside each bridge abutment
   [[-2.55, -9.35], [2.55, 9.35]].forEach(([blx, blz]) => {
     const lx = blx * COS_BR + blz * SIN_BR;
     const lz = -blx * SIN_BR + blz * COS_BR;
-    // Always seat full plinth cleanly at level garden lawn height (pondRimY = pondY + 0.72), NEVER sinking into pond pit!
     const ly = Math.max(0.72, terrain.height(POND.x + lx, POND.z + lz) - pondY);
-    const plinth = new T.CylinderGeometry(0.38, 0.46, 0.20, 16); plinth.translate(lx, ly + 0.10, lz);
-    const stem = new T.CylinderGeometry(0.18, 0.24, 0.72, 16); stem.translate(lx, ly + 0.56, lz);
-    const tray = new T.CylinderGeometry(0.40, 0.26, 0.14, 16); tray.translate(lx, ly + 0.96, lz);
-    const eaves = new T.ConeGeometry(0.62, 0.26, 16); eaves.translate(lx, ly + 1.54, lz);
-    const finial = new T.SphereGeometry(0.085, 12, 8); finial.translate(lx, ly + 1.70, lz);
-    pondPropParts.push(
-      colorPart(plinth, 0xbab4a6), colorPart(stem, 0xc8c2b5), colorPart(tray, 0xbab4a6),
-      colorPart(eaves, 0xbdb7a8), colorPart(finial, 0xc8c2b5)
-    );
-    const lamp = new T.Mesh(new T.CylinderGeometry(0.22, 0.22, 0.42, 12), lanternGlowMat);
-    lamp.position.set(lx, ly + 1.24, lz);
-    pondGroup.add(lamp);
+    const lantern = cloneOutdoorAmenity('a_lantern_stone');
+    lantern.position.set(lx, ly, lz);
+    pondGroup.add(lantern);
   });
 
-  // Two warm wooden park benches grounded cleanly on the wider lakeside lawn
+  // Two warm wooden park benches (`a_bench_park` from Xưởng Tiện Ích!) grounded cleanly on the wider lakeside lawn
   [[-11.2, -9.2, 0.24], [11.6, -8.8, -0.26]].forEach(([bx, bz, rot]) => {
     const by = terrain.height(POND.x + bx, POND.z + bz) - pondY;
-    const m = new T.Matrix4().makeTranslation(bx, by, bz).multiply(new T.Matrix4().makeRotationY(rot));
-    const seat = new T.BoxGeometry(2.1, 0.14, 0.62); seat.translate(0, 0.48, 0); seat.applyMatrix4(m);
-    pondPropParts.push(colorPart(seat, 0xa6663d));
-    const back = new T.BoxGeometry(2.1, 0.46, 0.10); back.rotateX(-0.15); back.translate(0, 0.78, -0.26); back.applyMatrix4(m);
-    pondPropParts.push(colorPart(back, 0xa6663d));
-    for (const sx of [-0.82, 0.82]) {
-      const leg = new T.BoxGeometry(0.14, 0.48, 0.56); leg.translate(sx, 0.24, 0); leg.applyMatrix4(m);
-      pondPropParts.push(colorPart(leg, 0x874c2a));
-    }
+    const bench = cloneOutdoorAmenity('a_bench_park');
+    bench.position.set(bx, by, bz);
+    bench.rotation.y = rot;
+    pondGroup.add(bench);
   });
 
   const mergedPondProps = mergeGeometries(pondPropParts, false);

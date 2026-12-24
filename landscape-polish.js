@@ -89,20 +89,11 @@ export async function createLandscapePolish(scene, P, L, terrain, roads, registr
   }
   // Đảo trung tâm U-Turn giữ thảm cỏ sạch thoáng (đã gỡ hàng rào cây vuông và các cụm bụi tròn).
 
-  // 7. ROOFTOP GREEN GARDENS (Vườn cây trên mái các khối terrace)
+  // 7. ROOFTOP GREEN GARDENS — Đã gỡ bỏ các hộp xanh cứng lỗi thời đè lên nóc AI Team / Hermes / proj_24
+  // (mỗi tòa nhà đã có thiết kế mái, dàn pin, HVAC & bồn cây riêng trong architecture.js + buildings_config/*.json)
   const roofGardens = new T.Group();
   roofGardens.name = 'rooftop-gardens';
   root.add(roofGardens);
-
-  // Rooftop gardens on AI Team & Hermes terrace roofs
-  // Bồn cây đi theo vị trí và cỡ tòa trong physical-topology.json (độ lệch gốc đo trên tòa hạng B rộng 7m)
-  for (const [legacyId, dy, dz] of [['ai', 6.3, 0], ['hermes', 4.5, 0], ['proj_24', 4.8, -1]]) {
-    const b = L.buildings.find(q => q.legacyId === legacyId);
-    if (!b) continue;
-    const k = (L.grades[b.grade]?.[0] || 7) / 7, [rx, by, bz] = b.position, ry = by + dy * k, rz = bz + dz * k;
-    addBox(roofGardens, 2.8 * k, 0.35 * k, 1.6 * k, rx, ry, rz, planterStoneMat);
-    addBox(roofGardens, 2.5 * k, 0.4 * k, 1.3 * k, rx, ry, rz, bushMat1);
-  }
 
     // 8. IT COURTYARD LANDSCAPE & PROMENADE (He San Trong Khu IT - Nen Da Am Dong Nhat)
 

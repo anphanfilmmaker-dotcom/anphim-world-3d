@@ -17,8 +17,31 @@ import { createCozyNature } from './cozy-nature.js';
 import { batchStaticGroup } from './batch-static.js';
 import { buildEzTreeVariant, EZ_TREE_STUDIO_SPECS } from './ez-tree-hybrid.js';
 import { getGhibliBarkMaterial, getGhibliPalmMaterial } from './ghibli-foliage.js';
+import { OUTDOOR_AMENITY_IDS, buildRawOutdoorAmenity } from './outdoor-amenities.js';
 
 export const AMENITY_STUDIO_GROUPS = [
+  {
+    id: 'lighting',
+    label: '💡 Đèn Chiếu Sáng Ngoài Trời (5)',
+    buildings: [
+      { id: 'a_lamp_boulevard', tab: '🛣️ Đèn Đại Lộ',    title: 'Đèn Đường Đại Lộ (Campus & Các Quận)' },
+      { id: 'a_lamp_park',      tab: '🏮 Đèn Công Viên',  title: 'Đèn Công Viên Cần Cong (Sảnh HQ)' },
+      { id: 'a_lamp_bollard',   tab: '🕯️ Đèn Trụ Lối Đi', title: 'Đèn Trụ Lối Đi & Quảng Trường' },
+      { id: 'a_lantern_stone',  tab: '⛩️ Đèn Đá Nhật',    title: 'Đèn Đá Toro Nhật Bản (Hồ Cá Koi)' },
+      { id: 'a_traffic_light',  tab: '🚦 Đèn Giao Thông', title: 'Cột Đèn Giao Thông Cổng Campus' }
+    ]
+  },
+  {
+    id: 'street-furniture',
+    label: '🪑 Ghế, Bồn Cây & Tiện Ích Sân (5)',
+    buildings: [
+      { id: 'a_bench_park',     tab: '🪑 Ghế Công Viên',  title: 'Ghế Băng Gỗ & Gang (Sân & Hồ Koi)' },
+      { id: 'a_planter_court',  tab: '🪴 Bồn Cây Sân',    title: 'Bồn Cây Vuông Sân Gạch Campus' },
+      { id: 'a_planter_walk',   tab: '🌿 Bồn Hoa Lối Đi', title: 'Bồn Hoa Đá Chữ Nhật Dọc Lối Đi' },
+      { id: 'a_gate_pillar',    tab: '🏛️ Trụ Cổng',       title: 'Trụ Cổng Đá AN PHIM Có Đèn Đỉnh' },
+      { id: 'a_sign_reserve',   tab: '🪧 Biển Khu Đất',   title: 'Biển Gỗ Khu Dự Trữ & Chỉ Dẫn' }
+    ]
+  },
   {
     id: 'farm-water',
     label: '⚙️ Cối Xay Gió & Hồ Cá Koi (2)',
@@ -58,6 +81,7 @@ export const AMENITY_STUDIO_GROUPS = [
 export const AMENITY_BUILDING_IDS = AMENITY_STUDIO_GROUPS.flatMap(g => g.buildings.map(b => b.id));
 
 export function buildEditableAmenity(id, nightUniform = null) {
+  if (OUTDOOR_AMENITY_IDS.includes(id)) return buildRawOutdoorAmenity(id);
   const rawId = String(id || '').replace(/^a_/, '').replace(/_/g, '-');
   if (rawId === 'windmill') return buildWindmillModel(true).root;
   return buildAmenityPreview(rawId, nightUniform).root;
@@ -486,6 +510,8 @@ function buildDistrictLandmarkModel(kind) {
 }
 
 export function buildAmenityPreview(id, nightUniform) {
+  const aKey = id.startsWith('a_') ? id : ('a_' + id.replace(/-/g, '_'));
+  if (OUTDOOR_AMENITY_IDS.includes(aKey)) return { root: buildRawOutdoorAmenity(aKey), update: null };
   if (id === 'windmill') return buildWindmillModel();
   if (id === 'koi-pond') return buildKoiPondModel(nightUniform);
   if (id === 'hillside-villa') return buildHillsideHouseModel(false);

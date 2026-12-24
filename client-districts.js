@@ -28,6 +28,7 @@ import {applyDistrictJunctionSDFMaterial, applyStoneGrain} from './paving-patter
 import {applyLandingWalkBlendTSL} from './tsl-shaders/tsl-paving.js';
 import {getStudioModelById} from './asset-pack-extractor.js';
 import {batchStaticGroup} from './batch-static.js';
+import {cloneOutdoorAmenity} from './outdoor-amenities.js';
 import {createGhibliTreeParts, getGhibliBarkMaterial, getGhibliPalmBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial, getGhibliSnowPineMaterial, getGhibliPalmMaterial} from './ghibli-foliage.js';
 import {applyArchSurface} from './architecture.js';
 import {idbPutBlob} from './terrain-cache.js';
@@ -1752,15 +1753,25 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const built = {group, open, roadEnd, marks: null, newPlotHits, streetSpine};
     defer(() => {
 
-      // Street lamps along the road.
-      const lampHeads = [];
+      // Unified Street Lamps along every Client District road (`a_lamp_boulevard` from Xưởng Tiện Ích!)
+      const districtLampGroup = new T.Group();
+      districtLampGroup.name = 'district-unified-street-lamps';
       for (let u = 16, k = 0; u < roadEnd - 4; u += 12, k++) {
         const s = road.lotSide || (k % 2 ? 1 : -1), v = s * (rw + walkWidth(s) + 0.38);
         if (!footprint(u, v, 0.75)) continue;
-        b.box(M.pole, 0.14, 4.2, 0.14, u, 0.2, v);
-        b.box(M.pole, 0.1, 0.1, 1.1, u, 4.3, v - s * 0.5);
-        lampHeads.push([...road.map(u, v - s * 0.85), road.heading(u)]);
+        const [lu, lv] = road.map(u, v);
+        const ly = frame.localHeight(lu, lv);
+        const lamp = cloneOutdoorAmenity('a_lamp_boulevard');
+        lamp.position.set(lu, ly, lv);
+        // Aim the cantilever arm inward toward the road centerline!
+        lamp.rotation.y = road.heading(u) + (s > 0 ? Math.PI : 0);
+        districtLampGroup.add(lamp);
       }
+      if (districtLampGroup.children.length) {
+        batchStaticGroup(districtLampGroup);
+        group.add(districtLampGroup);
+      }
+      const lampHeads = [];
 
       // Lots: max 4 paved ready pads per district (+ any additional occupied projects);
       // all remaining empty lots stay as pegged plots on natural terrain with a clickable NEW sign.

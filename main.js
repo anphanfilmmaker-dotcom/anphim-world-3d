@@ -57,6 +57,7 @@ import {createSkyDomeTSL} from './tsl-shaders/tsl-sky.js';
 import {applyPaintedWashTSL} from './tsl-shaders/tsl-architecture.js';
 import {optimizeSceneMaterialsAndPipelines} from './tsl-shaders/tsl-optimizer.js';
 import {preloadCampusBinaryCache} from './terrain-cache.js';
+import {OUTDOOR_AMENITY_IDS, setOutdoorAmenityConfigs} from './outdoor-amenities.js';
 import {CSMShadowNode} from './vendor/csm/CSMShadowNode.js';
 import {ClusteredLighting} from './vendor/lighting/ClusteredLighting.js';
 
@@ -327,13 +328,14 @@ async function main() {
   let campusCache = null;
   const [, , [L, P, opGraph, sysGraph]] = await Promise.all([
     renderer.init().then(r => { step1Times.rendererInitMs = Math.round(performance.now() - tS1); return r; }),
-    Promise.all(['hq', 'telegram', 'bank', 'vault', 'hermes', 'database', 'oracle', 'documents', 'drive', 'google', 'ai', 'trees'].map(async b => {
+    Promise.all(['hq', 'telegram', 'bank', 'vault', 'hermes', 'database', 'oracle', 'documents', 'drive', 'google', 'ai', 'trees', ...OUTDOOR_AMENITY_IDS].map(async b => {
       try {
         const res = await fetch(`./buildings_config/${b}.json?t=${Date.now()}`, { cache: 'no-store' });
         if (res.ok) staticBuildingConfigs[b] = await res.json();
       } catch (_) {}
     })).then(() => {
       if (staticBuildingConfigs.trees) applyTreeStudioConfig(staticBuildingConfigs.trees);
+      setOutdoorAmenityConfigs(staticBuildingConfigs);
       step1Times.buildingCfgMs = Math.round(performance.now() - tS1);
     }),
     Promise.all([

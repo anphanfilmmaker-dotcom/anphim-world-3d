@@ -3,6 +3,7 @@ import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js';
 import {districtPlan, districtGroundPads} from './district-layout.js';
 import {accessRoadAlignment} from './access-roads.js';
+import {bakeOutdoorAmenityVertexColorGeo} from './outdoor-amenities.js';
 
 // Deterministic integer hash -> [0,1) used to give every planted tree its own variant, size and lean
 const hash01 = n => {
@@ -226,24 +227,11 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
       ...petals
     ]),
     rock: part(jitter(new T.IcosahedronGeometry(1, 0), .5).translate(0, .45, 0), '#a3a9ae'),
-    lamp: mergeGeometries([
-      part(new T.CylinderGeometry(.045, .06, 1.55, 6).translate(0, .775, 0), '#46515e'),
-      part(new T.SphereGeometry(.13, 10, 8).translate(0, 1.62, 0), '#fff3cf', 1.5)
-    ])
+    lamp: bakeOutdoorAmenityVertexColorGeo('a_lamp_bollard')
   };
-  const STONE = '#e6dccb';
-  G.gate = mergeGeometries([
-    part(new T.BoxGeometry(1.15, .3, 1.15).translate(0, .15, 0), '#cfc6b4'),
-    part(new T.BoxGeometry(.85, 2.1, .85).translate(0, 1.35, 0), STONE),
-    part(new T.BoxGeometry(.87, .28, .87).translate(0, 1.15, 0), '#e8833a'),
-    part(new T.BoxGeometry(1.1, .2, 1.1).translate(0, 2.5, 0), '#cfc6b4'),
-    part(new T.BoxGeometry(.42, .42, .42).translate(0, 2.81, 0), '#fff3cf', 1.5)
-  ]);
-  // Bồn hoa đá gọn sạch (phần lá tơi đặt bằng ghibli-foliage.js đồng bộ toàn Campus, bỏ khối low-poly!)
-  G.planter = mergeGeometries([
-    part(new T.BoxGeometry(1.3, .42, .56).translate(0, .21, 0), STONE),
-    part(new T.BoxGeometry(1.16, .08, .42).translate(0, .40, 0), '#5b4634')
-  ]);
+  G.gate = bakeOutdoorAmenityVertexColorGeo('a_gate_pillar');
+  // Bồn hoa đá lối đi đồng bộ 100% từ Xưởng Tiện Ích (`a_planter_walk`)!
+  G.planter = bakeOutdoorAmenityVertexColorGeo('a_planter_walk');
   G.flower = G.bush;
   const GROUP_OF = {gate: root, round: canopyGroup, sakura: canopyGroup, autumn: canopyGroup, pine: canopyGroup, oak: canopyGroup, conifer: canopyGroup, bloom: canopyGroup, hedge: shrubGroup, bush: shrubGroup, rock: root, lamp: root, planter: root, flower: shrubGroup};
 

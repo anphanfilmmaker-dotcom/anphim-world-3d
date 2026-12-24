@@ -6,6 +6,7 @@ import { junctionReturns, RING_SURFACE_HALF_WIDTH } from './road-surfaces.js?rev
 import { applyStoneGrain } from './paving-pattern.js?rev=11';
 import { batchStaticGroup } from './batch-static.js';
 import { getSharedRoadMaterials, getSharedNatureMaterials, getArchPalette, getSharedMat } from './shared-materials.js';
+import { cloneOutdoorAmenity } from './outdoor-amenities.js';
 
 /**
  * AN PHIM HIGH-FIDELITY UNIFIED ROAD NETWORK
@@ -413,305 +414,41 @@ export async function createModularRoadSystem(scene, terrain, roads) {
   }
 
   if (lanternLampData.length > 0) {
-    const arch = getArchPalette();
-    const sharedNature = getSharedNatureMaterials();
-    const lampPoleMat = arch?.dark || getSharedMat('prop:lampPole', () => new T.MeshStandardNodeMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.75 }));
-    const lampGlowMat = arch?.warmLamp || sharedNature.warmLamp;
-    const lampCapMat  = lampPoleMat;
+    // 100% Unified Outdoor Lighting & Traffic Lights from Xưởng Tiện Ích (outdoor-amenities.js + buildings_config/a_*.json)!
+    // Edits saved in Amenity Studio apply directly across every Campus boulevard lamp, HQ park lamp & traffic light!
+    const unifiedStreetFurniture = new T.Group();
+    unifiedStreetFurniture.name = 'campus-glb-lamps-and-traffic-lights';
+    roadRoot.add(unifiedStreetFurniture);
 
-    // 1. Thân cột đèn mảnh cao 3.2m
-    const poleGeo = new T.CylinderGeometry(0.065, 0.085, 3.2, 8);
-    const poleInst = new T.InstancedMesh(poleGeo, lampPoleMat, lanternLampData.length);
-    poleInst.name = 'campus-lamp-poles-instanced';
-    poleInst.castShadow = true;
-    poleInst.receiveShadow = true;
-
-    // 2. Đầu đèn lồng ấm áp cao 0.45m
-    const headGeo = new T.BoxGeometry(0.32, 0.42, 0.32);
-    const headInst = new T.InstancedMesh(headGeo, lampGlowMat, lanternLampData.length);
-    headInst.name = 'campus-lamp-heads-instanced';
-    headInst.castShadow = false; // Tắt shadow để tối ưu hiệu năng
-    headInst.receiveShadow = false;
-
-    // 3. Mái chóp đèn lồng
-    const capGeo = new T.ConeGeometry(0.28, 0.18, 4);
-    const capInst = new T.InstancedMesh(capGeo, lampCapMat, lanternLampData.length);
-    capInst.name = 'campus-lamp-caps-instanced';
-    capInst.castShadow = false;
-    capInst.receiveShadow = true;
-
-    const dummy = new T.Object3D();
     for (let i = 0; i < lanternLampData.length; i++) {
       const l = lanternLampData[i];
-
-      // Pole
-      dummy.position.set(l.x, l.y + 1.6, l.z);
-      dummy.rotation.set(0, l.rotY, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      poleInst.setMatrixAt(i, dummy.matrix);
-
-      // Lantern Head
-      dummy.position.set(l.x, l.y + 3.2 + 0.21, l.z);
-      dummy.updateMatrix();
-      headInst.setMatrixAt(i, dummy.matrix);
-
-      // Lantern Cap
-      dummy.position.set(l.x, l.y + 3.2 + 0.42 + 0.09, l.z);
-      dummy.rotation.set(0, l.rotY + Math.PI / 4, 0);
-      dummy.updateMatrix();
-      capInst.setMatrixAt(i, dummy.matrix);
+      const isHQGate = Math.abs(l.x) < 15.0 && l.z > 18.0 && l.z < 33.0;
+      const lamp = cloneOutdoorAmenity(isHQGate ? 'a_lamp_park' : 'a_lamp_boulevard');
+      lamp.position.set(l.x, l.y, l.z);
+      lamp.rotation.y = l.rotY;
+      unifiedStreetFurniture.add(lamp);
     }
 
-    poleInst.instanceMatrix.needsUpdate = true;
-    headInst.instanceMatrix.needsUpdate = true;
-    capInst.instanceMatrix.needsUpdate = true;
-    poleInst.computeBoundingSphere();
-    headInst.computeBoundingSphere();
-    capInst.computeBoundingSphere();
+    // 4 Symmetric Traffic Lights at main Campus Ring gateway & VistaX west junction (driven by a_traffic_light!)
+    const trafficPlacements = [
+      { x: -12.6, z: 40.8, rotY: Math.PI },
+      { x:  12.6, z: 40.8, rotY: Math.PI },
+      { x: -47.0, z: 19.6, rotY: -Math.PI / 2 },
+      { x: -47.0, z: 10.4, rotY: -Math.PI / 2 }
+    ];
+    for (const tp of trafficPlacements) {
+      const tl = cloneOutdoorAmenity('a_traffic_light');
+      tl.position.set(tp.x, terrain.height(tp.x, tp.z), tp.z);
+      tl.rotation.y = tp.rotY;
+      unifiedStreetFurniture.add(tl);
+    }
 
-    roadRoot.add(poleInst);
-    roadRoot.add(headInst);
-    roadRoot.add(capInst);
-
-    // Upgrade placeholder cylinder poles with curated Warehouse GLB streetlamps:
-    // - Boulevard Ring: #059 (Arc Light cần vòm hiện đại, fallback #123 -> bundled streetLight.glb)
-    // - HQ Gate & Inner Paths: #122 (Đèn công viên cần cong bóng cầu vàng, fallback #061 -> bundled streetLight.glb)
-    // Attach a dedicated `userData.nightLamp = true` bulb mesh at every lamp head so day-night.js
-    // lights up every boulevard & HQ lamp with warm emissive glow, camera-facing halo, and ground light pool at night!
-    const glbStreetFurniture = new T.Group();
-    glbStreetFurniture.name = 'campus-glb-lamps-and-traffic-lights';
-    roadRoot.add(glbStreetFurniture);
-    const loadGLBProto = (url) => new Promise(resolve => {
-      new GLTFLoader().load(url, gltf => {
-        if (!gltf?.scene) return resolve(null);
-        const root = new T.Group();
-        const inner = gltf.scene;
-        inner.updateMatrixWorld(true);
-        const b = new T.Box3().setFromObject(inner);
-        const c = b.getCenter(new T.Vector3());
-        inner.position.set(-c.x, -b.min.y, -c.z);
-        root.add(inner);
-        resolve(root);
-      }, undefined, () => resolve(null));
-    });
-
-    // Invisible anchor material for street-lamp heads: 100% hidden by day (never protrudes out of GLB shades/globes!)
-    // while day-night.js still reads its position to place the night halo & terrain-draped light pool accurately.
-    const nightBulbMat = new T.MeshStandardMaterial({
-      color: 0xfff8e7,
-      emissive: 0xffd28a,
-      emissiveIntensity: 0,
-      roughness: 0.2,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false
-    });
-    nightBulbMat.userData.nightLamp = true;
-    const bulbGeo = new T.SphereGeometry(0.08, 6, 6);
-
-    // Find the REAL luminaire of a normalized lamp prototype (not just "the top 15%", which for a crook / arc lamp is the
-    // empty middle of the arch and left a white bulb floating in mid-air). The luminaire is the part of the upper lamp
-    // that reaches furthest out from the pole axis (the hanging globe / arc head). Straight lamps fall back to the top.
-    const attachNightBulb = (proto, targetH) => {
-      if (!proto) return null;
-      proto.updateMatrixWorld(true);
-      const fullBox = new T.Box3().setFromObject(proto);
-      const h = fullBox.getSize(new T.Vector3()).y || 1;
-      proto.scale.multiplyScalar(targetH / h);
-      proto.updateMatrixWorld(true);
-
-      const scaledBox = new T.Box3().setFromObject(proto);
-      const H = scaledBox.max.y - scaledBox.min.y;
-      const v = new T.Vector3();
-      // 1. Pole axis = centre of the bottom 12% of the lamp
-      const baseBox = new T.Box3();
-      const meshes = [];
-      proto.traverse(o => {
-        if (!o.isMesh || !o.geometry?.attributes?.position) return;
-        o.castShadow = true;
-        o.receiveShadow = true;
-        meshes.push(o);
-        const pos = o.geometry.attributes.position;
-        for (let i = 0; i < pos.count; i++) {
-          v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-          if (v.y <= scaledBox.min.y + H * 0.12) baseBox.expandByPoint(v);
-        }
-      });
-      const axis = baseBox.isEmpty() ? new T.Vector3() : baseBox.getCenter(new T.Vector3());
-      let headCenter, headMeshes = [];
-      // 2a. First check if the GLB has a dedicated warm-colored globe/glass shade mesh (e.g. #122 orange hanging globe)
-      const globeMeshes = [];
-      const globeBox = new T.Box3();
-      for (const o of meshes) {
-        const src = Array.isArray(o.material) ? null : o.material;
-        if (!src || !src.isMeshStandardMaterial) continue;
-        const c = src.color;
-        const isWarmGlobe = (c.r > 0.55 && c.g > 0.22 && (c.r - c.b) > 0.22);
-        const isNamedLamp = /globe|bulb|glass|shade|lantern|light/i.test(o.name || '');
-        if (isWarmGlobe || isNamedLamp) {
-          globeMeshes.push(o);
-          globeBox.expandByObject(o);
-        }
-      }
-      if (globeMeshes.length && !globeBox.isEmpty()) {
-        headMeshes = globeMeshes;
-        headCenter = globeBox.getCenter(new T.Vector3());
-      } else {
-        // 2b. Furthest horizontal reach in the upper 45% of the lamp
-        let maxR = 0;
-        for (const o of meshes) {
-          const pos = o.geometry.attributes.position;
-          for (let i = 0; i < pos.count; i++) {
-            v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-            if (v.y < scaledBox.min.y + H * 0.55) continue;
-            maxR = Math.max(maxR, Math.hypot(v.x - axis.x, v.z - axis.z));
-          }
-        }
-        if (maxR > 0.35) {
-          // Overhanging lamp: the head is everything (upper half) within 0.32 m of that furthest reach
-          const headBox = new T.Box3();
-          for (const o of meshes) {
-            const pos = o.geometry.attributes.position;
-            let hits = 0;
-            for (let i = 0; i < pos.count; i++) {
-              v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-              if (v.y < scaledBox.min.y + H * 0.45) continue;
-              if (Math.hypot(v.x - axis.x, v.z - axis.z) >= maxR - 0.32) { headBox.expandByPoint(v); hits++; }
-            }
-            if (hits > pos.count * 0.5) headMeshes.push(o);
-          }
-          headCenter = headBox.getCenter(new T.Vector3());
-        } else {
-          const topBox = new T.Box3();
-          const yThresh = scaledBox.min.y + H * 0.84;
-          for (const o of meshes) {
-            const pos = o.geometry.attributes.position;
-            for (let i = 0; i < pos.count; i++) {
-              v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-              if (v.y >= yThresh) topBox.expandByPoint(v);
-            }
-          }
-          headCenter = topBox.isEmpty() ? new T.Vector3(axis.x, scaledBox.max.y - 0.22, axis.z) : topBox.getCenter(new T.Vector3());
-          headCenter.y -= 0.14;
-        }
-      }
-      // 3. Make the actual globe / shade glow after dark (warm emissive of its own colour, off by day)
-      const makeGlowMat = src => {
-        if (!src || !src.isMeshStandardMaterial) return src;
-        const c = src.color;
-        const isWarm = (c.r > 0.55 && c.g > 0.22 && (c.r - c.b) > 0.22);
-        const lum = c.r * 0.299 + c.g * 0.587 + c.b * 0.114;
-        if (!isWarm && lum < 0.18) return src;
-        const glow = src.clone();
-        glow.emissive = c.clone().lerp(new T.Color(0xffd28a), 0.38);
-        glow.emissiveIntensity = 0;
-        glow.userData = {...(src.userData || {}), nightLamp: true};
-        return glow;
-      };
-      // Also check multi-material meshes across the whole prototype for warm orange/amber globes (like #122)
-      for (const o of meshes) {
-        if (Array.isArray(o.material)) {
-          let changed = false;
-          const nextMats = o.material.map(m => {
-            if (m?.isMeshStandardMaterial && m.color.r > 0.55 && m.color.g > 0.22 && (m.color.r - m.color.b) > 0.22) {
-              changed = true;
-              return makeGlowMat(m);
-            }
-            return m;
-          });
-          if (changed) o.material = nextMats;
-        }
-      }
-      for (const o of headMeshes) {
-        if (Array.isArray(o.material)) continue;
-        o.material = makeGlowMat(o.material);
-      }
-      // For overhanging crook lamps (#122) where the globe hangs below the arch bend, anchor halo cleanly at globe center
-      if (!globeMeshes.length && headMeshes.length) {
-        headCenter.y -= 0.18;
-      }
-      const wrapper = new T.Group();
-      wrapper.add(proto);
-      const bulb = new T.Mesh(bulbGeo, nightBulbMat);
-      bulb.name = 'street-lamp-head';
-      bulb.position.set(headCenter.x, Math.max(0.5, headCenter.y), headCenter.z);
-      bulb.castShadow = false;
-      bulb.userData.noBatch = true; // day-night.js cần từng bóng đèn riêng để đặt quầng sáng ban đêm
-      wrapper.add(bulb);
-      return wrapper;
-    };
+    // Batch all static poles/housings by material (keeps every userData.nightLamp bulb individual for day-night.js!)
+    batchStaticGroup(unifiedStreetFurniture);
 
     roadRoot.userData.startGlbUpgrade = () => {
       if (roadRoot.userData._glbStarted) return;
       roadRoot.userData._glbStarted = true;
-      // Avoid downloading the 66.6MB neighbourhood_city_modular_lowpoly.glb pack just for 1 lamp!
-      // Both #123 (boulevard black streetlamp) & #122 (park globe lamp) share the tiny 2.9MB maha_props.glb pack.
-      Promise.all([
-        getStudioModelById('#123', { addEntrySocket: false }),
-        getStudioModelById('#122', { addEntrySocket: false }),
-        loadGLBProto('./assets/city-pack/streetLight.glb'),
-        loadGLBProto('./models/kit/traffic_light_2.glb')
-      ]).then(([boulevardGlb, parkGlb, bundledLamp, trafficLight]) => {
-        const normalizeTraffic = (proto, targetH) => {
-          if (!proto) return null;
-          proto.updateMatrixWorld(true);
-          const box = new T.Box3().setFromObject(proto);
-          const h = box.getSize(new T.Vector3()).y || 1;
-          proto.scale.multiplyScalar(targetH / h);
-          proto.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-          return proto;
-        };
-        const blProto = attachNightBulb(boulevardGlb || bundledLamp, 4.6);
-        const plProto = attachNightBulb(parkGlb || (bundledLamp ? bundledLamp.clone(true) : null), 3.9);
-        const tlProto = normalizeTraffic(trafficLight, 4.8);
-        if (!blProto && !plProto) return;
-
-        for (let i = 0; i < lanternLampData.length; i++) {
-          const l = lanternLampData[i];
-          const isHQGate = Math.abs(l.x) < 15.0 && l.z > 18.0 && l.z < 33.0;
-          const proto = (isHQGate && plProto) ? plProto : (blProto || plProto);
-          if (!proto) continue;
-          const inst = proto.clone(true);
-          inst.position.set(l.x, l.y, l.z);
-          inst.rotation.y = l.rotY;
-          glbStreetFurniture.add(inst);
-        }
-
-        // Symmetric Traffic Lights at main Campus Ring gateway & VistaX west junction (with glowing green/red lenses)
-        if (tlProto) {
-          const greenLensMat = new T.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 1.8, roughness: 0.2 });
-          const redLensMat = new T.MeshStandardMaterial({ color: 0xf87171, emissive: 0xef4444, emissiveIntensity: 1.6, roughness: 0.2 });
-          const lensGeo = new T.SphereGeometry(0.085, 8, 8);
-          const trafficPlacements = [
-            { x: -12.6, z: 40.8, rotY: Math.PI, green: true },
-            { x:  12.6, z: 40.8, rotY: Math.PI, green: true },
-            { x: -47.0, z: 19.6, rotY: -Math.PI / 2, green: false },
-            { x: -47.0, z: 10.4, rotY: -Math.PI / 2, green: false }
-          ];
-          for (const tp of trafficPlacements) {
-            const tl = tlProto.clone(true);
-            tl.position.set(tp.x, terrain.height(tp.x, tp.z), tp.z);
-            tl.rotation.y = tp.rotY;
-            const lens = new T.Mesh(lensGeo, tp.green ? greenLensMat : redLensMat);
-            lens.position.set(0, tp.green ? 3.85 : 4.25, 0.28);
-            lens.userData.noBatch = true;
-            tl.add(lens);
-            glbStreetFurniture.add(tl);
-          }
-        }
-
-        // Gộp các cột đèn/đèn giao thông tĩnh theo vật liệu: hàng trăm lượt vẽ còn vài lượt (bóng đèn giữ riêng).
-        batchStaticGroup(glbStreetFurniture);
-
-        // Hide simple placeholder cylinders once real GLB models are mounted
-        poleInst.visible = false;
-        headInst.visible = false;
-        capInst.visible = false;
-        window.markShadowsDirty?.();
-        window.requestRender?.();
-      }).catch(() => {});
-
       // 4. Biển báo giới hạn tốc độ 100 km/h (#146) lùi an toàn ngoài vỉa hè (non-blocking post-first-frame!)
       placeProp('#146', -9.0, 29.5, 0, 1.0).then(() => window.requestRender?.()).catch(() => {});
     };

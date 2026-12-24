@@ -8,7 +8,7 @@
   <script>
     const params = new URLSearchParams(location.search);
     const rawItem = params.get('item');
-    const type = rawItem ? ('a_' + rawItem.replace(/-/g, '_')) : 'a_windmill';
+    const type = rawItem ? ('a_' + rawItem.replace(/-/g, '_')) : 'a_lamp_boulevard';
     location.replace('./building-studio.html?mode=amenities&type=' + encodeURIComponent(type));
   </script>
 </head>

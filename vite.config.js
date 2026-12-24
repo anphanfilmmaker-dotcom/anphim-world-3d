@@ -157,6 +157,8 @@ function saveBuildingConfig() {
     'd_film_stage', 'd_film_loft',
     'd_beach_villa', 'd_beach_bungalow',
     'd_canyon_adobe', 'd_canyon_studio',
+    'a_lamp_boulevard', 'a_lamp_park', 'a_lamp_bollard', 'a_lantern_stone', 'a_traffic_light',
+    'a_bench_park', 'a_planter_court', 'a_planter_walk', 'a_gate_pillar', 'a_sign_reserve',
     'a_windmill', 'a_koi_pond', 'a_hillside_villa', 'a_hillside_snow',
     'a_lagoon_club', 'a_beach_resort', 'a_flower_hill', 'a_alpine_lodge', 'a_rock_arch', 'a_lookout'
   ]);
