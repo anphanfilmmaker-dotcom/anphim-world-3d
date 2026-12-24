@@ -1322,7 +1322,8 @@ export function createBoatWakeSystemTSL(parent) {
  * Uses `colorNode` + `opacityNode` (NEVER overrides `outputNode`) so WebGPU applies `scene.fog`
  * naturally into the distant mountain haze. 0 texture files, ultra-lightweight (~5 draw calls total).
  */
-export function createWaterfallTSL(uTime, uNight) {
+export function createWaterfallTSL(uTime, uNight, uWaveTex = null, uSunDir = null) {
+  const sunDirNode = uSunDir || uniform(new T.Vector3(-80, 130, 70).normalize()).setGroup(renderGroup);
   const cascadeMat = new T.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
@@ -1333,154 +1334,81 @@ export function createWaterfallTSL(uTime, uNight) {
     const v = uv();
     // Multi-scale vertical silk-ribbon streams accelerating downward (v.y = 1 horizontal spill lip -> 0 plunge base)
     const driftU = tslFbm4(vec2(v.x.mul(5.5), v.y.mul(2.4).add(uTime.mul(0.85)))).sub(0.5).mul(0.14);
-    const flowA = tslFbm4(vec2(v.x.add(driftU).mul(11.0), v.y.mul(2.8).add(uTime.mul(1.75))));
-    const flowB = tslFbm4(vec2(v.x.sub(driftU.mul(0.6)).mul(26.0).add(3.7), v.y.mul(6.5).add(uTime.mul(2.75))));
+    const flowA = tslFbm4(vec2(v.x.add(driftU).mul(11.0), v.y.mul(2.8).add(uTime.mul(1.85))));
+    const flowB = tslFbm4(vec2(v.x.sub(driftU.mul(0.6)).mul(26.0).add(3.7), v.y.mul(6.5).add(uTime.mul(2.90))));
     const ribbons = clamp(flowA.mul(0.52).add(flowB.mul(0.48)), 0.0, 1.0);
 
-    // Organic feathered side edges + soft fade at the back of the rounded horizontal top crest (v.y -> 1.0)
+    // Organic feathered side edges + smooth blend off upper lake crest (v.y -> 1.0)
     const edgeDist = min(v.x, float(1.0).sub(v.x));
-    const sideFade = smoothstep(0.02, 0.22, edgeDist.add(flowA.sub(0.5).mul(0.22)));
-    const topFade = float(1.0).sub(smoothstep(0.92, 1.0, v.y));
-    // Thick white aerated crest foam as water bends over the mossy lip (v.y in 0.72..0.94) + billowing plunge splash at base (v.y < 0.24)
-    const crestFoam = smoothstep(0.68, 0.88, v.y).mul(float(1.0).sub(smoothstep(0.91, 1.0, v.y)));
-    const bottomSplash = float(1.0).sub(smoothstep(0.0, 0.26, v.y));
+    const sideFade = smoothstep(0.015, 0.20, edgeDist.add(flowA.sub(0.5).mul(0.20)));
+    const topFade = float(1.0).sub(smoothstep(0.93, 1.0, v.y));
+    const crestFoam = smoothstep(0.70, 0.89, v.y).mul(float(1.0).sub(smoothstep(0.92, 1.0, v.y)));
+    const bottomSplash = float(1.0).sub(smoothstep(0.0, 0.28, v.y));
     const foamMask = clamp(
-      smoothstep(0.30, 0.72, ribbons).mul(0.94)
-        .add(crestFoam.mul(0.72))
-        .add(bottomSplash.mul(0.90)),
+      smoothstep(0.28, 0.70, ribbons).mul(0.94)
+        .add(crestFoam.mul(0.76))
+        .add(bottomSplash.mul(0.92)),
       0.0,
       1.0
     );
 
     const dayScale = mix(float(1.0), float(0.24), uNight);
-    const jadeCore = vec3(0.22, 0.74, 0.72).mul(dayScale);
-    const pureWhite = vec3(0.97, 0.995, 1.0).mul(mix(float(1.0), float(0.36), uNight));
-    const col = mix(jadeCore, pureWhite, foamMask);
-    const alpha = sideFade.mul(topFade).mul(mix(0.52, 0.96, foamMask));
+    // Match the exact freshwater river teal core (no neon cyan!)
+    const riverCore = vec3(0.12, 0.50, 0.48).mul(dayScale);
+    const pureWhite = vec3(0.96, 0.99, 1.0).mul(mix(float(1.0), float(0.36), uNight));
+    const col = mix(riverCore, pureWhite, foamMask);
+    const alpha = sideFade.mul(topFade).mul(mix(0.54, 0.96, foamMask));
     return vec4(col, alpha);
   })();
   cascadeMat.colorNode = _wfData.xyz;
   cascadeMat.opacityNode = _wfData.w;
 
-  const plungeMat = new T.MeshBasicNodeMaterial({
+  // Spreading River Rapids & Plunge Foam Ribbon (flows 150m downstream from waterfall base, matching real Iguazu whitewater!)
+  // Transparent over the real `world-sea` river surface -> 100% unified water color, ZERO two-tone teal disc!
+  const rapidFoamMat = new T.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
     side: T.DoubleSide,
     fog: true
   });
-  const _plungeData = Fn(() => {
-    const v = uv();
-    const d = length(v.sub(0.5)).mul(2.0);
-    const rings = sin(d.mul(16.0).sub(uTime.mul(4.2))).mul(0.5).add(0.5);
-    const froth = tslFbm4(v.mul(7.5).add(vec2(uTime.mul(0.34), uTime.mul(-0.20))));
-    const radial = float(1.0).sub(smoothstep(0.10, 0.96, d));
-    const white = mix(vec3(0.62, 0.93, 0.90), vec3(0.98, 0.995, 1.0), smoothstep(0.28, 0.72, froth.add(rings.mul(0.34))));
-    const col = white.mul(mix(float(1.0), float(0.32), uNight));
-    const alpha = radial.mul(smoothstep(0.14, 0.62, froth.add(radial.mul(0.56)))).mul(0.92);
-    return vec4(col, alpha);
+  const _rfData = Fn(() => {
+    const v = uv(); // v.x: 0 = waterfall splash line -> 1 = 155m downstream river; v.y: 0..1 across river width
+    const wp = positionWorld.xz;
+    const edgeAcross = float(1.0).sub(smoothstep(0.36, 0.96, abs(v.y.sub(0.5)).mul(2.0)));
+    // Fast downstream-advected lacy cellular foam + turbulent swirl streaks
+    const swirl = tslFbm4(vec2(wp.x.mul(0.055).sub(uTime.mul(0.45)), wp.y.mul(0.075))).sub(0.5).mul(2.4);
+    const cellA = tslWaterCaustic(vec2(wp.x.mul(0.16).sub(uTime.mul(0.75)), wp.y.mul(0.20).add(swirl.mul(0.35))), uTime.mul(1.35));
+    const cellB = tslFbm4(vec2(wp.x.mul(0.085).sub(uTime.mul(0.58)), wp.y.mul(0.14).sub(swirl.mul(0.28))));
+    const rapidWeb = cellA.mul(0.56).add(cellB.mul(0.44));
+
+    // Zone 1 (v.x in 0..0.28): Dense boiling aerated whitewater spreading all across the plunge basin
+    const plungeZone = float(1.0).sub(smoothstep(0.05, 0.34, v.x));
+    const plungeStart = smoothstep(0.0, 0.045, v.x);
+    const plungeFroth = smoothstep(0.20, 0.64, rapidWeb.add(plungeZone.mul(0.42))).mul(plungeZone).mul(plungeStart);
+
+    // Zone 2 (v.x in 0.12..0.98): Spreading lacy foam trails & current ribbons drifting far downstream before dissolving!
+    const trailFade = float(1.0).sub(smoothstep(0.18, 0.98, v.x));
+    // Filamentous current lanes sculpted by warped cross-stream noise (like Iguazu's long whitewater rapids!)
+    const laneNoise = tslFbm4(vec2(v.x.mul(4.5).sub(uTime.mul(0.36)), v.y.mul(6.5).add(swirl.mul(0.25))));
+    const trailThreshold = mix(float(0.32), float(0.76), smoothstep(0.15, 0.95, v.x));
+    const trailFoam = smoothstep(trailThreshold, trailThreshold.add(0.24), rapidWeb.mul(0.65).add(laneNoise.mul(0.45)))
+      .mul(trailFade).mul(plungeStart);
+
+    const totalFoam = clamp(max(plungeFroth.mul(0.95), trailFoam.mul(0.82)).mul(edgeAcross), 0.0, 0.92);
+    // Soft aerated pale-jade halo right around the dense white foam webs
+    const aeroGlow = clamp(plungeZone.mul(0.42).add(trailFade.mul(laneNoise).mul(0.24)).mul(edgeAcross).mul(plungeStart), 0.0, 0.48);
+
+    const dayScale = mix(float(1.0), float(0.28), uNight);
+    const aeroCol = vec3(0.36, 0.72, 0.70).mul(dayScale);
+    const whiteFoamCol = vec3(0.95, 0.99, 1.0).mul(mix(float(1.0), float(0.36), uNight));
+    const foamFrac = clamp(totalFoam.div(max(max(totalFoam, aeroGlow), 0.001)), 0.0, 1.0);
+    const col = mix(aeroCol, whiteFoamCol, smoothstep(0.15, 0.85, foamFrac));
+    return vec4(col, max(totalFoam, aeroGlow));
   })();
-  plungeMat.colorNode = _plungeData.xyz;
-  plungeMat.opacityNode = _plungeData.w;
+  rapidFoamMat.colorNode = _rfData.xyz;
+  rapidFoamMat.opacityNode = _rfData.w;
 
-  // Ban Gioc Emerald-Turquoise Plunge Pool + drifting white current foam trails flowing down the basin
-  const emeraldPoolMat = new T.MeshBasicNodeMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: T.DoubleSide,
-    fog: true
-  });
-  const _poolData = Fn(() => {
-    const v = uv();
-    const p = v.sub(0.5).mul(2.0);
-    const d = length(p);
-    const rip = tslFbm4(v.mul(9.0).add(vec2(uTime.mul(-0.26), uTime.mul(0.10))));
-    const caust = tslFbm4(v.mul(16.0).add(vec2(uTime.mul(-0.34), uTime.mul(-0.14))));
-    const dayScale = mix(float(1.0), float(0.24), uNight);
-    const deepJade = vec3(0.04, 0.56, 0.52);
-    const brightTurq = vec3(0.16, 0.78, 0.74);
-    const milkyAqua = vec3(0.55, 0.92, 0.90);
-    let col = mix(brightTurq, deepJade, smoothstep(0.18, 0.85, d.add(rip.sub(0.5).mul(0.24))));
-    col = mix(col, milkyAqua, smoothstep(0.52, 0.86, caust).mul(0.34));
-    // Aerated light-aqua glow near waterfall base (p.x < 0.0) + delicate drifting white current streaks toward river (+X)
-    const aeratedBase = float(1.0).sub(smoothstep(-0.65, 0.25, p.x)).mul(float(1.0).sub(smoothstep(0.25, 0.85, abs(p.y))));
-    col = mix(col, milkyAqua, aeratedBase.mul(0.45));
-    const streakWave = tslFbm4(vec2(v.x.mul(5.5).sub(uTime.mul(0.28)), v.y.mul(14.0).add(sin(v.x.mul(9.0)).mul(0.6))));
-    const currentMask = smoothstep(0.62, 0.86, streakWave).mul(smoothstep(-0.3, 0.35, p.x)).mul(float(1.0).sub(smoothstep(0.15, 0.65, abs(p.y))));
-    col = mix(col, vec3(0.95, 0.99, 1.0), currentMask.mul(0.55)).mul(dayScale);
-    const alpha = float(1.0).sub(smoothstep(0.54, 0.98, d.add(rip.sub(0.5).mul(0.18)))).mul(0.88);
-    return vec4(col, alpha);
-  })();
-  emeraldPoolMat.colorNode = _poolData.xyz;
-  emeraldPoolMat.opacityNode = _poolData.w;
-
-  const mistMat = new T.MeshBasicNodeMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: T.DoubleSide,
-    fog: true
-  });
-  const _mistData = Fn(() => {
-    const v = uv();
-    const d = length(v.sub(0.5)).mul(2.0);
-    const n1 = tslFbm4(vec2(v.x.mul(3.2), v.y.mul(3.2).sub(uTime.mul(0.32))));
-    const n2 = tslFbm4(vec2(v.x.mul(6.4).add(2.3), v.y.mul(5.8).sub(uTime.mul(0.54))));
-    const puff = n1.mul(0.62).add(n2.mul(0.38));
-    const radial = float(1.0).sub(smoothstep(0.08, 0.96, d));
-    const alpha = radial.mul(smoothstep(0.24, 0.74, puff)).mul(0.54);
-    const col = vec3(0.95, 0.985, 1.0).mul(mix(float(1.0), float(0.28), uNight));
-    return vec4(col, alpha);
-  })();
-  mistMat.colorNode = _mistData.xyz;
-  mistMat.opacityNode = _mistData.w;
-
-  // Natural Organic Mossy Basalt Cliff Material (ZERO horizontal zebra stripes! Blends seamlessly into world-land!)
-  const terraceMat = new T.MeshStandardNodeMaterial({
-    roughness: 0.88,
-    metalness: 0.02,
-    fog: true
-  });
-  const _tColor = Fn(() => {
-    const wp = positionWorld;
-    const wn = normalize(normalWorldGeometry);
-    // Multi-scale domain-warped organic rocky grain (no repeating sine bands!)
-    const warp = tslFbm4(wp.xz.mul(0.055).add(vec2(wp.y.mul(0.04), wp.y.mul(-0.03)))).sub(0.5).mul(6.5);
-    const nBig = tslFbm4(wp.xz.mul(0.045).add(vec2(warp.mul(0.08), warp.mul(-0.06))));
-    const nRockA = tslFbm4(vec2(wp.z.mul(0.13).add(wp.x.mul(0.09)).add(warp.mul(0.18)), wp.y.mul(0.11).add(nBig.mul(1.8))));
-    const nRockB = tslFbm4(vec2(wp.z.mul(0.32).sub(wp.x.mul(0.18)), wp.y.mul(0.26).add(nRockA.mul(1.4))));
-    const crack = smoothstep(0.28, 0.76, nRockA.mul(0.62).add(nRockB.mul(0.38)));
-
-    // Lush hillside grass & sunlit moss matching the surrounding world-land meadow palette
-    const deepMoss = vec3(0.17, 0.40, 0.13);
-    const brightGrass = vec3(0.33, 0.57, 0.16);
-    const warmSunGrass = vec3(0.44, 0.62, 0.18);
-    const mossCol = mix(mix(deepMoss, brightGrass, nBig), warmSunGrass, smoothstep(0.52, 0.85, nRockB));
-
-    // Natural wet volcanic/granite cliff rock with subtle moss crevices (matches world-land granite cliffs!)
-    const darkBasalt = vec3(0.20, 0.22, 0.21);
-    const midGranite = vec3(0.36, 0.35, 0.31);
-    const warmEarth = vec3(0.44, 0.39, 0.31);
-    let rockCol = mix(darkBasalt, midGranite, crack);
-    rockCol = mix(rockCol, warmEarth, smoothstep(0.55, 0.88, nBig).mul(0.42));
-    // Vertical damp moss patches clinging naturally to wet waterfall walls
-    const clingMoss = smoothstep(0.56, 0.82, nBig.mul(0.6).add(nRockA.mul(0.4))).mul(0.42);
-    rockCol = mix(rockCol, deepMoss, clingMoss);
-
-    // Smooth slope-driven blend from vertical wet cliff rock -> grassy upper ledges
-    const mossMask = smoothstep(0.42, 0.72, wn.y.add(nBig.sub(0.5).mul(0.26)));
-    let col = mix(rockCol, mossCol, mossMask);
-
-    // Subtle damp stone darkening right near the waterline
-    const wetRim = float(1.0).sub(smoothstep(0.2, 1.4, wp.y));
-    col = mix(col, darkBasalt.mul(1.15), wetRim.mul(0.38));
-    return col;
-  })();
-  terraceMat.colorNode = _tColor;
-  terraceMat.roughnessNode = Fn(() => {
-    const wn = normalize(normalWorldGeometry);
-    return mix(float(0.48), float(0.92), smoothstep(0.42, 0.74, wn.y));
-  })();
-
-  // GPU Camera-Facing Rising Mist Plume Material (billowing volumetric mist cloud drifting up from Iguazu base!)
+  // Soft Volumetric Rising Mist Cloud (pure Gaussian ultra-soft atmospheric vapor — ZERO polka-dot blobs!)
   const mistParticleMat = new T.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
@@ -1491,16 +1419,15 @@ export function createWaterfallTSL(uTime, uNight) {
     const lp = positionLocal;
     const em = attribute('aEmitter', 'vec4'); // (ox, oy, oz, baseSize)
     const mo = attribute('aMotion', 'vec4');  // (vx, vy, vz, seed)
-    const age = uTime.mul(float(0.14).add(mo.w.mul(0.08))).add(mo.w.mul(7.3)).fract();
-    // Delicate billowing mist puffs hugging the lower splash zone (translucent enough that the waterfall curtains stay crisp!)
-    const rise = age.mul(float(8.5).add(mo.y.mul(5.5)));
-    const sway = sin(uTime.mul(0.6).add(mo.w.mul(12.0))).mul(1.8).mul(age);
+    const age = uTime.mul(float(0.10).add(mo.w.mul(0.06))).add(mo.w.mul(7.3)).fract();
+    const rise = age.mul(float(10.5).add(mo.y.mul(6.5)));
+    const sway = sin(uTime.mul(0.45).add(mo.w.mul(12.0))).mul(2.4).mul(age);
     const centerW = vec3(
-      em.x.add(mo.x.mul(age).mul(9.5)),
+      em.x.add(mo.x.mul(age).mul(14.0)),
       em.y.add(rise),
-      em.z.add(mo.z.mul(age).mul(4.5)).add(sway)
+      em.z.add(mo.z.mul(age).mul(6.5)).add(sway)
     );
-    const sz = em.w.mul(mix(float(0.55), float(1.55), age));
+    const sz = em.w.mul(mix(float(0.70), float(1.90), age));
     const toCam = normalize(cameraPosition.sub(centerW));
     const camRight = normalize(vec3(toCam.z, 0.0, toCam.x.negate()).add(vec3(1e-5, 0.0, 0.0)));
     const camUp = normalize(vec3(
@@ -1513,20 +1440,22 @@ export function createWaterfallTSL(uTime, uNight) {
   const _mpCol = Fn(() => {
     const v = uv();
     const mo = attribute('aMotion', 'vec4');
-    const age = uTime.mul(float(0.14).add(mo.w.mul(0.08))).add(mo.w.mul(7.3)).fract();
+    const age = uTime.mul(float(0.10).add(mo.w.mul(0.06))).add(mo.w.mul(7.3)).fract();
     const d = length(v.sub(0.5)).mul(2.0);
-    const puff = tslFbm4(v.mul(3.4).add(vec2(mo.w.mul(9.1), age.mul(-1.2))));
-    const radial = float(1.0).sub(smoothstep(0.08, 0.94, d.add(puff.sub(0.5).mul(0.32))));
-    const lifeAlpha = smoothstep(0.0, 0.22, age).mul(float(1.0).sub(smoothstep(0.42, 1.0, age)));
-    const alpha = radial.mul(lifeAlpha).mul(0.24);
-    const col = mix(vec3(0.84, 0.95, 0.98), vec3(0.98, 0.995, 1.0), smoothstep(0.3, 0.85, v.y))
+    // Smooth Gaussian vapor cloud (zero hard quad edges, zero polka dots!)
+    const softGauss = exp(d.mul(d).mul(-3.2));
+    const wisp = tslFbm4(v.mul(2.6).add(vec2(mo.w.mul(9.1), age.mul(-0.9))));
+    const lifeAlpha = smoothstep(0.0, 0.25, age).mul(float(1.0).sub(smoothstep(0.40, 1.0, age)));
+    const alpha = softGauss.mul(mix(float(0.55), float(1.0), wisp)).mul(lifeAlpha).mul(0.22);
+    const col = mix(vec3(0.86, 0.94, 0.98), vec3(0.98, 0.995, 1.0), smoothstep(0.25, 0.85, v.y))
       .mul(mix(float(1.0), float(0.28), uNight));
     return vec4(col, alpha);
   })();
   mistParticleMat.colorNode = _mpCol.xyz;
   mistParticleMat.opacityNode = _mpCol.w;
 
-  // Upper Highland Lake Surface Material (calm emerald-teal mountain reservoir accelerating toward the waterfall brink +X!)
+  // Upper Highland Lake Surface Material — IDENTICAL optical water shading to the lower freshwater river!
+  // Uses the real 1024px `waternormals.jpg` (`uWaveTex`), Schlick Fresnel sky/cloud reflections, GGX sun glints & brink rapid foam!
   const upperLakeMat = new T.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
@@ -1535,74 +1464,60 @@ export function createWaterfallTSL(uTime, uNight) {
   });
   const _ulCol = Fn(() => {
     const wp = positionWorld.xz;
-    const v = uv(); // v.x: 0 = far west shore -> 1 = waterfall brink crest!
-    const fA = tslFbm4(vec2(wp.x.mul(0.065).sub(uTime.mul(0.28)), wp.y.mul(0.065)));
-    const fB = tslFbm4(vec2(wp.x.mul(0.14).sub(uTime.mul(0.52)), wp.y.mul(0.16).add(fA.mul(0.8))));
-    const ripple = fA.mul(0.55).add(fB.mul(0.45));
-    const dayScale = mix(float(1.0), float(0.22), uNight);
-    // Deep mountain lake emerald-teal -> brighter aerated jade as water accelerates toward the waterfall brink (v.x -> 1)
-    const deepLake = vec3(0.035, 0.34, 0.34);
-    const midLake  = vec3(0.075, 0.54, 0.50);
-    const brinkAqua = vec3(0.24, 0.78, 0.74);
-    const nearBrink = smoothstep(0.74, 0.99, v.x);
-    let col = mix(deepLake, midLake, smoothstep(0.20, 0.78, ripple));
-    col = mix(col, brinkAqua, nearBrink.mul(0.65));
-    // Subtle sunlit ripple glints & white pre-crest foam streaks right along the waterfall brink
-    const glint = smoothstep(0.66, 0.90, fB).mul(0.22);
-    const crestFoam = smoothstep(0.88, 0.995, v.x).mul(smoothstep(0.32, 0.74, ripple)).mul(0.85);
-    col = mix(col.add(vec3(0.45, 0.78, 0.76).mul(glint)), vec3(0.96, 0.995, 1.0), crestFoam).mul(dayScale);
-    return vec4(col, mix(float(0.88), float(0.96), nearBrink));
+    const v = uv(); // v.x: 0 = far west shore -> 1 = curved horseshoe waterfall brink!
+    const dayScale = mix(float(1.0), float(0.16), uNight);
+
+    // Sample the exact same real ocean/water normal map flowing gently east (+X) toward the waterfall brink!
+    const nMapA = uWaveTex
+      ? uWaveTex.sample(wp.mul(0.032).sub(vec2(uTime.mul(0.022), uTime.mul(0.006)))).rg.mul(2.0).sub(1.0)
+      : vec2(tslNoise2(wp.mul(0.22).sub(vec2(uTime.mul(0.35), 0.0))).sub(0.5));
+    const nMapB = uWaveTex
+      ? uWaveTex.sample(wp.mul(0.075).sub(vec2(uTime.mul(0.048), uTime.mul(-0.012)))).rg.mul(2.0).sub(1.0)
+      : vec2(tslNoise2(wp.mul(0.48).sub(vec2(uTime.mul(0.65), 0.0))).sub(0.5));
+    const lakeSlope = nMapA.mul(0.22).add(nMapB.mul(0.14));
+    const waveN = normalize(vec3(lakeSlope.x, 1.0, lakeSlope.y));
+
+    const viewDirW = normalize(cameraPosition.sub(positionWorld));
+    const reflDir = reflect(viewDirW.negate(), waveN);
+    const ndv = clamp(dot(waveN, viewDirW), 0.0, 1.0);
+    const fres = float(0.025).add(float(0.975).mul(pow(max(0.0001, float(1.0).sub(ndv)), 4.6)));
+
+    // Same calm sky & cloud reflection as the lower freshwater river (`createOceanRiverWaterTSL`)
+    const skyElev = clamp(reflDir.y, 0.0, 1.0);
+    const horizonSky = mix(vec3(0.34, 0.52, 0.68), vec3(0.035, 0.060, 0.115), uNight);
+    const zenithSky = mix(vec3(0.055, 0.21, 0.42), vec3(0.012, 0.025, 0.058), uNight);
+    const baseSkyRefl = mix(horizonSky, zenithSky, pow(skyElev, 0.55));
+    const cloudSoft = smoothstep(0.54, 0.86, tslFbm4(reflDir.xz.div(max(0.28, abs(reflDir.y)).add(0.32)).mul(0.36).add(vec2(uTime.mul(0.005), 0.0))))
+      .mul(float(1.0).sub(uNight.mul(0.78)));
+    const cloudReflCol = mix(vec3(0.74, 0.82, 0.90), vec3(0.16, 0.22, 0.34), uNight);
+    const skyReflCol = mix(baseSkyRefl, cloudReflCol, cloudSoft.mul(0.34));
+
+    // Exact same deep freshwater river-emerald palette as `riverDeep` / `riverMid` below!
+    const macroVar = tslFbm4(wp.mul(0.028).sub(vec2(uTime.mul(0.08), 0.0)));
+    const lakeDeep = vec3(0.038, 0.28, 0.29).mul(dayScale);
+    const lakeMid  = vec3(0.082, 0.43, 0.40).mul(dayScale);
+    const baseLake = mix(lakeDeep, lakeMid, smoothstep(0.22, 0.78, macroVar));
+    const col = mix(baseLake, skyReflCol, clamp(fres.mul(0.56), 0.06, 0.50)).toVar();
+
+    // Subtle sunlit GGX specular glints on lake ripples
+    const halfV = normalize(sunDirNode.add(viewDirW));
+    const ndh = max(dot(waveN, halfV), 0.0);
+    const spec = pow(ndh, 140.0).mul(0.85).add(pow(ndh, 36.0).mul(0.08));
+    col.addAssign(vec3(1.0, 0.98, 0.92).mul(spec).mul(float(1.0).sub(uNight.mul(0.85))));
+
+    // Accelerating whitewater rapid foam streaks forming over the last 16% before spilling over the horseshoe brink!
+    const nearBrink = smoothstep(0.82, 0.995, v.x);
+    const rapidStreak = tslFbm4(vec2(wp.x.mul(0.12).sub(uTime.mul(0.95)), wp.y.mul(0.22)));
+    const brinkFoam = nearBrink.mul(smoothstep(0.30, 0.72, rapidStreak.add(nearBrink.mul(0.45)))).mul(0.88);
+    const foamCol = vec3(0.95, 0.99, 1.0).mul(mix(float(1.0), float(0.34), uNight));
+    col.assign(mix(col, foamCol, brinkFoam));
+
+    return vec4(col, mix(float(0.92), float(0.98), nearBrink));
   })();
   upperLakeMat.colorNode = _ulCol.xyz;
   upperLakeMat.opacityNode = _ulCol.w;
 
-  // GPU Camera-Facing Ballistic Water Spray Droplets (sparkling fine water mist bursting up & arcing into the plunge pool!)
-  const sprayParticleMat = new T.MeshBasicNodeMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: T.DoubleSide,
-    fog: true
-  });
-  sprayParticleMat.positionNode = Fn(() => {
-    const lp = positionLocal;
-    const em = attribute('aEmitter', 'vec4'); // (ox, oy, oz, size)
-    const mo = attribute('aMotion', 'vec4');  // (vx, vy, vz, seed)
-    const speed = float(0.42).add(mo.w.mul(0.28));
-    const age = uTime.mul(speed).add(mo.w.mul(13.7)).fract();
-    const t = age.mul(2.1); // 0..2.1s ballistic arc
-    const centerW = vec3(
-      em.x.add(mo.x.mul(t)),
-      em.y.add(mo.y.mul(t)).sub(t.mul(t).mul(4.2)), // true gravity parabola!
-      em.z.add(mo.z.mul(t))
-    );
-    const sz = em.w.mul(mix(float(0.65), float(1.35), age));
-    const toCam = normalize(cameraPosition.sub(centerW));
-    const camRight = normalize(vec3(toCam.z, 0.0, toCam.x.negate()).add(vec3(1e-5, 0.0, 0.0)));
-    const camUp = normalize(vec3(
-      toCam.y.negate().mul(toCam.x),
-      max(0.001, toCam.x.mul(toCam.x).add(toCam.z.mul(toCam.z))),
-      toCam.y.negate().mul(toCam.z)
-    ));
-    return centerW.add(camRight.mul(lp.x.mul(sz))).add(camUp.mul(lp.y.mul(sz)));
-  })();
-  const _spCol = Fn(() => {
-    const v = uv();
-    const mo = attribute('aMotion', 'vec4');
-    const speed = float(0.42).add(mo.w.mul(0.28));
-    const age = uTime.mul(speed).add(mo.w.mul(13.7)).fract();
-    const d = length(v.sub(0.5)).mul(2.0);
-    // Soft sparkling cluster of micro-droplets inside each billboard quad
-    const sparkle = tslNoise2(v.mul(7.5).add(vec2(mo.w.mul(19.0), age.mul(2.0))));
-    const disc = float(1.0).sub(smoothstep(0.08, 0.92, d));
-    const life = smoothstep(0.0, 0.14, age).mul(float(1.0).sub(smoothstep(0.55, 1.0, age)));
-    const alpha = disc.mul(smoothstep(0.28, 0.72, sparkle.add(disc.mul(0.35)))).mul(life).mul(0.78);
-    const col = vec3(0.96, 0.995, 1.0).mul(mix(float(1.0), float(0.34), uNight));
-    return vec4(col, alpha);
-  })();
-  sprayParticleMat.colorNode = _spCol.xyz;
-  sprayParticleMat.opacityNode = _spCol.w;
-
-  return { cascadeMat, plungeMat, emeraldPoolMat, mistMat, terraceMat, mistParticleMat, sprayParticleMat, upperLakeMat };
+  return { cascadeMat, rapidFoamMat, mistParticleMat, upperLakeMat };
 }
 
 /**
