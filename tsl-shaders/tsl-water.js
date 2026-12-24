@@ -1492,15 +1492,15 @@ export function createWaterfallTSL(uTime, uNight) {
     const em = attribute('aEmitter', 'vec4'); // (ox, oy, oz, baseSize)
     const mo = attribute('aMotion', 'vec4');  // (vx, vy, vz, seed)
     const age = uTime.mul(float(0.14).add(mo.w.mul(0.08))).add(mo.w.mul(7.3)).fract();
-    // Billow upward, expand softly, and drift gently downstream (+X) with the gorge wind
-    const rise = age.mul(float(14.0).add(mo.y.mul(8.0)));
-    const sway = sin(uTime.mul(0.6).add(mo.w.mul(12.0))).mul(2.2).mul(age);
+    // Delicate billowing mist puffs hugging the lower splash zone (translucent enough that the waterfall curtains stay crisp!)
+    const rise = age.mul(float(8.5).add(mo.y.mul(5.5)));
+    const sway = sin(uTime.mul(0.6).add(mo.w.mul(12.0))).mul(1.8).mul(age);
     const centerW = vec3(
-      em.x.add(mo.x.mul(age).mul(11.0)),
+      em.x.add(mo.x.mul(age).mul(9.5)),
       em.y.add(rise),
-      em.z.add(mo.z.mul(age).mul(5.0)).add(sway)
+      em.z.add(mo.z.mul(age).mul(4.5)).add(sway)
     );
-    const sz = em.w.mul(mix(float(0.55), float(1.75), age));
+    const sz = em.w.mul(mix(float(0.55), float(1.55), age));
     const toCam = normalize(cameraPosition.sub(centerW));
     const camRight = normalize(vec3(toCam.z, 0.0, toCam.x.negate()).add(vec3(1e-5, 0.0, 0.0)));
     const camUp = normalize(vec3(
@@ -1516,15 +1516,45 @@ export function createWaterfallTSL(uTime, uNight) {
     const age = uTime.mul(float(0.14).add(mo.w.mul(0.08))).add(mo.w.mul(7.3)).fract();
     const d = length(v.sub(0.5)).mul(2.0);
     const puff = tslFbm4(v.mul(3.4).add(vec2(mo.w.mul(9.1), age.mul(-1.2))));
-    const radial = float(1.0).sub(smoothstep(0.05, 0.96, d.add(puff.sub(0.5).mul(0.32))));
-    const lifeAlpha = smoothstep(0.0, 0.22, age).mul(float(1.0).sub(smoothstep(0.45, 1.0, age)));
-    const alpha = radial.mul(lifeAlpha).mul(0.44);
-    const col = mix(vec3(0.86, 0.95, 0.99), vec3(0.99, 0.995, 1.0), smoothstep(0.3, 0.85, v.y))
+    const radial = float(1.0).sub(smoothstep(0.08, 0.94, d.add(puff.sub(0.5).mul(0.32))));
+    const lifeAlpha = smoothstep(0.0, 0.22, age).mul(float(1.0).sub(smoothstep(0.42, 1.0, age)));
+    const alpha = radial.mul(lifeAlpha).mul(0.24);
+    const col = mix(vec3(0.84, 0.95, 0.98), vec3(0.98, 0.995, 1.0), smoothstep(0.3, 0.85, v.y))
       .mul(mix(float(1.0), float(0.28), uNight));
     return vec4(col, alpha);
   })();
   mistParticleMat.colorNode = _mpCol.xyz;
   mistParticleMat.opacityNode = _mpCol.w;
+
+  // Upper Highland Lake Surface Material (calm emerald-teal mountain reservoir accelerating toward the waterfall brink +X!)
+  const upperLakeMat = new T.MeshBasicNodeMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    fog: true
+  });
+  const _ulCol = Fn(() => {
+    const wp = positionWorld.xz;
+    const v = uv(); // v.x: 0 = far west shore -> 1 = waterfall brink crest!
+    const fA = tslFbm4(vec2(wp.x.mul(0.065).sub(uTime.mul(0.28)), wp.y.mul(0.065)));
+    const fB = tslFbm4(vec2(wp.x.mul(0.14).sub(uTime.mul(0.52)), wp.y.mul(0.16).add(fA.mul(0.8))));
+    const ripple = fA.mul(0.55).add(fB.mul(0.45));
+    const dayScale = mix(float(1.0), float(0.22), uNight);
+    // Deep mountain lake emerald-teal -> brighter aerated jade as water accelerates toward the waterfall brink (v.x -> 1)
+    const deepLake = vec3(0.035, 0.34, 0.34);
+    const midLake  = vec3(0.075, 0.54, 0.50);
+    const brinkAqua = vec3(0.24, 0.78, 0.74);
+    const nearBrink = smoothstep(0.74, 0.99, v.x);
+    let col = mix(deepLake, midLake, smoothstep(0.20, 0.78, ripple));
+    col = mix(col, brinkAqua, nearBrink.mul(0.65));
+    // Subtle sunlit ripple glints & white pre-crest foam streaks right along the waterfall brink
+    const glint = smoothstep(0.66, 0.90, fB).mul(0.22);
+    const crestFoam = smoothstep(0.88, 0.995, v.x).mul(smoothstep(0.32, 0.74, ripple)).mul(0.85);
+    col = mix(col.add(vec3(0.45, 0.78, 0.76).mul(glint)), vec3(0.96, 0.995, 1.0), crestFoam).mul(dayScale);
+    return vec4(col, mix(float(0.88), float(0.96), nearBrink));
+  })();
+  upperLakeMat.colorNode = _ulCol.xyz;
+  upperLakeMat.opacityNode = _ulCol.w;
 
   // GPU Camera-Facing Ballistic Water Spray Droplets (sparkling fine water mist bursting up & arcing into the plunge pool!)
   const sprayParticleMat = new T.MeshBasicNodeMaterial({
@@ -1572,7 +1602,7 @@ export function createWaterfallTSL(uTime, uNight) {
   sprayParticleMat.colorNode = _spCol.xyz;
   sprayParticleMat.opacityNode = _spCol.w;
 
-  return { cascadeMat, plungeMat, emeraldPoolMat, mistMat, terraceMat, mistParticleMat, sprayParticleMat };
+  return { cascadeMat, plungeMat, emeraldPoolMat, mistMat, terraceMat, mistParticleMat, sprayParticleMat, upperLakeMat };
 }
 
 /**
