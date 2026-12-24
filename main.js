@@ -1152,8 +1152,14 @@ async function main() {
           if (p.cornerRadii && hasCornerRounding(p.cornerRadii)) {
             applyPartCornerRounding(mesh, p.cornerRadii);
           }
-          if (p.color || p.materialPreset) {
-            applyPartAppearance(mesh, { color: p.color || null, materialPreset: p.materialPreset || null, buildingRoot: group });
+          if (p.color || p.materialPreset || p.materialScale != null || p.materialRotation != null) {
+            applyPartAppearance(mesh, {
+              color: p.color || null,
+              materialPreset: p.materialPreset || null,
+              materialScale: p.materialScale ?? null,
+              materialRotation: p.materialRotation ?? null,
+              buildingRoot: group
+            });
           }
           mesh.updateMatrix();
         }

@@ -172,21 +172,38 @@ export function getBuildingMaterialPresetKeys(buildingRoot) {
   return ordered.length > 0 ? ordered : ['travertine', 'glass', 'darkMetal', 'orange', 'plaster', 'rock', 'burlap'];
 }
 
-function getCachedTintedMaterial(baseMat, colorHex, presetKey = null) {
-  const hex = String(colorHex || '').trim().toLowerCase();
+function normalizeMaterialScale(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n <= 0) return 1.0;
+  return +T.MathUtils.clamp(n, 0.2, 5.0).toFixed(2);
+}
+
+function normalizeMaterialRotation(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return 0;
+  const wrapped = ((Math.round(n) % 360) + 360) % 360;
+  return wrapped === 360 ? 0 : wrapped;
+}
+
+function getCachedVariantMaterial(baseMat, colorHex = null, presetKey = null, materialScale = 1.0, materialRotation = 0) {
+  const hex = colorHex ? String(colorHex).trim().toLowerCase() : '';
+  const scale = normalizeMaterialScale(materialScale);
+  const rotDeg = normalizeMaterialRotation(materialRotation);
   const baseId = presetKey || baseMat?.uuid || 'std';
-  const cacheKey = `${baseId}|${hex}`;
+  const cacheKey = `${baseId}|${hex}|s${scale.toFixed(2)}|r${rotDeg}`;
   let cached = _tintedMatCache.get(cacheKey);
   if (cached) return cached;
 
   if (baseMat && typeof baseMat.clone === 'function') {
     cached = baseMat.clone();
     cached.userData = { ...(baseMat.userData || {}), isCachedStudioMat: true, isSharedArchPalette: false };
-    if (cached.color) cached.color.set(hex);
+    if (hex && cached.color) cached.color.set(hex);
   } else {
-    cached = new T.MeshStandardMaterial({ color: new T.Color(hex), roughness: 0.65, metalness: 0.08 });
+    cached = new T.MeshStandardMaterial({ color: new T.Color(hex || '#cccccc'), roughness: 0.65, metalness: 0.08 });
     cached.userData = { isCachedStudioMat: true };
   }
+  cached.userData.archUvScale = 1.0 / scale;
+  cached.userData.archUvRot = (rotDeg * Math.PI) / 180;
   if (presetKey) cached.userData.studioPresetKey = presetKey;
   _tintedMatCache.set(cacheKey, cached);
   return cached;
@@ -338,7 +355,7 @@ export function updateStudioLightsInRoot(rootOrList, nightFactor = 1.0) {
  * without a custom color override — spawning ZERO extra materials or WebGPU shader pipelines!
  * Preserves `mesh.userData.origMaterial` so Undo & Reset restore the exact original material.
  */
-export function applyPartAppearance(mesh, { color = null, materialPreset = null, buildingRoot = null } = {}) {
+export function applyPartAppearance(mesh, { color = null, materialPreset = null, materialScale = null, materialRotation = null, buildingRoot = null } = {}) {
   if (!mesh || !mesh.isMesh) return;
   if (mesh.userData?.isStudioLight) {
     if (color) {
@@ -362,13 +379,19 @@ export function applyPartAppearance(mesh, { color = null, materialPreset = null,
     }
   };
 
-  // Restore original material when both overrides are cleared
-  if (!color && !materialPreset) {
+  const normScale = normalizeMaterialScale(materialScale ?? 1.0);
+  const normRot = normalizeMaterialRotation(materialRotation ?? 0);
+  const hasUvOverride = Math.abs(normScale - 1.0) > 0.005 || normRot !== 0;
+
+  // Restore original material when all overrides are cleared
+  if (!color && !materialPreset && !hasUvOverride) {
     disposeOwnedIfNeeded();
     mesh.material = mesh.userData.origMaterial;
     mesh.userData.customMatOwned = false;
     delete mesh.userData.customColor;
     delete mesh.userData.materialPreset;
+    delete mesh.userData.materialScale;
+    delete mesh.userData.materialRotation;
     return;
   }
 
@@ -384,13 +407,13 @@ export function applyPartAppearance(mesh, { color = null, materialPreset = null,
     : null;
 
   let mat;
-  if (resolvedPresetMat && !effectiveColor) {
+  if (resolvedPresetMat && !effectiveColor && !hasUvOverride) {
     mat = resolvedPresetMat;
-  } else if (resolvedPresetMat && effectiveColor) {
-    mat = getCachedTintedMaterial(resolvedPresetMat, effectiveColor, normPreset || materialPreset);
+  } else if (resolvedPresetMat) {
+    mat = getCachedVariantMaterial(resolvedPresetMat, effectiveColor, normPreset || materialPreset, normScale, normRot);
   } else {
     const base = Array.isArray(mesh.userData.origMaterial) ? mesh.userData.origMaterial[0] : mesh.userData.origMaterial;
-    mat = getCachedTintedMaterial(base, effectiveColor || '#cccccc', null);
+    mat = getCachedVariantMaterial(base, effectiveColor, null, normScale, normRot);
   }
 
   disposeOwnedIfNeeded();
@@ -403,6 +426,10 @@ export function applyPartAppearance(mesh, { color = null, materialPreset = null,
   if (normPreset) mesh.userData.materialPreset = normPreset;
   else if (materialPreset === 'emissive') mesh.userData.materialPreset = 'emissive';
   else delete mesh.userData.materialPreset;
+  if (Math.abs(normScale - 1.0) > 0.005) mesh.userData.materialScale = normScale;
+  else delete mesh.userData.materialScale;
+  if (normRot !== 0) mesh.userData.materialRotation = normRot;
+  else delete mesh.userData.materialRotation;
 }
 
 /**
@@ -498,8 +525,14 @@ export function createAddedStudioPart(spec, sourceMeshMap, { nightFactor = 1.0, 
     if (spec.cornerRadii && hasCornerRounding(spec.cornerRadii)) {
       applyPartCornerRounding(mesh, spec.cornerRadii);
     }
-    if (spec.color || spec.materialPreset) {
-      applyPartAppearance(mesh, { color: spec.color || null, materialPreset: spec.materialPreset || null, buildingRoot });
+    if (spec.color || spec.materialPreset || spec.materialScale != null || spec.materialRotation != null) {
+      applyPartAppearance(mesh, {
+        color: spec.color || null,
+        materialPreset: spec.materialPreset || null,
+        materialScale: spec.materialScale ?? null,
+        materialRotation: spec.materialRotation ?? null,
+        buildingRoot
+      });
     }
   }
   return mesh;

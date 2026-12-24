@@ -1872,6 +1872,34 @@
               <input type="color" id="inp-part-color" value="#f6f4ef" style="width:26px;height:20px;border:none;background:transparent;cursor:pointer;">
             </div>
           </div>
+          <!-- Kích cỡ & Chiều vân vật liệu PBR (Tri-Planar World-Space, 0 phát sinh shader) -->
+          <div style="border-top:1px dashed #99f6e4;padding-top:6px;margin-top:2px;display:flex;flex-direction:column;gap:5px;">
+            <div class="gizmo-val-row">
+              <span>⤢ Cỡ vân:</span>
+              <input type="range" id="rng-part-mat-scale" min="0.25" max="4.0" step="0.05" value="1.0">
+              <div class="gizmo-input-wrap" title="Phóng to / thu nhỏ kích cỡ vân vật liệu (0.25x = mịn nhỏ, 4x = vân to)">
+                <input type="number" id="num-part-mat-scale" class="gizmo-num-input" step="0.05" min="0.2" max="5.0" value="1.00">
+                <span class="unit">x</span>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+              <span style="font-size:10px;font-weight:700;color:#475569;">↻ Chiều vân:</span>
+              <div style="display:flex;gap:3px;">
+                <button type="button" class="rot-quick-btn mat-rot-quick-btn active" data-mat-rot="0" title="Chiều vân mặc định (0°)">0°</button>
+                <button type="button" class="rot-quick-btn mat-rot-quick-btn" data-mat-rot="45" title="Xoay vân chéo 45°">45°</button>
+                <button type="button" class="rot-quick-btn mat-rot-quick-btn" data-mat-rot="90" title="Xoay vân ngang 90°">90°</button>
+                <button type="button" class="rot-quick-btn mat-rot-quick-btn" data-mat-rot="180" title="Đảo ngược chiều vân 180°">180°</button>
+              </div>
+            </div>
+            <div class="gizmo-val-row">
+              <span>Góc xoay:</span>
+              <input type="range" id="rng-part-mat-rot" min="0" max="360" step="5" value="0">
+              <div class="gizmo-input-wrap" title="Góc xoay chiều vân vật liệu (0° - 360°)">
+                <input type="number" id="num-part-mat-rot" class="gizmo-num-input" step="5" min="0" max="360" value="0">
+                <span class="unit">°</span>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- Nhân Bản & Lật Đối Xứng -->
@@ -2320,6 +2348,8 @@
         cornerRadii: normalizeCornerRadii(m.userData.cornerRadii),
         color: m.userData.customColor || null,
         materialPreset: m.userData.materialPreset || null,
+        materialScale: m.userData.materialScale ?? null,
+        materialRotation: m.userData.materialRotation ?? null,
         studioLight: m.userData.studioLight ? { ...m.userData.studioLight } : null,
         visible: m.visible !== false
       }));
@@ -2380,7 +2410,9 @@
                Math.abs(m.rotation.y - it.rotation.y) > 1e-4 ||
                Math.abs(m.rotation.z - it.rotation.z) > 1e-4 ||
                (m.userData.customColor || null) !== (it.color || null) ||
-               (m.userData.materialPreset || null) !== (it.materialPreset || null);
+               (m.userData.materialPreset || null) !== (it.materialPreset || null) ||
+               (m.userData.materialScale ?? 1) !== (it.materialScale ?? 1) ||
+               (m.userData.materialRotation ?? 0) !== (it.materialRotation ?? 0);
       });
     }
 
@@ -3901,6 +3933,8 @@
             } else {
               if (c.userData.customColor) addedEntry.color = c.userData.customColor;
               if (c.userData.materialPreset) addedEntry.materialPreset = c.userData.materialPreset;
+              if (Number.isFinite(c.userData.materialScale) && Math.abs(c.userData.materialScale - 1.0) > 0.005) addedEntry.materialScale = +c.userData.materialScale.toFixed(2);
+              if (Number.isFinite(c.userData.materialRotation) && c.userData.materialRotation !== 0) addedEntry.materialRotation = Math.round(c.userData.materialRotation);
             }
             addedPartsData.push(addedEntry);
             return;
@@ -3909,7 +3943,9 @@
           const origS = c.userData.origScale || new THREE.Vector3(1, 1, 1);
           const origP = c.userData.origPos || c.position.clone();
           const origR = c.userData.origRot || c.rotation.clone();
-          const hasAppearance = !!(c.userData.customColor || c.userData.materialPreset);
+          const hasMatUv = (Number.isFinite(c.userData.materialScale) && Math.abs(c.userData.materialScale - 1.0) > 0.005) ||
+                           (Number.isFinite(c.userData.materialRotation) && c.userData.materialRotation !== 0);
+          const hasAppearance = !!(c.userData.customColor || c.userData.materialPreset || hasMatUv);
 
           const isModified = Math.abs(c.scale.x - origS.x) > 0.001 ||
                              Math.abs(c.scale.y - origS.y) > 0.001 ||
@@ -3936,6 +3972,8 @@
             if (hasRounded) entry.cornerRadii = cornerRadii;
             if (c.userData.customColor) entry.color = c.userData.customColor;
             if (c.userData.materialPreset) entry.materialPreset = c.userData.materialPreset;
+            if (Number.isFinite(c.userData.materialScale) && Math.abs(c.userData.materialScale - 1.0) > 0.005) entry.materialScale = +c.userData.materialScale.toFixed(2);
+            if (Number.isFinite(c.userData.materialRotation) && c.userData.materialRotation !== 0) entry.materialRotation = Math.round(c.userData.materialRotation);
             partsData.push(entry);
           }
         });
@@ -4098,8 +4136,14 @@
             if (p.rotation) mesh.rotation.set(p.rotation.x, p.rotation.y, p.rotation.z);
             if (p.visible !== undefined) mesh.visible = p.visible;
             if (p.cornerRadii && typeof applyPartCornerRounding === 'function') applyPartCornerRounding(mesh, p.cornerRadii);
-            if ((p.color || p.materialPreset) && typeof applyPartAppearance === 'function') {
-              applyPartAppearance(mesh, { color: p.color || null, materialPreset: p.materialPreset || null, buildingRoot: currentBuildingGroup });
+            if ((p.color || p.materialPreset || p.materialScale != null || p.materialRotation != null) && typeof applyPartAppearance === 'function') {
+              applyPartAppearance(mesh, {
+                color: p.color || null,
+                materialPreset: p.materialPreset || null,
+                materialScale: p.materialScale ?? null,
+                materialRotation: p.materialRotation ?? null,
+                buildingRoot: currentBuildingGroup
+              });
             }
           }
         });
@@ -4142,7 +4186,8 @@
           optional(part.position, isVector) && optional(part.scale, isVector) &&
           optional(part.rotation, isVector) && optional(part.visible, isBoolean) &&
           optional(part.cornerRadii, isCornerRadii) &&
-          optional(part.color, isString) && optional(part.materialPreset, isString))) &&
+          optional(part.color, isString) && optional(part.materialPreset, isString) &&
+          optional(part.materialScale, Number.isFinite) && optional(part.materialRotation, Number.isFinite))) &&
         optional(data.addedParts, parts => Array.isArray(parts) && parts.every(part =>
           isRecord(part) && isString(part.partId) &&
           optional(part.kind, isString) && optional(part.sourcePartId, isString) &&
@@ -4151,6 +4196,7 @@
           optional(part.rotation, isVector) && optional(part.visible, isBoolean) &&
           optional(part.cornerRadii, isCornerRadii) &&
           optional(part.color, isString) && optional(part.materialPreset, isString) &&
+          optional(part.materialScale, Number.isFinite) && optional(part.materialRotation, Number.isFinite) &&
           optional(part.isLight, isBoolean) && optional(part.lightColor, isString) &&
           optional(part.lightIntensity, Number.isFinite) && optional(part.lightCastRadius, Number.isFinite) &&
           optional(part.nightOnly, isBoolean)));
@@ -4832,8 +4878,14 @@
             label: `Chất liệu: ${preset.label}`,
             items: captureMeshStates(targets)
           });
-          // Pass color: null so applyPartAppearance reuses the exact shared Campus Master Material (0 new materials!)
-          targets.forEach(m => applyPartAppearance(m, { color: null, materialPreset: key, buildingRoot: currentBuildingGroup }));
+          // Preserve existing texture scale/rotation while swapping material preset
+          targets.forEach(m => applyPartAppearance(m, {
+            color: null,
+            materialPreset: key,
+            materialScale: m.userData.materialScale ?? null,
+            materialRotation: m.userData.materialRotation ?? null,
+            buildingRoot: currentBuildingGroup
+          }));
           if (touchedGlass && (currentBuildingType === 'hq' || currentBuildingType === 'bank')) {
             measureDimensions();
           }
@@ -4961,6 +5013,47 @@
       document.querySelectorAll('#part-mat-presets .mat-preset-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.preset === activePreset);
       });
+
+      // Sync material texture scale & rotation controls
+      const curScale = Number.isFinite(mesh.userData.materialScale) ? mesh.userData.materialScale : 1.0;
+      const curRot = Number.isFinite(mesh.userData.materialRotation) ? Math.round(mesh.userData.materialRotation) : 0;
+      const rngMS = document.getElementById('rng-part-mat-scale');
+      const numMS = document.getElementById('num-part-mat-scale');
+      if (rngMS) rngMS.value = Math.min(4.0, Math.max(0.25, curScale)).toFixed(2);
+      if (numMS && document.activeElement !== numMS) numMS.value = curScale.toFixed(2);
+
+      const rngMR = document.getElementById('rng-part-mat-rot');
+      const numMR = document.getElementById('num-part-mat-rot');
+      if (rngMR) rngMR.value = curRot;
+      if (numMR && document.activeElement !== numMR) numMR.value = curRot;
+      document.querySelectorAll('.mat-rot-quick-btn[data-mat-rot]').forEach(btn => {
+        btn.classList.toggle('active', parseInt(btn.dataset.matRot, 10) === curRot);
+      });
+    }
+
+    function applyMaterialUvToSelected({ scale = undefined, rotation = undefined }, gestureKey, undoLabel, immediatePush = false) {
+      if (!selectedMesh) return;
+      const targets = (selectedMeshes.length > 0 ? selectedMeshes : [selectedMesh]).filter(m => m && !m.userData?.isStudioLight);
+      if (!targets.length) return;
+      if (immediatePush) {
+        endInputUndoGesture();
+        pushUndoEntry({ type: 'transform', label: undoLabel, items: captureMeshStates(targets) });
+      } else {
+        beginInputUndoGesture(gestureKey, undoLabel, targets);
+      }
+      targets.forEach(m => {
+        const nextPreset = m.userData.materialPreset || (typeof detectMeshMaterialPreset === 'function' ? detectMeshMaterialPreset(m) : null);
+        const nextScale = scale !== undefined ? scale : (m.userData.materialScale ?? 1.0);
+        const nextRot = rotation !== undefined ? rotation : (m.userData.materialRotation ?? 0);
+        applyPartAppearance(m, {
+          color: m.userData.customColor || null,
+          materialPreset: nextPreset,
+          materialScale: nextScale,
+          materialRotation: nextRot,
+          buildingRoot: currentBuildingGroup
+        });
+      });
+      syncMaterialUIToMesh(selectedMesh);
     }
 
     const inpPartColor = document.getElementById('inp-part-color');
@@ -4973,6 +5066,8 @@
         targets.forEach(m => applyPartAppearance(m, {
           color: col,
           materialPreset: m.userData.materialPreset || (typeof detectMeshMaterialPreset === 'function' ? detectMeshMaterialPreset(m) : null),
+          materialScale: m.userData.materialScale ?? null,
+          materialRotation: m.userData.materialRotation ?? null,
           buildingRoot: currentBuildingGroup
         }));
         syncMaterialUIToMesh(selectedMesh);
@@ -4980,6 +5075,42 @@
       };
       inpPartColor.onchange = () => endInputUndoGesture();
     }
+
+    const rngMatScale = document.getElementById('rng-part-mat-scale');
+    const numMatScale = document.getElementById('num-part-mat-scale');
+    if (rngMatScale) {
+      rngMatScale.oninput = (e) => applyMaterialUvToSelected({ scale: parseFloat(e.target.value) }, 'part-mat-scale', 'Chỉnh kích cỡ vân vật liệu', false);
+      rngMatScale.onchange = () => endInputUndoGesture();
+    }
+    if (numMatScale) {
+      numMatScale.oninput = (e) => {
+        const v = parseFloat(e.target.value);
+        if (!isNaN(v) && v >= 0.2) applyMaterialUvToSelected({ scale: v }, 'part-mat-scale', 'Chỉnh kích cỡ vân vật liệu', false);
+      };
+      numMatScale.onchange = () => endInputUndoGesture();
+      numMatScale.onblur = () => endInputUndoGesture();
+    }
+    const rngMatRot = document.getElementById('rng-part-mat-rot');
+    const numMatRot = document.getElementById('num-part-mat-rot');
+    if (rngMatRot) {
+      rngMatRot.oninput = (e) => applyMaterialUvToSelected({ rotation: parseFloat(e.target.value) }, 'part-mat-rot', 'Xoay chiều vân vật liệu', false);
+      rngMatRot.onchange = () => endInputUndoGesture();
+    }
+    if (numMatRot) {
+      numMatRot.oninput = (e) => {
+        const v = parseFloat(e.target.value);
+        if (!isNaN(v)) applyMaterialUvToSelected({ rotation: v }, 'part-mat-rot', 'Xoay chiều vân vật liệu', false);
+      };
+      numMatRot.onchange = () => endInputUndoGesture();
+      numMatRot.onblur = () => endInputUndoGesture();
+    }
+    document.querySelectorAll('.mat-rot-quick-btn[data-mat-rot]').forEach(btn => {
+      btn.onclick = () => {
+        const deg = parseInt(btn.dataset.matRot, 10) || 0;
+        applyMaterialUvToSelected({ rotation: deg }, 'part-mat-rot-btn', `Xoay chiều vân ${deg}°`, true);
+        showToast(`↻ Đã xoay chiều vân vật liệu ${deg}°`);
+      };
+    });
 
     const btnResetPartMat = document.getElementById('btn-reset-part-mat');
     if (btnResetPartMat) {
@@ -5130,7 +5261,9 @@
           rotation: { x: rot.x, y: rot.y, z: rot.z },
           cornerRadii: normalizeCornerRadii(src.userData.cornerRadii),
           color: src.userData.customColor || null,
-          materialPreset: src.userData.materialPreset || null
+          materialPreset: src.userData.materialPreset || null,
+          materialScale: src.userData.materialScale ?? null,
+          materialRotation: src.userData.materialRotation ?? null
         };
         if (isLightSrc && src.userData.studioLight) {
           spec.isLight = true;
@@ -5960,7 +6093,13 @@
           if (item.studioLight && m.userData?.isStudioLight) {
             updateStudioLightConfig(m, item.studioLight, studioNightMode ? 1.0 : 0.0);
           } else {
-            applyPartAppearance(m, { color: item.color || null, materialPreset: item.materialPreset || null, buildingRoot: currentBuildingGroup });
+            applyPartAppearance(m, {
+              color: item.color || null,
+              materialPreset: item.materialPreset || null,
+              materialScale: item.materialScale ?? null,
+              materialRotation: item.materialRotation ?? null,
+              buildingRoot: currentBuildingGroup
+            });
           }
           if (m.parent) restoredMeshes.push(m);
         });

@@ -9,9 +9,9 @@
 import * as T from 'three';
 import {
   Fn, If, Loop, float, int, vec2, vec3, vec4, uniform, uniformArray, texture, cubeTexture,
-  renderGroup,
+  renderGroup, materialReference,
   positionWorld, positionView, normalWorld, normalWorldGeometry, normalViewGeometry, cameraPosition, cameraViewMatrix, frontFacing,
-  fwidth, floor, fract, mod, sin, atan, acos, pow, dot, cross, length, normalize,
+  fwidth, floor, fract, mod, sin, cos, atan, acos, pow, dot, cross, length, normalize,
   reflect, abs, min, max, clamp, mix, smoothstep, step, select,
   materialColor, materialRoughness, materialMetalness, materialEmissive, output
 } from 'three/tsl';
@@ -250,6 +250,16 @@ function getBurlapPbrTextures() {
   return getArchPbrTextures('burlap', [185, 155, 114, 255]);
 }
 
+// Per-material UV scale & rotation controls (zero extra WebGPU pipelines — plain floats survive Material.clone()!)
+const _archUvScaleRef = materialReference('userData.archUvScale', 'float');
+const _archUvRotRef = materialReference('userData.archUvRot', 'float');
+const tslArchUV = /*@__PURE__*/ Fn(([u_in]) => {
+  const su = u_in.mul(_archUvScaleRef);
+  const c = cos(_archUvRotRef);
+  const s = sin(_archUvRotRef);
+  return vec2(su.x.mul(c).sub(su.y.mul(s)), su.x.mul(s).add(su.y.mul(c)));
+});
+
 // Cached world-space tri-planar PBR normal perturbation (zero UV stretching on scaled Studio parts, WebGPU + MRT safe!)
 const _cachedArchNormalNodes = new Map();
 function getTriplanarPbrNormalNode(cacheKey, norNode, uvScale, strength = 0.7, fadeStart = 40.0, fadeEnd = 160.0) {
@@ -259,15 +269,20 @@ function getTriplanarPbrNormalNode(cacheKey, norNode, uvScale, strength = 0.7, f
     const camD = length(positionView);
     const fade = float(1.0).sub(smoothstep(fadeStart, fadeEnd, camD));
     const nW = normalWorldGeometry;
-    const u = tslTriUV(positionWorld, nW).mul(uvScale);
+    const u = tslArchUV(tslTriUV(positionWorld, nW).mul(uvScale));
     const nSample = norNode.sample(u).xyz.mul(2.0).sub(1.0);
+    // Rotate sampled tangent-space normal back by -archUvRot so bump lighting direction tracks texture rotation!
+    const c = cos(_archUvRotRef);
+    const s = sin(_archUvRotRef);
+    const rnX = nSample.x.mul(c).add(nSample.y.mul(s));
+    const rnY = nSample.y.mul(c).sub(nSample.x.mul(s));
     const an = abs(nW);
     const isTop = an.y.greaterThan(0.72);
     const isX = an.x.greaterThan(an.z);
     const tAxis = isTop.select(vec3(1.0, 0.0, 0.0), isX.select(vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 0.0)));
     const bAxis = isTop.select(vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0));
     const amt = float(strength).mul(fade);
-    const worldPerturb = tAxis.mul(nSample.x.mul(amt)).add(bAxis.mul(nSample.y.mul(amt)));
+    const worldPerturb = tAxis.mul(rnX.mul(amt)).add(bAxis.mul(rnY.mul(amt)));
     const viewPerturbRaw = cameraViewMatrix.mul(vec4(worldPerturb, 0.0)).xyz;
     // Project tangent to normalViewGeometry so grazing edges can never flip normal away from camera
     const viewPerturb = viewPerturbRaw.sub(normalViewGeometry.mul(dot(viewPerturbRaw, normalViewGeometry)));
@@ -279,12 +294,17 @@ function getTriplanarPbrNormalNode(cacheKey, norNode, uvScale, strength = 0.7, f
 
 /**
  * Replaces `applyArchSurface(material, kind)` in architecture.js using cached singleton TSL nodes.
- * Kinds: 'plaster' | 'stone' | 'wood' | 'terracotta' | 'roof' | 'glass'
+ * Kinds: 'plaster' | 'stucco' | 'rock' | 'burlap' | 'stone' | 'wood' | 'terracotta' | 'rooftiles' | 'roof' | 'glass'
  */
 export function applyArchSurfaceTSL(material, kind = 'plaster') {
   if (!material || material.userData?.archSurfaceApplied === kind) return material;
   const mat = ensureNodeMaterial(material);
-  mat.userData = { ...(mat.userData || {}), archSurfaceApplied: kind };
+  mat.userData = {
+    ...(mat.userData || {}),
+    archSurfaceApplied: kind,
+    archUvScale: Number.isFinite(mat.userData?.archUvScale) ? mat.userData.archUvScale : 1.0,
+    archUvRot: Number.isFinite(mat.userData?.archUvRot) ? mat.userData.archUvRot : 0.0
+  };
 
   if (kind === 'glass' || kind === 'glass-hq' || kind === 'glass-bank') {
     mat.roughness = Math.min(mat.roughness ?? 0.24, 0.14);
@@ -300,7 +320,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       const camD = length(positionView);
       const fade = float(1.0).sub(smoothstep(80.0, 240.0, camD));
       // World-space tri-planar UV (~4.5m per 4-row sheet -> ~1.12m luxury honed Travertine cladding slabs, ZERO UV stretching!)
-      const u = tslTriUV(positionWorld, normalWorld).mul(0.22);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorld).mul(0.22));
       const texCol = diffNode.sample(u).rgb;
       const nSample = norNode.sample(u).xyz.mul(2.0).sub(1.0);
       const relief = float(1.0).add(nSample.x.mul(0.14).add(nSample.y.mul(0.16)).mul(fade));
@@ -313,7 +333,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       return litStone.mul(relief).mul(groundAO);
     })());
     composeRoughnessNodeCached(mat, 'archRough:travertine:pbr', (baseR) => Fn(() => {
-      const u = tslTriUV(positionWorld, normalWorld).mul(0.22);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorld).mul(0.22));
       const rTex = roughNode.sample(u).r;
       return clamp(mix(baseR, rTex, 0.65), 0.38, 0.78);
     })());
@@ -326,9 +346,9 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       const camD = length(positionView);
       const fade = float(1.0).sub(smoothstep(90.0, 260.0, camD));
       // Clean roof-slope UV: tiles always run straight down each slope (XZ aligned, zero diagonal tri-planar seams!)
-      const u = abs(normalWorld.x).greaterThan(abs(normalWorld.z))
+      const u = tslArchUV(abs(normalWorld.x).greaterThan(abs(normalWorld.z))
         .select(vec2(positionWorld.z, positionWorld.x), vec2(positionWorld.x, positionWorld.z))
-        .mul(0.55);
+        .mul(0.55));
       const texCol = diffNode.sample(u).rgb;
       const nSample = norNode.sample(u).xyz.mul(2.0).sub(1.0);
       const relief = float(1.0).add(nSample.x.mul(0.22).add(nSample.y.mul(0.24)).mul(fade));
@@ -336,9 +356,9 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       return mix(baseCol, baseCol.mul(lifted).mul(1.18), float(0.94).mul(fade).add(0.06)).mul(relief);
     })());
     composeRoughnessNodeCached(mat, 'archRough:rooftiles:pbr', (baseR) => Fn(() => {
-      const u = abs(normalWorld.x).greaterThan(abs(normalWorld.z))
+      const u = tslArchUV(abs(normalWorld.x).greaterThan(abs(normalWorld.z))
         .select(vec2(positionWorld.z, positionWorld.x), vec2(positionWorld.x, positionWorld.z))
-        .mul(0.55);
+        .mul(0.55));
       const rTex = roughNode.sample(u).r;
       return clamp(mix(baseR, rTex, 0.70), 0.58, 0.92);
     })());
@@ -350,7 +370,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
     composeColorNodeCached(mat, 'arch:fabric:pbr', (baseCol) => Fn(() => {
       const camD = length(positionView);
       const fade = float(1.0).sub(smoothstep(35.0, 130.0, camD));
-      const u = tslTriUV(positionWorld, normalWorld).mul(1.65);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorld).mul(1.65));
       const texLum = dot(diffNode.sample(u).rgb, vec3(0.299, 0.587, 0.114));
       const weave = clamp(texLum.div(0.38).mul(0.22).add(0.86), 0.84, 1.12);
       const nSample = norNode.sample(u).xyz.mul(2.0).sub(1.0);
@@ -358,7 +378,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       return baseCol.mul(mix(float(1.0), weave, fade)).mul(relief);
     })());
     composeRoughnessNodeCached(mat, 'archRough:fabric:pbr', (baseR) => Fn(() => {
-      const u = tslTriUV(positionWorld, normalWorld).mul(1.65);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorld).mul(1.65));
       const rTex = roughNode.sample(u).r;
       return clamp(mix(baseR, rTex, 0.55), 0.78, 0.96);
     })());
@@ -371,7 +391,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
     composeColorNodeCached(mat, 'arch:stucco:pbr', (baseCol) => Fn(() => {
       const camD = length(positionView);
       const fade = float(1.0).sub(smoothstep(55.0, 185.0, camD));
-      const u = tslTriUV(positionWorld, normalWorldGeometry).mul(0.85);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorldGeometry).mul(0.85));
       const texCol = diffNode.sample(u).rgb;
       const texLum = dot(texCol, vec3(0.299, 0.587, 0.114));
       const detail = clamp(texLum.div(0.72).sub(1.0).mul(1.65).add(1.0), 0.72, 1.18);
@@ -381,7 +401,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       return baseCol.mul(mix(float(1.0), detail, float(0.92).mul(fade).add(0.08))).mul(microCavity).mul(relief);
     })());
     composeRoughnessNodeCached(mat, 'archRough:stucco:pbr', (baseR) => Fn(() => {
-      const u = tslTriUV(positionWorld, normalWorldGeometry).mul(0.85);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorldGeometry).mul(0.85));
       const rTex = roughNode.sample(u).r;
       return clamp(mix(baseR, rTex, 0.74), 0.74, 0.96);
     })());
@@ -396,7 +416,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
     composeColorNodeCached(mat, 'arch:rock:pbr', (baseCol) => Fn(() => {
       const camD = length(positionView);
       const fade = float(1.0).sub(smoothstep(75.0, 230.0, camD));
-      const u = tslTriUV(positionWorld, normalWorldGeometry).mul(0.42);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorldGeometry).mul(0.42));
       const texCol = diffNode.sample(u).rgb;
       const texLum = dot(texCol, vec3(0.299, 0.587, 0.114));
       const lumGain = clamp(texLum.div(0.46), 0.46, 1.46);
@@ -407,7 +427,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       return baseCol.mul(mix(vec3(1.0), mineral, float(0.92).mul(fade).add(0.08))).mul(relief);
     })());
     composeRoughnessNodeCached(mat, 'archRough:rock:pbr', (baseR) => Fn(() => {
-      const u = tslTriUV(positionWorld, normalWorldGeometry).mul(0.42);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorldGeometry).mul(0.42));
       const rTex = roughNode.sample(u).r;
       return clamp(mix(baseR, rTex, 0.78), 0.65, 0.96);
     })());
@@ -422,7 +442,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
     composeColorNodeCached(mat, 'arch:burlap:pbr', (baseCol) => Fn(() => {
       const camD = length(positionView);
       const fade = float(1.0).sub(smoothstep(40.0, 145.0, camD));
-      const u = tslTriUV(positionWorld, normalWorldGeometry).mul(1.45);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorldGeometry).mul(1.45));
       const texCol = diffNode.sample(u).rgb;
       const texLum = dot(texCol, vec3(0.299, 0.587, 0.114));
       const weaveGain = clamp(texLum.div(0.42), 0.40, 1.38);
@@ -432,7 +452,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       return baseCol.mul(mix(vec3(1.0), fiberTex, float(0.92).mul(fade).add(0.08))).mul(relief);
     })());
     composeRoughnessNodeCached(mat, 'archRough:burlap:pbr', (baseR) => Fn(() => {
-      const u = tslTriUV(positionWorld, normalWorldGeometry).mul(1.45);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorldGeometry).mul(1.45));
       const rTex = roughNode.sample(u).r;
       return clamp(mix(baseR, rTex, 0.72), 0.82, 0.98);
     })());
@@ -446,7 +466,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
     composeColorNodeCached(mat, 'arch:anodized:pbr', (baseCol) => Fn(() => {
       const camD = length(positionView);
       const fade = float(1.0).sub(smoothstep(70.0, 240.0, camD));
-      const u = tslTriUV(positionWorld, normalWorld).mul(0.55);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorld).mul(0.55));
       const texLum = dot(diffNode.sample(u).rgb, vec3(0.299, 0.587, 0.114));
       const brushed = clamp(texLum.div(0.30).mul(0.24).add(0.88), 0.90, 1.14);
       const nSample = norNode.sample(u).xyz.mul(2.0).sub(1.0);
@@ -463,7 +483,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       return col.add(skyMetallic.mul(metalFres.mul(0.28).add(anisoSpec)));
     })());
     composeRoughnessNodeCached(mat, 'archRough:anodized:pbr', (baseR) => Fn(() => {
-      const u = tslTriUV(positionWorld, normalWorld).mul(0.55);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorld).mul(0.55));
       const rTex = roughNode.sample(u).r;
       return clamp(mix(baseR, rTex.mul(0.45).add(0.14), 0.40), 0.20, 0.36);
     })());
@@ -476,7 +496,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       const camD = length(positionView);
       const fade = float(1.0).sub(smoothstep(75.0, 230.0, camD));
       // World-space tri-planar UV (~4.2m per tile -> crisp 2.1m architectural poured-concrete panels, ZERO UV stretching!)
-      const u = tslTriUV(positionWorld, normalWorld).mul(0.24);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorld).mul(0.24));
       const texCol = diffNode.sample(u).rgb;
       // Subtle sun-catching micro-relief from real normal map (X/Y slopes) so concrete pores & tie-holes read crisply!
       const nSample = norNode.sample(u).xyz.mul(2.0).sub(1.0);
@@ -489,7 +509,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       return concreteCol.mul(relief).mul(groundAO);
     })());
     composeRoughnessNodeCached(mat, 'archRough:concrete:pbr', (baseR) => Fn(() => {
-      const u = tslTriUV(positionWorld, normalWorld).mul(0.24);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorld).mul(0.24));
       const rTex = roughNode.sample(u).r;
       return clamp(mix(baseR, rTex, 0.72), 0.56, 0.94);
     })());
@@ -497,7 +517,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
     composeColorNodeCached(mat, 'arch:plaster', (baseCol) => Fn(() => {
       const camD = length(positionView);
       const fade = float(1.0).sub(smoothstep(55.0, 175.0, camD));
-      const u = tslTriUV(positionWorld, normalWorld);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorld));
       const fw = fwidth(u.x).add(fwidth(u.y));
       const aaFade = clamp(float(1.0).sub(fw.mul(1.4)), 0.0, 1.0).mul(fade);
 
@@ -520,14 +540,14 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       return baseCol.mul(groundAO).mul(float(1.0).add(modAmt)).mul(tint);
     })());
     composeRoughnessNodeCached(mat, 'archRough:plaster', (baseR) => Fn(() => {
-      const u = tslTriUV(positionWorld, normalWorld);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorld));
       return clamp(baseR.add(tslNoise2(u.mul(4.5)).sub(0.5).mul(0.24)), 0.58, 0.96);
     })());
   } else if (kind === 'stone') {
     composeColorNodeCached(mat, 'arch:stone', (baseCol) => Fn(() => {
       const camD = length(positionView);
       const fade = float(1.0).sub(smoothstep(50.0, 165.0, camD));
-      const u = tslTriUV(positionWorld, normalWorld);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorld));
       const fw = fwidth(u.x).add(fwidth(u.y));
       const aaFade = clamp(float(1.0).sub(fw.mul(1.6)), 0.0, 1.0).mul(fade);
 
@@ -543,14 +563,14 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       return baseCol.mul(float(1.0).add(blockTone.add(grit).mul(fade)).sub(mortar.mul(0.26)));
     })());
     composeRoughnessNodeCached(mat, 'archRough:stone', (baseR) => Fn(() => {
-      const u = tslTriUV(positionWorld, normalWorld);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorld));
       return clamp(baseR.add(tslNoise2(u.mul(5.5)).sub(0.5).mul(0.24)), 0.62, 0.98);
     })());
   } else if (kind === 'wood') {
     composeColorNodeCached(mat, 'arch:wood', (baseCol) => Fn(() => {
       const camD = length(positionView);
       const fade = float(1.0).sub(smoothstep(48.0, 150.0, camD));
-      const u = tslTriUV(positionWorld, normalWorld);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorld));
       const plankIdx = floor(u.x.div(0.22));
       const plankF = fract(u.x.div(0.22));
       const seam = float(1.0).sub(smoothstep(0.0, 0.065, plankF).mul(smoothstep(0.0, 0.065, float(1.0).sub(plankF))));
@@ -559,14 +579,14 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       return baseCol.mul(float(1.0).add(plankTone.add(grain).sub(seam.mul(0.26)).mul(fade)));
     })());
     composeRoughnessNodeCached(mat, 'archRough:wood', (baseR) => Fn(() => {
-      const u = tslTriUV(positionWorld, normalWorld);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorld));
       return clamp(baseR.add(tslNoise2(vec2(u.x.mul(14.0), u.y.mul(1.5))).sub(0.5).mul(0.24)), 0.48, 0.90);
     })());
   } else if (kind === 'terracotta') {
     composeColorNodeCached(mat, 'arch:terracotta', (baseCol) => Fn(() => {
       const camD = length(positionView);
       const fade = float(1.0).sub(smoothstep(55.0, 170.0, camD));
-      const u = tslTriUV(positionWorld, normalWorld);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorld));
       const rib = sin(u.x.mul(19.0)).mul(0.5).add(0.5);
       const courseF = fract(u.y.mul(2.5));
       const overlap = float(1.0).sub(smoothstep(0.0, 0.12, courseF));
@@ -577,7 +597,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
     composeColorNodeCached(mat, 'arch:roof', (baseCol) => Fn(() => {
       const camD = length(positionView);
       const fade = float(1.0).sub(smoothstep(55.0, 170.0, camD));
-      const u = tslTriUV(positionWorld, normalWorld);
+      const u = tslArchUV(tslTriUV(positionWorld, normalWorld));
       const seamF = fract(u.x.div(0.85));
       const seam = float(1.0).sub(smoothstep(0.0, 0.048, seamF).mul(smoothstep(0.0, 0.048, float(1.0).sub(seamF))));
       const panelTone = tslHash21(vec2(floor(u.x.div(0.85)), floor(u.y.div(2.2)))).sub(0.5).mul(0.14);
@@ -612,7 +632,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
 export function applyPaintedWashTSL(material, washCfg, sunDirVec) {
   // Bỏ qua lớp nhuộm vàng/kem paintedWash cho các vật liệu PBR thật!
   const kKind = material?.userData?.archSurfaceApplied;
-  if (!material || !(washCfg?.strength > 0) || kKind === 'concrete' || kKind === 'travertine' || kKind === 'anodized' || kKind === 'rooftiles' || kKind === 'fabric') return material;
+  if (!material || !(washCfg?.strength > 0) || kKind === 'concrete' || kKind === 'travertine' || kKind === 'anodized' || kKind === 'rooftiles' || kKind === 'fabric' || kKind === 'stucco' || kKind === 'rock' || kKind === 'burlap') return material;
   const mat = ensureNodeMaterial(material);
   const k = washCfg.strength;
   const wc = (washCfg.warmCool ?? 0.07) * k;
