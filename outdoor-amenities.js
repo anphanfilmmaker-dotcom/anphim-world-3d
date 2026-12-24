@@ -286,6 +286,23 @@ export function applyOutdoorAmenityConfig(group, config) {
   return group;
 }
 
+const _localUvMatCache = new Map();
+function ensureAmenityLocalUvMaterials(root) {
+  if (!root || typeof root.traverse !== 'function') return;
+  root.traverse(o => {
+    if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+    const m = o.material;
+    if (!m.userData?.archSurfaceApplied || m.userData.archUvLocal > 0.5) return;
+    let localMat = _localUvMatCache.get(m.uuid);
+    if (!localMat) {
+      localMat = m.clone();
+      localMat.userData = { ...(m.userData || {}), archUvLocal: 1.0, isCachedStudioMat: true, isSharedArchPalette: false };
+      _localUvMatCache.set(m.uuid, localMat);
+    }
+    o.material = localMat;
+  });
+}
+
 /**
  * Returns a cached configured prototype group for an outdoor amenity (`id`).
  * Clone it via `cloneOutdoorAmenity(id)` when placing instances in Campus or Districts!
@@ -295,6 +312,8 @@ export function getConfiguredOutdoorAmenity(id) {
   const g = buildRawOutdoorAmenity(id);
   const cfg = _savedConfigs[id];
   if (cfg) applyOutdoorAmenityConfig(g, cfg);
+  // Lock directional PBR textures (wood grain, plaster, burlap, travertine) to each prop's local rotation!
+  ensureAmenityLocalUvMaterials(g);
   _protoCache.set(id, g);
   return g;
 }

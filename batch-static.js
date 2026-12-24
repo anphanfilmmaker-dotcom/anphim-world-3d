@@ -16,6 +16,7 @@ export function batchStaticGroup(root, { skip = null, freeze = true, useBatchedM
 
   root.traverse(o => {
     if (!o.isMesh || !o.visible || o.isInstancedMesh || o.isBatchedMesh || o.isSkinnedMesh || Array.isArray(o.material) || o.userData?.noBatch) return;
+    if (o.material?.userData?.archUvLocal > 0.5) return;
     if (skip && skip(o)) return;
     if (!o.geometry?.attributes?.position) return;
     const key = `${o.material.uuid}|${o.castShadow ? 1 : 0}|${o.receiveShadow ? 1 : 0}`;

@@ -2,6 +2,7 @@ import * as T from 'three';
 import { applyStoneGrain } from './paving-pattern.js?rev=9';
 import { getArchPalette, getSharedNatureMaterials, getSharedMat } from './shared-materials.js';
 import { batchStaticGroup } from './batch-static.js';
+import { cloneOutdoorAmenity } from './outdoor-amenities.js';
 export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,layers,report,A){
  // The former terracotta courts are lawn again. Keep the connected footpaths
  // and the small stone threshold at HQ, not a coloured rectangle per building.
@@ -143,62 +144,23 @@ export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,lay
      }
    }
 
-   // 3. Symmetric architectural teak-and-limestone benches firmly seated on grounded HQ Forecourt wings (well clear of stairs & curbs!)
+   // 3. Symmetric architectural benches & park lamps from Xưởng Tiện Ích (`a_bench_park` & `a_lamp_park`)
+   // firmly seated on grounded HQ Forecourt wings so Studio edits apply 1:1!
    const plazaY = s.high + 0.050;
    for (const side of [-1, 1]) {
-     const bench = new T.Group();
+     const bench = cloneOutdoorAmenity('a_bench_park');
      bench.name = side < 0 ? 'hq-plaza-bench-west' : 'hq-plaza-bench-east';
      bench.position.set(side * 5.05, plazaY, 8.48);
      // Face inward toward the central HQ plaza axis (slight welcoming angle)
      bench.rotation.y = side < 0 ? Math.PI - 0.18 : Math.PI + 0.18;
-     for (const lx of [-0.68, 0.68]) {
-       const leg = new T.Mesh(new T.BoxGeometry(0.16, 0.42, 0.46), cheekWallMat);
-       leg.position.set(lx, 0.21, 0);
-       leg.castShadow = true;
-       leg.receiveShadow = true;
-       bench.add(leg);
-     }
-     for (const sz of [-0.14, 0, 0.14]) {
-       const slat = new T.Mesh(new T.BoxGeometry(1.76, 0.055, 0.115), teakMat);
-       slat.position.set(0, 0.445, sz);
-       slat.castShadow = true;
-       slat.receiveShadow = true;
-       bench.add(slat);
-     }
-     // Low angled backrest slats + slim bronze supports
-     for (const lx of [-0.62, 0.62]) {
-       const sup = new T.Mesh(new T.BoxGeometry(0.045, 0.34, 0.045), bronzeMat);
-       sup.position.set(lx, 0.60, -0.22);
-       sup.rotation.x = -0.18;
-       sup.castShadow = true;
-       bench.add(sup);
-     }
-     for (const by of [0.60, 0.72]) {
-       const backSlat = new T.Mesh(new T.BoxGeometry(1.76, 0.09, 0.045), teakMat);
-       backSlat.position.set(0, by, -0.22 - (by - 0.45) * 0.18);
-       backSlat.rotation.x = -0.18;
-       backSlat.castShadow = true;
-       backSlat.receiveShadow = true;
-       bench.add(backSlat);
-     }
      bench.traverse(o => { o.userData.keepInArrivalZone = true; });
      hqArch.add(bench);
 
-     // 4. Symmetric pair of slim modern plaza lamps framing the upper-left & upper-right wings of HQ Forecourt
-     const lampG = new T.Group();
+     // 4. Symmetric pair of park lamps framing the upper-left & upper-right wings of HQ Forecourt
+     const lampG = cloneOutdoorAmenity('a_lamp_park', { castPointLight: true });
      lampG.name = side < 0 ? 'hq-plaza-lamp-west' : 'hq-plaza-lamp-east';
      lampG.position.set(side * 5.95, plazaY, 3.65);
-     const lBase = new T.Mesh(new T.CylinderGeometry(0.14, 0.17, 0.18, 12), bronzeMat);
-     lBase.position.y = 0.09;
-     lBase.castShadow = true;
-     const lPole = new T.Mesh(new T.CylinderGeometry(0.042, 0.055, 2.25, 10), bronzeMat);
-     lPole.position.y = 1.28;
-     lPole.castShadow = true;
-     const lGlobe = new T.Mesh(new T.SphereGeometry(0.16, 12, 10), lampGlowMat);
-     lGlobe.position.y = 2.48;
-     const lCap = new T.Mesh(new T.CylinderGeometry(0.05, 0.19, 0.07, 12), bronzeMat);
-     lCap.position.y = 2.63;
-     lampG.add(lBase, lPole, lGlobe, lCap);
+     lampG.rotation.y = side < 0 ? Math.PI * 0.25 : -Math.PI * 0.25;
      lampG.traverse(o => { o.userData.keepInArrivalZone = true; });
      hqArch.add(lampG);
    }

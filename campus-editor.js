@@ -2067,6 +2067,7 @@ export async function createCampusEditor({
     const furniture = buildCourtFurniture(c, { roads, terrain, levelY: courtLevelY });
     if (furniture) {
       furniture.userData.isCourtCurb = true;
+      furniture.traverse(o => { o.userData.isCourtCurb = true; });
       mesh.add(furniture);
     }
     mesh.name = `smooth_court_${c.id}`;
@@ -2080,7 +2081,7 @@ export async function createCampusEditor({
     nativeWalkwaysGroup.visible = true;
     while (nativeCourtsSmoothGroup.children.length > 0) {
       const ch = nativeCourtsSmoothGroup.children.pop();
-      ch.traverse(o => { if (o.isMesh) o.geometry?.dispose(); });
+      ch.traverse(o => { if (o.isMesh && !o.userData?.sharedProtoGeo) o.geometry?.dispose(); });
     }
     if (terrain && terrain.courts) {
       for (const c of terrain.courts) {
@@ -2090,7 +2091,11 @@ export async function createCampusEditor({
         else if (c.useGroundTriangles) {
           // Sân sơn thẳng lên địa hình không có mesh riêng: đồ đạc bám cao độ mặt đất, không phải vật thể chọn/ủi
           const furniture = buildCourtFurniture(c, { roads, terrain, sampleY: (x, z) => sampleGroundSurfaceY(x, z) + 0.02 });
-          if (furniture) { furniture.raycast = () => {}; nativeCourtsSmoothGroup.add(furniture); }
+          if (furniture) {
+            furniture.raycast = () => {};
+            furniture.traverse(o => { o.raycast = () => {}; });
+            nativeCourtsSmoothGroup.add(furniture);
+          }
         }
       }
     }

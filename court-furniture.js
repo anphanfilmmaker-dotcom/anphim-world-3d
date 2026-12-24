@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
-import {bakeOutdoorAmenityVertexColorGeo} from './outdoor-amenities.js';
+import {cloneOutdoorAmenity} from './outdoor-amenities.js';
+import {batchStaticGroup} from './batch-static.js';
 
 // Ghế băng và bồn cây cho sân lát gạch cam. Được dựng CÙNG lúc với mặt sân (campus-editor.js gọi mỗi lần dựng lại sân),
 // nên luôn nằm đúng cao độ mặt sân và đi theo khi sân bị dời, ẩn hoặc ủi bỏ.
@@ -19,15 +20,12 @@ function part(geo, hex) {
 const box = (w, h, d, x, y, z, hex) => part(new T.BoxGeometry(w, h, d).translate(x, y, z), hex);
 const WOOD = '#b9773f', LEG = '#3b4652', STONE = '#e6dccb', SOIL = '#4d6b3a', LEAF = '#3f8a3d';
 // Ghế quay mặt về +z; bồn cây vuông có bụi cây cắt tỉa
-// Bồn cây lớn có cây bóng mát (dành riêng cho quảng trường lớn); Ghế băng, Bồn vuông & Đèn trụ lấy 100% từ Xưởng Tiện Ích!
+// Bồn cây lớn có cây bóng mát (dành riêng cho quảng trường lớn); Ghế băng, Bồn vuông & Đèn trụ dùng trực tiếp PBR từ Xưởng Tiện Ích!
 const TREE_PLANTER = mergeGeometries([
   box(1.5, .46, 1.5, 0, .23, 0, STONE), box(1.3, .06, 1.3, 0, .48, 0, SOIL),
   part(new T.CylinderGeometry(.1, .14, 1.3, 6).translate(0, 1.1, 0), '#7a5535'),
   part(new T.IcosahedronGeometry(.95, 1).translate(0, 2.25, 0), '#5aa044'), part(new T.IcosahedronGeometry(.6, 1).translate(.45, 1.8, .3), LEAF)
 ]);
-const getBenchGeo = () => bakeOutdoorAmenityVertexColorGeo('a_bench_park');
-const getPlanterGeo = () => bakeOutdoorAmenityVertexColorGeo('a_planter_court');
-const getLampGeo = () => bakeOutdoorAmenityVertexColorGeo('a_lamp_bollard');
 
 function sampleWalks(roads) {
   const walks = [];
@@ -110,20 +108,44 @@ export function buildCourtFurniture(c, {roads, terrain, levelY, sampleY}) {
     // Không đặt lên lối đi bộ đang dẫn vào sân
     return overlapsWalk(walks, (wx, wz) => Math.hypot(x - wx, z - wz), Math.max(walkPad, r + 0.35));
   }
-  const geos = [], m = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), one = new T.Vector3(1, 1, 1);
-  function place(geo, lx, lz, yawLocal, r, walkPad) {
+  const treeGeos = [], m = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), one = new T.Vector3(1, 1, 1);
+  const group = new T.Group();
+  group.name = `court_furniture_${c.id}`;
+  let placedAny = false;
+
+  function placeAmenity(amenityId, lx, lz, yawLocal, r, walkPad) {
+    const [x, z] = world(lx, lz);
+    if (blocked(x, z, r, walkPad)) return false;
+    const y = (levelY ?? sampleY(x, z)) + 0.008;
+    placed.push([x, z, r]);
+    const inst = cloneOutdoorAmenity(amenityId, { castPointLight: amenityId === 'a_lamp_bollard' });
+    inst.position.set(x, y, z);
+    inst.rotation.y = yawLocal - rot;
+    inst.traverse(o => {
+      if (o.isMesh) {
+        o.userData.sharedProtoGeo = true;
+        o.userData.isCourtCurb = true;
+      }
+    });
+    group.add(inst);
+    placedAny = true;
+    return true;
+  }
+
+  function placeTree(lx, lz, yawLocal, r, walkPad) {
     const [x, z] = world(lx, lz);
     if (blocked(x, z, r, walkPad)) return false;
     const y = levelY ?? sampleY(x, z);
     placed.push([x, z, r]);
-    geos.push(geo.clone().applyMatrix4(m.compose(new T.Vector3(x, y, z), q.setFromAxisAngle(up, yawLocal - rot), one)));
+    treeGeos.push(TREE_PLANTER.clone().applyMatrix4(m.compose(new T.Vector3(x, y, z), q.setFromAxisAngle(up, yawLocal - rot), one)));
+    placedAny = true;
     return true;
   }
-  const benchGeo = getBenchGeo(), planterGeo = getPlanterGeo(), lampGeo = getLampGeo();
+
   // Bồn cây ở bốn góc (sân hẹp: hai đầu); góc bị lối đi / bậc thang chiếm thì lùi dần vào dọc cạnh dài, không vượt qua giữa sân
   const narrow = c.d < 5.5, inset = .95;
   for (const [sx, sz] of narrow ? [[-1, 0], [1, 0]] : [[-1, -1], [1, -1], [-1, 1], [1, 1]])
-    for (let k = 0, lx; k < 3 && (lx = hw - inset - k * 1.7) > .6 && !place(planterGeo, sx * lx, sz * (hd - inset), 0, .7); k++);
+    for (let k = 0, lx; k < 3 && (lx = hw - inset - k * 1.7) > .6 && !placeAmenity('a_planter_court', sx * lx, sz * (hd - inset), 0, .7); k++);
   // Ghế băng dọc cạnh dài quay vào giữa sân; trùng bồn cây thì dịch ghế dọc cạnh (ưu tiên về phía giữa sân)
   const slots = Math.max(1, Math.min(4, Math.floor((c.w - 5) / 5))), spacing = Math.min(6.5, (c.w - 4) / slots);
   for (let i = 0; i < slots; i++) {
@@ -132,7 +154,7 @@ export function buildCourtFurniture(c, {roads, terrain, levelY, sampleY}) {
       // Ghế dài 1.75: tâm ghế phải cách đầu sân ít nhất 1.1 để không chìa ra ngoài bó vỉa
       const ok = [0, 1, -1, 2].some(k => {
         const bx = lx + inward * k * 1.1;
-        return Math.abs(bx) <= hw - 1.1 && place(benchGeo, bx, side * (hd - .5), side < 0 ? 0 : Math.PI, .85);
+        return Math.abs(bx) <= hw - 1.1 && placeAmenity('a_bench_park', bx, side * (hd - .5), side < 0 ? 0 : Math.PI, .85);
       });
       if (ok && narrow) break; // sân hẹp chỉ đủ chỗ cho một hàng ghế
     }
@@ -144,16 +166,22 @@ export function buildCourtFurniture(c, {roads, terrain, levelY, sampleY}) {
       for (let lx = hw - 1.3; lx >= 0 && trees.length < 8; lx -= .7)
         for (const sx of lx ? [-1, 1] : [1]) {
           const [x, z] = world(sx * lx, lz);
-          if (trees.every(t => Math.hypot(x - t[0], z - t[1]) >= 4.2) && place(TREE_PLANTER, sx * lx, lz, trees.length, 1.05, 1.1)) trees.push([x, z]);
+          if (trees.every(t => Math.hypot(x - t[0], z - t[1]) >= 4.2) && placeTree(sx * lx, lz, trees.length, 1.05, 1.1)) trees.push([x, z]);
         }
     // Góc sân bo tròn: lùi đèn theo đường chéo để chân đèn luôn nằm trong mép sân
     const li = Math.max(.45, Math.min(c.r ?? 1.5, hw, hd) * .293 + .25);
-    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) place(lampGeo, sx * (hw - li), sz * (hd - li), 0, .25);
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) placeAmenity('a_lamp_bollard', sx * (hw - li), sz * (hd - li), 0, .25);
   }
-  benchGeo.dispose(); planterGeo.dispose(); lampGeo.dispose();
-  if (!geos.length) return null;
-  const mesh = new T.Mesh(mergeGeometries(geos), material);
-  mesh.name = `court_furniture_${c.id}`;
-  mesh.castShadow = mesh.receiveShadow = true;
-  return mesh;
+  if (!placedAny) return null;
+  // Batch static non-directional parts while keeping rotated PBR meshes (archUvLocal) & Studio Lights 100% intact!
+  batchStaticGroup(group);
+  if (treeGeos.length) {
+    const treeMesh = new T.Mesh(mergeGeometries(treeGeos), material);
+    treeMesh.name = `court_trees_${c.id}`;
+    treeMesh.castShadow = treeMesh.receiveShadow = true;
+    treeMesh.userData.isCourtCurb = true;
+    group.add(treeMesh);
+  }
+  group.traverse(o => { if (o.isMesh) o.userData.isCourtCurb = true; });
+  return group;
 }
