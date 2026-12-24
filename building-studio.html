@@ -4785,7 +4785,7 @@
       const hint = document.getElementById('part-mat-scope-hint');
       if (hint) {
         const bName = (buildingTitles && buildingTitles[currentBuildingType]?.title) || 'tòa này';
-        hint.textContent = `${keys.length} vật liệu gốc của ${bName} · dùng chung (0 phát sinh)`;
+        hint.textContent = `${keys.length} vật liệu PBR của ${bName} · dùng chung (0 phát sinh)`;
       }
       keys.forEach(key => {
         const preset = STUDIO_MATERIAL_PRESETS[key];

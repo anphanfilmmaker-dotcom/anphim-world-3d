@@ -7,6 +7,7 @@
 import * as T from 'three';
 import { applyPartCornerRounding, hasCornerRounding } from './part-corner-round.js';
 import { getArchPalette } from './shared-materials.js';
+import { applyArchSurfaceTSL } from './tsl-shaders/tsl-architecture.js';
 
 /**
  * Building-only architectural material registry mapped 1:1 to Campus Master Palette (`architecture.js` M).
@@ -26,7 +27,10 @@ export const STUDIO_MATERIAL_PRESETS = {
   roofDark:       { label: 'Mái Xám Phiến',  paletteKey: 'roofDark',       color: '#3f484e', roughness: 0.58, metalness: 0.22 },
   tealRoof:       { label: 'Mái Xanh Đậm',   paletteKey: 'tealRoof',       color: '#2b6e63', roughness: 0.55, metalness: 0.08, aliasKeys: ['bankGreen', 'supabaseDark'] },
   umbrellaFabric: { label: 'Vải Dù Kem',     paletteKey: 'umbrellaFabric', archSurface: 'fabric',     color: '#f5ecd9', roughness: 0.88, metalness: 0.00 },
-  supabaseGreen:  { label: 'Xanh Supabase',  paletteKey: 'supabaseGreen',  color: '#3ecf8e', roughness: 0.20, metalness: 0.20 }
+  supabaseGreen:  { label: 'Xanh Supabase',  paletteKey: 'supabaseGreen',  color: '#3ecf8e', roughness: 0.20, metalness: 0.20 },
+  plaster:        { label: 'Vữa Plaster PBR', paletteKey: 'plasterPbr',    archSurface: 'stucco',     color: '#e6e3dd', roughness: 0.86, metalness: 0.00, alwaysAvailable: true },
+  rock:           { label: 'Đá Rock PBR',     paletteKey: 'rockPbr',       archSurface: 'rock',       color: '#9c9284', roughness: 0.84, metalness: 0.00, alwaysAvailable: true },
+  burlap:         { label: 'Vải Bố PBR',      paletteKey: 'burlapPbr',     archSurface: 'burlap',     color: '#b99b72', roughness: 0.92, metalness: 0.00, doubleSide: true, alwaysAvailable: true }
 };
 
 // Backwards-compatible aliases if an older JSON config ever referenced removed presets
@@ -88,16 +92,21 @@ export function resolveStudioPresetMaterial(presetKey, buildingRoot = null) {
     }
   }
 
-  // Fallback only in isolated tests where createArchitecture() has not run yet
+  // Fallback if createArchitecture() has not run yet (e.g. isolated unit tests or early outdoor-amenity load)
   let fb = _fallbackPresetCache.get(normKey);
   if (!fb) {
-    fb = new T.MeshStandardMaterial({
+    const MatCtor = T.MeshStandardNodeMaterial || T.MeshStandardMaterial;
+    fb = new MatCtor({
       color: new T.Color(preset.color),
       roughness: preset.roughness,
       metalness: preset.metalness,
       transparent: !!preset.transparent,
-      opacity: preset.opacity ?? 1.0
+      opacity: preset.opacity ?? 1.0,
+      side: preset.doubleSide ? T.DoubleSide : T.FrontSide
     });
+    if (preset.archSurface && T.MeshStandardNodeMaterial) {
+      fb = applyArchSurfaceTSL(fb, preset.archSurface);
+    }
     fb.userData = { ...(fb.userData || {}), isCachedStudioMat: true, studioPresetKey: normKey };
     _fallbackPresetCache.set(normKey, fb);
   }
@@ -130,17 +139,20 @@ export function detectMeshMaterialPreset(mesh) {
   if (surf === 'wood') return 'wood';
   if (surf === 'rooftiles') return 'terracotta';
   if (surf === 'fabric') return 'umbrellaFabric';
+  if (surf === 'stucco') return 'plaster';
+  if (surf === 'rock') return 'rock';
+  if (surf === 'burlap') return 'burlap';
   return null;
 }
 
 /**
- * Returns ONLY the architectural material preset keys actually used on `buildingRoot`
- * (preserving clean canonical display order). Never exposes non-building or unused materials!
+ * Returns architectural material preset keys used on `buildingRoot` PLUS universal PBR Studio presets
+ * (`plaster`, `rock`, `burlap`) so they are immediately selectable on every building & outdoor amenity!
  */
 export function getBuildingMaterialPresetKeys(buildingRoot) {
   const allKeys = Object.keys(STUDIO_MATERIAL_PRESETS);
   if (!buildingRoot || typeof buildingRoot.traverse !== 'function') {
-    return ['travertine', 'glass', 'darkMetal', 'orange', 'wood', 'metal'];
+    return ['travertine', 'glass', 'darkMetal', 'orange', 'wood', 'metal', 'plaster', 'rock', 'burlap'];
   }
   const present = new Set();
   buildingRoot.traverse(o => {
@@ -150,8 +162,14 @@ export function getBuildingMaterialPresetKeys(buildingRoot) {
     const key = detectMeshMaterialPreset(o);
     if (key) present.add(key);
   });
+  if (present.size === 0) {
+    ['travertine', 'darkMetal', 'orange', 'wood', 'gold'].forEach(k => present.add(k));
+  }
+  for (const [key, preset] of Object.entries(STUDIO_MATERIAL_PRESETS)) {
+    if (preset.alwaysAvailable) present.add(key);
+  }
   const ordered = allKeys.filter(k => present.has(k));
-  return ordered.length > 0 ? ordered : ['travertine', 'glass', 'darkMetal', 'orange'];
+  return ordered.length > 0 ? ordered : ['travertine', 'glass', 'darkMetal', 'orange', 'plaster', 'rock', 'burlap'];
 }
 
 function getCachedTintedMaterial(baseMat, colorHex, presetKey = null) {

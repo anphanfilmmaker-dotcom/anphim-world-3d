@@ -56,6 +56,10 @@ export function createArchitecture(P) {
     const terracotta   = applyArchSurface(mat('#EA9E74', 0.78, 0.0), 'rooftiles');                   // Mái ngói đất nung PBR chuẩn (Poly Haven clay_roof_tiles_02)
     const umbrellaFabric = applyArchSurface(mat('#F5ECD9', 0.88, 0.0), 'fabric');                    // Vải dù ngoài trời PBR chuẩn (Poly Haven cotton_jersey)
     umbrellaFabric.side = T.DoubleSide;
+    const plasterPbr   = applyArchSurface(mat('#E6E3DD', 0.86, 0.0), 'stucco');                      // Vữa Plaster nhám PBR chuẩn (Poly Haven white_stucco_02)
+    const rockPbr      = applyArchSurface(mat('#9C9284', 0.84, 0.0), 'rock');                        // Đá Rock tự nhiên PBR chuẩn (Poly Haven rock_08)
+    const burlapPbr    = applyArchSurface(mat('#B99B72', 0.92, 0.0), 'burlap');                      // Vải Bố dệt thô PBR chuẩn (Poly Haven hessian_230)
+    burlapPbr.side = T.DoubleSide;
     const tealRoof     = applyArchSurface(mat('#2B6E63', 0.55, 0.08), 'roof');                       // #7 Deep Teal Roof
     const roofDark     = applyArchSurface(mat('#3F484E', 0.58, 0.22), 'roof');                       // #8 Charcoal Slate Roof
     const warmLamp     = new T.MeshStandardNodeMaterial({ color: '#FFF6E5', emissive: '#FFD993', emissiveIntensity: 2.2, roughness: 0.20 }); // #9 Architectural Warm-White LED
@@ -129,6 +133,9 @@ export function createArchitecture(P) {
       walk,
       terracotta,
       umbrellaFabric,
+      plasterPbr,
+      rockPbr,
+      burlapPbr,
       roofDark,
       tealRoof,
       warmLamp,

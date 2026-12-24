@@ -10,7 +10,7 @@ import * as T from 'three';
 import {
   Fn, If, Loop, float, int, vec2, vec3, vec4, uniform, uniformArray, texture, cubeTexture,
   renderGroup,
-  positionWorld, positionView, normalWorld, cameraPosition, frontFacing,
+  positionWorld, positionView, normalWorld, normalWorldGeometry, normalViewGeometry, cameraPosition, cameraViewMatrix, frontFacing,
   fwidth, floor, fract, mod, sin, atan, acos, pow, dot, cross, length, normalize,
   reflect, abs, min, max, clamp, mix, smoothstep, step, select,
   materialColor, materialRoughness, materialMetalness, materialEmissive, output
@@ -240,6 +240,42 @@ function getRoofTilesPbrTextures() {
 function getFabricPbrTextures() {
   return getArchPbrTextures('fabric', [235, 226, 210, 255]);
 }
+function getStuccoPbrTextures() {
+  return getArchPbrTextures('stucco', [230, 227, 221, 255]);
+}
+function getRockPbrTextures() {
+  return getArchPbrTextures('rock', [156, 146, 132, 255]);
+}
+function getBurlapPbrTextures() {
+  return getArchPbrTextures('burlap', [185, 155, 114, 255]);
+}
+
+// Cached world-space tri-planar PBR normal perturbation (zero UV stretching on scaled Studio parts, WebGPU + MRT safe!)
+const _cachedArchNormalNodes = new Map();
+function getTriplanarPbrNormalNode(cacheKey, norNode, uvScale, strength = 0.7, fadeStart = 40.0, fadeEnd = 160.0) {
+  let node = _cachedArchNormalNodes.get(cacheKey);
+  if (node) return node;
+  node = Fn(() => {
+    const camD = length(positionView);
+    const fade = float(1.0).sub(smoothstep(fadeStart, fadeEnd, camD));
+    const nW = normalWorldGeometry;
+    const u = tslTriUV(positionWorld, nW).mul(uvScale);
+    const nSample = norNode.sample(u).xyz.mul(2.0).sub(1.0);
+    const an = abs(nW);
+    const isTop = an.y.greaterThan(0.72);
+    const isX = an.x.greaterThan(an.z);
+    const tAxis = isTop.select(vec3(1.0, 0.0, 0.0), isX.select(vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 0.0)));
+    const bAxis = isTop.select(vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0));
+    const amt = float(strength).mul(fade);
+    const worldPerturb = tAxis.mul(nSample.x.mul(amt)).add(bAxis.mul(nSample.y.mul(amt)));
+    const viewPerturbRaw = cameraViewMatrix.mul(vec4(worldPerturb, 0.0)).xyz;
+    // Project tangent to normalViewGeometry so grazing edges can never flip normal away from camera
+    const viewPerturb = viewPerturbRaw.sub(normalViewGeometry.mul(dot(viewPerturbRaw, normalViewGeometry)));
+    return normalize(normalViewGeometry.add(viewPerturb));
+  })();
+  _cachedArchNormalNodes.set(cacheKey, node);
+  return node;
+}
 
 /**
  * Replaces `applyArchSurface(material, kind)` in architecture.js using cached singleton TSL nodes.
@@ -326,6 +362,82 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       const rTex = roughNode.sample(u).r;
       return clamp(mix(baseR, rTex, 0.55), 0.78, 0.96);
     })());
+  } else if (kind === 'stucco') {
+    // Tactile Stippled Plaster / Stucco PBR (Poly Haven CC0 white_stucco_02 — tri-planar diffuse + normal + roughness!)
+    const { diff, rough, nor } = getStuccoPbrTextures();
+    const diffNode = texture(diff);
+    const roughNode = texture(rough);
+    const norNode = texture(nor);
+    composeColorNodeCached(mat, 'arch:stucco:pbr', (baseCol) => Fn(() => {
+      const camD = length(positionView);
+      const fade = float(1.0).sub(smoothstep(55.0, 185.0, camD));
+      const u = tslTriUV(positionWorld, normalWorldGeometry).mul(0.85);
+      const texCol = diffNode.sample(u).rgb;
+      const texLum = dot(texCol, vec3(0.299, 0.587, 0.114));
+      const detail = clamp(texLum.div(0.72).sub(1.0).mul(1.65).add(1.0), 0.72, 1.18);
+      const nSample = norNode.sample(u).xyz.mul(2.0).sub(1.0);
+      const microCavity = float(1.0).sub(clamp(float(1.0).sub(nSample.z), 0.0, 0.55).mul(0.32).mul(fade));
+      const relief = float(1.0).add(nSample.x.mul(0.11).add(nSample.y.mul(0.13)).mul(fade));
+      return baseCol.mul(mix(float(1.0), detail, float(0.92).mul(fade).add(0.08))).mul(microCavity).mul(relief);
+    })());
+    composeRoughnessNodeCached(mat, 'archRough:stucco:pbr', (baseR) => Fn(() => {
+      const u = tslTriUV(positionWorld, normalWorldGeometry).mul(0.85);
+      const rTex = roughNode.sample(u).r;
+      return clamp(mix(baseR, rTex, 0.74), 0.74, 0.96);
+    })());
+    mat.normalNode = getTriplanarPbrNormalNode('archNor:stucco:pbr', norNode, 0.85, 0.75, 45.0, 170.0);
+    mat.needsUpdate = true;
+  } else if (kind === 'rock') {
+    // Natural Sculpted Rock PBR (Poly Haven CC0 rock_08 — tri-planar mineral albedo + deep crevice normal + roughness!)
+    const { diff, rough, nor } = getRockPbrTextures();
+    const diffNode = texture(diff);
+    const roughNode = texture(rough);
+    const norNode = texture(nor);
+    composeColorNodeCached(mat, 'arch:rock:pbr', (baseCol) => Fn(() => {
+      const camD = length(positionView);
+      const fade = float(1.0).sub(smoothstep(75.0, 230.0, camD));
+      const u = tslTriUV(positionWorld, normalWorldGeometry).mul(0.42);
+      const texCol = diffNode.sample(u).rgb;
+      const texLum = dot(texCol, vec3(0.299, 0.587, 0.114));
+      const lumGain = clamp(texLum.div(0.46), 0.46, 1.46);
+      const chromaTex = texCol.div(max(texLum, 0.14)).mul(lumGain);
+      const mineral = mix(vec3(lumGain), chromaTex, 0.45);
+      const nSample = norNode.sample(u).xyz.mul(2.0).sub(1.0);
+      const relief = float(1.0).add(nSample.x.mul(0.14).add(nSample.y.mul(0.16)).mul(fade));
+      return baseCol.mul(mix(vec3(1.0), mineral, float(0.92).mul(fade).add(0.08))).mul(relief);
+    })());
+    composeRoughnessNodeCached(mat, 'archRough:rock:pbr', (baseR) => Fn(() => {
+      const u = tslTriUV(positionWorld, normalWorldGeometry).mul(0.42);
+      const rTex = roughNode.sample(u).r;
+      return clamp(mix(baseR, rTex, 0.78), 0.65, 0.96);
+    })());
+    mat.normalNode = getTriplanarPbrNormalNode('archNor:rock:pbr', norNode, 0.42, 0.88, 55.0, 210.0);
+    mat.needsUpdate = true;
+  } else if (kind === 'burlap') {
+    // Coarse Woven Burlap / Vải Bố PBR (Poly Haven CC0 hessian_230 — tri-planar warp/weft fibers + normal + roughness!)
+    const { diff, rough, nor } = getBurlapPbrTextures();
+    const diffNode = texture(diff);
+    const roughNode = texture(rough);
+    const norNode = texture(nor);
+    composeColorNodeCached(mat, 'arch:burlap:pbr', (baseCol) => Fn(() => {
+      const camD = length(positionView);
+      const fade = float(1.0).sub(smoothstep(40.0, 145.0, camD));
+      const u = tslTriUV(positionWorld, normalWorldGeometry).mul(1.45);
+      const texCol = diffNode.sample(u).rgb;
+      const texLum = dot(texCol, vec3(0.299, 0.587, 0.114));
+      const weaveGain = clamp(texLum.div(0.42), 0.40, 1.38);
+      const fiberTex = mix(vec3(weaveGain), clamp(texCol.div(0.42), 0.38, 1.42), 0.35);
+      const nSample = norNode.sample(u).xyz.mul(2.0).sub(1.0);
+      const relief = float(1.0).add(nSample.x.mul(0.12).add(nSample.y.mul(0.12)).mul(fade));
+      return baseCol.mul(mix(vec3(1.0), fiberTex, float(0.92).mul(fade).add(0.08))).mul(relief);
+    })());
+    composeRoughnessNodeCached(mat, 'archRough:burlap:pbr', (baseR) => Fn(() => {
+      const u = tslTriUV(positionWorld, normalWorldGeometry).mul(1.45);
+      const rTex = roughNode.sample(u).r;
+      return clamp(mix(baseR, rTex, 0.72), 0.82, 0.98);
+    })());
+    mat.normalNode = getTriplanarPbrNormalNode('archNor:burlap:pbr', norNode, 1.45, 0.80, 35.0, 130.0);
+    mat.needsUpdate = true;
   } else if (kind === 'anodized') {
     const { diff, rough, nor } = getMetalPbrTextures();
     const diffNode = texture(diff);
