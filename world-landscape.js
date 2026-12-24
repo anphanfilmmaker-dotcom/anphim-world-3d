@@ -1127,23 +1127,23 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     wfGroup.name = 'world-headwater-waterfall';
     const wfZ = terrain.riverZ(-540);
     const wfX = -524.0;
-    const { cascadeMat, plungeMat, emeraldPoolMat, mistMat, terraceMat } = createWaterfallTSL(waterUniforms.uTime, waterUniforms.uNight);
+    const { cascadeMat, plungeMat, emeraldPoolMat, terraceMat, mistParticleMat, sprayParticleMat } = createWaterfallTSL(waterUniforms.uTime, waterUniforms.uNight);
 
-    // Grand Iguazu horseshoe contours: towering 28m main upper wall + dramatic 13m mid-cliff ledges on both flanks!
+    // Grand Iguazu horseshoe contours: towering 26m main upper wall + soft rounded 12.5m mid-cliff ledges (ZERO sharp shark-fin wings!)
     const edge1 = (rz) => 2.0 - 0.0052 * rz * rz + 4.8 * Math.sin(rz * 0.088 + 0.35) + 2.2 * Math.cos(rz * 0.17 - 0.4);
     const edge2 = (rz) => -22.0 - 0.0045 * rz * rz + 5.8 * Math.sin(rz * 0.072 - 0.75) + 2.5 * Math.cos(rz * 0.14 + 0.3);
-    const h1At = (rz) => 12.6 + 1.6 * Math.sin(rz * 0.065 - 0.4) + 1.2 * Math.cos(rz * 0.13);
-    const h2At = (rz) => 27.5 + 1.8 * Math.cos(rz * 0.055 + 0.35) + 1.1 * Math.sin(rz * 0.11);
+    const h1At = (rz) => 12.2 + 1.5 * Math.sin(rz * 0.065 - 0.4) + 1.0 * Math.cos(rz * 0.13);
+    const h2At = (rz) => 26.0 + 1.6 * Math.cos(rz * 0.055 + 0.35) + 1.0 * Math.sin(rz * 0.11);
 
-    // Exact surface height of the monumental 2-tier Iguazu horseshoe gorge
+    // Exact surface height of the monumental 2-tier Iguazu horseshoe gorge (melts smoothly into surrounding green hills on all sides!)
     const terraceHeight = (wx, wz) => {
       const rx = wx - wfX, rz = wz - wfZ;
       const e1 = edge1(rz), e2 = edge2(rz);
-      const t1 = 1 - smooth((rx - e1) / 3.6);  // 0 in plunge gorge -> 1 on Mid Ledge+
-      const t2 = 1 - smooth((rx - e2) / 4.4);  // 0 on Mid Ledge -> 1 on Towering Upper Plateau (28m)
-      const micro = (fbm(wx / 11 + 3.1, wz / 11 - 2.7, 3) - 0.5) * 2.4;
+      const t1 = 1 - smooth((rx - e1) / 4.2);  // 0 in plunge gorge -> 1 on Mid Ledge+
+      const t2 = 1 - smooth((rx - e2) / 5.2);  // 0 on Mid Ledge -> 1 on Upper Plateau (26m)
+      const micro = (fbm(wx / 12 + 3.1, wz / 12 - 2.7, 3) - 0.5) * 2.2;
       let h = -2.8;
-      // Carve a deep central "Devil's Throat" amphitheater recess where the upper 28m wall plunges straight down into mist!
+      // Carve a deep central "Devil's Throat" amphitheater recess where the upper 26m wall plunges straight down into mist!
       const throatMask = 1 - smooth((Math.abs(rz + 4.0) - 11.0) / 9.0);
       const midLedgeH = T.MathUtils.lerp(h1At(rz) + micro * 0.65, -2.6, throatMask * 0.92);
       h = T.MathUtils.lerp(h, midLedgeH, t1);
@@ -1151,20 +1151,16 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
 
       // Shallow turquoise catch-pools behind the left & right mid-cliff ledges
       const pool1Mask = smooth((e1 - 2.4 - rx) / 2.2) * smooth((rx - (e2 + 3.0)) / 2.6)
-        * (1 - smooth((Math.abs(rz) - 38) / 10)) * (1 - throatMask);
-      if (pool1Mask > 0) h = T.MathUtils.lerp(h, 11.2, pool1Mask * 0.82);
+        * (1 - smooth((Math.abs(rz) - 36) / 10)) * (1 - throatMask);
+      if (pool1Mask > 0) h = T.MathUtils.lerp(h, 10.8, pool1Mask * 0.82);
 
-      // Towering green jungle gorge walls hugging both left & right sides (|rz| > 37)
-      const wing = smooth((Math.abs(rz) - 36) / 16) * (1 - smooth((rx - 14) / 16));
-      h += wing * (13.5 + 5.5 * fbm(wx / 18, wz / 18, 2));
-
-      // Gently tuck outer mesh skirts beneath surrounding world-land so there is ZERO floating edge seam!
+      // Gently tuck outer mesh skirts beneath surrounding world-land over a wide smooth transition (ZERO sharp protruding cliff fins!)
       const gnd = ground(wx, wz);
-      const edgeBack = smooth((-54 - rx) / 12);
-      const edgeFront = smooth((rx - 18) / 12);
-      const edgeSide = smooth((Math.abs(rz) - 48) / 11);
-      const skirt = Math.max(edgeBack, edgeFront, edgeSide);
-      if (skirt > 0) h = T.MathUtils.lerp(h, gnd - 0.9, skirt);
+      const edgeBack = smooth((-46 - rx) / 20);
+      const edgeFront = smooth((rx - 14) / 16);
+      const edgeSide = smooth((Math.abs(rz) - 34) / 22);
+      const skirt = Math.min(1, Math.max(edgeBack, edgeFront, edgeSide));
+      if (skirt > 0) h = T.MathUtils.lerp(h, gnd - 0.35, skirt);
       return h;
     };
 
@@ -1216,21 +1212,21 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       cascadeGeos.push(g);
     };
 
-    // Upper Main Iguazu Curtain Wall (~28m tall! Central sections plunge FULL HEIGHT straight into the Devil's Throat!)
+    // Upper Main Iguazu Curtain Wall (~26m tall! Central sections plunge FULL HEIGHT straight into the Devil's Throat!)
     const upperCurtains = [
-      [-37.0, 12.0, 11.4], [-24.5, 13.5, 11.4],
-      [-11.5, 15.0, SEA_LEVEL - 0.5], [1.5, 16.5, SEA_LEVEL - 0.5], // Full-height 28m central thunder wall!
-      [15.0, 13.5, 11.4], [27.5, 13.0, 11.4], [38.5, 10.5, 11.4]
+      [-32.5, 11.5, 11.0], [-21.5, 13.0, 11.0],
+      [-10.5, 14.5, SEA_LEVEL - 0.5], [2.0, 16.0, SEA_LEVEL - 0.5], // Full-height central thunder wall!
+      [14.5, 13.0, 11.0], [26.0, 12.5, 11.0]
     ];
     for (const [zc, w, yBot] of upperCurtains) {
       const fullDrop = yBot < 2.0;
       pushRoundedCascade(edge2, h2At, wfZ + zc, w, yBot, 4.0, fullDrop ? 10.5 : 6.8, fullDrop ? 1.8 : 1.1);
     }
 
-    // Lower Flanking Tier Curtains (~13m tall cascading off the mossy mid-cliffs on both sides of the Devil's Throat!)
+    // Lower Flanking Tier Curtains (~12.5m tall cascading off the mossy mid-cliffs on both sides of the Devil's Throat!)
     const lowerCurtains = [
-      [-39.0, 11.0], [-28.5, 12.0], [-18.5, 10.5],
-      [14.0, 11.5], [24.5, 12.5], [35.0, 11.0], [43.0, 8.5]
+      [-33.0, 10.5], [-23.5, 11.8], [-16.0, 9.5],
+      [14.0, 11.0], [23.5, 12.0], [32.5, 10.0]
     ];
     for (const [zc, w] of lowerCurtains) pushRoundedCascade(edge1, h1At, wfZ + zc, w, SEA_LEVEL - 0.5, 3.4, 6.8, 1.1);
 
@@ -1249,9 +1245,9 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       g.translate(cx, cy, cz);
       poolGeos.push(g);
     };
-    addPoolPlane(92.0, 96.0, wfX + 24.0, SEA_LEVEL + 0.12, wfZ);        // Wide Iguazu plunge gorge basin
-    addPoolPlane(22.0, 32.0, wfX - 11.0, 11.95, wfZ - 28.0);            // Right mid-cliff catch pool
-    addPoolPlane(22.0, 32.0, wfX - 11.0, 11.95, wfZ + 26.0);            // Left mid-cliff catch pool
+    addPoolPlane(92.0, 90.0, wfX + 24.0, SEA_LEVEL + 0.12, wfZ);        // Wide Iguazu plunge gorge basin
+    addPoolPlane(22.0, 28.0, wfX - 11.0, 11.55, wfZ - 26.0);            // Right mid-cliff catch pool
+    addPoolPlane(22.0, 28.0, wfX - 11.0, 11.55, wfZ + 24.0);            // Left mid-cliff catch pool
     const mergedPools = mergeGeometries(poolGeos, false);
     for (const g of poolGeos) g.dispose();
     const poolMesh = new T.Mesh(mergedPools, emeraldPoolMat);
@@ -1269,7 +1265,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     };
     for (const [zc, w, yBot] of upperCurtains) {
       const fullDrop = yBot < 2.0;
-      addFoamDisc(wfX + edge2(zc) + (fullDrop ? 11.5 : 7.5), fullDrop ? SEA_LEVEL + 0.24 : 12.05, wfZ + zc, w * (fullDrop ? 1.85 : 1.35));
+      addFoamDisc(wfX + edge2(zc) + (fullDrop ? 11.5 : 7.5), fullDrop ? SEA_LEVEL + 0.24 : 11.65, wfZ + zc, w * (fullDrop ? 1.85 : 1.35));
     }
     for (const [zc, w] of lowerCurtains) addFoamDisc(wfX + edge1(zc) + 7.5, SEA_LEVEL + 0.22, wfZ + zc, w * 1.55);
     const mergedFoam = mergeGeometries(foamGeos, false);
@@ -1280,58 +1276,112 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     foamMesh.raycast = () => {};
     wfGroup.add(foamMesh);
 
-    // 5. Monumental Billowing Iguazu Mist Cloud rising dramatically from the Devil's Throat (1 draw call!)
-    const mistGeos = [];
-    for (let k = 0; k < 10; k++) {
-      const rz = -36.0 + k * 8.2;
-      const isCenter = Math.abs(rz + 3.0) < 16.0;
-      const mw = isCenter ? 32.0 : 22.0;
-      const mh = isCenter ? 20.0 : 12.5;
-      const g = new T.PlaneGeometry(mw, mh);
-      g.rotateY(Math.PI * 0.5 + (k - 4.5) * 0.11);
-      const mx = isCenter ? (wfX + edge2(rz) + 14.5) : (wfX + edge1(rz) + 8.5);
-      const my = SEA_LEVEL + (isCenter ? 7.8 : 4.6) + (k % 3) * 1.6;
-      g.translate(mx, my, wfZ + rz);
-      mistGeos.push(g);
+    // 5A. GPU Camera-Facing Rising Volumetric Mist Cloud (64 animated billowing plumes, 1 draw call, 0 CPU tick!)
+    {
+      const MIST_COUNT = 64;
+      const mGeo = new T.PlaneGeometry(1.0, 1.0);
+      const emArr = new Float32Array(MIST_COUNT * 4);
+      const moArr = new Float32Array(MIST_COUNT * 4);
+      for (let i = 0; i < MIST_COUNT; i++) {
+        const seed = hash(i * 13 + 7, 41);
+        const rz = -35.0 + (i / (MIST_COUNT - 1)) * 70.0 + (hash(i, 9) - 0.5) * 4.5;
+        const isCenter = Math.abs(rz + 3.0) < 15.0;
+        const isUpperPool = !isCenter && (i % 4 === 0);
+        const ox = isCenter
+          ? (wfX + edge2(rz) + 12.0 + hash(i, 17) * 5.0)
+          : isUpperPool
+            ? (wfX + edge2(rz) + 7.5 + hash(i, 19) * 3.0)
+            : (wfX + edge1(rz) + 7.5 + hash(i, 23) * 4.5);
+        const oy = isUpperPool ? 11.8 : (SEA_LEVEL + 1.2 + hash(i, 29) * 2.5);
+        const oz = wfZ + rz;
+        const sz = isCenter ? (18.0 + hash(i, 31) * 14.0) : (11.0 + hash(i, 37) * 9.0);
+        emArr[i * 4] = ox; emArr[i * 4 + 1] = oy; emArr[i * 4 + 2] = oz; emArr[i * 4 + 3] = sz;
+        moArr[i * 4] = 0.65 + hash(i, 43) * 0.9; // drift +X downstream
+        moArr[i * 4 + 1] = isCenter ? (0.8 + hash(i, 47) * 0.9) : (0.35 + hash(i, 53) * 0.55); // rise boost
+        moArr[i * 4 + 2] = (hash(i, 59) - 0.5) * 0.9;
+        moArr[i * 4 + 3] = seed;
+      }
+      mGeo.setAttribute('aEmitter', new T.InstancedBufferAttribute(emArr, 4));
+      mGeo.setAttribute('aMotion', new T.InstancedBufferAttribute(moArr, 4));
+      const mistInst = new T.InstancedMesh(mGeo, mistParticleMat, MIST_COUNT);
+      const idM = new T.Matrix4();
+      for (let i = 0; i < MIST_COUNT; i++) mistInst.setMatrixAt(i, idM);
+      mistInst.instanceMatrix.needsUpdate = true;
+      mistInst.frustumCulled = false;
+      mistInst.name = 'waterfall-gpu-mist-cloud';
+      mistInst.renderOrder = 6;
+      mistInst.raycast = () => {};
+      wfGroup.add(mistInst);
     }
-    const mergedMist = mergeGeometries(mistGeos, false);
-    for (const g of mistGeos) g.dispose();
-    const mistMesh = new T.Mesh(mergedMist, mistMat);
-    mistMesh.name = 'waterfall-iguazu-mist';
-    mistMesh.renderOrder = 6;
-    mistMesh.raycast = () => {};
-    wfGroup.add(mistMesh);
 
-    // 6. Dense Tropical Jungle `ez-tree` Canopy crowning the 28m Iguazu rim, gorge walls & mossy ledges!
-    // Dense upper rim jungle right behind the 28m cliff edge (leaves overhang slightly like real Iguazu!)
-    for (let i = 0; i < 38; i++) {
-      const rz = -54.0 + (i / 37) * 108.0 + (hash(i, 19) - 0.5) * 3.0;
-      const rx = edge2(rz) - 3.8 - hash(i, 31) * 18.0;
-      const wx = wfX + rx, wz = wfZ + rz;
-      wfTreeAnchors.push({ x: wx, y: terraceHeight(wx, wz), z: wz, s: 0.78 + hash(i, 47) * 0.48, r: hash(i, 61) });
+    // 5B. GPU Camera-Facing Ballistic Water Spray Droplets (260 sparkling arcs bursting up from the splash zone, 1 draw call!)
+    {
+      const SPRAY_COUNT = 260;
+      const sGeo = new T.PlaneGeometry(1.0, 1.0);
+      const emArr = new Float32Array(SPRAY_COUNT * 4);
+      const moArr = new Float32Array(SPRAY_COUNT * 4);
+      for (let i = 0; i < SPRAY_COUNT; i++) {
+        const seed = hash(i * 17 + 3, 83);
+        const rz = -35.0 + hash(i * 7 + 5, 19) * 70.0;
+        const isCenter = Math.abs(rz + 3.0) < 15.0;
+        const isMidTier = !isCenter && (i % 3 === 0);
+        const ox = isCenter
+          ? (wfX + edge2(rz) + 11.2 + (hash(i, 11) - 0.5) * 3.5)
+          : isMidTier
+            ? (wfX + edge2(rz) + 7.2 + (hash(i, 13) - 0.5) * 2.5)
+            : (wfX + edge1(rz) + 7.2 + (hash(i, 17) - 0.5) * 3.0);
+        const oy = isMidTier ? 11.6 : (SEA_LEVEL + 0.45);
+        const oz = wfZ + rz;
+        const sz = 2.6 + hash(i, 23) * 3.8;
+        emArr[i * 4] = ox; emArr[i * 4 + 1] = oy; emArr[i * 4 + 2] = oz; emArr[i * 4 + 3] = sz;
+        // Outward + upward ballistic burst velocities (m/s)
+        moArr[i * 4] = 3.5 + hash(i, 29) * 7.5;                                       // bursts forward (+X) into pool
+        moArr[i * 4 + 1] = (isCenter ? 10.5 : 7.5) + hash(i, 31) * (isCenter ? 7.5 : 5.5); // bursts upward (+Y)!
+        moArr[i * 4 + 2] = (hash(i, 37) - 0.5) * 6.5;                                 // spreads sideways
+        moArr[i * 4 + 3] = seed;
+      }
+      sGeo.setAttribute('aEmitter', new T.InstancedBufferAttribute(emArr, 4));
+      sGeo.setAttribute('aMotion', new T.InstancedBufferAttribute(moArr, 4));
+      const sprayInst = new T.InstancedMesh(sGeo, sprayParticleMat, SPRAY_COUNT);
+      const idM = new T.Matrix4();
+      for (let i = 0; i < SPRAY_COUNT; i++) sprayInst.setMatrixAt(i, idM);
+      sprayInst.instanceMatrix.needsUpdate = true;
+      sprayInst.frustumCulled = false;
+      sprayInst.name = 'waterfall-gpu-water-spray';
+      sprayInst.renderOrder = 7;
+      sprayInst.raycast = () => {};
+      wfGroup.add(sprayInst);
     }
-    // Lush wooded canyon walls framing both left & right wings down to the water
+
+    // 6. Dense Tropical Jungle `ez-tree` Canopy crowning the 26m Iguazu rim & mossy ledges (strictly seated on gentle slopes!)
+    for (let i = 0; i < 36; i++) {
+      const rz = -42.0 + (i / 35) * 84.0 + (hash(i, 19) - 0.5) * 3.0;
+      const rx = edge2(rz) - 4.2 - hash(i, 31) * 16.0;
+      const wx = wfX + rx, wz = wfZ + rz;
+      wfTreeAnchors.push({ x: wx, y: terraceHeight(wx, wz), z: wz, s: 0.78 + hash(i, 47) * 0.45, r: hash(i, 61) });
+    }
+    // Lush wooded slopes framing both left & right sides (blending naturally into the surrounding hills)
     for (const side of [-1, 1]) {
-      for (let i = 0; i < 22; i++) {
-        const t = i / 21;
-        const rx = -46.0 + t * 60.0 + (hash(i + 50, side + 7) - 0.5) * 4.0;
-        const rz = side * (41.0 + hash(i + 90, side + 13) * 16.0);
+      for (let i = 0; i < 16; i++) {
+        const t = i / 15;
+        const rx = -42.0 + t * 52.0 + (hash(i + 50, side + 7) - 0.5) * 4.0;
+        const rz = side * (36.0 + hash(i + 90, side + 13) * 14.0);
         const wx = wfX + rx, wz = wfZ + rz;
         const wy = terraceHeight(wx, wz);
-        if (wy < SEA_LEVEL + 1.2) continue;
-        wfTreeAnchors.push({ x: wx, y: wy, z: wz, s: 0.72 + hash(i + 120, side + 5) * 0.50, r: hash(i + 140, side + 9) });
+        if (wy < SEA_LEVEL + 1.5) continue;
+        wfTreeAnchors.push({ x: wx, y: wy, z: wz, s: 0.72 + hash(i + 120, side + 5) * 0.44, r: hash(i + 140, side + 9) });
       }
     }
-    // Lush jungle shrubs perched on the mossy mid-cliff promontories flanking the Devil's Throat
+    // Small tropical shrubs perched on dry mossy mid-cliff ledges flanking the Devil's Throat
     const mossyLedgeSpots = [
-      [-10.0, -34.0], [-8.5, -22.5], [-11.5, -14.5],
-      [-10.0, 12.5], [-9.0, 21.0], [-11.0, 31.5], [-12.5, 40.0]
+      [-10.0, -31.0], [-8.5, -21.0], [-11.0, -14.0],
+      [-10.0, 13.5], [-9.0, 21.5], [-11.0, 30.0]
     ];
     for (let i = 0; i < mossyLedgeSpots.length; i++) {
       const [rx, rz] = mossyLedgeSpots[i];
       const wx = wfX + rx, wz = wfZ + rz;
       const wy = terraceHeight(wx, wz);
-      wfTreeAnchors.push({ x: wx, y: wy, z: wz, s: 0.48 + (i % 3) * 0.14, r: hash(i + 200, 17) });
+      wfTreeAnchors.push({ x: wx, y: wy, z: wz, s: 0.46 + (i % 3) * 0.14, r: hash(i + 200, 17) });
     }
 
     group.add(wfGroup);
