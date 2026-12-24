@@ -1,7 +1,7 @@
 {
   "buildingType": "ai",
   "version": 3,
-  "savedAt": "2026-12-22T12:50:00.000Z",
+  "savedAt": "18:13:47 24/12/2026",
   "colors": {
     "glassColor": "#2D8781",
     "accentColor": "#ED8038"
@@ -11,7 +11,132 @@
     "towerScale": 1,
     "podiumScale": 1
   },
-  "modifiedParts": [],
+  "modifiedParts": [
+    {
+      "partId": "ai_part_35",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 2.36,
+        "z": 4
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.2,
+        "fr": 0.2,
+        "bl": 0,
+        "br": 0
+      }
+    },
+    {
+      "partId": "ai_part_36",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 4.26,
+        "z": 4
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.2,
+        "fr": 0.2,
+        "bl": 0,
+        "br": 0
+      }
+    },
+    {
+      "partId": "ai_part_37",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 6.16,
+        "z": 4
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.2,
+        "fr": 0.2,
+        "bl": 0,
+        "br": 0
+      }
+    },
+    {
+      "partId": "ai_part_42",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -1.2,
+        "y": 7.85,
+        "z": -0.6
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.65,
+        "fr": 0.65,
+        "bl": 0.65,
+        "br": 0.65
+      }
+    },
+    {
+      "partId": "ai_part_51",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 3.05,
+        "z": 3.9
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    }
+  ],
   "addedParts": [],
   "deletedPartIds": [],
   "deletedParts": []

@@ -3,7 +3,8 @@ import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {createUrbanPlanningEngine} from './urban-planning-engine.js';
 import {districtPlan, districtGroundPads} from './district-layout.js';
 import {accessRoadAlignment} from './access-roads.js';
-import {bakeOutdoorAmenityVertexColorGeo} from './outdoor-amenities.js';
+import {bakeOutdoorAmenityVertexColorGeo, cloneOutdoorAmenity} from './outdoor-amenities.js';
+import {batchStaticGroup} from './batch-static.js';
 
 // Deterministic integer hash -> [0,1) used to give every planted tree its own variant, size and lean
 const hash01 = n => {
@@ -514,6 +515,54 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
         const {sx, sy, sz} = b.items[0];
         firstMesh.userData.studioAssetScale = [sx * kScale, sy * kScale, sz * kScale];
         assetSources.set(type, firstMesh);
+      }
+      continue;
+    }
+    // Render Gate Pillars (`a_gate_pillar`), Walkway Bollard Lamps (`a_lamp_bollard`), and Walkway Planters (`a_planter_walk`)
+    // directly from configured Xưởng Tiện Ích prototypes so rounded corners, PBR materials & Studio Night Lights apply 1:1!
+    if (b.kind === 'gate' || b.kind === 'lamp' || b.kind === 'planter') {
+      const amenityId = b.kind === 'gate' ? 'a_gate_pillar' : (b.kind === 'lamp' ? 'a_lamp_bollard' : 'a_planter_walk');
+      const amenityGroup = new T.Group();
+      amenityGroup.name = 'greenery:' + key;
+      amenityGroup.userData.campusGreenery = true;
+      if (b.kind === 'gate') amenityGroup.userData.keepInArrivalZone = true;
+      for (const it of b.items) {
+        const inst = cloneOutdoorAmenity(amenityId, { castPointLight: b.kind === 'gate' || b.kind === 'lamp' });
+        inst.position.set(it.x, it.y, it.z);
+        inst.rotation.y = it.yaw || 0;
+        inst.scale.set(it.sx || 1, it.sy || 1, it.sz || 1);
+        amenityGroup.add(inst);
+      }
+      // Batch static stone/metal geometry by material while keeping every Studio Light + PointLight intact!
+      batchStaticGroup(amenityGroup);
+      amenityGroup.traverse(ch => {
+        if (ch.isMesh) {
+          ch.userData.campusGreenery = true;
+          if (b.kind === 'gate') ch.userData.keepInArrivalZone = true;
+        }
+      });
+      group.add(amenityGroup);
+      // Keep matching airy leafy sprays inside stone planter boxes only if default planter wasn't heavily customized
+      if (b.kind === 'planter' && typeof document !== 'undefined') {
+        const {canopy} = createGhibliTreeParts('bush');
+        const pm = new T.InstancedMesh(canopy, ghibliLeafMat, b.items.length * 2);
+        pm.name = 'greenery:' + key + ':foliage';
+        let pi = 0;
+        for (const it of b.items) {
+          const ca = Math.cos(it.yaw), sa = Math.sin(it.yaw);
+          for (const ox of [-0.30, 0.30]) {
+            o.position.set(it.x + ca * ox, it.y + 0.42, it.z - sa * ox);
+            o.rotation.set(0, it.yaw + (ox > 0 ? 1.4 : 0.2), 0);
+            o.scale.set(0.42 * it.sx, 0.46 * it.sy, 0.38 * it.sz);
+            o.updateMatrix();
+            pm.setMatrixAt(pi++, o.matrix);
+          }
+        }
+        pm.castShadow = b.shadow;
+        pm.receiveShadow = true;
+        pm.userData.campusGreenery = true;
+        pm.computeBoundingSphere();
+        group.add(pm);
       }
       continue;
     }

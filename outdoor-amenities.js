@@ -6,7 +6,7 @@
  */
 import * as T from 'three';
 import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
-import { createAddedStudioPart, applyPartAppearance } from './studio-building-ops.js';
+import { createAddedStudioPart, applyPartAppearance, applyStudioLightState } from './studio-building-ops.js';
 import { applyPartCornerRounding, hasCornerRounding } from './part-corner-round.js';
 
 export const OUTDOOR_AMENITY_IDS = [
@@ -25,6 +25,13 @@ export const OUTDOOR_AMENITY_IDS = [
 // Runtime registry populated by main.js Step 1 (`buildings_config/a_*.json`)
 const _savedConfigs = {};
 const _protoCache = new Map();
+let _studioLightsSink = null;
+let _getNightFactor = () => 0;
+
+export function bindOutdoorStudioLightsSink(targetArray, getNightFactorFn = () => 0) {
+  _studioLightsSink = Array.isArray(targetArray) ? targetArray : null;
+  _getNightFactor = typeof getNightFactorFn === 'function' ? getNightFactorFn : () => 0;
+}
 
 export function setOutdoorAmenityConfigs(configMap) {
   if (!configMap || typeof configMap !== 'object') return;
@@ -286,12 +293,33 @@ export function getConfiguredOutdoorAmenity(id) {
   return g;
 }
 
-export function cloneOutdoorAmenity(id) {
+export function cloneOutdoorAmenity(id, { castPointLight = true } = {}) {
   const proto = getConfiguredOutdoorAmenity(id);
   const clone = proto.clone(true);
-  // Preserve `userData.nightLamp` & `noBatch` cleanly on every cloned mesh
+  const nf = _getNightFactor();
+  // Preserve `userData.nightLamp`, `noBatch`, and properly rebind cloned `isStudioLight` PointLights & register with day-night!
   clone.traverse(c => {
-    if (c.isMesh && c.material?.userData?.nightLamp) {
+    if (!c.isMesh) return;
+    if (c.userData?.isStudioLight && c.userData?.studioLight) {
+      c.userData = {
+        ...c.userData,
+        studioLight: { ...c.userData.studioLight },
+        noBatch: true,
+        nightLamp: true
+      };
+      // Clone material so each fixture or night update stays clean, and rebind cloned child PointLight!
+      if (c.material && !Array.isArray(c.material)) c.material = c.material.clone();
+      const childLight = c.children.find(ch => ch.isPointLight) || null;
+      if (castPointLight) {
+        c.userData.fixturePointLight = childLight;
+      } else {
+        if (childLight) c.remove(childLight);
+        c.userData.fixturePointLight = null;
+        c.userData.studioLight.castRadius = 0;
+      }
+      applyStudioLightState(c, nf);
+      if (_studioLightsSink) _studioLightsSink.push(c);
+    } else if (c.material?.userData?.nightLamp) {
       c.userData.nightLamp = true;
       c.userData.noBatch = true;
     }

@@ -1,0 +1,136 @@
+{
+  "buildingType": "a_lamp_boulevard",
+  "version": 3,
+  "savedAt": "18:54:11 24/12/2026",
+  "colors": {
+    "glassColor": "#2D8781",
+    "accentColor": "#ED8038"
+  },
+  "toggles": {},
+  "scales": {
+    "towerScale": 1,
+    "podiumScale": 1
+  },
+  "modifiedParts": [
+    {
+      "partId": "a_lamp_boulevard_part_3",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 4.34,
+        "z": 0.54
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.05,
+        "fr": 0.05,
+        "bl": 0.05,
+        "br": 0.05
+      },
+      "materialPreset": "darkMetal"
+    },
+    {
+      "partId": "a_lamp_boulevard_part_4",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 4.205,
+        "z": 0.22
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": -0.62,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.05,
+        "fr": 0.05,
+        "bl": 0.05,
+        "br": 0.05
+      }
+    },
+    {
+      "partId": "a_lamp_boulevard_part_5",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 4.38,
+        "z": 1.04
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.1,
+        "fr": 0.1,
+        "bl": 0.1,
+        "br": 0.1
+      }
+    }
+  ],
+  "addedParts": [
+    {
+      "partId": "a_lamp_boulevard_light_my1i5qd7_1",
+      "kind": "light",
+      "name": "🔦 Đèn Hắt Tường",
+      "position": {
+        "x": 0,
+        "y": 4.283,
+        "z": 1.06
+      },
+      "scale": {
+        "x": 0.36,
+        "y": 0.24,
+        "z": 0.22
+      },
+      "rotation": {
+        "x": 0,
+        "y": -1.571,
+        "z": 0
+      },
+      "visible": true,
+      "shape": "wall_uplight",
+      "cornerRadii": {
+        "fl": 0.1,
+        "fr": 0.1,
+        "bl": 0.1,
+        "br": 0.1
+      },
+      "isLight": true,
+      "lightColor": "#ffd28a",
+      "lightIntensity": 6,
+      "lightCastRadius": 14,
+      "nightOnly": true
+    }
+  ],
+  "deletedPartIds": [
+    "a_lamp_boulevard_part_6"
+  ],
+  "deletedParts": [
+    "💡 Thanh Đèn LED Chiếu Sáng"
+  ]
+}

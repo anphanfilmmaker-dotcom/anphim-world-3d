@@ -57,7 +57,7 @@ import {createSkyDomeTSL} from './tsl-shaders/tsl-sky.js';
 import {applyPaintedWashTSL} from './tsl-shaders/tsl-architecture.js';
 import {optimizeSceneMaterialsAndPipelines} from './tsl-shaders/tsl-optimizer.js';
 import {preloadCampusBinaryCache} from './terrain-cache.js';
-import {OUTDOOR_AMENITY_IDS, setOutdoorAmenityConfigs} from './outdoor-amenities.js';
+import {OUTDOOR_AMENITY_IDS, setOutdoorAmenityConfigs, bindOutdoorStudioLightsSink} from './outdoor-amenities.js';
 import {CSMShadowNode} from './vendor/csm/CSMShadowNode.js';
 import {ClusteredLighting} from './vendor/lighting/ClusteredLighting.js';
 
@@ -1081,6 +1081,8 @@ async function main() {
   }
 
   const campusStudioLights = [];
+  let getLiveNightAmount = () => 0;
+  bindOutdoorStudioLightsSink(campusStudioLights, () => getLiveNightAmount());
 
   function applyStudioConfigToBuilding(group, config) {
     // 1. Phân loại và lọc toggles (Hỗ trợ tất cả các tòa nhà theo dynamic toggleKey)
@@ -2064,6 +2066,7 @@ async function main() {
     webgpuClusteredLights: hasClusteredLighting,
     onChange: () => { report.dayNight = dayNight.mode; cockpitFrame?.renderDayNight(); window.requestRender?.(); sync(); }
   });
+  getLiveNightAmount = () => dayNight.amount;
   dayNightRef = dayNight;
   report.dayNight = dayNight.mode;
   window.__dayNight = dayNight;

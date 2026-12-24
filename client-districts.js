@@ -1761,7 +1761,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         if (!footprint(u, v, 0.75)) continue;
         const [lu, lv] = road.map(u, v);
         const ly = frame.localHeight(lu, lv);
-        const lamp = cloneOutdoorAmenity('a_lamp_boulevard');
+        const lamp = cloneOutdoorAmenity('a_lamp_boulevard', { castPointLight: false });
         lamp.position.set(lu, ly, lv);
         // Aim the cantilever arm inward toward the road centerline!
         lamp.rotation.y = road.heading(u) + (s > 0 ? Math.PI : 0);
