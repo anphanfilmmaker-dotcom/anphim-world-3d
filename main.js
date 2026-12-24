@@ -28,6 +28,7 @@ import {setBankNightShowcaseState, syncBankNightShellCutout, updateBankNightShel
 import {
   prepareCampusBuildingNightShowcase,
   finalizeCampusBuildingNightShowcase,
+  updateCampusBuildingNightShellTransform,
   setCampusNightShowcaseState,
   setCampusBuildingWalkFade
 } from './campus-night-interior.js';
@@ -3068,6 +3069,9 @@ async function main() {
     for (const entry of campusNightShowcases) {
       const dist = (entry.root && activeCam) ? activeCam.position.distanceTo(entry.root.position) / camZoom : 999;
       const nextNear = wantNight ? (entry.nightNear ? dist < NIGHT_INTERIOR_OUT : dist < NIGHT_INTERIOR_IN) : false;
+      const rp = entry.root?.position;
+      const txKey = rp ? `${rp.x.toFixed(3)},${rp.y.toFixed(3)},${rp.z.toFixed(3)},${entry.root.rotation.y.toFixed(4)}` : '';
+      const moved = txKey !== entry._lastTxKey;
       if (force || wantNight !== hqNightShowcaseActive || nextNear !== entry.nightNear) {
         entry.nightNear = nextNear;
         if (wantNight) {
@@ -3076,7 +3080,11 @@ async function main() {
           setCampusBuildingWalkFade(entry, 0);
         }
         setCampusNightShowcaseState(entry, (wantNight && entry.nightNear) || entry.walkOn);
+        entry._lastTxKey = txKey;
         anyCampusChanged = true;
+      } else if (moved && ((wantNight && entry.nightNear) || entry.walkOn)) {
+        updateCampusBuildingNightShellTransform(entry);
+        entry._lastTxKey = txKey;
       }
     }
 

@@ -821,17 +821,18 @@ export function prepareCampusBuildingNightShowcase(rawBuilding, themeKey = 'proj
 }
 
 /**
- * Call AFTER `A.fit(...)`, `g.position`, `g.rotation.y`, `batchStaticGroup`, and `g.updateMatrixWorld(true)`!
- * Uses `meta.showcaseMesh.matrixWorld` (which carries the exact `A.fit()` & L-lot child offset!)
- * to transform every local window cutout box into FINAL WORLD SPACE with 0.000mm error!
+ * Syncs world-space cutout window boxes for one Campus building from its LIVE `matrixWorld`.
+ * Mirrors `updateHqNightShellTransform` & `updateBankNightShellTransform` so `masterplan.json`
+ * relocations (Step 7) and live Campus Editor drags/rotations ALWAYS align cutouts 1:1!
  */
-export function finalizeCampusBuildingNightShowcase(buildingRoot, meta) {
-  if (!buildingRoot || !meta) return null;
+export function updateCampusBuildingNightShellTransform(entry) {
+  const meta = entry?.meta;
+  const buildingRoot = entry?.root;
+  if (!buildingRoot || !meta) return;
   buildingRoot.updateMatrixWorld(true);
-  // CRITICAL: `A.fit()` shifts direct children (including `showcaseMesh` & merged walls) by (-center/scale, -minY/scale),
-  // so `meta.showcaseMesh.matrixWorld` (NOT its parent!) is the exact local->world transform!
   const frameRef = meta.showcaseMesh || buildingRoot;
   frameRef.updateMatrixWorld(true);
+  entry.frameRef = frameRef;
 
   const worldPos = new T.Vector3();
   const worldQuat = new T.Quaternion();
@@ -856,6 +857,15 @@ export function finalizeCampusBuildingNightShowcase(buildingRoot, meta) {
     const signedHy = (cb.hy * sy) * (cb.isZFace ? 1.0 : -1.0);
     campusNightShellUniformsTSL.winHalfs[slot].set(cb.hx * sx, signedHy, cb.hz * sz, sinY);
   }
+}
+
+/**
+ * Call AFTER `A.fit(...)`, `g.position`, `g.rotation.y`, `batchStaticGroup`, and `g.updateMatrixWorld(true)`!
+ * Gathers FINAL rendered glass & cutout wall materials post-mergeBuilding/batchStaticGroup and syncs
+ * initial world-space cutout coordinates.
+ */
+export function finalizeCampusBuildingNightShowcase(buildingRoot, meta) {
+  if (!buildingRoot || !meta) return null;
 
   // Gather FINAL rendered glass & cutout wall materials post-mergeBuilding / post-gradientMaterial / post-batchStaticGroup!
   const glassMeshes = [];
@@ -880,14 +890,16 @@ export function finalizeCampusBuildingNightShowcase(buildingRoot, meta) {
   });
   meta.glassMeshes = glassMeshes;
 
-  return {
+  const entry = {
     root: buildingRoot,
-    frameRef,
+    frameRef: meta.showcaseMesh || buildingRoot,
     meta,
     nightNear: false,
     walkAlpha: 0,
     walkOn: false
   };
+  updateCampusBuildingNightShellTransform(entry);
+  return entry;
 }
 
 /**
@@ -898,6 +910,10 @@ export function setCampusNightShowcaseState(entry, showInterior) {
   const { meta } = entry;
   const show = !!showInterior;
 
+  if (show) {
+    // Re-sync live world transform identically to HQ & Bank (picks up Step-7 masterplan.json moves & live edits!)
+    updateCampusBuildingNightShellTransform(entry);
+  }
   if (meta.showcaseMesh) meta.showcaseMesh.visible = show;
   const cutVal = show ? 1.0 : 0.0;
   for (const cm of meta.cutoutMats) {
