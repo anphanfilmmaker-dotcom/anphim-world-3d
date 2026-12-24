@@ -215,6 +215,7 @@ export function createUrbanPlanningEngine(L, terrain) {
           // 2. Quét dọn dẹp tuyệt đối toàn bộ khu vực U-turn và sảnh chính
           const isAllowedInfrastructure = 
             o.userData?.keepInArrivalZone ||
+            o.parent?.userData?.keepInArrivalZone ||
             o.name === 'continuous-ground' ||
             o.name === 'river-only' ||
             o.name === 'smooth-u-turn-asphalt' ||
@@ -226,12 +227,16 @@ export function createUrbanPlanningEngine(L, terrain) {
             o.name?.includes('road-markings') ||
             o.parent?.name?.includes('road-markings') ||
             o.parent?.name === 'hq-smooth-road-and-curbs' ||
+            o.parent?.name === 'campus-glb-lamps-and-traffic-lights' ||
             (o.geometry?.type === 'PlaneGeometry' && o.name?.includes('grid'));
 
           if (!isAllowedInfrastructure) {
+            // Never purge a campus-wide merged static batch simply because the midpoint of its left/right items
+            // happens to fall near x = 0 inside the U-turn corridor!
+            const isMergedBatch = o.name === 'batched-static' || o.name === 'batched-static-gpu';
             const wp = new T.Vector3();
             o.getWorldPosition(wp);
-            if (Math.abs(wp.x) <= 12.5 && wp.z >= 12.0 && wp.z <= 37.0) {
+            if (!isMergedBatch && Math.abs(wp.x) <= 12.5 && wp.z >= 12.0 && wp.z <= 37.0) {
               o.visible = false;
               o.scale.set(0, 0, 0);
               o.position.set(0, -9999, 0);
@@ -241,6 +246,8 @@ export function createUrbanPlanningEngine(L, terrain) {
             }
 
             const box = new T.Box3().setFromObject(o);
+            const size = box.getSize(new T.Vector3());
+            if (isMergedBatch && (size.x > 25.0 || size.z > 25.0)) return;
             const c = box.getCenter(new T.Vector3());
             if (Math.abs(c.x) <= 12.5 && c.z >= 12.0 && c.z <= 37.0) {
               o.visible = false;

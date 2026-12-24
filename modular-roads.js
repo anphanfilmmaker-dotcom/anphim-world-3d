@@ -445,6 +445,11 @@ export async function createModularRoadSystem(scene, terrain, roads) {
 
     // Batch all static poles/housings by material (keeps every userData.nightLamp bulb individual for day-night.js!)
     batchStaticGroup(unifiedStreetFurniture);
+    // Protect all boulevard lamps, HQ park lamps & traffic lights (both merged poles and bulbs) from arrival-zone purge
+    unifiedStreetFurniture.userData.keepInArrivalZone = true;
+    unifiedStreetFurniture.traverse(o => {
+      if (o.isMesh || o.isLight) o.userData.keepInArrivalZone = true;
+    });
 
     roadRoot.userData.startGlbUpgrade = () => {
       if (roadRoot.userData._glbStarted) return;

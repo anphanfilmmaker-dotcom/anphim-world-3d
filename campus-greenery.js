@@ -525,7 +525,9 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
       const amenityGroup = new T.Group();
       amenityGroup.name = 'greenery:' + key;
       amenityGroup.userData.campusGreenery = true;
-      if (b.kind === 'gate') amenityGroup.userData.keepInArrivalZone = true;
+      // Gate pillars sit at arrival entrance; lamp & planter placements are already cleared against urban corridors,
+      // so tag the batched group so its merged bounding-box center can never be purged by urban-planning-engine!
+      amenityGroup.userData.keepInArrivalZone = true;
       for (const it of b.items) {
         const inst = cloneOutdoorAmenity(amenityId, { castPointLight: b.kind === 'gate' || b.kind === 'lamp' });
         inst.position.set(it.x, it.y, it.z);
@@ -536,9 +538,9 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
       // Batch static stone/metal geometry by material while keeping every Studio Light + PointLight intact!
       batchStaticGroup(amenityGroup);
       amenityGroup.traverse(ch => {
-        if (ch.isMesh) {
+        if (ch.isMesh || ch.isLight) {
           ch.userData.campusGreenery = true;
-          if (b.kind === 'gate') ch.userData.keepInArrivalZone = true;
+          ch.userData.keepInArrivalZone = true;
         }
       });
       group.add(amenityGroup);
