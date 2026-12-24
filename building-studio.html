@@ -1803,6 +1803,32 @@
               <span class="unit">m</span>
             </div>
           </div>
+          <!-- Bo Mép Trên / Dưới (Horizontal Cap Fillet / Bevel) -->
+          <div style="border-top:1px dashed #99f6e4;padding-top:6px;margin-top:2px;display:flex;flex-direction:column;gap:5px;">
+            <div style="font-size:9.5px;font-weight:800;color:#0f766e;text-transform:uppercase;letter-spacing:0.4px;display:flex;justify-content:space-between;align-items:center;">
+              <span>⇕ Bo Mép Trên / Dưới:</span>
+              <label style="display:flex;align-items:center;gap:4px;font-size:9px;font-weight:700;color:#475569;text-transform:none;letter-spacing:0;cursor:pointer;" title="Bật để kéo Bo Trên và Bo Dưới cùng lúc">
+                <input type="checkbox" id="chk-sync-cap-round" style="accent-color:#0d9488;margin:0;cursor:pointer;">
+                <span>🔗 Cùng lúc</span>
+              </label>
+            </div>
+            <div class="gizmo-val-row">
+              <span>⬆ Bo Trên:</span>
+              <input type="range" id="rng-part-corner-top" min="0" max="1.0" step="0.01" value="0">
+              <div class="gizmo-input-wrap" title="Bán kính bo tròn mép trên của khối (mét)">
+                <input type="number" id="num-part-corner-top" class="gizmo-num-input" step="0.02" min="0" value="0.00">
+                <span class="unit">m</span>
+              </div>
+            </div>
+            <div class="gizmo-val-row">
+              <span>⬇ Bo Dưới:</span>
+              <input type="range" id="rng-part-corner-bottom" min="0" max="1.0" step="0.01" value="0">
+              <div class="gizmo-input-wrap" title="Bán kính bo tròn mép dưới của khối (mét)">
+                <input type="number" id="num-part-corner-bottom" class="gizmo-num-input" step="0.02" min="0" value="0.00">
+                <span class="unit">m</span>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- Cấu Hình Đèn Kiến Trúc Ban Đêm (Tự hiện khi chọn Line LED / Đèn Trần / Đèn Hắt / Hộp Đèn) -->
@@ -2058,6 +2084,7 @@
       canRoundMeshCorners,
       getEffectiveCornerRadii,
       getMaxCornerRadius,
+      getMaxCapRoundRadius,
       getMeshCornerWorldPoints,
       hasCornerRounding,
       normalizeCornerRadii
@@ -4099,7 +4126,7 @@
       const isString = value => typeof value === 'string' && value.length > 0;
       const isBoolean = value => typeof value === 'boolean';
       const isVector = value => isRecord(value) && [value.x, value.y, value.z].every(Number.isFinite);
-      const isCornerRadii = value => isRecord(value) && ['fl', 'fr', 'bl', 'br'].every(k => value[k] === undefined || (Number.isFinite(value[k]) && value[k] >= 0));
+      const isCornerRadii = value => isRecord(value) && ['fl', 'fr', 'bl', 'br', 'top', 'bottom'].every(k => value[k] === undefined || (Number.isFinite(value[k]) && value[k] >= 0));
       const optional = (value, validate) => value === undefined || validate(value);
 
       return isRecord(data) && Number.isInteger(data.version) && data.version >= 3 &&
@@ -5448,7 +5475,48 @@
       const activeVal = activeArr.length ? activeArr.reduce((s, k) => s + (cur[k] || 0), 0) / activeArr.length : 0;
       if (rngC) rngC.value = activeVal.toFixed(2);
       if (numC && document.activeElement !== numC) numC.value = activeVal.toFixed(2);
+
+      // Sync Top & Bottom cap edge rounding sliders
+      const maxCapR = typeof getMaxCapRoundRadius === 'function' ? getMaxCapRoundRadius(mesh) : maxR;
+      ['top', 'bottom'].forEach(edge => {
+        const rngE = document.getElementById('rng-part-corner-' + edge);
+        const numE = document.getElementById('num-part-corner-' + edge);
+        const v = +(cur[edge] || 0);
+        if (rngE) { rngE.max = maxCapR.toFixed(2); rngE.value = v.toFixed(2); }
+        if (numE) { numE.max = maxCapR.toFixed(2); if (document.activeElement !== numE) numE.value = v.toFixed(2); }
+      });
       updateCornerMarkers();
+    }
+
+    function applyCapRoundToSelected(edge, val) {
+      if (!selectedMesh || isNaN(val) || val < 0) return;
+      const targets = (selectedMeshes.length > 0 ? selectedMeshes : [selectedMesh])
+        .filter(m => typeof canRoundMeshCorners !== 'function' || canRoundMeshCorners(m));
+      if (!targets.length) {
+        showToast('Khối trụ/vòm tròn được bảo vệ — không áp dụng bo mép hộp');
+        return;
+      }
+      const syncBoth = Boolean(document.getElementById('chk-sync-cap-round')?.checked);
+      const gestureKey = syncBoth ? 'corner-cap:both' : ('corner-cap:' + edge);
+      const label = syncBoth ? 'Bo mép trên & dưới' : (edge === 'top' ? 'Bo mép trên' : 'Bo mép dưới');
+      beginInputUndoGesture(gestureKey, label, targets);
+      targets.forEach(m => {
+        const maxCap = typeof getMaxCapRoundRadius === 'function' ? getMaxCapRoundRadius(m) : getMaxCornerRadius(m);
+        const clamped = Math.max(0, Math.min(maxCap, val));
+        const cur = typeof getEffectiveCornerRadii === 'function'
+          ? getEffectiveCornerRadii(m)
+          : normalizeCornerRadii(m.userData.cornerRadii);
+        if (syncBoth) {
+          cur.top = clamped;
+          cur.bottom = clamped;
+        } else {
+          cur[edge] = clamped;
+        }
+        applyPartCornerRounding(m, cur);
+      });
+      syncCornerUIToMesh(selectedMesh);
+      updateBoxHelpers();
+      measureDimensions();
     }
 
     function applyCornerRadiusToSelected(val) {
@@ -5522,6 +5590,26 @@
       };
       numCorner.onblur = () => endInputUndoGesture();
     }
+    ['top', 'bottom'].forEach(edge => {
+      const rngE = document.getElementById('rng-part-corner-' + edge);
+      const numE = document.getElementById('num-part-corner-' + edge);
+      if (rngE) {
+        rngE.oninput = (e) => applyCapRoundToSelected(edge, parseFloat(e.target.value));
+        rngE.onchange = () => endInputUndoGesture();
+      }
+      if (numE) {
+        numE.oninput = (e) => {
+          const v = parseFloat(e.target.value);
+          if (!isNaN(v) && v >= 0) applyCapRoundToSelected(edge, v);
+        };
+        numE.onchange = (e) => {
+          const v = parseFloat(e.target.value);
+          applyCapRoundToSelected(edge, isNaN(v) || v < 0 ? 0 : v);
+          endInputUndoGesture();
+        };
+        numE.onblur = () => endInputUndoGesture();
+      }
+    });
     const btnResetCorners = document.getElementById('btn-reset-corners');
     if (btnResetCorners) {
       btnResetCorners.onclick = () => {
@@ -5532,10 +5620,10 @@
           label: 'Xóa bo góc',
           items: captureMeshStates(selectedMeshes)
         });
-        selectedMeshes.forEach(m => applyPartCornerRounding(m, { fl: 0, fr: 0, bl: 0, br: 0 }));
+        selectedMeshes.forEach(m => applyPartCornerRounding(m, { fl: 0, fr: 0, bl: 0, br: 0, top: 0, bottom: 0 }));
         if (selectedMesh) syncCornerUIToMesh(selectedMesh);
         updateBoxHelpers();
-        showToast('Đã xóa bo góc về khối vuông gốc');
+        showToast('Đã xóa bo góc & bo mép trên/dưới về khối vuông gốc');
       };
     }
 
@@ -5620,8 +5708,8 @@
       newScale[axis] = newS;
       adjustPositionForAnchor(selectedMesh, oldScale, newScale, currentAnchor);
       selectedMesh.scale[axis] = newS;
-      // Keep rounded corners physically circular whenever X or Z scale changes!
-      if ((axis === 'x' || axis === 'z') && hasCornerRounding(selectedMesh.userData?.cornerRadii)) {
+      // Keep rounded corners & top/bottom fillets physically circular whenever X, Y, or Z scale changes!
+      if ((axis === 'x' || axis === 'y' || axis === 'z') && hasCornerRounding(selectedMesh.userData?.cornerRadii)) {
         applyPartCornerRounding(selectedMesh, selectedMesh.userData.cornerRadii);
         syncCornerUIToMesh(selectedMesh);
       }
@@ -5909,7 +5997,7 @@
         mesh.scale.copy(mesh.userData.origScale);
         mesh.position.copy(mesh.userData.origPos);
         mesh.rotation.copy(mesh.userData.origRot);
-        applyPartCornerRounding(mesh, { fl: 0, fr: 0, bl: 0, br: 0 });
+        applyPartCornerRounding(mesh, { fl: 0, fr: 0, bl: 0, br: 0, top: 0, bottom: 0 });
         applyPartAppearance(mesh, { color: null, materialPreset: null, buildingRoot: currentBuildingGroup });
       });
       if (selectedMeshes.length >= 2) {
