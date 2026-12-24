@@ -2085,6 +2085,12 @@
     import { setHqNightShowcaseState, syncHqNightShellCutout, updateHqNightShellTransform } from './hq-night-interior.js';
     import { setBankNightShowcaseState, syncBankNightShellCutout, updateBankNightShellTransform } from './bank-night-interior.js';
     import {
+      prepareCampusBuildingNightShowcase,
+      finalizeCampusBuildingNightShowcase,
+      setCampusNightShowcaseState
+    } from './campus-night-interior.js';
+    import { campusNightShellUniformsTSL } from './tsl-shaders/tsl-architecture.js';
+    import {
       STUDIO_MATERIAL_PRESETS,
       STUDIO_LIGHT_COLORS,
       STUDIO_LIGHT_SHAPES,
@@ -2612,6 +2618,10 @@
       if (typeof setBankNightShowcaseState === 'function' && currentBuildingGroup && currentBuildingType === 'bank') {
         if (typeof syncBankNightShellCutout === 'function') syncBankNightShellCutout(currentBuildingGroup);
         setBankNightShowcaseState(currentBuildingGroup, studioNightMode && studioNightWindowGlow);
+      }
+      if (currentCampusNightEntry && currentBuildingGroup) {
+        finalizeCampusBuildingNightShowcase(currentBuildingGroup, currentCampusNightEntry.meta);
+        setCampusNightShowcaseState(currentCampusNightEntry, studioNightMode && studioNightWindowGlow);
       }
       if (typeof applyPlatformStyleForMode === 'function') applyPlatformStyleForMode();
       if (typeof gridHelper !== 'undefined' && gridHelper?.material) {
@@ -3284,6 +3294,9 @@
       return out;
     }
 
+    const CAMPUS_SHOWCASE_TYPES = new Set(['oracle', 'documents', 'ai', 'telegram', 'hermes', 'database', 'drive', 'google']);
+    let currentCampusNightEntry = null;
+
     function measureDimensions() {
       if (!currentBuildingGroup) return;
       currentBuildingGroup.updateMatrixWorld(true);
@@ -3299,6 +3312,9 @@
       if (typeof syncBankNightShellCutout === 'function' && currentBuildingType === 'bank' && currentBuildingGroup) {
         syncBankNightShellCutout(currentBuildingGroup);
         if (typeof updateBankNightShellTransform === 'function') updateBankNightShellTransform(currentBuildingGroup);
+      }
+      if (currentCampusNightEntry && currentBuildingGroup) {
+        finalizeCampusBuildingNightShowcase(currentBuildingGroup, currentCampusNightEntry.meta);
       }
     }
 
@@ -3344,6 +3360,17 @@
       // 3. Nạp và áp dụng các tinh chỉnh / thêm khối / xóa chi tiết theo partId
       applyStudioSaveData(data);
 
+      // 3B. Gắn hệ kính xuyên thấu & nội thất 3D pre-baked cho các tòa Campus (Oracle, Documents, AI, Telegram, Hermes, Supabase, Drive, Google)
+      currentCampusNightEntry = null;
+      if (CAMPUS_SHOWCASE_TYPES.has(currentBuildingType) && currentBuildingGroup) {
+        campusNightShellUniformsTSL.allocatedCount = 0;
+        const cMeta = prepareCampusBuildingNightShowcase(currentBuildingGroup, currentBuildingType);
+        if (cMeta) {
+          currentBuildingGroup.updateMatrixWorld(true);
+          currentCampusNightEntry = finalizeCampusBuildingNightShowcase(currentBuildingGroup, cMeta);
+        }
+      }
+
       // 4. Đo đạc kích thước, cập nhật wireframe, đồng bộ chế độ Ngày/Đêm & Outliner
       measureDimensions();
       if (typeof setHqNightShowcaseState === 'function' && currentBuildingType === 'hq' && currentBuildingGroup) {
@@ -3351,6 +3378,9 @@
       }
       if (typeof setBankNightShowcaseState === 'function' && currentBuildingType === 'bank' && currentBuildingGroup) {
         setBankNightShowcaseState(currentBuildingGroup, typeof studioNightMode !== 'undefined' && studioNightMode && studioNightWindowGlow);
+      }
+      if (currentCampusNightEntry) {
+        setCampusNightShowcaseState(currentCampusNightEntry, typeof studioNightMode !== 'undefined' && studioNightMode && studioNightWindowGlow);
       }
       applyWireframe(document.getElementById('chk-wireframe').checked);
       if (typeof renderPartMaterialPresetsUI === 'function') renderPartMaterialPresetsUI(currentBuildingGroup);
