@@ -25,6 +25,12 @@ import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {createArchitecture, applyArchSurface, archGlassUniforms} from './architecture.js?rev=v59';
 import {setHqNightShowcaseState, syncHqNightShellCutout, updateHqNightShellTransform} from './hq-night-interior.js';
 import {setBankNightShowcaseState, syncBankNightShellCutout, updateBankNightShellTransform} from './bank-night-interior.js';
+import {
+  prepareCampusBuildingNightShowcase,
+  finalizeCampusBuildingNightShowcase,
+  setCampusNightShowcaseState,
+  setCampusBuildingWalkFade
+} from './campus-night-interior.js';
 import {applyPartCornerRounding, hasCornerRounding} from './part-corner-round.js';
 import {applyPartAppearance, createAddedStudioPart, updateStudioLightsInRoot} from './studio-building-ops.js';
 import {createAdapter, nightWindowGlow} from './materials.js?rev=10';
@@ -1081,6 +1087,7 @@ async function main() {
   }
 
   const campusStudioLights = [];
+  const campusNightShowcases = [];
   let getLiveNightAmount = () => 0;
   bindOutdoorStudioLightsSink(campusStudioLights, () => getLiveNightAmount());
 
@@ -1275,8 +1282,13 @@ async function main() {
       }
 
       // Harvest Bank's live glass panes & solid shells AFTER bank.json overrides, before mergeBuilding!
+      let campusNightMeta = null;
       if (b.legacyId === 'bank' || b.style === 'bank') {
         syncBankNightShellCutout(rawBuilding);
+      } else if (b.legacyId !== 'reserve' && b.style !== 'vault') {
+        // Enable HQ-style see-through glass + pre-baked 3D interior showcase on ALL other Campus buildings!
+        const themeKey = bldType || (String(b.id).startsWith('bld:project:') ? 'project' : (b.legacyId || 'project'));
+        campusNightMeta = prepareCampusBuildingNightShowcase(rawBuilding, themeKey);
       }
 
       // Tòa nhỏ dựng bằng code nằm gọn trong mặt bằng của model cũ, nên khe hở và khoảng lùi giữa các tòa không đổi
@@ -1338,6 +1350,16 @@ async function main() {
     g.updateMatrixWorld(true);
     if (b.style === 'hq') updateHqNightShellTransform(g, 0.86);
     if (b.legacyId === 'bank' || b.style === 'bank') updateBankNightShellTransform(g);
+    if (b.style !== 'hq' && b.legacyId !== 'bank' && b.style !== 'bank') {
+      let cMeta = g.userData?._campusNightMeta || null;
+      if (!cMeta) {
+        g.traverse(ch => { if (!cMeta && ch.userData?._campusNightMeta) cMeta = ch.userData._campusNightMeta; });
+      }
+      if (cMeta) {
+        const entry = finalizeCampusBuildingNightShowcase(g, cMeta);
+        if (entry) campusNightShowcases.push(entry);
+      }
+    }
     clickable.push(g);
     console.log('[STEP 4] building placed:', b.id);
     buildingObjects.set(b.id, g);
@@ -3042,7 +3064,23 @@ async function main() {
     const nextHqNear = wantNight ? (hqNightNear ? distHq < NIGHT_INTERIOR_OUT : distHq < NIGHT_INTERIOR_IN) : false;
     const nextBankNear = wantNight ? (bankNightNear ? distBank < NIGHT_INTERIOR_OUT : distBank < NIGHT_INTERIOR_IN) : false;
 
-    if (!force && wantNight === hqNightShowcaseActive && nextHqNear === hqNightNear && nextBankNear === bankNightNear) return;
+    let anyCampusChanged = false;
+    for (const entry of campusNightShowcases) {
+      const dist = (entry.root && activeCam) ? activeCam.position.distanceTo(entry.root.position) / camZoom : 999;
+      const nextNear = wantNight ? (entry.nightNear ? dist < NIGHT_INTERIOR_OUT : dist < NIGHT_INTERIOR_IN) : false;
+      if (force || wantNight !== hqNightShowcaseActive || nextNear !== entry.nightNear) {
+        entry.nightNear = nextNear;
+        if (wantNight) {
+          entry.walkAlpha = 0;
+          entry.walkOn = false;
+          setCampusBuildingWalkFade(entry, 0);
+        }
+        setCampusNightShowcaseState(entry, (wantNight && entry.nightNear) || entry.walkOn);
+        anyCampusChanged = true;
+      }
+    }
+
+    if (!force && !anyCampusChanged && wantNight === hqNightShowcaseActive && nextHqNear === hqNightNear && nextBankNear === bankNightNear) return;
     hqNightShowcaseActive = wantNight;
     hqNightNear = nextHqNear;
     bankNightNear = nextBankNear;
@@ -3089,7 +3127,52 @@ async function main() {
     if (host) applyHqDayWalkGlass(host, 0);
     const bankHost = buildingObjects.get('bld:facility:bank');
     if (bankHost) applyBankDayWalkGlass(bankHost, 0);
+    for (const entry of campusNightShowcases) {
+      entry.walkAlpha = 0;
+      if (entry.walkOn) {
+        entry.walkOn = false;
+        setCampusNightShowcaseState(entry, hqNightShowcaseActive && entry.nightNear);
+      }
+      setCampusBuildingWalkFade(entry, 0);
+    }
     window.requestRender?.();
+  }
+
+  const _campusWalkCamLocal = new T.Vector3();
+  function updateCampusBuildingsWalkPeek(walking, chaseCam, inEdit, viewCam, dt) {
+    let anyMoved = false;
+    for (const entry of campusNightShowcases) {
+      if (hqNightShowcaseActive || !walking || chaseCam || inEdit || cutawayAnimator?.isInspecting) {
+        if (entry.walkAlpha > 0 || entry.walkOn) {
+          entry.walkAlpha = 0;
+          entry.walkOn = false;
+          setCampusBuildingWalkFade(entry, 0);
+          setCampusNightShowcaseState(entry, hqNightShowcaseActive && entry.nightNear);
+          anyMoved = true;
+        }
+        continue;
+      }
+      const frameRef = entry.frameRef || entry.root;
+      const lb = entry.meta?.localSolidBox;
+      if (!frameRef || !lb) continue;
+      _campusWalkCamLocal.copy(viewCam.position);
+      frameRef.worldToLocal(_campusWalkCamLocal);
+      const dx = Math.max(lb.min.x - _campusWalkCamLocal.x, 0, _campusWalkCamLocal.x - lb.max.x);
+      const dz = Math.max(lb.min.z - _campusWalkCamLocal.z, 0, _campusWalkCamLocal.z - lb.max.z);
+      const edgeDist = Math.hypot(dx, dz) * (entry.root.scale.x || 1);
+      const target = T.MathUtils.clamp((4.2 - edgeDist) / (4.2 - 0.5), 0, 1);
+      const prev = entry.walkAlpha;
+      entry.walkAlpha += (target - entry.walkAlpha) * Math.min(1, dt * 6.5);
+      if (Math.abs(target - entry.walkAlpha) < 0.002) entry.walkAlpha = target;
+      const active = entry.walkAlpha > 0.004;
+      if (active !== entry.walkOn) {
+        entry.walkOn = active;
+        setCampusNightShowcaseState(entry, hqNightShowcaseActive || entry.walkOn);
+      }
+      setCampusBuildingWalkFade(entry, entry.walkAlpha);
+      if (Math.abs(entry.walkAlpha - prev) > 0.0005) anyMoved = true;
+    }
+    return anyMoved;
   }
 
   function updateBankWalkPeek(walking, chaseCam, inEdit, viewCam, dt) {
@@ -3124,8 +3207,9 @@ async function main() {
 
   function updateHqWalkPeek(walking, chaseCam, inEdit, viewCam, dt) {
     const bankMoved = updateBankWalkPeek(walking, chaseCam, inEdit, viewCam, dt);
+    const campusMoved = updateCampusBuildingsWalkPeek(walking, chaseCam, inEdit, viewCam, dt);
     const host = buildingObjects.get('bld:facility:hq');
-    if (!host) return bankMoved;
+    if (!host) return bankMoved || campusMoved;
     const doorMoved = updateHqAutoDoors(host, walking, chaseCam, inEdit, viewCam, dt);
     // At Night or outside Walk Mode: do nothing to HQ glass (Night stays fixed at 75%!)
     if (hqNightShowcaseActive || !walking || chaseCam || inEdit || cutawayAnimator?.isInspecting) {
@@ -3134,7 +3218,7 @@ async function main() {
         applyHqDayWalkGlass(host, 0);
         return true;
       }
-      return doorMoved || bankMoved;
+      return doorMoved || bankMoved || campusMoved;
     }
     // Daytime Walk Mode: >= 4.2m away -> 100% reflective opaque; 4.2m -> 0.5m smoothly eases glass opacity to ~45%!
     _hqCamLocal.copy(viewCam.position);

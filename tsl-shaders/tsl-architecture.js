@@ -189,6 +189,13 @@ function getBankInteriorGlassOutputNode() {
   if (!_bankInteriorGlassOutputNode) _bankInteriorGlassOutputNode = buildGlassOutputNode(_uBankGlassWalkFade, true);
   return _bankInteriorGlassOutputNode;
 }
+let _campusInteriorGlassOutputNode = null;
+function getCampusInteriorGlassOutputNode() {
+  if (!_campusInteriorGlassOutputNode) {
+    _campusInteriorGlassOutputNode = buildGlassOutputNode(materialReference('userData.glassWalkFade', 'float'), true);
+  }
+  return _campusInteriorGlassOutputNode;
+}
 
 // Shared PBR Architectural Textures (CC0 Poly Haven 1K tileable, world-space triplanar!)
 const _archPbrCache = new Map();
@@ -319,9 +326,12 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
     archUvLocal: Number.isFinite(mat.userData?.archUvLocal) ? mat.userData.archUvLocal : 0.0
   };
 
-  if (kind === 'glass' || kind === 'glass-hq' || kind === 'glass-bank') {
+  if (kind === 'glass' || kind === 'glass-hq' || kind === 'glass-bank' || kind === 'glass-campus') {
     mat.roughness = Math.min(mat.roughness ?? 0.24, 0.14);
     mat.metalness = Math.max(mat.metalness ?? 0.12, 0.22);
+    if (kind === 'glass-campus' && !Number.isFinite(mat.userData.glassWalkFade)) {
+      mat.userData.glassWalkFade = 0.0;
+    }
   }
 
   if (kind === 'travertine') {
@@ -617,15 +627,22 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       const grain = tslNoise2(u.mul(7.5)).sub(0.5).mul(0.09);
       return baseCol.mul(float(1.0).add(panelTone.add(grain).sub(seam.mul(0.22)).mul(fade)));
     })());
-  } else if (kind === 'glass' || kind === 'glass-hq' || kind === 'glass-bank') {
+  } else if (kind === 'glass' || kind === 'glass-hq' || kind === 'glass-bank' || kind === 'glass-campus') {
     const isHqParallax = kind === 'glass-hq' || !!mat.userData?.hqInteriorParallax;
     const isBankParallax = kind === 'glass-bank' || !!mat.userData?.bankInteriorParallax;
+    const isCampusParallax = kind === 'glass-campus' || !!mat.userData?.campusInteriorParallax;
     if (isHqParallax || isBankParallax) {
       composeColorNodeCached(mat, isHqParallax ? 'arch:glass:hq' : 'arch:glass:bank', (baseCol) => Fn(() => {
         const softGrad = mix(0.88, 1.06, clamp(positionWorld.y.div(26.0), 0.0, 1.0));
         return baseCol.mul(softGrad);
       })());
       mat.outputNode = isHqParallax ? getHqInteriorGlassOutputNode() : getBankInteriorGlassOutputNode();
+    } else if (isCampusParallax) {
+      composeColorNodeCached(mat, 'arch:glass:campus', (baseCol) => Fn(() => {
+        const softGrad = mix(0.88, 1.06, clamp(positionWorld.y.div(26.0), 0.0, 1.0));
+        return baseCol.mul(softGrad);
+      })());
+      mat.outputNode = getCampusInteriorGlassOutputNode();
     } else {
       composeColorNodeCached(mat, 'arch:glass', (baseCol) => Fn(() => {
         const softGrad = mix(0.88, 1.06, clamp(positionWorld.y.div(26.0), 0.0, 1.0));
@@ -1031,5 +1048,84 @@ export function applyBankNightShellCutoutTSL(mat) {
   const nm = ensureNodeMaterial(mat);
   nm.userData = { ...(nm.userData || {}), bankNightShellCutoutApplied: true };
   composeMaskNode(nm, getBankNightShellMaskNode());
+  return nm;
+}
+
+// =========================================================================
+// SHARED CAMPUS BUILDINGS SINGLE-SHELL WINDOW AUTO-CUTOUT (ALL OTHER CAMPUS BUILDINGS!)
+// 1 SINGLE WebGPU pipeline shared across Telegram, Hermes, Supabase, Oracle,
+// AI Team, Documents, Drive, Google & Project buildings via per-material slice uniforms!
+// =========================================================================
+export const MAX_CAMPUS_CUT_WINS = 256;
+
+const _campusWinCenters = Array.from({ length: MAX_CAMPUS_CUT_WINS }, () => new T.Vector4(0, -999, 0, 1));
+const _campusWinHalfs = Array.from({ length: MAX_CAMPUS_CUT_WINS }, () => new T.Vector4(0, 0, 0, 0));
+const _uCampusWinCenters = uniformArray(_campusWinCenters, 'vec4');
+const _uCampusWinHalfs = uniformArray(_campusWinHalfs, 'vec4');
+
+export const campusNightShellUniformsTSL = (globalThis.__anphimCampusNightShellUniformsTSL ||= {
+  winCenters: _campusWinCenters,
+  winHalfs: _campusWinHalfs,
+  allocatedCount: 0
+});
+
+const _campusCutActiveRef = materialReference('userData.campusCutActive', 'float');
+const _campusCutStartRef = materialReference('userData.campusCutStart', 'float');
+const _campusCutEndRef = materialReference('userData.campusCutEnd', 'float');
+
+let _campusNightShellMaskNode = null;
+function getCampusNightShellMaskNode() {
+  if (_campusNightShellMaskNode) return _campusNightShellMaskNode;
+  _campusNightShellMaskNode = Fn(() => {
+    const keep = float(1.0).toVar();
+    If(_campusCutActiveRef.greaterThan(0.5).and(abs(normalWorld.y).lessThan(0.65)), () => {
+      const startI = int(_campusCutStartRef);
+      const endI = int(_campusCutEndRef);
+      Loop({ start: startI, end: endI, type: 'int', name: 'cwi' }, ({ cwi }) => {
+        If(keep.greaterThan(0.5), () => {
+          const wc = _uCampusWinCenters.element(cwi);
+          const wh = _uCampusWinHalfs.element(cwi);
+          const dx = positionWorld.x.sub(wc.x);
+          const dy = positionWorld.y.sub(wc.y);
+          const dz = positionWorld.z.sub(wc.z);
+          const cY = wc.w;
+          const sY = wh.w;
+          // World -> Building-local inverse Y rotation R(-rotY)
+          const lx = dx.mul(cY).sub(dz.mul(sY));
+          const lz = dx.mul(sY).add(dz.mul(cY));
+          const nlx = normalWorld.x.mul(cY).sub(normalWorld.z.mul(sY));
+          const nlz = normalWorld.x.mul(sY).add(normalWorld.z.mul(cY));
+          const isZFaceLocal = abs(nlz).greaterThan(abs(nlx));
+          const axisOk = select(wh.y.greaterThan(0.0), isZFaceLocal, isZFaceLocal.not());
+          const insideWin = axisOk
+            .and(abs(lx).lessThan(wh.x))
+            .and(abs(dy).lessThan(abs(wh.y)))
+            .and(abs(lz).lessThan(wh.z));
+          If(insideWin, () => {
+            keep.assign(0.0);
+          });
+        });
+      });
+    });
+    return keep.greaterThan(0.5);
+  })();
+  return _campusNightShellMaskNode;
+}
+
+/**
+ * Applies shared Campus single-shell Night Window Auto-Cutout to a building's exterior wall material
+ * (1 single compiled WebGPU pipeline shared across all Campus buildings!).
+ */
+export function applyCampusNightShellCutoutTSL(mat, startIdx = 0, endIdx = 0) {
+  if (!mat) return mat;
+  const nm = ensureNodeMaterial(mat);
+  nm.userData = {
+    ...(nm.userData || {}),
+    campusNightShellCutoutApplied: true,
+    campusCutActive: 0.0,
+    campusCutStart: startIdx,
+    campusCutEnd: endIdx
+  };
+  composeMaskNode(nm, getCampusNightShellMaskNode());
   return nm;
 }
