@@ -12,6 +12,7 @@ import {SEA_LEVEL} from './world-landscape.js';
 import {createBoatWakeMaterialTSL, createBoatWakeSystemTSL} from './tsl-shaders/tsl-water.js';
 import {createBotanicalFlowerBed} from './ghibli-meadow.js';
 import {getSunwindDirtMaterials, getGhibliCottageMaterials, createSunwindDirtTrailMesh} from './sunwind-craft.js';
+import {LANDMARK_KIND_TO_AMENITY_ID, createEditableBatch, hasSavedAmenityConfig, applySavedAmenityConfig} from './outdoor-amenities.js';
 
 /** How far around `at` a landmark keeps the wild trees away. */
 const LANDMARK_REACH = {'alpine-lodge': 13, 'hill-sign': 5, lookout: 7, 'lagoon-club': 15, beach: 20, 'flower-hill': 17, 'rock-arch': 11};
@@ -37,7 +38,7 @@ const seeded = text => {
   };
 };
 
-export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground, circulation, lampHead}) {
+export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground, circulation, lampHead, editable = false}) {
   const wood = mat(0x8a5a3c), darkWood = mat(0x4a3428), deck = mat(0xb98a5a), white = mat(0xf7f4ec), straw = mat(0xcaa560), sand = mat(0xf0deb0);
   const sail = mat(0xfffdf8, {side: T.DoubleSide, roughness: 0.62}), stripes = [0xf2545b, 0xffffff, 0xf7b32b, 0x2bb3c0];
 
@@ -94,7 +95,9 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
   /** A group standing on the ground at the landmark's place, +z turned to `turn`; `gy` is the ground under a point of it. */
   function site(mark) {
     const [x, z] = mark.at, turn = T.MathUtils.degToRad(mark.turn || 0), cos = Math.cos(turn), sin = Math.sin(turn), y = ground(x, z);
-    const g = new T.Group(), b = batch(), lamps = [];
+    const amenityId = LANDMARK_KIND_TO_AMENITY_ID[mark.kind] || null;
+    const useEditable = Boolean(editable || (amenityId && hasSavedAmenityConfig(amenityId)));
+    const g = new T.Group(), b = useEditable ? createEditableBatch() : batch(), lamps = [];
     g.position.set(x, y, z);
     g.rotation.y = turn;
     const world = (lx, lz) => [x + lx * cos + lz * sin, z - lx * sin + lz * cos];
@@ -765,8 +768,10 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
           railGroup.add(plank);
         }
       }
-      batchStaticGroup(stairGroup);
-      batchStaticGroup(railGroup);
+      if (!editable && !hasSavedAmenityConfig('a_flower_hill')) {
+        batchStaticGroup(stairGroup);
+        batchStaticGroup(railGroup);
+      }
       s.g.add(stairGroup);
       s.g.add(railGroup);
 
@@ -872,10 +877,16 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
       const g = KINDS[mark.kind](mark, {client, land, accent});
       if (!g) continue;
       g.name = 'landmark:' + mark.kind;
+      const amenityId = LANDMARK_KIND_TO_AMENITY_ID[mark.kind] || null;
+      if (!editable && amenityId && hasSavedAmenityConfig(amenityId)) {
+        applySavedAmenityConfig(g, amenityId, { castPointLight: true });
+      }
       group.add(g);
     }
-    // Gộp các mesh tĩnh cùng vật liệu trong cụm landmark (ví dụ chữ Hollywood 56 mesh -> vài mesh), giữ nguyên cầu thang, sàn ngắm cảnh & đường đất Đồi Hoa!
-    batchStaticGroup(group, {skip: o => o.material?.userData?.nightLamp || (o.material?.emissiveIntensity > 0) || /flower-hill-(stairs|deck|terrain|dirt-path)|beach-dirt-trail/.test(o.name || '') || /flower-hill-stairs/.test(o.parent?.name || '')});
+    // Gộp các mesh tĩnh cùng vật liệu trong cụm landmark (chỉ chạy trên Campus sau khi đã áp config Xưởng Tiện Ích; Studio giữ từng mảnh rời để chọn & sửa riêng!)
+    if (!editable) {
+      batchStaticGroup(group, {skip: o => o.material?.userData?.nightLamp || (o.material?.emissiveIntensity > 0) || o.userData?.isStudioLight || /flower-hill-(stairs|deck|terrain|dirt-path)|beach-dirt-trail/.test(o.name || '') || /flower-hill-stairs/.test(o.parent?.name || '')});
+    }
     return group;
   }
 

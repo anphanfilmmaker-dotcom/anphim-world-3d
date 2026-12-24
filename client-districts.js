@@ -13,7 +13,7 @@
 import * as T from 'three';
 import {createBotanicalFlowerBed} from './ghibli-meadow.js';
 import {getDistrictEzTreeVariants} from './ez-tree-hybrid.js';
-import {getSunwindDirtMaterials, getGhibliCottageMaterials, createSunwindDirtTrailMesh} from './sunwind-craft.js';
+import {getSunwindDirtMaterials, getGhibliCottageMaterials, createSunwindDirtTrailMesh, buildSunwindWindmill} from './sunwind-craft.js';
 import {buildHillsideHomes} from './hillside-homes.js';
 import {districtRoadCurve,campusRingCurve} from './road-surfaces.js?rev=1';
 import {accessRoadAlignment} from './access-roads.js';
@@ -28,7 +28,7 @@ import {applyDistrictJunctionSDFMaterial, applyStoneGrain} from './paving-patter
 import {applyLandingWalkBlendTSL} from './tsl-shaders/tsl-paving.js';
 import {getStudioModelById} from './asset-pack-extractor.js';
 import {batchStaticGroup} from './batch-static.js';
-import {cloneOutdoorAmenity} from './outdoor-amenities.js';
+import {cloneOutdoorAmenity, applySavedAmenityConfig} from './outdoor-amenities.js';
 import {createGhibliTreeParts, getGhibliBarkMaterial, getGhibliPalmBarkMaterial, getGhibliCanopyMaterial, getGhibliPineMaterial, getGhibliSnowPineMaterial, getGhibliPalmMaterial} from './ghibli-foliage.js';
 import {applyArchSurface} from './architecture.js';
 import {idbPutBlob} from './terrain-cache.js';
@@ -1007,175 +1007,18 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         }
       }
       if (group && items.length) group.add(createBotanicalFlowerBed(items, 'grassland-flowers'));
-      // Authentic Sunwind / Studio Ghibli Windmill Tower built in TRUE rigid local 3D space (ZERO curved-road warping, ZERO floating parts, solid roof soffit!)
+      // Unified Single Source of Truth Sunwind Windmill (`a_windmill` from sunwind-craft.js) — synced 1:1 with Xưởng Tiện Ích!
       const u = depth - 9, v = 20;
       if (!ctx.clear(u, v, 4.6) || !group) return;
-      const cm = getGhibliCottageMaterials();
-      const canvasSailMat = mat(0xf4ecda, {roughness: 0.86, side: T.DoubleSide});
-      const ironMat = mat(0x3a3e44, {roughness: 0.55, metalness: 0.55});
-      const brassMat = mat(0xd8b25a, {roughness: 0.38, metalness: 0.65});
-
       const [wu, wv] = map(u, v);
       const [wuNext, wvNext] = map(u + 1.0, v);
       const millYaw = Math.atan2(-(wvNext - wv), wuNext - wu);
-      const millGroup = new T.Group();
-      millGroup.name = 'sunwind-windmill-rigid';
+      const { root: millGroup, staticGroup: millStatic, spinHub } = buildSunwindWindmill();
+      // Apply saved Xưởng Tiện Ích config (`buildings_config/a_windmill.json`) BEFORE static batching!
+      applySavedAmenityConfig(millGroup, 'a_windmill', { castPointLight: true });
+      batchStaticGroup(millStatic);
       millGroup.position.set(wu, 0, wv);
       millGroup.rotation.y = millYaw;
-
-      const millStatic = new T.Group();
-      const mAdd = (material, geo, x, y, z) => {
-        const mesh = new T.Mesh(geo, material);
-        mesh.position.set(x, y, z);
-        mesh.castShadow = mesh.receiveShadow = true;
-        millStatic.add(mesh);
-      };
-
-      // 1. Cut-stone ashlar masonry base + projecting stone cornice ledge + tapered weathered-plaster 2-story tower
-      mAdd(cm.stoneQuoin, new T.CylinderGeometry(2.08, 2.24, 2.18, 24), 0, 1.08, 0);
-      mAdd(cm.stoneQuoin, new T.CylinderGeometry(2.22, 2.14, 0.24, 24), 0, 2.22, 0);
-      mAdd(cm.creamPlaster, new T.CylinderGeometry(1.64, 2.04, 5.24, 24), 0, 4.88, 0);
-
-      // 2. Arched wooden front door with cut-stone arch surround & stone steps facing west (-X)
-      mAdd(cm.stoneQuoin, new T.CylinderGeometry(0.68, 0.68, 0.44, 16).rotateZ(Math.PI / 2), -1.96, 1.62, 0);
-      mAdd(cm.stoneQuoin, new T.BoxGeometry(0.44, 1.62, 1.36), -1.96, 0.81, 0);
-      mAdd(cm.cedarBeam, new T.CylinderGeometry(0.52, 0.52, 0.48, 16).rotateZ(Math.PI / 2), -2.00, 1.56, 0);
-      mAdd(cm.cedarBeam, new T.BoxGeometry(0.48, 1.56, 1.04), -2.00, 0.78, 0);
-      mAdd(cm.stoneQuoin, new T.BoxGeometry(0.65, 0.24, 1.55), -2.36, 0.12, 0);
-
-      // 3. Authentic Sunwind windows tilted to the EXACT 4.4-deg taper of the tower wall so frame, sill & shutters hug the curved wall 100% flush!
-      const darkWindowGlass = mat(0x26323a, {roughness: 0.22, metalness: 0.18});
-      const wallSlope = Math.atan2(2.04 - 1.64, 5.24);
-      const addMillWindow = (ang, wy) => {
-        const wallR = 2.04 - ((wy - 2.26) / 5.24) * 0.40;
-        const winMount = new T.Group();
-        winMount.position.set(Math.cos(ang) * (wallR - 0.02), wy, Math.sin(ang) * (wallR - 0.02));
-        winMount.rotation.y = -ang + Math.PI / 2;
-        // Tilt back by wallSlope so the entire window & shutters lie 100% flush along the tapered cylinder!
-        const winG = new T.Group();
-        winG.rotation.x = -wallSlope;
-        winMount.add(winG);
-        const wPart = (material, w, h, d, lx, ly, lz, ry = 0) => {
-          const m = new T.Mesh(new T.BoxGeometry(w, h, d).rotateY(ry), material);
-          m.position.set(lx, ly, lz);
-          m.castShadow = m.receiveShadow = true;
-          winG.add(m);
-        };
-        // Deep recessed dark-slate glass pane + dark walnut 2x3 wooden mullions (matches Sunwind reference!)
-        wPart(darkWindowGlass, 0.80, 1.06, 0.14, 0, 0, -0.02);
-        wPart(cm.cedarBeam, 0.88, 0.08, 0.18, 0, 0.54, 0.01);
-        wPart(cm.cedarBeam, 0.88, 0.08, 0.18, 0, -0.54, 0.01);
-        wPart(cm.cedarBeam, 0.08, 1.12, 0.18, -0.41, 0, 0.01);
-        wPart(cm.cedarBeam, 0.08, 1.12, 0.18, 0.41, 0, 0.01);
-        // 2x3 crisp mullions (1 vertical + 2 horizontal)
-        wPart(cm.cedarBeam, 0.045, 1.04, 0.17, 0, 0, 0.015);
-        wPart(cm.cedarBeam, 0.80, 0.045, 0.17, 0, 0.18, 0.015);
-        wPart(cm.cedarBeam, 0.80, 0.045, 0.17, 0, -0.18, 0.015);
-        // Matching warm limestone sill & subtle top lintel (unified with stone base!)
-        wPart(cm.stoneQuoin, 1.02, 0.13, 0.28, 0, -0.61, 0.04);
-        wPart(cm.stoneQuoin, 0.98, 0.11, 0.22, 0, 0.61, 0.02);
-        // Deep teal shutters curved inward slightly (+-14 deg) to hug the cylindrical tower wall flush!
-        for (const s of [-1, 1]) {
-          wPart(cm.tealShutter, 0.34, 1.08, 0.07, s * 0.62, 0, -0.02, -s * 0.24);
-        }
-        millStatic.add(winMount);
-      };
-      for (const ang of [0.95, -0.95, 2.35]) addMillWindow(ang, 3.18);
-      for (const ang of [0.55, -0.55, 2.65]) addMillWindow(ang, 6.22);
-
-      // 4. Stone bench with 3 tied canvas flour sacks beside the doorway (no fake low-poly ivy spheres!)
-      mAdd(cm.stoneQuoin, new T.BoxGeometry(1.55, 0.58, 0.72).rotateY(0.55), 1.55, 0.29, -1.55);
-      for (const off of [-0.42, 0.0, 0.42]) {
-        const sx = 1.55 + Math.cos(0.55) * off, sz = -1.55 - Math.sin(0.55) * off;
-        mAdd(canvasSailMat, new T.SphereGeometry(0.27, 10, 8).scale(0.95, 1.32, 0.95), sx, 0.86, sz);
-        mAdd(cm.cedarBeam, new T.TorusGeometry(0.11, 0.025, 6, 10).rotateX(Math.PI / 2), sx, 1.16, sz);
-      }
-
-      // 5. Rigid wrap-around rustic wooden balcony: solid deck, 14 wall-anchored timber corbels, 14 seated posts & tight X-braced railing!
-      const balY = 4.68, balR = 2.48;
-      mAdd(cm.cedarBeam, new T.CylinderGeometry(balR + 0.08, balR, 0.26, 28), 0, balY, 0);
-      mAdd(cm.cedarBeam, new T.TorusGeometry(balR - 0.02, 0.07, 8, 32).rotateX(Math.PI / 2), 0, balY + 0.98, 0);
-      mAdd(cm.cedarBeam, new T.TorusGeometry(balR - 0.02, 0.055, 8, 32).rotateX(Math.PI / 2), 0, balY + 0.18, 0);
-      const postN = 14;
-      for (let i = 0; i < postN; i++) {
-        const a0 = (i / postN) * Math.PI * 2;
-        const a1 = ((i + 1) / postN) * Math.PI * 2;
-        const aMid = (a0 + a1) * 0.5;
-        // Angled timber corbel firmly anchored from the plaster wall (r=1.65) out to the balcony rim (r=2.40)
-        const brk = new T.BoxGeometry(1.18, 0.16, 0.16).rotateZ(0.68).rotateY(-a0);
-        mAdd(cm.cedarBeam, brk, Math.cos(a0) * 1.94, balY - 0.42, Math.sin(a0) * 1.94);
-        // Vertical railing post seated solidly into balcony deck & top rail
-        mAdd(cm.cedarBeam, new T.BoxGeometry(0.11, 0.98, 0.11).rotateY(-a0), Math.cos(a0) * (balR - 0.02), balY + 0.50, Math.sin(a0) * (balR - 0.02));
-        // Tight X-braced wooden diagonals meeting cleanly at the adjacent posts
-        const chord = 2 * (balR - 0.03) * Math.sin(Math.PI / postN);
-        const diagLen = Math.hypot(chord, 0.78);
-        const diagAng = Math.atan2(0.78, chord);
-        const midR = (balR - 0.03) * Math.cos(Math.PI / postN);
-        for (const s of [-1, 1]) {
-          const xBar = new T.BoxGeometry(diagLen, 0.06, 0.055).rotateZ(s * diagAng).rotateY(-aMid + Math.PI / 2);
-          mAdd(cm.cedarBeam, xBar, Math.cos(aMid) * midR, balY + 0.58, Math.sin(aMid) * midR);
-        }
-      }
-
-      // 6. Solid cedar-shingle cupola dome roof + SOLID wooden soffit cap underneath (NEVER see-through sky!) + 16 socketed roof rafters + brass weathervane!
-      const domePts = [];
-      for (let i = 0; i <= 12; i++) {
-        const t = i / 12;
-        const dr = 2.28 * Math.pow(1 - t, 0.72);
-        const dy = 2.15 * Math.sin(t * Math.PI * 0.5);
-        domePts.push(new T.Vector2(dr, dy));
-      }
-      mAdd(cm.cedarShingles, new T.LatheGeometry(domePts, 28), 0, 7.38, 0);
-      // Solid underside roof soffit disc sealing the eaves completely from below
-      mAdd(cm.cedarBeam, new T.CylinderGeometry(2.26, 2.26, 0.16, 28), 0, 7.36, 0);
-      mAdd(cm.cedarBeam, new T.TorusGeometry(2.26, 0.09, 8, 28).rotateX(Math.PI / 2), 0, 7.38, 0);
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * Math.PI * 2;
-        const rafter = new T.BoxGeometry(0.95, 0.16, 0.15).rotateY(-a);
-        mAdd(cm.cedarBeam, rafter, Math.cos(a) * 1.82, 7.22, Math.sin(a) * 1.82);
-      }
-      // Brass spire & arrow weathervane at cupola apex
-      mAdd(ironMat, new T.CylinderGeometry(0.04, 0.07, 0.95, 8), 0, 9.85, 0);
-      mAdd(brassMat, new T.BoxGeometry(0.05, 0.08, 0.92), 0, 10.18, 0);
-      mAdd(brassMat, new T.ConeGeometry(0.14, 0.30, 4).rotateX(Math.PI / 2), 0, 10.18, 0.45);
-
-      // 7. Extended horizontal cedar windshaft (-3.05m -> 57cm CLEAR of 2.48m balcony!) + animated 4-sail rotor
-      const shaftTipX = -3.05, hubY = 7.28;
-      mAdd(cm.cedarBeam, new T.CylinderGeometry(0.28, 0.40, 2.30, 14).rotateZ(Math.PI / 2), -1.96, hubY, 0);
-      mAdd(ironMat, new T.CylinderGeometry(0.36, 0.36, 0.24, 14).rotateZ(Math.PI / 2), shaftTipX + 0.16, hubY, 0);
-      batchStaticGroup(millStatic);
-      millGroup.add(millStatic);
-
-      const spinHub = new T.Group();
-      spinHub.name = 'sunwind-windmill-sails';
-      spinHub.position.set(shaftTipX, hubY, 0);
-      const woodParts = [], clothParts = [];
-      woodParts.push(new T.CylinderGeometry(0.38, 0.38, 0.32, 14).rotateZ(Math.PI / 2));
-      for (let i = 0; i < 4; i++) {
-        const ang = i * Math.PI / 2 + 0.42;
-        woodParts.push(new T.BoxGeometry(0.14, 5.40, 0.16).translate(0, 2.78, 0).rotateX(ang));
-        woodParts.push(new T.BoxGeometry(0.07, 4.45, 0.08).translate(0, 3.16, 1.16).rotateX(ang));
-        woodParts.push(new T.BoxGeometry(0.06, 4.45, 0.06).translate(0, 3.16, 0.58).rotateX(ang));
-        for (let r = 0; r < 10; r++) {
-          woodParts.push(new T.BoxGeometry(0.06, 0.055, 1.22).translate(0, 1.12 + r * 0.45, 0.59).rotateX(ang));
-        }
-        clothParts.push(new T.BoxGeometry(0.025, 4.08, 0.94).translate(-0.04, 3.14, 0.56).rotateX(ang));
-      }
-      const woodGeo = mergeGeometries(woodParts, false);
-      const clothGeo = mergeGeometries(clothParts, false);
-      woodParts.forEach(g => g.dispose());
-      clothParts.forEach(g => g.dispose());
-      if (woodGeo) {
-        const wm = new T.Mesh(woodGeo, cm.cedarBeam);
-        wm.castShadow = wm.receiveShadow = true;
-        spinHub.add(wm);
-      }
-      if (clothGeo) {
-        const cmMesh = new T.Mesh(clothGeo, canvasSailMat);
-        cmMesh.castShadow = cmMesh.receiveShadow = true;
-        spinHub.add(cmMesh);
-      }
-      millGroup.add(spinHub);
       group.add(millGroup);
       windmillRotors.push(spinHub);
     },
@@ -2145,139 +1988,60 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     signGroup.rotation.y = -frame.rotY + 0.62;
     group.add(signGroup);
 
-    // Shared high-res carved rustic cedar wood PBR texture + bump map for reserve signposts (replaces flat Kenney solid brown!)
-    if (!buildReserveSignWoodMat._cache) {
-      buildReserveSignWoodMat._cache = buildReserveSignWoodMat();
+    // Unified Reserve Signpost (`a_sign_reserve` from Xưởng Tiện Ích!) — edits in Studio sync 1:1 to every NEW CLIENT parcel!
+    const signModel = cloneOutdoorAmenity('a_sign_reserve', { castPointLight: true });
+    signGroup.add(signModel);
+    signModel.updateMatrixWorld(true);
+    const box = new T.Box3().setFromObject(signModel);
+    const size = box.getSize(new T.Vector3());
+    const plankW = Math.max(2.6, size.x * 0.86);
+    const plankH = Math.max(1.8, size.y * 0.54);
+    const centerY = box.min.y + size.y * 0.62;
+    const halfThick = Math.max(0.09, size.z * 0.25);
+
+    for (const s of [-1, 1]) {
+      const labelMesh = board('reserve-wood:' + slot.label, plankW, plankH, 128, (ctx, w, h) => {
+        ctx.clearRect(0, 0, w, h);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        // Bảng 1 (trên): Số lô đất — căn chính giữa bảng trên
+        ctx.save();
+        ctx.translate(w * 0.5, h * 0.175);
+        ctx.rotate(s * 0.025);
+        ctx.fillStyle = '#fef3c7';
+        ctx.font = '800 ' + Math.round(h * 0.175) + 'px "Be Vietnam Pro", Arial, sans-serif';
+        ctx.fillText('LÔ ' + slot.label, 0, 0, w * 0.86);
+        ctx.restore();
+
+        // Bảng 2 (giữa): NEW CLIENT — căn chính giữa bảng giữa
+        ctx.save();
+        ctx.translate(w * 0.5, h * 0.505);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 ' + Math.round(h * 0.205) + 'px "Be Vietnam Pro", Arial, sans-serif';
+        ctx.fillText('NEW CLIENT', 0, 0, w * 0.88);
+        ctx.restore();
+
+        // Bảng 3 (dưới): chữ thường nghiêng — căn chính giữa bảng dưới
+        ctx.save();
+        ctx.translate(w * 0.5, h * 0.835);
+        ctx.rotate(s * -0.020);
+        ctx.fillStyle = '#fef3c7';
+        ctx.font = 'italic 500 ' + Math.round(h * 0.145) + 'px "Be Vietnam Pro", Arial, sans-serif';
+        ctx.fillText('bấm để mở quận mới', 0, 0, w * 0.86);
+        ctx.restore();
+      });
+      labelMesh.material.transparent = true;
+      labelMesh.material.alphaTest = 0.05;
+      labelMesh.material.polygonOffset = true;
+      labelMesh.material.polygonOffsetFactor = -2;
+      labelMesh.position.set(0, centerY, s * (halfThick + 0.02));
+      labelMesh.rotation.y = s > 0 ? 0 : Math.PI;
+      signGroup.userData.frontYawOffset = 0;
+      signGroup.userData.parentRotY = frame.rotY || 0;
+      signGroup.add(labelMesh);
+      _lastSignCamX = 1e9;
     }
-    const { woodMat: reserveWoodMat, stoneMat: reserveBaseMat } = buildReserveSignWoodMat._cache;
-
-    getStudioModelById('#0621').then(model => {
-      if (!model) return;
-      model.updateMatrixWorld(true);
-      const rawBox = new T.Box3().setFromObject(model);
-      const rawSize = rawBox.getSize(new T.Vector3());
-      const targetH = 4.6;
-      const scale = targetH / Math.max(0.2, rawSize.y);
-      model.scale.multiplyScalar(scale);
-      model.updateMatrixWorld(true);
-      const box = new T.Box3().setFromObject(model);
-      const size = box.getSize(new T.Vector3());
-
-      // Project crisp real-scale box UVs & apply rich carved cedar wood + weathered stone footing (eliminates flat plastic look!)
-      const baseCutY = box.min.y + size.y * 0.21;
-      const vTmpUv = new T.Vector3();
-      const nTmpUv = new T.Vector3();
-      model.traverse(o => {
-        if (!o.isMesh || !o.geometry?.attributes?.position) return;
-        const g = o.geometry.clone();
-        if (!g.attributes.normal) g.computeVertexNormals();
-        const pos = g.attributes.position;
-        const nor = g.attributes.normal;
-        const uvArr = new Float32Array(pos.count * 2);
-        const colArr = new Float32Array(pos.count * 3);
-        let avgY = 0;
-        for (let i = 0; i < pos.count; i++) {
-          vTmpUv.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-          nTmpUv.fromBufferAttribute(nor, i).transformDirection(o.matrixWorld);
-          avgY += vTmpUv.y;
-          const ax = Math.abs(nTmpUv.x), ay = Math.abs(nTmpUv.y), az = Math.abs(nTmpUv.z);
-          if (ay >= ax && ay >= az) {
-            uvArr[i * 2] = vTmpUv.x * 0.55;
-            uvArr[i * 2 + 1] = vTmpUv.z * 0.55;
-          } else if (ax >= az) {
-            uvArr[i * 2] = vTmpUv.z * 0.55;
-            uvArr[i * 2 + 1] = vTmpUv.y * 0.55;
-          } else {
-            uvArr[i * 2] = vTmpUv.x * 0.55;
-            uvArr[i * 2 + 1] = vTmpUv.y * 0.55;
-          }
-          // Subtle natural plank darkening at base & slight warm sunlit crown highlight
-          const hT = T.MathUtils.clamp((vTmpUv.y - box.min.y) / Math.max(0.1, size.y), 0, 1);
-          const isFoot = vTmpUv.y < baseCutY;
-          if (isFoot) {
-            colArr[i * 3] = 0.72; colArr[i * 3 + 1] = 0.68; colArr[i * 3 + 2] = 0.64;
-          } else {
-            const k = 0.88 + 0.16 * hT;
-            colArr[i * 3] = k; colArr[i * 3 + 1] = k * 0.96; colArr[i * 3 + 2] = k * 0.90;
-          }
-        }
-        g.setAttribute('uv', new T.BufferAttribute(uvArr, 2));
-        g.setAttribute('color', new T.BufferAttribute(colArr, 3));
-        o.geometry = g;
-        avgY /= Math.max(1, pos.count);
-        o.material = avgY < baseCutY ? reserveBaseMat : reserveWoodMat;
-        o.castShadow = true;
-        o.receiveShadow = true;
-      });
-      signGroup.add(model);
-
-      // Measure the exact 3-plank board bounds (middle-upper 36%..90% of model height) so text decals sit 100% flush on both faces.
-      const yMinCut = box.min.y + size.y * 0.36, yMaxCut = box.max.y - size.y * 0.08;
-      const pBox = new T.Box3();
-      const vTmp = new T.Vector3();
-      model.traverse(o => {
-        if (!o.isMesh || !o.geometry?.attributes?.position) return;
-        const posAttr = o.geometry.attributes.position;
-        for (let vi = 0; vi < posAttr.count; vi++) {
-          vTmp.fromBufferAttribute(posAttr, vi).applyMatrix4(o.matrixWorld);
-          if (vTmp.y >= yMinCut && vTmp.y <= yMaxCut) pBox.expandByPoint(vTmp);
-        }
-      });
-      const pSize = pBox.isEmpty() ? new T.Vector3(size.x, size.y * 0.52, 0.28) : pBox.getSize(new T.Vector3());
-      const pCenter = pBox.isEmpty() ? new T.Vector3(0, box.min.y + size.y * 0.62, 0) : pBox.getCenter(new T.Vector3());
-      const plankWideX = pSize.x >= pSize.z;
-      const plankW = (plankWideX ? pSize.x : pSize.z) * 0.86;
-      const plankH = Math.max(0.9, pSize.y * 0.94);
-      const plankHalfThick = (plankWideX ? pSize.z : pSize.x) * 0.5;
-      for (const s of [-1, 1]) {
-        const labelMesh = board('reserve-wood:' + slot.label, plankW, plankH, 128, (ctx, w, h) => {
-          ctx.clearRect(0, 0, w, h);
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-
-          // Bảng 1 (trên): Số lô đất — căn chính giữa bảng trên
-          ctx.save();
-          ctx.translate(w * 0.5, h * 0.175);
-          ctx.rotate(s * 0.035);
-          ctx.fillStyle = '#fef3c7';
-          ctx.font = '800 ' + Math.round(h * 0.175) + 'px "Be Vietnam Pro", Arial, sans-serif';
-          ctx.fillText('LÔ ' + slot.label, 0, 0, w * 0.86);
-          ctx.restore();
-
-          // Bảng 2 (giữa): NEW CLIENT — căn chính giữa bảng giữa
-          ctx.save();
-          ctx.translate(w * 0.5, h * 0.505);
-          ctx.fillStyle = '#ffffff';
-          ctx.font = '900 ' + Math.round(h * 0.205) + 'px "Be Vietnam Pro", Arial, sans-serif';
-          ctx.fillText('NEW CLIENT', 0, 0, w * 0.88);
-          ctx.restore();
-
-          // Bảng 3 (dưới): chữ thường nghiêng — căn chính giữa bảng dưới
-          ctx.save();
-          ctx.translate(w * 0.5, h * 0.835);
-          ctx.rotate(s * -0.025);
-          ctx.fillStyle = '#fef3c7';
-          ctx.font = 'italic 500 ' + Math.round(h * 0.145) + 'px "Be Vietnam Pro", Arial, sans-serif';
-          ctx.fillText('bấm để mở quận mới', 0, 0, w * 0.86);
-          ctx.restore();
-        });
-        labelMesh.material.transparent = true;
-        labelMesh.material.alphaTest = 0.05;
-        labelMesh.material.polygonOffset = true;
-        labelMesh.material.polygonOffsetFactor = -2;
-        if (plankWideX) {
-          labelMesh.position.set(pCenter.x, pCenter.y, pCenter.z + s * (plankHalfThick + 0.03));
-          labelMesh.rotation.y = s > 0 ? 0 : Math.PI;
-        } else {
-          labelMesh.position.set(pCenter.x + s * (plankHalfThick + 0.03), pCenter.y, pCenter.z);
-          labelMesh.rotation.y = s * Math.PI / 2;
-        }
-        signGroup.userData.frontYawOffset = plankWideX ? 0 : -Math.PI / 2;
-        signGroup.userData.parentRotY = frame.rotY || 0;
-        signGroup.add(labelMesh);
-        _lastSignCamX = 1e9;
-      }
-    }).catch(err => console.warn('[ReserveSignpost] Failed loading #0621:', err));
 
     // Terrain-hugging organic 3D hover highlight & clickable hit volume for New Client reserve
     const plotId = 'newclient:' + slot.id;

@@ -9,7 +9,7 @@ import {uniform} from 'three/tsl';
 import {createKoiPondWaterTSL} from './tsl-shaders/tsl-water.js';
 import {attachSimpleWindTSL, attachKoiSwimTSL, attachWetRockTSL} from './tsl-shaders/tsl-nature.js';
 import {getSharedNatureMaterials, getArchPalette} from './shared-materials.js';
-import {cloneOutdoorAmenity} from './outdoor-amenities.js';
+import {cloneOutdoorAmenity, applySavedAmenityConfig} from './outdoor-amenities.js';
 
 /**
  * cozy-nature.js (GPU-Batched High-FPS Edition)
@@ -20,7 +20,8 @@ import {cloneOutdoorAmenity} from './outdoor-amenities.js';
  * - GPU wind-swaying grass tufts & wildflower carpets (2 InstancedMesh draw calls)
  * - South riverbank smooth pebbles & 22 swimming river Koi + 3 gentle soaring white birds
  */
-export function createCozyNature(scene, terrain, L, circulation) {
+export function createCozyNature(scene, terrain, L, circulation, options = null) {
+  const editable = Boolean(options?.editable);
   const root = new T.Group();
   root.name = 'cozy-nature-layer';
   scene.add(root);
@@ -524,9 +525,10 @@ export function createCozyNature(scene, terrain, L, circulation) {
   pondReeds.instanceMatrix.needsUpdate = true;
   pondGroup.add(pondReeds);
 
-  // Merge ALL static pond props (authentic Japanese arched wooden bridge with thick curved under-beams & stone abutments,
-  // benches, smooth turned Japanese stone lanterns, sculpted lily pads & 11-petal lotus!)
-  const pondPropParts = [];
+  // Separate bridge & lily-pad groups cleanly so Xưởng Tiện Ích can edit bridge, abutments, lotus, lanterns & benches individually!
+  const bridgeParts = [];
+  const bridgeAbutParts = [];
+  const lotusParts = [];
   const bridgeRot = new T.Matrix4().makeRotationY(0.22);
   const BRIDGE_LEN = 15.6;
   const BRIDGE_BASE_Y = 0.72; // Matches garden lawn rim (72cm above sunken water surface -> deep airy arch over water!)
@@ -540,22 +542,22 @@ export function createCozyNature(scene, terrain, L, circulation) {
     const pitch = Math.sin(u * Math.PI) * 0.25;
     const plank = new T.BoxGeometry(2.26, 0.14, 0.62);
     plank.rotateX(pitch); plank.translate(0, archY, bz); plank.applyMatrix4(bridgeRot);
-    pondPropParts.push(colorPart(plank, i % 2 ? 0x9e5e36 : 0x8f542f));
+    bridgeParts.push(colorPart(plank, i % 2 ? 0x9e5e36 : 0x8f542f));
     if (i % 4 === 0 || i === plankCount - 1) {
       for (const side of [-1, 1]) {
         const post = new T.CylinderGeometry(0.082, 0.095, 1.02, 12);
         post.translate(side * 1.04, archY + 0.48, bz); post.applyMatrix4(bridgeRot);
-        pondPropParts.push(colorPart(post, 0x6f3b1e));
+        bridgeParts.push(colorPart(post, 0x6f3b1e));
         const cap = new T.SphereGeometry(0.115, 12, 10);
         cap.translate(side * 1.04, archY + 1.02, bz); cap.applyMatrix4(bridgeRot);
-        pondPropParts.push(colorPart(cap, 0xd9a85b));
+        bridgeParts.push(colorPart(cap, 0xd9a85b));
       }
     } else if (i % 2 === 0) {
       // Vertical timber balusters between main posts (just like real Japanese garden bridges!)
       for (const side of [-1, 1]) {
         const bal = new T.CylinderGeometry(0.036, 0.040, 0.82, 8);
         bal.translate(side * 1.04, archY + 0.40, bz); bal.applyMatrix4(bridgeRot);
-        pondPropParts.push(colorPart(bal, 0x7e4626));
+        bridgeParts.push(colorPart(bal, 0x7e4626));
       }
     }
   }
@@ -572,21 +574,21 @@ export function createCozyNature(scene, terrain, L, circulation) {
     }
     const rail = new T.TubeGeometry(new T.CatmullRomCurve3(railPts), 28, 0.068, 10, false);
     rail.applyMatrix4(bridgeRot);
-    pondPropParts.push(colorPart(rail, 0x6f3b1e));
+    bridgeParts.push(colorPart(rail, 0x6f3b1e));
     const midRail = new T.TubeGeometry(new T.CatmullRomCurve3(midPts), 28, 0.036, 8, false);
     midRail.applyMatrix4(bridgeRot);
-    pondPropParts.push(colorPart(midRail, 0x864c29));
+    bridgeParts.push(colorPart(midRail, 0x864c29));
     // Heavy curved timber arch beam visibly supporting the bridge from the side!
     const archBeam = new T.TubeGeometry(new T.CatmullRomCurve3(beamPts), 28, 0.18, 10, false);
     archBeam.applyMatrix4(bridgeRot);
-    pondPropParts.push(colorPart(archBeam, 0x5c3018));
+    bridgeParts.push(colorPart(archBeam, 0x5c3018));
   }
   // Carved flat stone bridge abutment blocks anchoring both ends cleanly into the stacked stone embankment
   for (const side of [-1, 1]) {
     const abut = new T.BoxGeometry(2.85, 1.08, 1.35);
     abut.translate(0, 0.24, side * (BRIDGE_LEN * 0.5 + 0.35));
     abut.applyMatrix4(bridgeRot);
-    pondPropParts.push(colorPart(abut, 0x8a8478));
+    bridgeAbutParts.push(colorPart(abut, 0x8a8478));
   }
 
   // Smooth sculpted lily pads & multi-petal lotus blooms (NO low-poly pink Icosahedron blobs!)
@@ -597,12 +599,12 @@ export function createCozyNature(scene, terrain, L, circulation) {
   ].forEach(([lx, lz, lr], idx) => {
     const pad = new T.CylinderGeometry(lr, lr * 0.96, 0.03, 18, 1, false, 0.22, Math.PI * 1.88);
     pad.rotateY(idx * 1.4); pad.translate(lx, 0.014, lz);
-    pondPropParts.push(colorPart(pad, idx % 2 ? 0x3b8438 : 0x4d9944));
+    lotusParts.push(colorPart(pad, idx % 2 ? 0x3b8438 : 0x4d9944));
     if (idx % 2 === 0) {
       // Sculpted 2-tier 11-petal open water-lily blossom + warm golden stamen center!
       const core = new T.SphereGeometry(0.065, 10, 8);
       core.scale(1.1, 0.65, 1.1); core.translate(lx, 0.065, lz);
-      pondPropParts.push(colorPart(core, 0xf8d24c));
+      lotusParts.push(colorPart(core, 0xf8d24c));
       for (let tier = 0; tier < 2; tier++) {
         const count = tier === 0 ? 6 : 5;
         const tilt = tier === 0 ? 0.95 : 0.48;
@@ -616,7 +618,7 @@ export function createCozyNature(scene, terrain, L, circulation) {
           petal.rotateZ(tilt);
           petal.rotateY(pa);
           petal.translate(lx, 0.03, lz);
-          pondPropParts.push(colorPart(petal, pCol));
+          lotusParts.push(colorPart(petal, pCol));
         }
       }
     }
@@ -641,13 +643,24 @@ export function createCozyNature(scene, terrain, L, circulation) {
     pondGroup.add(bench);
   });
 
-  const mergedPondProps = mergeGeometries(pondPropParts, false);
-  pondPropParts.forEach(p => p.dispose());
-  const pondPropsMesh = new T.Mesh(mergedPondProps, sharedNature.vertexColorSmooth);
-  pondPropsMesh.name = 'cozy-pond-props-merged';
-  pondPropsMesh.castShadow = true;
-  pondPropsMesh.receiveShadow = true;
-  pondGroup.add(pondPropsMesh);
+  const addPondMerged = (parts, name) => {
+    const merged = mergeGeometries(parts, false);
+    parts.forEach(p => p.dispose());
+    if (!merged) return;
+    const mesh = new T.Mesh(merged, sharedNature.vertexColorSmooth);
+    mesh.name = name;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    pondGroup.add(mesh);
+  };
+  addPondMerged(bridgeParts, 'Cầu Gỗ Vòm Hồ Cá Koi');
+  addPondMerged(bridgeAbutParts, 'Mố Đá Hai Đầu Cầu');
+  addPondMerged(lotusParts, 'Lá Sen & Hoa Súng Mặt Hồ');
+
+  // Apply saved Xưởng Tiện Ích config (`buildings_config/a_koi_pond.json`) on live Campus!
+  if (!editable) {
+    applySavedAmenityConfig(pondGroup, 'a_koi_pond', { castPointLight: true });
+  }
 
   // ---- 3. GPU WIND-SWAYING GRASS TUFTS (1 InstancedMesh Draw Call) ----
   const bladeGeos = [];

@@ -1,17 +1,20 @@
 import * as T from 'three';
 import { batchStaticGroup } from './batch-static.js';
+import { createEditableBatch, hasSavedAmenityConfig, applySavedAmenityConfig } from './outdoor-amenities.js';
 
 /** Non-interactive neighborhood scenery. No project, lot or destination IDs:
  * these cabins and backlot villa sets stand only in validated inter-plot gaps. */
-export function buildHillsideHomes({frame,slot,parent,batch,mat}) {
+export function buildHillsideHomes({frame,slot,parent,batch,mat,editable=false}) {
   const snow=slot.landscape==='snow-mountain';
+  const amenityId = snow ? 'a_hillside_snow' : 'a_hillside_villa';
+  const useEditable = Boolean(editable || hasSavedAmenityConfig(amenityId));
   const homes = frame.homes();
   if (!homes.length) return;
   const sceneryRoot = new T.Group();
   sceneryRoot.name = `scenery:${slot.id}`;
   sceneryRoot.userData.landscapeProp = true;
   for(const [i,home] of homes.entries()) {
-    const group=new T.Group(),b=batch();
+    const group=new T.Group(),b=useEditable ? createEditableBatch() : batch();
     group.name=`scenery:${slot.id}:${i}`;
     group.userData.landscapeProp=true;
     group.position.set(home.u,frame.road.elevation(home.s),home.v);
@@ -57,9 +60,12 @@ export function buildHillsideHomes({frame,slot,parent,batch,mat}) {
       b.box(mat(0xd381aa),1.6,.18,.34,-2.2,1.08,-2.95);
     }
     b.build(group,{studioPassThrough:true});
+    if (!editable && hasSavedAmenityConfig(amenityId)) {
+      applySavedAmenityConfig(group, amenityId, { castPointLight: true });
+    }
     sceneryRoot.add(group);
   }
-  batchStaticGroup(sceneryRoot);
+  if (!editable) batchStaticGroup(sceneryRoot);
   sceneryRoot.traverse(o => { if (o.isMesh) { o.userData.studioPassThrough = true; o.userData.landscapeProp = true; } });
   parent.add(sceneryRoot);
 }

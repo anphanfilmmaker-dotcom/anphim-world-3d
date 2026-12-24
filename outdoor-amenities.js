@@ -22,6 +22,30 @@ export const OUTDOOR_AMENITY_IDS = [
   'a_sign_reserve'
 ];
 
+export const LARGE_AMENITY_IDS = [
+  'a_windmill',
+  'a_koi_pond',
+  'a_hillside_villa',
+  'a_hillside_snow',
+  'a_lagoon_club',
+  'a_beach_resort',
+  'a_flower_hill',
+  'a_alpine_lodge',
+  'a_rock_arch',
+  'a_lookout'
+];
+
+export const ALL_AMENITY_IDS = [...OUTDOOR_AMENITY_IDS, ...LARGE_AMENITY_IDS];
+
+export const LANDMARK_KIND_TO_AMENITY_ID = Object.freeze({
+  'lagoon-club': 'a_lagoon_club',
+  'beach': 'a_beach_resort',
+  'flower-hill': 'a_flower_hill',
+  'alpine-lodge': 'a_alpine_lodge',
+  'rock-arch': 'a_rock_arch',
+  'lookout': 'a_lookout'
+});
+
 // Runtime registry populated by main.js Step 1 (`buildings_config/a_*.json`)
 const _savedConfigs = {};
 const _protoCache = new Map();
@@ -35,7 +59,7 @@ export function bindOutdoorStudioLightsSink(targetArray, getNightFactorFn = () =
 
 export function setOutdoorAmenityConfigs(configMap) {
   if (!configMap || typeof configMap !== 'object') return;
-  for (const id of OUTDOOR_AMENITY_IDS) {
+  for (const id of ALL_AMENITY_IDS) {
     if (configMap[id] && configMap[id].version >= 3) {
       _savedConfigs[id] = configMap[id];
     }
@@ -45,6 +69,60 @@ export function setOutdoorAmenityConfigs(configMap) {
 
 export function getOutdoorAmenityConfig(id) {
   return _savedConfigs[id] || null;
+}
+
+export function hasSavedAmenityConfig(id) {
+  return Boolean(_savedConfigs[id] && _savedConfigs[id].version >= 3);
+}
+
+/**
+ * Unmerged editable geometry builder (drop-in replacement for `batch()`) used identically by BOTH
+ * Xưởng Tiện Ích 3D and live Campus builders BEFORE applying saved JSON configs, so every single
+ * wall/pillar/roof/railing/umbrella is individually selectable in Studio and gets identical `partId`s!
+ */
+export function createEditableBatch() {
+  const items = [];
+  return {
+    box(material, w, h, d, x = 0, y = 0, z = 0, ry = 0) {
+      const m = new T.Mesh(new T.BoxGeometry(w, h, d), material);
+      m.position.set(x, y + h * 0.5, z);
+      if (ry) m.rotation.y = ry;
+      m.castShadow = m.receiveShadow = true;
+      items.push(m);
+      return m;
+    },
+    cyl(material, rt, rb, h, x = 0, y = 0, z = 0, segs = 12) {
+      const m = new T.Mesh(new T.CylinderGeometry(rt, rb, h, segs), material);
+      m.position.set(x, y + h * 0.5, z);
+      m.castShadow = m.receiveShadow = true;
+      items.push(m);
+      return m;
+    },
+    disc(material, r, x = 0, y = 0, z = 0, segs = 16) {
+      const m = new T.Mesh(new T.CircleGeometry(r, segs).rotateX(-Math.PI / 2), material);
+      m.position.set(x, y, z);
+      m.receiveShadow = true;
+      items.push(m);
+      return m;
+    },
+    solid(material, geo, x = 0, y = 0, z = 0, ry = 0) {
+      const g = geo.clone();
+      const m = new T.Mesh(g, material);
+      m.position.set(x, y, z);
+      if (ry) m.rotation.y = ry;
+      m.castShadow = m.receiveShadow = true;
+      items.push(m);
+      return m;
+    },
+    build(parent, opts = {}) {
+      for (const m of items) {
+        if (opts?.studioPassThrough) m.userData.studioPassThrough = true;
+        if (opts?.noShadow) { m.castShadow = false; m.receiveShadow = false; }
+        parent.add(m);
+      }
+      return items;
+    }
+  };
 }
 
 function makeMat(hex, roughness = 0.72, metalness = 0.08, extras = {}) {
@@ -208,13 +286,24 @@ export function buildRawOutdoorAmenity(id) {
       break;
     }
 
-    // 10. Biển Khu Đất Dự Trữ / Biển Chỉ Dẫn Gỗ (Reserve & Park Wooden Signpost)
+    // 10. Biển Khu Đất Dự Trữ NEW CLIENT (4.6m Rustic 2-Post 3-Plank Cedar Signboard + Stone Footings — 1:1 with Reserve Parcels!)
     case 'a_sign_reserve': {
-      addPart(g, new T.CylinderGeometry(0.24, 0.30, 0.22, 10), lightStone, 0, 0.11, 0, { name: 'Đế đá chân biển' });
-      addPart(g, new T.BoxGeometry(0.16, 2.25, 0.16), darkWood, 0, 1.24, 0, { name: 'Cột gỗ chính' });
-      addPart(g, new T.BoxGeometry(1.85, 0.36, 0.10), warmWood, 0, 2.10, 0.11, { name: 'Bảng gỗ trên' });
-      addPart(g, new T.BoxGeometry(1.62, 0.32, 0.10), warmWood, 0, 1.66, 0.11, { name: 'Bảng gỗ dưới' });
-      addPart(g, new T.BoxGeometry(0.28, 0.08, 0.28), darkWood, 0, 2.40, 0, { name: 'Nắp cột gỗ' });
+      // 2 weathered stone footings grounding the signboard cleanly into terrain
+      addPart(g, new T.BoxGeometry(0.68, 0.72, 0.68), lightStone, -1.28, 0.36, 0, { name: 'Đế đá cột trái' });
+      addPart(g, new T.BoxGeometry(0.68, 0.72, 0.68), lightStone,  1.28, 0.36, 0, { name: 'Đế đá cột phải' });
+      // 2 sturdy carved timber posts + decorative caps
+      addPart(g, new T.BoxGeometry(0.28, 4.10, 0.28), darkWood, -1.28, 2.38, 0, { name: 'Trụ gỗ trái' });
+      addPart(g, new T.BoxGeometry(0.28, 4.10, 0.28), darkWood,  1.28, 2.38, 0, { name: 'Trụ gỗ phải' });
+      addPart(g, new T.BoxGeometry(0.38, 0.14, 0.38), creamStone, -1.28, 4.50, 0, { name: 'Mũ trụ trái' });
+      addPart(g, new T.BoxGeometry(0.38, 0.14, 0.38), creamStone,  1.28, 4.50, 0, { name: 'Mũ trụ phải' });
+      // 3 wide rustic cedar sign planks (upper / middle / lower — matching the 3-line NEW CLIENT layout!)
+      addPart(g, new T.BoxGeometry(3.45, 0.68, 0.16), warmWood, 0, 3.68, 0, { rz:  0.025, name: 'Bảng gỗ trên (Lô)' });
+      addPart(g, new T.BoxGeometry(3.62, 0.78, 0.18), warmWood, 0, 2.86, 0, { name: 'Bảng gỗ giữa (NEW CLIENT)' });
+      addPart(g, new T.BoxGeometry(3.38, 0.64, 0.16), warmWood, 0, 2.04, 0, { rz: -0.020, name: 'Bảng gỗ dưới (Ghi chú)' });
+      // Top wooden crossbeam & iron corner straps
+      addPart(g, new T.BoxGeometry(3.25, 0.16, 0.20), darkWood, 0, 4.24, 0, { name: 'Xà ngang đỉnh biển' });
+      addPart(g, new T.BoxGeometry(0.34, 0.18, 0.34), darkIron, -1.28, 0.78, 0, { name: 'Đai sắt chân trái' });
+      addPart(g, new T.BoxGeometry(0.34, 0.18, 0.34), darkIron,  1.28, 0.78, 0, { name: 'Đai sắt chân phải' });
       break;
     }
 
@@ -284,6 +373,41 @@ export function applyOutdoorAmenityConfig(group, config) {
   }
   group.updateMatrixWorld(true);
   return group;
+}
+
+/**
+ * Tags deterministic `partId`s matching `building-studio.html:tagBuildingParts` and applies any saved
+ * `buildings_config/<amenityId>.json` (deleted/modified/added parts, corner rounding, PBR materials,
+ * texture UV scale/rotation, and live night-synced Studio Lights) onto any large amenity or landmark group!
+ */
+export function applySavedAmenityConfig(group, amenityId, { castPointLight = true, skipPredicate = null } = {}) {
+  const cfg = _savedConfigs[amenityId];
+  if (!group || !cfg || cfg.version < 3) return false;
+
+  let counter = 0;
+  group.traverse(c => {
+    if (!c.isMesh || c.isInstancedMesh) return;
+    if (c.userData?.hqNightShowcase || c.userData?.isLandmarkTree) return;
+    if (skipPredicate && skipPredicate(c)) return;
+    if (!c.userData.partId) c.userData.partId = `${amenityId}_part_${counter++}`;
+  });
+
+  applyOutdoorAmenityConfig(group, cfg);
+  ensureAmenityLocalUvMaterials(group);
+
+  // Register any Studio Night Lights added to this large amenity/landmark with live Campus day-night!
+  const nf = _getNightFactor();
+  group.traverse(c => {
+    if (!c.isMesh || !c.userData?.isStudioLight || !c.userData?.studioLight) return;
+    c.userData.noBatch = true;
+    c.userData.nightLamp = true;
+    if (!castPointLight) c.userData.studioLight.castRadius = 0;
+    applyStudioLightState(c, nf);
+    if (_studioLightsSink && !_studioLightsSink.includes(c)) {
+      _studioLightsSink.push(c);
+    }
+  });
+  return true;
 }
 
 const _localUvMatCache = new Map();

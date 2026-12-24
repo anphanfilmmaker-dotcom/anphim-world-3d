@@ -3213,7 +3213,7 @@
     function tagBuildingParts(group, buildingType) {
       let counter = 0;
       group.traverse(c => {
-        if (c.isMesh && !c.userData?.hqNightShowcase) {
+        if (c.isMesh && !c.isInstancedMesh && !c.userData?.hqNightShowcase && !c.userData?.isLandmarkTree) {
           c.userData.partId = `${buildingType}_part_${counter++}`;
           c.userData.origScale = c.scale.clone();
           c.userData.origPos = c.position.clone();
@@ -4361,7 +4361,14 @@
         } else if (selectionMode === 'group') {
           const grp = findGroupForMesh(hitObj, currentBuildingGroups);
           if (grp && grp.meshes.length >= 2) {
-            selectBuildingGroup(grp);
+            // Click lại vào 1 chi tiết bên trong cụm đang chọn -> tự chui thẳng vào sửa riêng chi tiết đó!
+            if (activeGroupId === grp.id) {
+              setSelectionMode('part', true);
+              selectSinglePart(hitObj);
+              showToast('🎯 Đã chọn riêng chi tiết: ' + getFriendlyPartName(hitObj));
+            } else {
+              selectBuildingGroup(grp);
+            }
           } else {
             selectSinglePart(hitObj);
           }

@@ -12,12 +12,12 @@ import * as T from 'three';
 import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
 import { createLandmarks } from './district-landmarks.js';
 import { buildHillsideHomes } from './hillside-homes.js';
-import { getGhibliCottageMaterials } from './sunwind-craft.js';
+import { getGhibliCottageMaterials, buildSunwindWindmill } from './sunwind-craft.js';
 import { createCozyNature } from './cozy-nature.js';
 import { batchStaticGroup } from './batch-static.js';
 import { buildEzTreeVariant, EZ_TREE_STUDIO_SPECS } from './ez-tree-hybrid.js';
 import { getGhibliBarkMaterial, getGhibliPalmMaterial } from './ghibli-foliage.js';
-import { OUTDOOR_AMENITY_IDS, buildRawOutdoorAmenity } from './outdoor-amenities.js';
+import { OUTDOOR_AMENITY_IDS, buildRawOutdoorAmenity, createEditableBatch } from './outdoor-amenities.js';
 
 export const AMENITY_STUDIO_GROUPS = [
   {
@@ -214,154 +214,10 @@ function createStudioBatch() {
  * with real procedural stone masonry, weathered limestone plaster, cedar shingles, teal shutters, flour sacks,
  * X-braced timber balcony, brass weathervane, and animated 4-sail lattice rotor!
  */
-function buildWindmillModel(editable = false) {
-  const cm = getGhibliCottageMaterials();
-  const canvasSailMat = new T.MeshStandardNodeMaterial({ color: 0xf4ecda, roughness: 0.86, side: T.DoubleSide });
-  const ironMat = new T.MeshStandardNodeMaterial({ color: 0x3a3e44, roughness: 0.55, metalness: 0.55 });
-  const brassMat = new T.MeshStandardNodeMaterial({ color: 0xd8b25a, roughness: 0.38, metalness: 0.65 });
-  const darkWindowGlass = new T.MeshStandardNodeMaterial({ color: 0x26323a, roughness: 0.22, metalness: 0.18 });
-
-  const millGroup = new T.Group();
-  millGroup.name = 'sunwind-windmill-rigid';
+function buildWindmillModel(editable = true) {
+  const { root: millGroup, staticGroup: millStatic, spinHub } = buildSunwindWindmill();
   millGroup.rotation.y = Math.PI * 0.5; // Face sails toward studio front camera (+Z)
-
-  const millStatic = new T.Group();
-  const mAdd = (material, geo, x, y, z) => {
-    const mesh = new T.Mesh(geo, material);
-    mesh.position.set(x, y, z);
-    mesh.castShadow = mesh.receiveShadow = true;
-    millStatic.add(mesh);
-  };
-
-  // 1. Cut-stone ashlar masonry base + projecting stone cornice ledge + tapered weathered-plaster 2-story tower
-  mAdd(cm.stoneQuoin, new T.CylinderGeometry(2.08, 2.24, 2.18, 24), 0, 1.08, 0);
-  mAdd(cm.stoneQuoin, new T.CylinderGeometry(2.22, 2.14, 0.24, 24), 0, 2.22, 0);
-  mAdd(cm.creamPlaster, new T.CylinderGeometry(1.64, 2.04, 5.24, 24), 0, 4.88, 0);
-
-  // 2. Arched wooden front door with cut-stone arch surround & stone steps facing west (-X)
-  mAdd(cm.stoneQuoin, new T.CylinderGeometry(0.68, 0.68, 0.44, 16).rotateZ(Math.PI / 2), -1.96, 1.62, 0);
-  mAdd(cm.stoneQuoin, new T.BoxGeometry(0.44, 1.62, 1.36), -1.96, 0.81, 0);
-  mAdd(cm.cedarBeam, new T.CylinderGeometry(0.52, 0.52, 0.48, 16).rotateZ(Math.PI / 2), -2.00, 1.56, 0);
-  mAdd(cm.cedarBeam, new T.BoxGeometry(0.48, 1.56, 1.04), -2.00, 0.78, 0);
-  mAdd(cm.stoneQuoin, new T.BoxGeometry(0.65, 0.24, 1.55), -2.36, 0.12, 0);
-
-  // 3. Flush tilted Sunwind windows with 2x3 dark walnut mullions & deep teal shutters
-  const wallSlope = Math.atan2(2.04 - 1.64, 5.24);
-  const addMillWindow = (ang, wy) => {
-    const wallR = 2.04 - ((wy - 2.26) / 5.24) * 0.40;
-    const winMount = new T.Group();
-    winMount.position.set(Math.cos(ang) * (wallR - 0.02), wy, Math.sin(ang) * (wallR - 0.02));
-    winMount.rotation.y = -ang + Math.PI / 2;
-    const winG = new T.Group();
-    winG.rotation.x = -wallSlope;
-    winMount.add(winG);
-    const wPart = (material, w, h, d, lx, ly, lz, ry = 0) => {
-      const m = new T.Mesh(new T.BoxGeometry(w, h, d).rotateY(ry), material);
-      m.position.set(lx, ly, lz);
-      m.castShadow = m.receiveShadow = true;
-      winG.add(m);
-    };
-    wPart(darkWindowGlass, 0.80, 1.06, 0.14, 0, 0, -0.02);
-    wPart(cm.cedarBeam, 0.88, 0.08, 0.18, 0, 0.54, 0.01);
-    wPart(cm.cedarBeam, 0.88, 0.08, 0.18, 0, -0.54, 0.01);
-    wPart(cm.cedarBeam, 0.08, 1.12, 0.18, -0.41, 0, 0.01);
-    wPart(cm.cedarBeam, 0.08, 1.12, 0.18, 0.41, 0, 0.01);
-    wPart(cm.cedarBeam, 0.045, 1.04, 0.17, 0, 0, 0.015);
-    wPart(cm.cedarBeam, 0.80, 0.045, 0.17, 0, 0.18, 0.015);
-    wPart(cm.cedarBeam, 0.80, 0.045, 0.17, 0, -0.18, 0.015);
-    wPart(cm.stoneQuoin, 1.02, 0.13, 0.28, 0, -0.61, 0.04);
-    wPart(cm.stoneQuoin, 0.98, 0.11, 0.22, 0, 0.61, 0.02);
-    for (const s of [-1, 1]) {
-      wPart(cm.tealShutter, 0.34, 1.08, 0.07, s * 0.62, 0, -0.02, -s * 0.24);
-    }
-    millStatic.add(winMount);
-  };
-  for (const ang of [0.95, -0.95, 2.35]) addMillWindow(ang, 3.18);
-  for (const ang of [0.55, -0.55, 2.65]) addMillWindow(ang, 6.22);
-
-  // 4. Stone bench with 3 tied canvas flour sacks beside the doorway
-  mAdd(cm.stoneQuoin, new T.BoxGeometry(1.55, 0.58, 0.72).rotateY(0.55), 1.55, 0.29, -1.55);
-  for (const off of [-0.42, 0.0, 0.42]) {
-    const sx = 1.55 + Math.cos(0.55) * off, sz = -1.55 - Math.sin(0.55) * off;
-    mAdd(canvasSailMat, new T.SphereGeometry(0.27, 10, 8).scale(0.95, 1.32, 0.95), sx, 0.86, sz);
-    mAdd(cm.cedarBeam, new T.TorusGeometry(0.11, 0.025, 6, 10).rotateX(Math.PI / 2), sx, 1.16, sz);
-  }
-
-  // 5. Rigid wrap-around rustic wooden balcony with 14 corbels, 14 posts & X-braced railing
-  const balY = 4.68, balR = 2.48;
-  mAdd(cm.cedarBeam, new T.CylinderGeometry(balR + 0.08, balR, 0.26, 28), 0, balY, 0);
-  mAdd(cm.cedarBeam, new T.TorusGeometry(balR - 0.02, 0.07, 8, 32).rotateX(Math.PI / 2), 0, balY + 0.98, 0);
-  mAdd(cm.cedarBeam, new T.TorusGeometry(balR - 0.02, 0.055, 8, 32).rotateX(Math.PI / 2), 0, balY + 0.18, 0);
-  const postN = 14;
-  for (let i = 0; i < postN; i++) {
-    const a0 = (i / postN) * Math.PI * 2;
-    const a1 = ((i + 1) / postN) * Math.PI * 2;
-    const aMid = (a0 + a1) * 0.5;
-    mAdd(cm.cedarBeam, new T.BoxGeometry(1.18, 0.16, 0.16).rotateZ(0.68).rotateY(-a0), Math.cos(a0) * 1.94, balY - 0.42, Math.sin(a0) * 1.94);
-    mAdd(cm.cedarBeam, new T.BoxGeometry(0.11, 0.98, 0.11).rotateY(-a0), Math.cos(a0) * (balR - 0.02), balY + 0.50, Math.sin(a0) * (balR - 0.02));
-    const chord = 2 * (balR - 0.03) * Math.sin(Math.PI / postN);
-    const diagLen = Math.hypot(chord, 0.78);
-    const diagAng = Math.atan2(0.78, chord);
-    const midR = (balR - 0.03) * Math.cos(Math.PI / postN);
-    for (const s of [-1, 1]) {
-      mAdd(cm.cedarBeam, new T.BoxGeometry(diagLen, 0.06, 0.055).rotateZ(s * diagAng).rotateY(-aMid + Math.PI / 2), Math.cos(aMid) * midR, balY + 0.58, Math.sin(aMid) * midR);
-    }
-  }
-
-  // 6. Solid cedar-shingle cupola dome roof + soffit + 16 rafters + brass weathervane
-  const domePts = [];
-  for (let i = 0; i <= 12; i++) {
-    const t = i / 12;
-    domePts.push(new T.Vector2(2.28 * Math.pow(1 - t, 0.72), 2.15 * Math.sin(t * Math.PI * 0.5)));
-  }
-  mAdd(cm.cedarShingles, new T.LatheGeometry(domePts, 28), 0, 7.38, 0);
-  mAdd(cm.cedarBeam, new T.CylinderGeometry(2.26, 2.26, 0.16, 28), 0, 7.36, 0);
-  mAdd(cm.cedarBeam, new T.TorusGeometry(2.26, 0.09, 8, 28).rotateX(Math.PI / 2), 0, 7.38, 0);
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    mAdd(cm.cedarBeam, new T.BoxGeometry(0.95, 0.16, 0.15).rotateY(-a), Math.cos(a) * 1.82, 7.22, Math.sin(a) * 1.82);
-  }
-  mAdd(ironMat, new T.CylinderGeometry(0.04, 0.07, 0.95, 8), 0, 9.85, 0);
-  mAdd(brassMat, new T.BoxGeometry(0.05, 0.08, 0.92), 0, 10.18, 0);
-  mAdd(brassMat, new T.ConeGeometry(0.14, 0.30, 4).rotateX(Math.PI / 2), 0, 10.18, 0.45);
-
-  // 7. Extended horizontal cedar windshaft + animated 4-sail lattice rotor
-  const shaftTipX = -3.05, hubY = 7.28;
-  mAdd(cm.cedarBeam, new T.CylinderGeometry(0.28, 0.40, 2.30, 14).rotateZ(Math.PI / 2), -1.96, hubY, 0);
-  mAdd(ironMat, new T.CylinderGeometry(0.36, 0.36, 0.24, 14).rotateZ(Math.PI / 2), shaftTipX + 0.16, hubY, 0);
   if (!editable) batchStaticGroup(millStatic);
-  millGroup.add(millStatic);
-
-  const spinHub = new T.Group();
-  spinHub.name = 'sunwind-windmill-sails';
-  spinHub.position.set(shaftTipX, hubY, 0);
-  const woodParts = [], clothParts = [];
-  woodParts.push(new T.CylinderGeometry(0.38, 0.38, 0.32, 14).rotateZ(Math.PI / 2));
-  for (let i = 0; i < 4; i++) {
-    const ang = i * Math.PI / 2 + 0.42;
-    woodParts.push(new T.BoxGeometry(0.14, 5.40, 0.16).translate(0, 2.78, 0).rotateX(ang));
-    woodParts.push(new T.BoxGeometry(0.07, 4.45, 0.08).translate(0, 3.16, 1.16).rotateX(ang));
-    woodParts.push(new T.BoxGeometry(0.06, 4.45, 0.06).translate(0, 3.16, 0.58).rotateX(ang));
-    for (let r = 0; r < 10; r++) {
-      woodParts.push(new T.BoxGeometry(0.06, 0.055, 1.22).translate(0, 1.12 + r * 0.45, 0.59).rotateX(ang));
-    }
-    clothParts.push(new T.BoxGeometry(0.025, 4.08, 0.94).translate(-0.04, 3.14, 0.56).rotateX(ang));
-  }
-  const woodGeo = mergeGeometries(woodParts, false);
-  const clothGeo = mergeGeometries(clothParts, false);
-  woodParts.forEach(g => g.dispose());
-  clothParts.forEach(g => g.dispose());
-  if (woodGeo) {
-    const wm = new T.Mesh(woodGeo, cm.cedarBeam);
-    wm.castShadow = wm.receiveShadow = true;
-    spinHub.add(wm);
-  }
-  if (clothGeo) {
-    const cmMesh = new T.Mesh(clothGeo, canvasSailMat);
-    cmMesh.castShadow = cmMesh.receiveShadow = true;
-    spinHub.add(cmMesh);
-  }
-  millGroup.add(spinHub);
   return { root: millGroup, update: (dt) => { spinHub.rotation.x += dt * 0.55; } };
 }
 
@@ -374,7 +230,7 @@ function buildKoiPondModel(nightUniform) {
   const tempScene = new T.Scene();
   const flatTerrain = { height: () => 0.92, riverZ: () => 999, riverR: () => 8, courts: [], stairDefs: [] };
   const minimalL = { buildings: [], courts: [], stairs: [], expansion: {} };
-  const cozy = createCozyNature(tempScene, flatTerrain, minimalL, null, null);
+  const cozy = createCozyNature(tempScene, flatTerrain, minimalL, null, { editable: true });
 
   const root = new T.Group();
   root.name = 'studio-real-koi-pond';
@@ -384,7 +240,7 @@ function buildKoiPondModel(nightUniform) {
   if (pondGroup) {
     // Center pond from Campus (0, 0.2, -38.5) to Studio origin (0, 0.32, 0)
     pondGroup.position.set(0, 0.32, 0);
-    // Add matching dark submerged lakebed directly underneath water so studio platform never shows through clear TSL water
+    // Add matching dark submerged lakebed directly underneath water (tagged hqNightShowcase so it doesn't shift partIds!)
     const bedShape = new T.Shape();
     const steps = 64;
     const pondPinch = (a) => 1 - 0.14 * Math.cos(2 * a - 0.30) + 0.09 * Math.sin(3 * a + 0.4) - 0.04 * Math.cos(5 * a);
@@ -400,12 +256,14 @@ function buildKoiPondModel(nightUniform) {
     const bedMat = new T.MeshStandardNodeMaterial({ color: 0x162e29, roughness: 0.96 });
     const bedMesh = new T.Mesh(bedGeo, bedMat);
     bedMesh.position.y = -0.26;
+    bedMesh.userData.hqNightShowcase = true; // Studio-only backdrop: skip partId tagging so Campus & Studio match 1:1!
     pondGroup.add(bedMesh);
     root.add(pondGroup);
   }
   if (koiMesh) {
     // Keep strictly the 18 pond Koi (drop the 20 river Koi at riverZ=999 so Box3 stays exact ~28m x 17m!)
     koiMesh.count = Math.min(18, koiMesh.count);
+    koiMesh.userData.hqNightShowcase = true; // Animated InstancedMesh fish: skip partId tagging
     const koiHolder = new T.Group();
     koiHolder.position.set(0, 0.12, 38.5);
     koiHolder.add(koiMesh);
@@ -443,8 +301,9 @@ function buildHillsideHouseModel(snow = false) {
     frame: fakeFrame,
     slot: { id: snow ? 'studio-snow' : 'studio-hill', landscape: snow ? 'snow-mountain' : 'film-set' },
     parent: root,
-    batch: createStudioBatch,
-    mat
+    batch: createEditableBatch,
+    mat,
+    editable: true
   });
   // Shift up so foundation sits cleanly on y = 0
   root.position.y = 3.05;
@@ -461,6 +320,8 @@ function buildDistrictLandmarkModel(kind) {
   };
   const M = {
     pole: mat(0x2a333c, { roughness: 0.5 }),
+    plaza: mat(0xe9c9a0, { roughness: 0.86 }),
+    curb: mat(0xb9bec4, { roughness: 0.84 }),
     glass: mat(0x286454, { roughness: 0.12, metalness: 0.25 }),
     lampHead: new T.MeshStandardNodeMaterial({ color: 0xfff5d6, emissive: 0xffc66e, emissiveIntensity: 2.0, roughness: 0.2 })
   };
@@ -482,20 +343,21 @@ function buildDistrictLandmarkModel(kind) {
       g.position.set(px, py, pz);
       g.scale.setScalar(sc);
       g.rotation.y = (s.r || 0) * Math.PI * 2;
-      if (built.tGeo) g.add(new T.Mesh(built.tGeo.clone(), tMat));
-      if (built.lGeo && built.lGeo.attributes?.position?.count > 0) g.add(new T.Mesh(built.lGeo.clone(), lMat));
+      if (built.tGeo) { const tm = new T.Mesh(built.tGeo.clone(), tMat); tm.userData.isLandmarkTree = true; g.add(tm); }
+      if (built.lGeo && built.lGeo.attributes?.position?.count > 0) { const lm = new T.Mesh(built.lGeo.clone(), lMat); lm.userData.isLandmarkTree = true; g.add(lm); }
       parent.add(g);
     }
   };
   const landmarks = createLandmarks({
-    batch: createStudioBatch,
+    batch: createEditableBatch,
     mat,
     M,
     signTexture: () => null,
     plantTrees,
     ground: () => 0,
     circulation: null,
-    lampHead
+    lampHead,
+    editable: true
   });
   const mark = { kind, at: [0, 0], turn: 0, width: 26, height: 4.5, radius: 11 };
   const accentHex = kind === 'flower-hill' ? 0xd9488f : kind === 'alpine-lodge' ? 0x2f6fb5 : kind === 'rock-arch' ? 0xb5482a : 0x1596a8;
