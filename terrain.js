@@ -56,13 +56,15 @@ export function createTerrain(scene,P,L,cacheBundle=null){
  // Deep Excavated Japanese Koi Lake basin (x=0, z=-38.5, 27.6m x 15.6m, 2.95m deep below lawn!):
  // Levels outer garden lawn to 4.24m, drops a crisp excavated retaining embankment inside pR<1.06, and deepens to a 2.95m bowl!
  {const px=x,pz=z+38.5;if(Math.abs(px)<26&&Math.abs(pz)<16){const pa=Math.atan2(pz,px),pPinch=1-0.14*Math.cos(2*pa-0.30)+0.09*Math.sin(3*pa+0.4)-0.04*Math.cos(5*pa),pR=Math.hypot(px/(13.8*pPinch),pz/(7.8*pPinch));if(pR<1.72){const rimY=4.24,rimW=1-smooth((pR-1.08)/0.64);y=T.MathUtils.lerp(y,rimY,rimW);if(pR<1.07){const wallDrop=1-smooth((pR-0.91)/0.16);const deepFloor=1-smooth((pR-0.22)/0.68);y-=1.25*wallDrop+1.70*deepFloor;}}}}
- const headFade=smooth((x+536)/26);
+ const headFade=smooth((x+524)/24);
  const farStream=smooth((-215-x)/90);
- const dist=Math.abs(z-riverZ(x)),rr=riverR(x)+farStream*4.6;
- const bankW=5+farStream*7.5;
- if(headFade>0&&dist<rr+bankW){const bedY=T.MathUtils.lerp(-.25,-1.95,farStream);const cutY=T.MathUtils.lerp(bedY,y,smooth((dist-rr)/bankW));y=Math.min(y,T.MathUtils.lerp(y,cutY,headFade));}
- // Broad Ban Gioc emerald plunge basin right at the foot of the far western mountain waterfall (-510, riverZ(-540))
- {const pd=Math.hypot((x+510)/1.05,(z-riverZ(-540))/1.35);if(pd<38)y=Math.min(y,T.MathUtils.lerp(-2.6,y,smooth((pd-22)/16)));}
+ // Smoothly fan the western river mouth open into the Ban Gioc plunge basin (eliminates jagged 22m bank corners!)
+ const basinFan=smooth((-450-x)/48)*smooth((x+535)/22);
+ const dist=Math.abs(z-riverZ(x)),rr=riverR(x)+farStream*4.8+basinFan*18.0;
+ const bankW=5+farStream*8.0+basinFan*10.0;
+ if(headFade>0&&dist<rr+bankW){const bedY=T.MathUtils.lerp(-.25,-2.15,Math.max(farStream,basinFan));const cutY=T.MathUtils.lerp(bedY,y,smooth((dist-rr)/bankW));y=Math.min(y,T.MathUtils.lerp(y,cutY,headFade));}
+ // Broad smooth Ban Gioc emerald plunge basin right at the foot of the 3-tier travertine waterfall (-502, riverZ(-540))
+ {const pd=Math.hypot((x+502)/1.18,(z-riverZ(-540))/1.38);if(pd<44)y=Math.min(y,T.MathUtils.lerp(-2.8,y,smooth((pd-24)/20)));}
  return y;}
  function designHeight(x,z){
   let y=unroundedHeight(x,z);

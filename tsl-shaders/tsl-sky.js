@@ -134,7 +134,7 @@ export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
   });
   skyMat.colorNode = skyColorFn();
 
-  const skyDome = new T.Mesh(new T.SphereGeometry(1800, 48, 28), skyMat);
+  const skyDome = new T.Mesh(new T.SphereGeometry(3200, 48, 28), skyMat);
   skyDome.name = 'sky-dome';
   skyDome.frustumCulled = false;
   skyDome.raycast = () => {};

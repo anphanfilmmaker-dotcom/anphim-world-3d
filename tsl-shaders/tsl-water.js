@@ -12,7 +12,7 @@
 import * as T from 'three';
 import {
   Fn, If, float, vec2, vec3, vec4, mat2, uniform, attribute, texture, frameGroup, renderGroup,
-  positionLocal, positionWorld, positionView, cameraPosition, uv,
+  positionLocal, positionWorld, positionView, normalWorldGeometry, cameraPosition, uv,
   screenUV, viewportSharedTexture, viewportDepthTexture, linearDepth,
   sin, cos, atan, exp, pow, abs, min, max, dot, length, normalize, reflect,
   clamp, mix, smoothstep, step, materialRoughness, output
@@ -704,6 +704,14 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const swimFoamCol = mix(vec3(0.96, 0.995, 1.0), vec3(0.32, 0.42, 0.52), uNight);
     col.assign(mix(col, swimFoamCol, swimmerFoam.mul(0.90)));
 
+    // Seamless Atmospheric Horizon Fade: melts distant ocean 100% into the sky dome's exact horizon haze (ZERO hard cut edge!)
+    const horDist = length(positionWorld.xz.sub(cameraPosition.xz));
+    const horizonFade = smoothstep(520.0, 1480.0, horDist);
+    const dayHorizonCol = vec3(0.66, 0.87, 0.99);
+    const nightHorizonCol = vec3(0.024, 0.040, 0.088);
+    const horizonCol = mix(dayHorizonCol, nightHorizonCol, uNight);
+    col.assign(mix(col, horizonCol, horizonFade.mul(0.98)));
+
     const shoreFeather = smoothstep(0.0, 0.22, waterDepth);
     const oceanAlpha0 = mix(0.0, mix(0.72, 0.98, smoothstep(0.10, 2.8, waterDepth)), shoreFeather);
     const oceanAlpha = max(oceanAlpha0, max(shoreFoamAlpha, swimmerFoam).mul(0.92).mul(smoothstep(0.0, 0.05, waterDepth)));
@@ -1297,9 +1305,9 @@ export function createBoatWakeSystemTSL(parent) {
 }
 
 /**
- * 5. Pure WebGPU TSL Animated Ban Gioc Multi-Tier Waterfall Cascade + Emerald Plunge Pool + Rising Mist!
+ * 5. Pure WebGPU TSL Animated 3-Tier Ban Gioc Waterfall + Emerald Pools + Rising Mist + Triplanar Mossy Travertine!
  * Uses `colorNode` + `opacityNode` (NEVER overrides `outputNode`) so WebGPU applies `scene.fog`
- * naturally into the distant mountain haze. Shares `waterUniforms.uTime` & `waterUniforms.uNight`.
+ * naturally into the distant mountain haze. 0 texture files, ultra-lightweight (~5 draw calls total).
  */
 export function createWaterfallTSL(uTime, uNight) {
   const cascadeMat = new T.MeshBasicNodeMaterial({
@@ -1310,27 +1318,32 @@ export function createWaterfallTSL(uTime, uNight) {
   });
   const _wfData = Fn(() => {
     const v = uv();
-    // Multi-scale vertical silk-ribbon water streams rushing downward (v.y = 1 top lip -> 0 plunge pool)
-    const flowA = tslFbm4(vec2(v.x.mul(9.5), v.y.mul(3.0).add(uTime.mul(1.65))));
-    const flowB = tslFbm4(vec2(v.x.mul(22.0).add(4.1), v.y.mul(6.2).add(uTime.mul(2.55))));
-    const ribbons = clamp(flowA.mul(0.55).add(flowB.mul(0.45)), 0.0, 1.0);
+    // Multi-scale vertical silk-ribbon streams accelerating downward (v.y = 1 horizontal spill lip -> 0 plunge base)
+    const driftU = tslFbm4(vec2(v.x.mul(5.5), v.y.mul(2.4).add(uTime.mul(0.85)))).sub(0.5).mul(0.14);
+    const flowA = tslFbm4(vec2(v.x.add(driftU).mul(11.0), v.y.mul(2.8).add(uTime.mul(1.75))));
+    const flowB = tslFbm4(vec2(v.x.sub(driftU.mul(0.6)).mul(26.0).add(3.7), v.y.mul(6.5).add(uTime.mul(2.75))));
+    const ribbons = clamp(flowA.mul(0.52).add(flowB.mul(0.48)), 0.0, 1.0);
 
-    // Organic feathered side edges + slight internal ribbon splits like Ban Gioc curtains
+    // Organic feathered side edges + soft fade at the back of the rounded horizontal top crest (v.y -> 1.0)
     const edgeDist = min(v.x, float(1.0).sub(v.x));
-    const sideFade = smoothstep(0.02, 0.20, edgeDist.add(flowA.sub(0.5).mul(0.16)));
-    const topLip = smoothstep(0.84, 0.99, v.y);
-    const bottomPlunge = float(1.0).sub(smoothstep(0.0, 0.24, v.y));
+    const sideFade = smoothstep(0.02, 0.22, edgeDist.add(flowA.sub(0.5).mul(0.22)));
+    const topFade = float(1.0).sub(smoothstep(0.92, 1.0, v.y));
+    // Thick white aerated crest foam as water bends over the mossy lip (v.y in 0.72..0.94) + billowing plunge splash at base (v.y < 0.24)
+    const crestFoam = smoothstep(0.68, 0.88, v.y).mul(float(1.0).sub(smoothstep(0.91, 1.0, v.y)));
+    const bottomSplash = float(1.0).sub(smoothstep(0.0, 0.26, v.y));
     const foamMask = clamp(
-      smoothstep(0.34, 0.74, ribbons).mul(0.92).add(topLip.mul(0.65)).add(bottomPlunge.mul(0.88)),
+      smoothstep(0.30, 0.72, ribbons).mul(0.94)
+        .add(crestFoam.mul(0.72))
+        .add(bottomSplash.mul(0.90)),
       0.0,
       1.0
     );
 
     const dayScale = mix(float(1.0), float(0.24), uNight);
-    const emeraldTint = vec3(0.10, 0.58, 0.54).mul(dayScale);
-    const whiteSilk = vec3(0.96, 0.995, 1.0).mul(mix(float(1.0), float(0.36), uNight));
-    const col = mix(emeraldTint, whiteSilk, foamMask);
-    const alpha = sideFade.mul(mix(0.62, 0.96, foamMask)).mul(smoothstep(0.0, 0.05, float(1.0).sub(v.y)));
+    const jadeCore = vec3(0.22, 0.74, 0.72).mul(dayScale);
+    const pureWhite = vec3(0.97, 0.995, 1.0).mul(mix(float(1.0), float(0.36), uNight));
+    const col = mix(jadeCore, pureWhite, foamMask);
+    const alpha = sideFade.mul(topFade).mul(mix(0.52, 0.96, foamMask));
     return vec4(col, alpha);
   })();
   cascadeMat.colorNode = _wfData.xyz;
@@ -1345,18 +1358,18 @@ export function createWaterfallTSL(uTime, uNight) {
   const _plungeData = Fn(() => {
     const v = uv();
     const d = length(v.sub(0.5)).mul(2.0);
-    const rings = sin(d.mul(15.0).sub(uTime.mul(4.0))).mul(0.5).add(0.5);
-    const froth = tslFbm4(v.mul(7.0).add(vec2(uTime.mul(0.32), uTime.mul(-0.18))));
-    const radial = float(1.0).sub(smoothstep(0.12, 0.98, d));
-    const white = mix(vec3(0.52, 0.90, 0.86), vec3(0.97, 0.995, 1.0), smoothstep(0.32, 0.74, froth.add(rings.mul(0.32))));
+    const rings = sin(d.mul(16.0).sub(uTime.mul(4.2))).mul(0.5).add(0.5);
+    const froth = tslFbm4(v.mul(7.5).add(vec2(uTime.mul(0.34), uTime.mul(-0.20))));
+    const radial = float(1.0).sub(smoothstep(0.10, 0.96, d));
+    const white = mix(vec3(0.62, 0.93, 0.90), vec3(0.98, 0.995, 1.0), smoothstep(0.28, 0.72, froth.add(rings.mul(0.34))));
     const col = white.mul(mix(float(1.0), float(0.32), uNight));
-    const alpha = radial.mul(smoothstep(0.16, 0.64, froth.add(radial.mul(0.52)))).mul(0.90);
+    const alpha = radial.mul(smoothstep(0.14, 0.62, froth.add(radial.mul(0.56)))).mul(0.92);
     return vec4(col, alpha);
   })();
   plungeMat.colorNode = _plungeData.xyz;
   plungeMat.opacityNode = _plungeData.w;
 
-  // Ban Gioc Emerald-Turquoise Plunge Pool + travertine spillway ripple foam
+  // Ban Gioc Emerald-Turquoise Plunge Pool + drifting white current foam trails flowing down the basin
   const emeraldPoolMat = new T.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
@@ -1367,19 +1380,21 @@ export function createWaterfallTSL(uTime, uNight) {
     const v = uv();
     const p = v.sub(0.5).mul(2.0);
     const d = length(p);
-    const rip = tslFbm4(v.mul(8.5).add(vec2(uTime.mul(0.18), uTime.mul(0.11))));
-    const caust = tslFbm4(v.mul(14.0).sub(vec2(uTime.mul(0.24), uTime.mul(-0.14))));
+    const rip = tslFbm4(v.mul(9.0).add(vec2(uTime.mul(-0.26), uTime.mul(0.10))));
+    const caust = tslFbm4(v.mul(16.0).add(vec2(uTime.mul(-0.34), uTime.mul(-0.14))));
     const dayScale = mix(float(1.0), float(0.24), uNight);
-    const deepEmerald = vec3(0.02, 0.44, 0.36);
-    const brightJade = vec3(0.08, 0.72, 0.58);
-    const shallowTurq = vec3(0.26, 0.84, 0.74);
-    let col = mix(deepEmerald, brightJade, smoothstep(0.15, 0.78, d.add(rip.sub(0.5).mul(0.28))));
-    col = mix(col, shallowTurq, smoothstep(0.55, 0.88, caust).mul(0.38));
-    // Subtle frothy travertine rim spillover on the eastern outlet edge (p.x > 0.42)
-    const spillBand = smoothstep(0.56, 0.76, d).mul(float(1.0).sub(smoothstep(0.76, 0.94, d))).mul(smoothstep(0.15, 0.55, p.x));
-    const spillFoam = spillBand.mul(smoothstep(0.38, 0.72, rip)).mul(0.85);
-    col = mix(col, vec3(0.95, 0.99, 1.0), spillFoam).mul(dayScale);
-    const alpha = float(1.0).sub(smoothstep(0.58, 0.98, d.add(rip.sub(0.5).mul(0.16)))).mul(0.86);
+    const deepJade = vec3(0.04, 0.56, 0.52);
+    const brightTurq = vec3(0.16, 0.78, 0.74);
+    const milkyAqua = vec3(0.55, 0.92, 0.90);
+    let col = mix(brightTurq, deepJade, smoothstep(0.18, 0.85, d.add(rip.sub(0.5).mul(0.24))));
+    col = mix(col, milkyAqua, smoothstep(0.52, 0.86, caust).mul(0.34));
+    // Aerated light-aqua glow near waterfall base (p.x < 0.0) + delicate drifting white current streaks toward river (+X)
+    const aeratedBase = float(1.0).sub(smoothstep(-0.65, 0.25, p.x)).mul(float(1.0).sub(smoothstep(0.25, 0.85, abs(p.y))));
+    col = mix(col, milkyAqua, aeratedBase.mul(0.45));
+    const streakWave = tslFbm4(vec2(v.x.mul(5.5).sub(uTime.mul(0.28)), v.y.mul(14.0).add(sin(v.x.mul(9.0)).mul(0.6))));
+    const currentMask = smoothstep(0.62, 0.86, streakWave).mul(smoothstep(-0.3, 0.35, p.x)).mul(float(1.0).sub(smoothstep(0.15, 0.65, abs(p.y))));
+    col = mix(col, vec3(0.95, 0.99, 1.0), currentMask.mul(0.55)).mul(dayScale);
+    const alpha = float(1.0).sub(smoothstep(0.54, 0.98, d.add(rip.sub(0.5).mul(0.18)))).mul(0.88);
     return vec4(col, alpha);
   })();
   emeraldPoolMat.colorNode = _poolData.xyz;
@@ -1394,14 +1409,171 @@ export function createWaterfallTSL(uTime, uNight) {
   const _mistData = Fn(() => {
     const v = uv();
     const d = length(v.sub(0.5)).mul(2.0);
-    const n = tslFbm4(vec2(v.x.mul(3.5), v.y.mul(3.5).sub(uTime.mul(0.38))));
-    const radial = float(1.0).sub(smoothstep(0.05, 0.95, d));
-    const alpha = radial.mul(smoothstep(0.28, 0.78, n)).mul(0.38);
-    const col = vec3(0.92, 0.97, 1.0).mul(mix(float(1.0), float(0.28), uNight));
+    const n1 = tslFbm4(vec2(v.x.mul(3.2), v.y.mul(3.2).sub(uTime.mul(0.32))));
+    const n2 = tslFbm4(vec2(v.x.mul(6.4).add(2.3), v.y.mul(5.8).sub(uTime.mul(0.54))));
+    const puff = n1.mul(0.62).add(n2.mul(0.38));
+    const radial = float(1.0).sub(smoothstep(0.08, 0.96, d));
+    const alpha = radial.mul(smoothstep(0.24, 0.74, puff)).mul(0.54);
+    const col = vec3(0.95, 0.985, 1.0).mul(mix(float(1.0), float(0.28), uNight));
     return vec4(col, alpha);
   })();
   mistMat.colorNode = _mistData.xyz;
   mistMat.opacityNode = _mistData.w;
 
-  return { cascadeMat, plungeMat, emeraldPoolMat, mistMat };
+  // Procedural Triplanar Mossy Travertine Limestone Material (0 textures, 1 draw call!)
+  // Flat ledges -> sunlit lush emerald/golden moss; steep waterfall faces -> wet striated brown/ochre limestone!
+  const terraceMat = new T.MeshStandardNodeMaterial({
+    roughness: 0.86,
+    metalness: 0.02,
+    fog: true
+  });
+  const _tColor = Fn(() => {
+    const wp = positionWorld;
+    const wn = normalize(normalWorldGeometry);
+    const nBig = tslFbm4(wp.xz.mul(0.065));
+    const nFine = tslFbm4(wp.xz.mul(0.24).add(vec2(wp.y.mul(0.18), wp.y.mul(-0.14))));
+    const strata = sin(wp.y.mul(2.1).add(nBig.mul(4.0))).mul(0.5).add(0.5);
+    const dripStreaks = tslFbm4(vec2(wp.z.mul(0.45).add(wp.x.mul(0.2)), wp.y.mul(0.14)));
+
+    // Sunlit tropical moss & golden grass carpeting every horizontal terrace rim (like Ban Gioc!)
+    const deepMoss = vec3(0.14, 0.36, 0.13);
+    const brightMoss = vec3(0.29, 0.54, 0.17);
+    const sunGoldMoss = vec3(0.48, 0.59, 0.19);
+    const mossCol = mix(mix(deepMoss, brightMoss, nBig), sunGoldMoss, smoothstep(0.48, 0.82, nFine));
+
+    // Wet striated limestone cliff rock on vertical waterfall drops
+    const warmLimestone = vec3(0.48, 0.41, 0.28);
+    const wetDarkRock = vec3(0.22, 0.23, 0.18);
+    const paleTravertine = vec3(0.62, 0.55, 0.40);
+    let rockCol = mix(wetDarkRock, warmLimestone, smoothstep(0.22, 0.78, strata.mul(0.65).add(nFine.mul(0.35))));
+    rockCol = mix(rockCol, paleTravertine, smoothstep(0.62, 0.88, dripStreaks).mul(0.45));
+
+    // Blend rock -> moss by upward surface normal
+    const mossMask = smoothstep(0.48, 0.76, wn.y.add(nBig.sub(0.5).mul(0.24)));
+    let col = mix(rockCol, mossCol, mossMask);
+
+    // Warm wet limestone/sand rim right along the waterlines
+    const wetRim = float(1.0).sub(smoothstep(0.2, 1.35, wp.y));
+    col = mix(col, vec3(0.56, 0.50, 0.36), wetRim.mul(0.55));
+    return col;
+  })();
+  terraceMat.colorNode = _tColor;
+  terraceMat.roughnessNode = Fn(() => {
+    const wn = normalize(normalWorldGeometry);
+    // Wet vertical cliff rock is slightly glossier than matte velvety moss tops
+    return mix(float(0.42), float(0.90), smoothstep(0.45, 0.78, wn.y));
+  })();
+
+  return { cascadeMat, plungeMat, emeraldPoolMat, mistMat, terraceMat };
+}
+
+/**
+ * 6. Ultra-Lightweight 2D Atmospheric Horizon Panorama Ring (1 Draw Call, 192 tris, 0 textures!):
+ * - West / North-West / North (behind Iguazu & inland mountains): 3 layered misty 2D mountain silhouettes fading seamlessly into sky haze.
+ * - East / South-East / South (open sea horizon): Clean boundless ocean mist dotted with 3 faint distant horizon islands!
+ */
+export function createHorizonPanoramaTSL(uNight) {
+  const mat = new T.MeshBasicNodeMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.BackSide,
+    fog: false
+  });
+
+  const evalHorizon = Fn(() => {
+    const dir = normalize(positionLocal.xz.add(vec2(1e-5, 0.0)));
+    const ang = atan(dir.y, dir.x); // -PI..PI (0 = +X East Sea, PI/-PI = -X West Mountains, -PI/2 = -Z North, +PI/2 = +Z South)
+    const y = uv().y; // 0 = below waterline -> ~0.18 = sea level -> 1.0 = high sky
+
+    // Inland sector mask: strong in West, North-West, North, South-West; smoothly drops to 0 over East/South-East open sea
+    const seaDir = smoothstep(-0.15, 0.55, dir.x).mul(smoothstep(-0.65, 0.25, dir.y));
+    const landMask = float(1.0).sub(seaDir);
+
+    // Three overlapping layered 2D mountain silhouettes (smooth harmonic ridgelines — zero sharp triangles!)
+    const ridgeFar = float(0.24)
+      .add(sin(ang.mul(3.0).add(0.4)).mul(0.085))
+      .add(sin(ang.mul(7.0).sub(1.2)).mul(0.048))
+      .add(cos(ang.mul(13.0).add(2.1)).mul(0.022))
+      .add(sin(ang.mul(23.0).sub(0.6)).mul(0.010));
+    const hFar = float(0.16).add(max(float(0.0), ridgeFar).mul(landMask).mul(0.88));
+
+    const ridgeMid = float(0.17)
+      .add(cos(ang.mul(4.0).sub(0.8)).mul(0.068))
+      .add(sin(ang.mul(9.0).add(1.7)).mul(0.036))
+      .add(cos(ang.mul(17.0).sub(1.1)).mul(0.016));
+    const hMid = float(0.16).add(max(float(0.0), ridgeMid).mul(landMask).mul(0.78));
+
+    const ridgeNear = float(0.11)
+      .add(sin(ang.mul(5.0).add(2.2)).mul(0.044))
+      .add(cos(ang.mul(11.0).sub(0.5)).mul(0.024))
+      .add(sin(ang.mul(19.0).add(1.4)).mul(0.010));
+    const hNear = float(0.16).add(max(float(0.0), ridgeNear).mul(landMask).mul(0.68));
+
+    // Three delicate misty distant islands out on the East / South-East / South sea horizon (pure d*d, zero WGSL pow-neg NaN!)
+    const d1a = ang.sub(-0.28).div(0.055);
+    const d1b = ang.sub(-0.21).div(0.032);
+    const d2  = ang.sub(0.44).div(0.075);
+    const d3  = ang.sub(1.06).div(0.042);
+    const isl1a = exp(d1a.mul(d1a).negate()).mul(0.062);
+    const isl1b = exp(d1b.mul(d1b).negate()).mul(0.042);
+    const isl2  = exp(d2.mul(d2).negate()).mul(0.046);
+    const isl3  = exp(d3.mul(d3).negate()).mul(0.054);
+    const hIslands = float(0.16).add(isl1a.add(isl1b).add(isl2).add(isl3).mul(seaDir));
+
+    const mFar   = float(1.0).sub(smoothstep(hFar.sub(0.010), hFar.add(0.008), y));
+    const mMid   = float(1.0).sub(smoothstep(hMid.sub(0.009), hMid.add(0.007), y));
+    const mNear  = float(1.0).sub(smoothstep(hNear.sub(0.008), hNear.add(0.006), y));
+    const mIsl   = float(1.0).sub(smoothstep(hIslands.sub(0.006), hIslands.add(0.005), y))
+      .mul(smoothstep(0.155, 0.168, y));
+
+    // Atmospheric aerial perspective palette synced to Sky Dome horizon (Day & Night)
+    const horCol  = mix(vec3(0.66, 0.87, 0.99), vec3(0.024, 0.040, 0.088), uNight);
+    const farCol  = mix(vec3(0.57, 0.78, 0.92), vec3(0.032, 0.052, 0.105), uNight);
+    const midCol  = mix(vec3(0.46, 0.69, 0.84), vec3(0.028, 0.048, 0.095), uNight);
+    const nearCol = mix(vec3(0.37, 0.60, 0.72), vec3(0.022, 0.040, 0.078), uNight);
+    const islCol  = mix(vec3(0.49, 0.71, 0.85), vec3(0.028, 0.046, 0.092), uNight);
+
+    // Vertical valley mist softening the bottom of every mountain range right into the horizon band
+    const baseMist = smoothstep(0.15, 0.34, y);
+    let col = horCol;
+    let alpha = float(0.0);
+
+    // Layer far -> mid -> near mountains + distant sea islands
+    const farAlpha = mFar.mul(landMask).mul(mix(0.28, 0.64, baseMist));
+    col = mix(col, mix(horCol, farCol, baseMist), farAlpha);
+    alpha = max(alpha, farAlpha);
+
+    const midAlpha = mMid.mul(landMask).mul(mix(0.38, 0.76, baseMist));
+    col = mix(col, mix(horCol, midCol, baseMist), midAlpha);
+    alpha = max(alpha, midAlpha);
+
+    const nearAlpha = mNear.mul(landMask).mul(mix(0.44, 0.84, baseMist));
+    col = mix(col, mix(horCol, nearCol, baseMist), nearAlpha);
+    alpha = max(alpha, nearAlpha);
+
+    const islAlpha = mIsl.mul(0.72);
+    col = mix(col, islCol, islAlpha);
+    alpha = max(alpha, islAlpha);
+
+    // Subtle soft atmospheric horizon veil band blending ocean & sky cleanly all 360 degrees
+    const dv = y.sub(0.165).div(0.065);
+    const veil = exp(dv.mul(dv).negate()).mul(0.48);
+    col = mix(col, horCol, veil.mul(float(1.0).sub(alpha.mul(0.5))));
+    alpha = clamp(max(alpha, veil), 0.0, 0.92);
+
+    // Fade cleanly below horizon line so underwater never darkens
+    const belowFade = smoothstep(0.11, 0.165, y);
+    return vec4(col, alpha.mul(belowFade));
+  })();
+
+  mat.colorNode = evalHorizon.xyz;
+  mat.opacityNode = evalHorizon.w;
+
+  const cyl = new T.Mesh(new T.CylinderGeometry(2350, 2350, 760, 96, 1, true), mat);
+  cyl.position.set(0, 255, 0); // uv.y ≈ 0.164 aligns precisely with SEA_LEVEL (y = 0.18)!
+  cyl.name = 'world-horizon-2d-panorama';
+  cyl.frustumCulled = false;
+  cyl.renderOrder = 1;
+  cyl.raycast = () => {};
+  return cyl;
 }
