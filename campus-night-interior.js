@@ -16,6 +16,10 @@ import {
   campusNightShellUniformsTSL,
   MAX_CAMPUS_CUT_WINS
 } from './tsl-shaders/tsl-architecture.js';
+import {
+  buildOracleNightShowcaseMesh,
+  getOracleLocalCutoutBoxes
+} from './oracle-night-interior.js';
 
 // Linear surface albedos matched 1:1 to hq-night-interior.js for rich contrast behind 75-85% night glass
 const ALBEDO = {
@@ -608,7 +612,9 @@ export function prepareCampusBuildingNightShowcase(rawBuilding, themeKey = 'proj
       glassMeshes.push(o);
       localWins.push({ box: b, size, center, isZFace, isWrapShell });
     } else if (isCutoutEligibleWallMesh(o)) {
-      if (size.y >= 0.7 && (size.x >= 0.7 || size.z >= 0.7)) {
+      // Skip thin colonnade pillars / vertical mullions (e.g. Oracle 0.36x0.32 sandstone piers) so only real solid walls get cut!
+      const isThinColumn = size.x < 0.65 && size.z < 0.65;
+      if (!isThinColumn && size.y >= 0.7 && (size.x >= 0.7 || size.z >= 0.7)) {
         wallCandidates.push({ mesh: o, box: b, size });
         if (size.x >= 1.4 && size.z >= 1.4 && size.y >= 1.2) {
           solidBoxes.push({ box: b, size });
@@ -625,10 +631,13 @@ export function prepareCampusBuildingNightShowcase(rawBuilding, themeKey = 'proj
   const totalCenter = totalSolidBox.getCenter(new T.Vector3());
   const totalSize = totalSolidBox.getSize(new T.Vector3());
 
+  // Bespoke handcrafted HQ-grade interior & exact cutout override for Oracle Cloud!
+  const isOracleBespoke = themeKey === 'oracle';
+
   // Expand 4-sided glass wraps (e.g. Hermes glazedShell) into BOTH Z-face & X-face cutout boxes;
   // extend inward by 0.56m so thick exterior Travertine / rounded walls behind glass are 100% cleanly cut!
-  const rawCutBoxes = [];
-  for (const w of localWins) {
+  const rawCutBoxes = isOracleBespoke ? getOracleLocalCutoutBoxes() : [];
+  if (!isOracleBespoke) for (const w of localWins) {
     const b = w.box;
     if (w.isWrapShell) {
       rawCutBoxes.push({
@@ -751,10 +760,17 @@ export function prepareCampusBuildingNightShowcase(rawBuilding, themeKey = 'proj
     }
   }
 
-  const showcaseMesh = buildThemedInteriorMesh(floorEnvelopes, themeKey);
+  const showcaseMesh = isOracleBespoke
+    ? buildOracleNightShowcaseMesh()
+    : buildThemedInteriorMesh(floorEnvelopes, themeKey);
   if (!showcaseMesh) return null;
   showcaseMesh.visible = false;
   rawBuilding.add(showcaseMesh);
+
+  // For Oracle bespoke cutout, ONLY apply cutout shader to large solid body walls (keep parapet/penthouse/columns crisp!)
+  const activeWallCandidates = isOracleBespoke
+    ? wallCandidates.filter(wc => wc.size.x >= 4.0 && wc.size.z >= 4.0 && wc.size.y >= 3.0)
+    : wallCandidates;
 
   // Swap glass meshes onto a per-building cloned `glass-campus` material (1 shared WebGPU pipeline!)
   const glassMatCache = new Map();
@@ -775,7 +791,7 @@ export function prepareCampusBuildingNightShowcase(rawBuilding, themeKey = 'proj
   // Swap exterior wall meshes onto per-building cached cutout wall materials (1 shared WebGPU pipeline!)
   const wallMatCache = new Map();
   const cutoutMats = [];
-  for (const wc of wallCandidates) {
+  for (const wc of activeWallCandidates) {
     const orig = wc.mesh.material;
     let cutMat = wallMatCache.get(orig.uuid);
     if (!cutMat) {
