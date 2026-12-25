@@ -389,23 +389,163 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
       return g;
     },
 
-    /** A round tower with a railed deck and a glass room under a pointed roof. */
-    lookout(mark, {accent}) {
+    /** Modern 12-sided faceted architectural control & observatory tower with podium, hourglass shaft, cantilevered orange-trimmed balcony, outward-sloped 360° glass cab, faceted roof & triple radar masts. */
+    lookout(mark) {
       const s = site(mark), {b} = s;
-      // Smoothly sculpted organic rock outcrop (replaces low-poly 7-sided cylinder!).
-      b.solid(M.rock, sculptedRock(7.4, 1.15, 0.52, 1.08, 3.1), 0, -2.4, 0);
-      b.solid(M.plaza, new T.CylinderGeometry(5.6, 5.6, 0.16, 28), 0, 0.08, 0);
-      b.solid(white, new T.CylinderGeometry(1.15, 1.6, 10, 12), 0, 5, 0);
-      b.solid(M.curb, new T.CylinderGeometry(3.7, 3.1, 0.5, 20), 0, 10.25, 0);
-      b.solid(M.glass, new T.CylinderGeometry(2.1, 2.1, 1.5, 16), 0, 11.6, 0);
-      b.solid(white, new T.CylinderGeometry(2.14, 2.14, 0.5, 16), 0, 10.75, 0);
-      b.solid(accent, new T.ConeGeometry(3.3, 2.1, 16), 0, 13.4, 0);
-      b.box(M.pole, 0.1, 2.6, 0.1, 0, 14.4, 0);
-      b.solid(M.pole, new T.TorusGeometry(3.55, 0.06, 6, 32).rotateX(Math.PI / 2), 0, 11.5, 0);
-      for (let i = 0; i < 16; i++) b.box(M.pole, 0.08, 1, 0.08, Math.cos(i * Math.PI / 8) * 3.55, 10.5, Math.sin(i * Math.PI / 8) * 3.55);
-      b.box(M.glass, 1.1, 2.1, 0.1, 0, 0.16, 1.58);
-      for (const a of [0.6, 2.2, 3.8, 5.4]) b.box(wood, 1.7, 0.45, 0.5, Math.cos(a) * 4.4, 0.16, Math.sin(a) * 4.4, -a + Math.PI / 2);
-      for (const x of [-2.6, 2.6]) s.lamp(x, 3.6, 3.2, 0.16);
+      const SIDES = 12;
+      const towerConcrete = mat(0xd8dde3, {roughness: 0.78, metalness: 0.04, flatShading: true});
+      const towerLight = mat(0xe6eaef, {roughness: 0.72, metalness: 0.04, flatShading: true});
+      const towerDark = mat(0xb4bcc6, {roughness: 0.84, metalness: 0.06, flatShading: true});
+      const deckOrange = mat(0xd96b38, {roughness: 0.52, metalness: 0.08, flatShading: true});
+      const railSteel = mat(0x88919b, {roughness: 0.36, metalness: 0.55});
+      const frameDark = mat(0x262d36, {roughness: 0.42, metalness: 0.38});
+      const beaconMat = mat(0xff5a36, {emissive: 0xff4520, emissiveIntensity: 1.8, roughness: 0.25});
+
+      // 1. Grounded Foundation Apron + Circular Ground Terrace Plinth (no lumpy snow/rock mound swallowing the deck!)
+      b.solid(towerDark, new T.CylinderGeometry(6.25, 6.45, 0.75, 24), 0, -0.375, 0);
+      b.solid(towerConcrete, new T.CylinderGeometry(6.25, 6.25, 0.65, 24), 0, 0.325, 0);
+      b.solid(towerLight, new T.CylinderGeometry(6.30, 6.30, 0.09, 24), 0, 0.66, 0);
+
+      // Perimeter terrace guardrail (24 posts + top/mid rails, with clean entry gaps at +Z and ±X)
+      const gRailR = 6.08, gRailY = 0.70;
+      const entryAngles = [0, Math.PI / 2, -Math.PI / 2];
+      const isEntryGap = (ang) => entryAngles.some(ea => {
+        let d = Math.abs(ang - ea) % (Math.PI * 2);
+        if (d > Math.PI) d = Math.PI * 2 - d;
+        return d < 0.24;
+      });
+      const gSegs = 24;
+      for (let i = 0; i < gSegs; i++) {
+        const a0 = (i / gSegs) * Math.PI * 2;
+        const a1 = ((i + 1) / gSegs) * Math.PI * 2;
+        const am = (a0 + a1) * 0.5;
+        if (!isEntryGap(a0)) {
+          b.solid(railSteel, new T.CylinderGeometry(0.032, 0.032, 0.78, 6), Math.sin(a0) * gRailR, gRailY + 0.39, Math.cos(a0) * gRailR);
+        }
+        if (!isEntryGap(am)) {
+          const p0 = [Math.sin(a0) * gRailR, gRailY + 0.74, Math.cos(a0) * gRailR];
+          const p1 = [Math.sin(a1) * gRailR, gRailY + 0.74, Math.cos(a1) * gRailR];
+          beam(b, railSteel, p0, p1, 0.045);
+          beam(b, railSteel, [p0[0], gRailY + 0.38, p0[2]], [p1[0], gRailY + 0.38, p1[2]], 0.032);
+        }
+      }
+      // Small concrete entry pads at the 3 terrace gaps
+      for (const ea of entryAngles) {
+        b.box(towerDark, 1.55, 0.14, 0.85, Math.sin(ea) * 5.85, 0.60, Math.cos(ea) * 5.85, ea);
+      }
+
+      // 2. 12-Sided Base Podium Pavilion + Chamfered 45° Cornice Roof Cap (Y: 0.70 .. 3.15m)
+      b.solid(towerConcrete, new T.CylinderGeometry(4.65, 4.65, 1.68, SIDES), 0, 0.70 + 0.84, 0);
+      b.solid(towerLight, new T.CylinderGeometry(4.92, 4.92, 0.30, SIDES), 0, 2.38 + 0.15, 0);
+      b.solid(towerConcrete, new T.CylinderGeometry(4.32, 4.92, 0.44, SIDES), 0, 2.68 + 0.22, 0);
+      b.solid(towerDark, new T.CylinderGeometry(4.32, 4.32, 0.08, SIDES), 0, 3.14, 0);
+
+      // Recessed dark-framed glass entrance double-doors (every 90°) + paired lobby windows on intermediate faces
+      const podiumFaceR = 4.49; // apothem of 12-gon (4.65 * cos(15°))
+      for (let i = 0; i < SIDES; i++) {
+        const ang = (i + 0.5) * (Math.PI * 2 / SIDES);
+        const fx = Math.sin(ang) * (podiumFaceR + 0.03);
+        const fz = Math.cos(ang) * (podiumFaceR + 0.03);
+        if (i % 3 === 0) {
+          // Glazed lobby double-door bay
+          b.box(frameDark, 1.62, 1.54, 0.12, fx, 0.72, fz, ang);
+          b.box(M.glass, 1.44, 1.42, 0.14, fx, 0.76, fz, ang);
+          b.box(frameDark, 0.07, 1.46, 0.16, fx, 0.74, fz, ang);
+          // Concrete threshold pad in front of door
+          b.box(towerDark, 1.75, 0.08, 0.65, Math.sin(ang) * (podiumFaceR + 0.34), 0.70, Math.cos(ang) * (podiumFaceR + 0.34), ang);
+        } else if (i % 3 === 1) {
+          // Compact recessed twin office window
+          b.box(frameDark, 0.96, 0.78, 0.12, fx, 1.28, fz, ang);
+          b.box(M.glass, 0.82, 0.64, 0.14, fx, 1.35, fz, ang);
+          b.box(frameDark, 0.06, 0.68, 0.16, fx, 1.33, fz, ang);
+        }
+      }
+
+      // 3. Sculpted 12-Sided Hourglass / Hyperboloid Concrete Shaft (5 stacked faceted tiers, Y: 3.15 .. 13.95m)
+      const shaftTiers = [
+        [3.15,  5.45, 2.58, 2.14], // Base flare
+        [5.45,  7.75, 2.14, 1.80], // Lower taper
+        [7.75,  9.95, 1.80, 1.66], // Sleek waist
+        [9.95, 11.95, 1.66, 1.98], // Upper flare
+        [11.95, 13.95, 1.98, 2.58] // Corbel flare under observation deck
+      ];
+      for (let ti = 0; ti < shaftTiers.length; ti++) {
+        const [y0, y1, rBot, rTop] = shaftTiers[ti];
+        const h = y1 - y0;
+        b.solid(towerConcrete, new T.CylinderGeometry(rTop, rBot, h, SIDES), 0, y0 + h * 0.5, 0);
+        // Subtle recessed architectural seam band between concrete rings
+        if (ti > 0) {
+          b.solid(towerDark, new T.CylinderGeometry(rBot + 0.025, rBot + 0.025, 0.055, SIDES), 0, y0, 0);
+        }
+      }
+
+      // 4. Cantilevered Observation Balcony Deck + Signature Terracotta-Orange Accent Rim (Y: 13.95 .. 14.72m)
+      b.solid(towerDark, new T.CylinderGeometry(3.92, 2.58, 0.38, SIDES), 0, 13.95 + 0.19, 0);
+      b.solid(deckOrange, new T.CylinderGeometry(3.96, 3.96, 0.25, SIDES), 0, 14.33 + 0.125, 0);
+      b.solid(towerLight, new T.CylinderGeometry(3.92, 3.92, 0.14, SIDES), 0, 14.58 + 0.07, 0);
+
+      // 360° Airy Steel Observation Balcony Guardrail (Y: 14.72 .. 15.74m)
+      const bRailR = 3.74, bRailY = 14.72;
+      for (let i = 0; i < 24; i++) {
+        const a0 = (i / 24) * Math.PI * 2;
+        const a1 = ((i + 1) / 24) * Math.PI * 2;
+        b.solid(railSteel, new T.CylinderGeometry(0.032, 0.032, 1.02, 6), Math.sin(a0) * bRailR, bRailY + 0.51, Math.cos(a0) * bRailR);
+        for (const hOff of [1.00, 0.66, 0.34]) {
+          beam(
+            b,
+            railSteel,
+            [Math.sin(a0) * bRailR, bRailY + hOff, Math.cos(a0) * bRailR],
+            [Math.sin(a1) * bRailR, bRailY + hOff, Math.cos(a1) * bRailR],
+            hOff > 0.9 ? 0.048 : 0.026
+          );
+        }
+      }
+
+      // 5. Outward-Sloped 360° Panoramic Glass Control Cab (Y: 14.72 .. 17.50m)
+      // Lower solid cabin wall + balcony access door at +Z
+      b.solid(towerConcrete, new T.CylinderGeometry(2.84, 2.84, 1.15, SIDES), 0, 14.72 + 0.575, 0);
+      b.box(frameDark, 0.72, 1.12, 0.14, 0, 14.74, 2.74);
+      b.box(M.glass, 0.52, 0.58, 0.16, 0, 15.20, 2.74);
+      // Small technical AC / comm console box tucked neatly beside cabin wall on balcony
+      b.box(towerDark, 0.85, 0.42, 0.42, 1.45, 14.72, 2.68, -0.45);
+
+      // Outward-flaring anti-glare panoramic glass cone (R_bot = 2.80m -> R_top = 3.24m, Y: 15.87 .. 17.47m)
+      b.solid(frameDark, new T.CylinderGeometry(2.86, 2.86, 0.08, SIDES), 0, 15.89, 0);
+      b.solid(M.glass, new T.CylinderGeometry(3.24, 2.80, 1.56, SIDES), 0, 15.91 + 0.78, 0);
+      b.solid(frameDark, new T.CylinderGeometry(3.28, 3.28, 0.09, SIDES), 0, 17.47, 0);
+
+      // 12 outward-tilted dark-steel window mullions dividing the panoramic cab into crisp control bays
+      for (let i = 0; i < SIDES; i++) {
+        const ang = (i / SIDES) * Math.PI * 2;
+        const pBot = [Math.sin(ang) * 2.83, 15.89, Math.cos(ang) * 2.83];
+        const pTop = [Math.sin(ang) * 3.27, 17.47, Math.cos(ang) * 3.27];
+        beam(b, frameDark, pBot, pTop, 0.085);
+      }
+
+      // 6. Faceted 12-Sided Overhanging Beveled Cap Roof (Y: 17.50 .. 19.95m)
+      b.solid(towerDark, new T.CylinderGeometry(3.92, 3.26, 0.48, SIDES), 0, 17.50 + 0.24, 0);
+      b.solid(towerLight, new T.CylinderGeometry(3.92, 3.92, 0.34, SIDES), 0, 17.98 + 0.17, 0);
+      b.solid(towerConcrete, new T.CylinderGeometry(0.74, 3.92, 1.24, SIDES), 0, 18.32 + 0.62, 0);
+      b.solid(towerLight, new T.CylinderGeometry(0.42, 0.74, 0.44, SIDES), 0, 19.56 + 0.22, 0);
+
+      // 7. Triple Rooftop Radar & Telemetry Antenna Array (Y: 20.00 .. 23.40m)
+      // Central hero radar/weather pod + tall telemetry mast + aviation beacon tip
+      b.solid(railSteel, new T.CylinderGeometry(0.10, 0.14, 0.32, 10), 0, 20.16, 0);
+      b.solid(towerLight, new T.CylinderGeometry(0.32, 0.28, 0.68, 12), 0, 20.66, 0);
+      b.solid(towerDark, new T.CylinderGeometry(0.35, 0.35, 0.06, 12), 0, 21.02, 0);
+      b.solid(railSteel, new T.CylinderGeometry(0.04, 0.075, 2.35, 8), 0, 22.20, 0);
+      b.solid(towerLight, new T.CylinderGeometry(0.14, 0.14, 0.14, 10), 0, 21.85, 0);
+      b.solid(beaconMat, new T.SphereGeometry(0.11, 10, 8), 0, 23.42, 0);
+
+      // Twin flanking side telemetry masts mounted cleanly on outer roof slopes (±X = ±2.82m)
+      for (const sx of [-2.82, 2.82]) {
+        b.solid(railSteel, new T.CylinderGeometry(0.11, 0.13, 0.22, 8), sx, 18.88, 0);
+        b.solid(towerLight, new T.CylinderGeometry(0.14, 0.14, 0.34, 10), sx, 19.16, 0);
+        b.solid(railSteel, new T.CylinderGeometry(0.038, 0.055, 3.10, 8), sx, 20.88, 0);
+        b.solid(towerLight, new T.CylinderGeometry(0.13, 0.13, 0.20, 10), sx, 20.75, 0);
+        b.solid(railSteel, new T.CylinderGeometry(0.09, 0.09, 0.06, 8), sx, 21.75, 0);
+      }
+
       return s.finish();
     },
 
