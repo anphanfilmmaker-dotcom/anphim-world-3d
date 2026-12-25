@@ -20,6 +20,7 @@ import {
   ensureNodeMaterial, composeColorNode, composeColorNodeCached,
   composeRoughnessNode, composeRoughnessNodeCached, composeMaskNode
 } from './tsl-utils.js';
+import { ghibliWindTSL } from './tsl-nature.js';
 
 const _refPaveTile = materialReference('userData.tslPaveTile', 'float');
 const _refPaveStrength = materialReference('userData.tslPaveStrength', 'float');
@@ -145,7 +146,11 @@ export function applyStoneGrainTSL(material, strength = 1.0) {
   composeRoughnessNodeCached(mat, 'paving:stoneGrainRough', (baseR) => Fn(() => {
     const rWear = tslNoise2(positionWorld.xz.mul(0.32));
     const rFine = tslNoise2(positionWorld.xz.mul(8.5));
-    return clamp(baseR.add(rWear.sub(0.5).mul(0.22)).add(rFine.sub(0.5).mul(0.12)), 0.52, 0.98);
+    const dayR = clamp(baseR.add(rWear.sub(0.5).mul(0.22)).add(rFine.sub(0.5).mul(0.12)), 0.52, 0.98);
+    // Subtle satin-damp night sheen on dark asphalt so streetlamps & headlights reflect warmly at Night
+    const dampPatch = smoothstep(0.32, 0.72, rWear);
+    const nightR = clamp(dayR.mul(mix(0.76, 0.48, dampPatch)), 0.34, 0.86);
+    return mix(dayR, nightR, ghibliWindTSL.uNight);
   })());
   return mat;
 }
@@ -335,7 +340,10 @@ export function applyCarRoadSDFMaterialTSL(material, sdfTexture, sdfRange = 3.5,
   composeRoughnessNode(mat, (baseR) => Fn(() => {
     const rMacro = tslNoise2(positionWorld.xz.mul(0.28));
     const rFine = tslNoise2(positionWorld.xz.mul(9.0));
-    return clamp(baseR.add(rMacro.sub(0.5).mul(0.26)).add(rFine.sub(0.5).mul(0.14)), 0.50, 0.98);
+    const dayR = clamp(baseR.add(rMacro.sub(0.5).mul(0.26)).add(rFine.sub(0.5).mul(0.14)), 0.50, 0.98);
+    const dampPatch = smoothstep(0.30, 0.72, rMacro);
+    const nightR = clamp(dayR.mul(mix(0.78, 0.48, dampPatch)), 0.34, 0.86);
+    return mix(dayR, nightR, ghibliWindTSL.uNight);
   })());
   return mat;
 }
