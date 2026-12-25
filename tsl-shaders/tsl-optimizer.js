@@ -40,6 +40,7 @@ function isDynamicOrExcludedMaterial(mat) {
   if (!mat) return true;
   if (mat.visible === false) return true;
   if (mat.userData?.noDedup || mat.userData?.dynamicMaterial) return true;
+  if (mat.userData?.campusNightShellCutoutApplied || mat.userData?.campusInteriorParallax || mat.userData?.archSurfaceApplied === 'glass-campus') return true;
   if (mat.userData?._uHqGlassWalkFade || mat.userData?.uGlassWalkFade) return true;
   if (mat.isShaderMaterial || mat.isRawShaderMaterial || mat.isSpriteMaterial) return true;
   if (mat.isLineBasicMaterial || mat.isLineDashedMaterial || mat.isPointsMaterial) return true;

@@ -1122,6 +1122,7 @@ export function applyCampusNightShellCutoutTSL(mat, startIdx = 0, endIdx = 0) {
   const nm = ensureNodeMaterial(mat);
   nm.userData = {
     ...(nm.userData || {}),
+    noDedup: true,
     campusNightShellCutoutApplied: true,
     campusCutActive: 0.0,
     campusCutStart: startIdx,

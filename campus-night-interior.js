@@ -780,7 +780,7 @@ export function prepareCampusBuildingNightShowcase(rawBuilding, themeKey = 'proj
     let cMat = glassMatCache.get(orig.uuid);
     if (!cMat) {
       cMat = orig.clone();
-      cMat.userData = { ...(orig.userData || {}), archSurfaceApplied: null, campusInteriorParallax: true, glassWalkFade: 0.0 };
+      cMat.userData = { ...(orig.userData || {}), archSurfaceApplied: null, noDedup: true, campusInteriorParallax: true, glassWalkFade: 0.0 };
       cMat = applyArchSurfaceTSL(cMat, 'glass-campus');
       glassMatCache.set(orig.uuid, cMat);
       glassMats.push(cMat);
