@@ -16,13 +16,13 @@ const RESCAN_MS = 8000;        // rescan only when night starts or scene childre
 const AUTO_CHECK_MS = 30000;
 const NIGHT_FROM = 18, NIGHT_TO = 6; // auto mode: night from 18:00 to 06:00 local time
 
-// k = 0.5 is dusk; deep velvet midnight sky (#040814) so stars & moon pop crisply, paired with lifted moonlit ground lighting so campus reads brightly!
+// k = 0.5 is dusk; deep midnight sky paired with readable moonlit environment so nothing crushes to black while lamps pop!
 const NIGHT = {
-  sky: '#040814', skyDusk: '#d88b62',
-  sun: '#a8c6ff', sunDusk: '#ff9652', sunIntensity: 0.92,
-  hemiSky: '#688ad4', hemiGround: '#243454', hemiIntensity: 0.64,
-  window: '#ffc875', windowIntensity: 1.18,
-  lamp: '#ffd89c', lampIntensity: 3.6,
+  sky: '#081024', skyDusk: '#d88b62',
+  sun: '#94b5f5', sunDusk: '#ff9652', sunIntensity: 0.78,
+  hemiSky: '#5c7dc2', hemiGround: '#1e2c48', hemiIntensity: 0.56,
+  window: '#ffc56e', windowIntensity: 1.05,
+  lamp: '#ffd596', lampIntensity: 3.2,
   pool: '#ffb866', poolOpacity: 0.42, haloOpacity: 0.36
 };
 
@@ -65,7 +65,7 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
   };
   const night = {
     sky: C(NIGHT.sky), skyDusk: C(NIGHT.skyDusk),
-    zenith: C('#010208'), zenithDusk: C('#4a3966'),
+    zenith: C('#040814'), zenithDusk: C('#4a3966'),
     sun: C(NIGHT.sun), sunDusk: C(NIGHT.sunDusk), hemiSky: C(NIGHT.hemiSky), hemiGround: C(NIGHT.hemiGround)
   };
   const glassColors = [palette.colors.referenceGlass, palette.colors.glass].filter(Boolean).map(C);
@@ -246,7 +246,7 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
       const celestialAlpha = smooth(T.MathUtils.clamp((k - 0.35) / 0.55, 0, 1));
       skyDomeUniforms.setNightOpacity?.(celestialAlpha);
     }
-    if (scene.environment) scene.environmentIntensity = T.MathUtils.lerp(day.envIntensity, 0.115, e);
+    if (scene.environment) scene.environmentIntensity = T.MathUtils.lerp(day.envIntensity, 0.095, e);
     if (ghibliWindTSL?.uNight) ghibliWindTSL.uNight.value = e;
     lightColors(e);
     sun.intensity = T.MathUtils.lerp(day.sunIntensity, NIGHT.sunIntensity, e);

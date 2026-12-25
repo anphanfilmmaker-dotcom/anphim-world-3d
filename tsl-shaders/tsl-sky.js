@@ -257,16 +257,15 @@ export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
       dayCol.assign(mix(tintedPhoto, vec3(0.66, 0.87, 0.99), horMist.mul(0.68)));
     });
 
-    // Layer 1 Night sky: Ultra-lightweight 1024x512 deep velvet midnight sky + Milky Way panorama (31 KB!)
+    // Layer 1 Night sky: Ultra-lightweight 1024x512 midnight sky + Milky Way panorama (31 KB!)
     const nightCol = mix(uHorizon, uTop, smoothstep(0.0, 0.72, h)).toVar();
     If(uNightLoaded.greaterThan(0.5).and(dayFactor.lessThan(0.99)), () => {
       const nPhoto = clamp(nightTexNode.sample(suv).rgb, 0.0, 1.0);
-      // Decode raw sRGB -> deep velvet midnight linear contrast so Milky Way glows subtly & stars pop!
-      const nLin = pow(nPhoto, vec3(2.35));
-      const nLum = dot(nLin, vec3(0.299, 0.587, 0.114));
-      const nLit = nLin.mul(float(1.0).add(smoothstep(0.12, 0.65, nLum).mul(0.55)));
-      const nHorMist = float(1.0).sub(smoothstep(-0.02, 0.070, dir.y));
-      nightCol.assign(mix(nLit, uHorizon, nHorMist.mul(0.50)));
+      // Natural sRGB -> linear decode blended gently with normal #081024 night sky tone
+      const nLin = pow(nPhoto, vec3(2.05));
+      const nLit = mix(nightCol, nLin, 0.85);
+      const nHorMist = float(1.0).sub(smoothstep(-0.02, 0.095, dir.y));
+      nightCol.assign(mix(nLit, uHorizon, nHorMist.mul(0.68)));
     });
 
     const duskAmt = sin(dayFactor.mul(3.14159265)).mul(0.45);
