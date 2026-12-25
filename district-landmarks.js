@@ -127,7 +127,8 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
     };
     /** A lamp on a pole, `h` above the ground at its foot. */
     const lamp = (lx, lz, h = 3.4, base = gy(lx, lz)) => {
-      if (!free(lx, lz, 0.14)) return;
+      // Editable landmarks (Studio or Campus with saved Studio config) MUST keep exact 1:1 pole & partId parity!
+      if (!useEditable && !free(lx, lz, 0.14)) return;
       b.box(M.pole, 0.12, h, 0.12, lx, base, lz);
       lamps.push([lx, base + h + 0.06, lz]);
     };
