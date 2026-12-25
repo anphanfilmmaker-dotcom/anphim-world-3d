@@ -328,20 +328,20 @@ function buildThemedInteriorMesh(floorEnvelopes, themeKey) {
     const x0 = env.x0, x1 = env.x1, z0 = env.z0, z1 = env.z1;
     const y0 = env.y0, y1 = env.y1;
     const W = x1 - x0, D = z1 - z0, H = y1 - y0;
-    if (W < 1.1 || D < 1.1 || H < 0.95) continue;
+    if (W < 1.0 || D < 1.0 || H < 0.72) continue;
     const cx = (x0 + x1) * 0.5;
     const cz = (z0 + z1) * 0.5;
 
-    // Real 3D Architectural Lighting Plot per floor (focused overhead pools + screen bounce!)
-    const nxL = W > 5.2 ? 3 : (W > 2.4 ? 2 : 1);
-    const nzL = D > 4.6 ? 2 : 1;
+    // Real 3D Architectural Lighting Plot per room (focused overhead pools + warm/cool screen bounce!)
+    const nxL = W > 5.0 ? 3 : (W > 2.2 ? 2 : 1);
+    const nzL = D > 3.8 ? 2 : 1;
     const lights = [];
     for (let ix = 0; ix < nxL; ix++) {
       for (let iz = 0; iz < nzL; iz++) {
         const lx = nxL === 1 ? cx : T.MathUtils.lerp(x0 + W * 0.22, x1 - W * 0.22, ix / (nxL - 1));
         const lz = nzL === 1 ? cz : T.MathUtils.lerp(z0 + D * 0.25, z1 - D * 0.25, iz / (nzL - 1));
         lights.push({
-          x: lx, y: y1 - 0.12, z: lz,
+          x: lx, y: y1 - 0.10, z: lz,
           r: Math.max(W, D) * 0.95 + 2.4,
           int: 3.15,
           col: theme.lightCol,
@@ -352,8 +352,8 @@ function buildThemedInteriorMesh(floorEnvelopes, themeKey) {
     // Cool cyan / emerald / coral screen bounce light matching HQ's warm-vs-cool cinematic contrast!
     lights.push({
       x: cx, y: y0 + H * 0.46, z: cz + (env.hasFrontWin ? D * 0.12 : -D * 0.12),
-      r: Math.max(W, D) * 0.72 + 1.5,
-      int: 1.45,
+      r: Math.max(W, D) * 0.78 + 1.6,
+      int: 1.50,
       col: theme.style === 'datacenter'
         ? (themeKey === 'oracle' ? [1.0, 0.52, 0.24] : [0.35, 0.96, 0.68])
         : (theme.style === 'library' ? [1.0, 0.68, 0.28] : [0.40, 0.86, 0.98]),
@@ -363,50 +363,56 @@ function buildThemedInteriorMesh(floorEnvelopes, themeKey) {
     const zone = { y0, y1, amb: theme.amb, lights };
 
     // 1. Subdivided warm floor slab & luminous ceiling slab
-    b.box(theme.floor, W, 0.08, D, cx, y0 + 0.04, cz, zone);
-    b.box(ALBEDO.ceiling, W, 0.06, D, cx, y1 - 0.03, cz, zone);
+    b.box(theme.floor, W, 0.07, D, cx, y0 + 0.035, cz, zone);
+    b.box(ALBEDO.ceiling, W, 0.05, D, cx, y1 - 0.025, cz, zone);
 
     // 2. Architectural timber ceiling slats + recessed backlit LED coves + hanging warm pendants
     const slatCount = Math.min(7, Math.max(2, Math.floor(W / 1.05)));
     for (let s = 0; s < slatCount; s++) {
-      const sx = slatCount === 1 ? cx : T.MathUtils.lerp(x0 + 0.35, x1 - 0.35, s / (slatCount - 1));
-      b.box(ALBEDO.darkWood, 0.09, 0.08, D * 0.84, sx, y1 - 0.10, cz, zone);
+      const sx = slatCount === 1 ? cx : T.MathUtils.lerp(x0 + 0.32, x1 - 0.32, s / (slatCount - 1));
+      b.box(ALBEDO.darkWood, 0.08, 0.06, D * 0.84, sx, y1 - 0.08, cz, zone);
     }
     for (const L of lights) {
       if (L.cone <= 0.01) continue;
-      const stripW = Math.min(W * 0.30, 1.35);
+      const stripW = Math.min(W * 0.32, 1.35);
       const stripD = Math.min(D * 0.18, 0.18);
-      // Recessed black housing + bright HDR warm LED bar
-      b.box(ALBEDO.metal, stripW + 0.08, 0.06, stripD + 0.08, L.x, y1 - 0.10, L.z, zone);
-      b.box(ALBEDO.ceiling, stripW, 0.05, stripD, L.x, y1 - 0.13, L.z, zone, EMITTER.ledWarm);
-      // Hanging warm amber pendant globe (classic HQ hospitality look!)
-      if (H >= 1.65) {
-        const dropH = Math.min(0.42, H * 0.18);
-        b.cyl(ALBEDO.metal, 0.015, 0.015, dropH, L.x, y1 - 0.10 - dropH * 0.5, L.z, zone, 6);
-        b.cyl(ALBEDO.brass, 0.12, 0.18, 0.10, L.x, y1 - 0.10 - dropH, L.z, zone, 8);
-        b.cyl(ALBEDO.ceiling, 0.10, 0.10, 0.12, L.x, y1 - 0.16 - dropH, L.z, zone, 8, EMITTER.amberGlow);
+      b.box(ALBEDO.metal, stripW + 0.08, 0.05, stripD + 0.08, L.x, y1 - 0.08, L.z, zone);
+      b.box(ALBEDO.ceiling, stripW, 0.04, stripD, L.x, y1 - 0.11, L.z, zone, EMITTER.ledWarm);
+      if (H >= 1.55) {
+        const dropH = Math.min(0.36, H * 0.16);
+        b.cyl(ALBEDO.metal, 0.015, 0.015, dropH, L.x, y1 - 0.08 - dropH * 0.5, L.z, zone, 6);
+        b.cyl(ALBEDO.brass, 0.11, 0.16, 0.09, L.x, y1 - 0.08 - dropH, L.z, zone, 8);
+        b.cyl(ALBEDO.ceiling, 0.09, 0.09, 0.11, L.x, y1 - 0.14 - dropH, L.z, zone, 8, EMITTER.amberGlow);
       }
     }
-    // Bright warm perimeter ceiling coves right behind front/side windows (immediately visible from orbit!)
-    if (W > 1.8) {
+    // Bright warm perimeter ceiling coves right behind EVERY windowed wall!
+    if (W > 1.5) {
       if (env.hasFrontWin || !env.hasBackWin) {
-        b.box(ALBEDO.ceiling, W * 0.82, 0.06, 0.08, cx, y1 - 0.11, z1 - 0.16, zone, EMITTER.ledWarm);
+        b.box(ALBEDO.ceiling, W * 0.84, 0.05, 0.08, cx, y1 - 0.09, z1 - 0.14, zone, EMITTER.ledWarm);
       }
       if (env.hasBackWin) {
-        b.box(ALBEDO.ceiling, W * 0.82, 0.06, 0.08, cx, y1 - 0.11, z0 + 0.16, zone, EMITTER.ledWarm);
+        b.box(ALBEDO.ceiling, W * 0.84, 0.05, 0.08, cx, y1 - 0.09, z0 + 0.14, zone, EMITTER.ledWarm);
       }
     }
-    if (D > 2.2 && env.hasSideWin) {
-      b.box(ALBEDO.ceiling, 0.08, 0.06, D * 0.78, x0 + 0.16, y1 - 0.11, cz, zone, EMITTER.ledWarm);
-      b.box(ALBEDO.ceiling, 0.08, 0.06, D * 0.78, x1 - 0.16, y1 - 0.11, cz, zone, EMITTER.ledWarm);
+    if (D > 1.6 && env.hasSideWin) {
+      b.box(ALBEDO.ceiling, 0.08, 0.05, D * 0.80, x0 + 0.14, y1 - 0.09, cz, zone, EMITTER.ledWarm);
+      b.box(ALBEDO.ceiling, 0.08, 0.05, D * 0.80, x1 - 0.14, y1 - 0.09, cz, zone, EMITTER.ledWarm);
+    }
+
+    // Compact rooftop penthouse (e.g. AI Team S1 H=1.1m): low sky-studio bar + glowing horizontal monitor bank
+    if (H < 1.25) {
+      const bW = Math.min(W * 0.72, 3.2);
+      b.box(ALBEDO.oakDesk, bW, 0.06, 0.62, cx, y0 + H * 0.42, cz + D * 0.12, zone);
+      b.box(ALBEDO.ceiling, bW * 0.76, H * 0.34, 0.05, cx, y0 + H * 0.66, cz - D * 0.12, zone, theme.screen);
+      b.box(theme.accent, Math.min(W * 0.45, 1.4), 0.26, 0.48, cx, y0 + 0.18, cz + D * 0.30, zone);
+      continue;
     }
 
     // 3. Warm architectural interior back/core partition wall (never blocks open window faces!)
-    const spineThick = Math.min(0.18, Math.min(W, D) * 0.08);
+    const spineThick = Math.min(0.16, Math.min(W, D) * 0.07);
     if (!env.hasBackWin) {
       b.box(theme.wall, W, H - 0.12, spineThick, cx, y0 + H * 0.5, z0 + spineThick * 0.5, zone);
-      // Warm acoustic walnut accent wall slats on rear wall (HQ signature!)
-      const panelW = Math.min(W * 0.44, 3.2);
+      const panelW = Math.min(W * 0.46, 3.2);
       const nSlats = Math.max(4, Math.floor(panelW / 0.24));
       for (let i = 0; i < nSlats; i++) {
         const ax = cx - panelW * 0.5 + (i + 0.5) * (panelW / nSlats);
@@ -414,142 +420,166 @@ function buildThemedInteriorMesh(floorEnvelopes, themeKey) {
       }
     } else if (!env.hasFrontWin) {
       b.box(theme.wall, W, H - 0.12, spineThick, cx, y0 + H * 0.5, z1 - spineThick * 0.5, zone);
-    } else if (D > 3.0) {
-      // Open 360° or dual-sided glass building (e.g. Hermes, Documents, Google): sleek central backlit core spine!
+    } else if (D > 2.8) {
+      // Open 360° or dual-sided glass room: sleek central backlit architectural core spine!
       const coreW = W * 0.42;
-      b.box(theme.wall, coreW, H * 0.68, spineThick, cx, y0 + H * 0.38, cz, zone);
-      b.box(ALBEDO.ceiling, coreW * 0.86, 0.05, spineThick + 0.04, cx, y0 + H * 0.74, cz, zone, EMITTER.amberGlow);
+      b.box(theme.wall, coreW, H * 0.66, spineThick, cx, y0 + H * 0.36, cz, zone);
+      b.box(ALBEDO.ceiling, coreW * 0.88, 0.05, spineThick + 0.04, cx, y0 + H * 0.72, cz, zone, EMITTER.amberGlow);
     }
 
     // Scale furniture proportions smoothly to floor height
-    const fScale = T.MathUtils.clamp(H / 2.55, 0.64, 1.12);
-    const deskH = 0.74 * fScale;
-    const chairH = 0.46 * fScale;
+    const fScale = T.MathUtils.clamp(H / 2.45, 0.60, 1.10);
+    const deskH = 0.72 * fScale;
+    const chairH = 0.44 * fScale;
 
-    // 4. Thematic HQ-grade interior furnishings
+    // 4. Thematic HQ-grade interior furnishings — filling BOTH front & rear/side bays so ZERO rooms feel half-empty!
     if (theme.style === 'datacenter') {
-      // Glowing rows of glass-front server racks + bright front NOC console & giant telemetry wall
-      const rackCols = Math.max(2, Math.min(6, Math.floor((W - 0.6) / 1.05)));
-      const rackH = Math.min(H - 0.34, 2.05 * fScale);
-      const rackZ = env.hasBackWin ? cz - D * 0.16 : z0 + Math.min(D * 0.34, 1.10);
+      // Glowing rows of glass-front server racks + bright front NOC console + side-facing wing racks!
+      const rackCols = Math.max(2, Math.min(6, Math.floor((W - 0.5) / 1.05)));
+      const rackH = Math.min(H - 0.30, 1.85 * fScale);
+      const rackZ = env.hasBackWin ? cz - D * 0.16 : z0 + Math.min(D * 0.30, 1.10);
       for (let i = 0; i < rackCols; i++) {
         const rx = rackCols === 1 ? cx : T.MathUtils.lerp(x0 + 0.58, x1 - 0.58, i / (rackCols - 1));
-        b.box(ALBEDO.rackBody, 0.66, rackH, 0.58, rx, y0 + 0.08 + rackH * 0.5, rackZ, zone);
-        // Bright vertical HDR LED rails on front & back of each rack (visible from both sides!)
-        for (const sx of [-0.24, 0.24]) {
-          b.box(ALBEDO.ceiling, 0.05, rackH * 0.86, 0.04, rx + sx, y0 + 0.08 + rackH * 0.5, rackZ + 0.30, zone, theme.rackLed);
+        b.box(ALBEDO.rackBody, 0.64, rackH, 0.56, rx, y0 + 0.07 + rackH * 0.5, rackZ, zone);
+        for (const sx of [-0.23, 0.23]) {
+          b.box(ALBEDO.ceiling, 0.05, rackH * 0.86, 0.04, rx + sx, y0 + 0.07 + rackH * 0.5, rackZ + 0.29, zone, theme.rackLed);
         }
-        // Horizontal glowing server blade activity strips
         for (let bRow = 0; bRow < 4; bRow++) {
-          const by = y0 + 0.30 + (bRow + 0.5) * (rackH - 0.38) / 4;
-          b.box(ALBEDO.ceiling, 0.38, 0.05, 0.04, rx, by, rackZ + 0.30, zone, bRow % 2 ? theme.screen : EMITTER.ledWarm);
+          const by = y0 + 0.24 + (bRow + 0.5) * (rackH - 0.32) / 4;
+          b.box(ALBEDO.ceiling, 0.36, 0.045, 0.04, rx, by, rackZ + 0.29, zone, bRow % 2 ? theme.screen : EMITTER.ledWarm);
+        }
+      }
+      // Second middle row of server racks in deep rooms (e.g. Supabase 7m deep!) facing left & right glass!
+      if (D > 4.6) {
+        const sideRackZ = [cz - 1.1, cz + 0.4];
+        for (const rz of sideRackZ) {
+          for (const [rx, fxOff] of [[x0 + 0.58, -0.30], [x1 - 0.58, 0.30]]) {
+            b.box(ALBEDO.rackBody, 0.56, rackH, 0.68, rx, y0 + 0.07 + rackH * 0.5, rz, zone);
+            b.box(ALBEDO.ceiling, 0.04, rackH * 0.84, 0.05, rx + fxOff, y0 + 0.07 + rackH * 0.5, rz - 0.22, zone, theme.rackLed);
+            b.box(ALBEDO.ceiling, 0.04, rackH * 0.84, 0.05, rx + fxOff, y0 + 0.07 + rackH * 0.5, rz + 0.22, zone, theme.screen);
+          }
         }
       }
       // Front NOC monitoring console close to front windows
-      if (D > 1.9) {
-        const dW = Math.min(W * 0.68, 3.2);
-        const dz = z1 - Math.min(D * 0.28, 0.98);
-        b.box(ALBEDO.rugTeal, dW + 0.6, 0.02, Math.min(D * 0.42, 1.5), cx, y0 + 0.09, dz, zone);
-        b.box(ALBEDO.whiteDesk, dW, 0.07, 0.68, cx, y0 + deskH, dz, zone);
-        b.box(ALBEDO.metal, 0.06, deskH - 0.06, 0.58, cx - dW * 0.44, y0 + deskH * 0.5, dz, zone);
-        b.box(ALBEDO.metal, 0.06, deskH - 0.06, 0.58, cx + dW * 0.44, y0 + deskH * 0.5, dz, zone);
-        // Wide glowing HDR NOC dashboard screen
-        b.box(ALBEDO.screenBg, dW * 0.64, 0.52 * fScale, 0.05, cx, y0 + deskH + 0.36 * fScale, dz - 0.14, zone);
-        b.box(ALBEDO.ceiling, dW * 0.58, 0.42 * fScale, 0.04, cx, y0 + deskH + 0.36 * fScale, dz - 0.10, zone, theme.screen);
-        // Operator chairs
-        for (const cxOff of [-dW * 0.24, dW * 0.24]) {
-          b.box(theme.chair, 0.44, 0.08, 0.42, cx + cxOff, y0 + chairH, dz + 0.42, zone);
-          b.box(theme.chair, 0.44, 0.42 * fScale, 0.08, cx + cxOff, y0 + chairH + 0.24 * fScale, dz + 0.60, zone);
+      if (D > 1.8) {
+        const dW = Math.min(W * 0.72, 3.8);
+        const dz = z1 - Math.min(D * 0.26, 1.05);
+        b.box(ALBEDO.rugTeal, dW + 0.6, 0.02, Math.min(D * 0.40, 1.5), cx, y0 + 0.08, dz, zone);
+        b.box(ALBEDO.whiteDesk, dW, 0.07, 0.66, cx, y0 + deskH, dz, zone);
+        b.box(ALBEDO.metal, 0.06, deskH - 0.05, 0.56, cx - dW * 0.44, y0 + deskH * 0.5, dz, zone);
+        b.box(ALBEDO.metal, 0.06, deskH - 0.05, 0.56, cx + dW * 0.44, y0 + deskH * 0.5, dz, zone);
+        b.box(ALBEDO.screenBg, dW * 0.66, 0.48 * fScale, 0.05, cx, y0 + deskH + 0.32 * fScale, dz - 0.14, zone);
+        b.box(ALBEDO.ceiling, dW * 0.60, 0.38 * fScale, 0.04, cx, y0 + deskH + 0.32 * fScale, dz - 0.10, zone, theme.screen);
+        for (const cxOff of [-dW * 0.26, 0, dW * 0.26]) {
+          b.box(theme.chair, 0.42, 0.07, 0.40, cx + cxOff, y0 + chairH, dz + 0.40, zone);
+          b.box(theme.chair, 0.42, 0.38 * fScale, 0.07, cx + cxOff, y0 + chairH + 0.22 * fScale, dz + 0.58, zone);
         }
       }
     } else if (theme.style === 'library') {
-      // Floor-to-ceiling backlit oak bookshelves + warm library tables + glowing brass banker lamps!
-      const shelfH = Math.min(H - 0.28, 2.25 * fScale);
-      const shelfZ = env.hasBackWin ? cz - D * 0.18 : z0 + 0.36;
-      const shelfW = Math.min(W - 0.46, 4.8);
-      b.box(ALBEDO.darkWood, shelfW, shelfH, 0.36, cx, y0 + 0.08 + shelfH * 0.5, shelfZ, zone);
-      // Warm glowing shelf cove bar along top of bookcase
-      b.box(ALBEDO.ceiling, shelfW * 0.92, 0.05, 0.06, cx, y0 + 0.08 + shelfH - 0.06, shelfZ + 0.18, zone, EMITTER.ledWarm);
+      // Backlit oak bookshelves + warm library reading tables + glowing brass banker lamps on BOTH front & back bays!
+      const shelfH = Math.min(H - 0.24, 2.05 * fScale);
+      const shelfZ = env.hasBackWin ? cz - 0.10 : z0 + 0.34;
+      const shelfW = Math.min(W - 0.42, 4.6);
+      b.box(ALBEDO.darkWood, shelfW, shelfH, 0.34, cx, y0 + 0.07 + shelfH * 0.5, shelfZ, zone);
+      b.box(ALBEDO.ceiling, shelfW * 0.92, 0.05, 0.05, cx, y0 + 0.07 + shelfH - 0.05, shelfZ + 0.17, zone, EMITTER.ledWarm);
+      if (env.hasBackWin) {
+        b.box(ALBEDO.ceiling, shelfW * 0.92, 0.05, 0.05, cx, y0 + 0.07 + shelfH - 0.05, shelfZ - 0.17, zone, EMITTER.ledWarm);
+      }
       const bookCols = [ALBEDO.accent, ALBEDO.emerald, ALBEDO.mustard, ALBEDO.skyBlue, ALBEDO.fabric];
-      const rows = Math.max(3, Math.floor(shelfH / 0.44));
+      const rows = Math.max(3, Math.floor(shelfH / 0.42));
       for (let r = 0; r < rows; r++) {
-        const by = y0 + 0.22 + r * (shelfH - 0.28) / rows;
-        const spanW = shelfW - 0.24;
+        const by = y0 + 0.20 + r * (shelfH - 0.26) / rows;
+        const spanW = shelfW - 0.22;
         const segs = 5;
         for (let s = 0; s < segs; s++) {
           const bx = cx + ((s + 0.5) / segs - 0.5) * spanW;
-          b.box(bookCols[(r + s) % bookCols.length], spanW / segs - 0.07, 0.24 * fScale, 0.24, bx, by + 0.12 * fScale, shelfZ + 0.08, zone);
+          b.box(bookCols[(r + s) % bookCols.length], spanW / segs - 0.06, 0.22 * fScale, 0.24, bx, by + 0.11 * fScale, shelfZ + 0.06, zone);
         }
       }
-      // Warm reading table + pair of glowing banker's lamps right behind front windows
+      // Front reading table + glowing banker's lamps
       const tW = Math.min(W * 0.68, 3.2);
-      const tz = z1 - Math.min(D * 0.30, 1.05);
-      b.box(ALBEDO.rugWarm, tW + 0.7, 0.02, Math.min(D * 0.48, 1.8), cx, y0 + 0.09, tz, zone);
-      b.box(ALBEDO.oakDesk, tW, 0.07, 0.88, cx, y0 + deskH, tz, zone);
+      const tz = z1 - Math.min(D * 0.28, 1.00);
+      b.box(ALBEDO.rugWarm, tW + 0.6, 0.02, Math.min(D * 0.42, 1.5), cx, y0 + 0.08, tz, zone);
+      b.box(ALBEDO.oakDesk, tW, 0.07, 0.80, cx, y0 + deskH, tz, zone);
       for (const sx of [-tW * 0.42, tW * 0.42]) {
-        b.box(ALBEDO.darkWood, 0.08, deskH - 0.06, 0.74, cx + sx, y0 + deskH * 0.5, tz, zone);
+        b.box(ALBEDO.darkWood, 0.08, deskH - 0.05, 0.68, cx + sx, y0 + deskH * 0.5, tz, zone);
       }
-      const lampOffsets = tW > 2.0 ? [-tW * 0.26, tW * 0.26] : [0];
+      const lampOffsets = tW > 1.8 ? [-tW * 0.26, tW * 0.26] : [0];
       for (const lx of lampOffsets) {
-        b.cyl(ALBEDO.brass, 0.05, 0.11, 0.28 * fScale, cx + lx, y0 + deskH + 0.16 * fScale, tz, zone, 8);
-        b.cyl(ALBEDO.ceiling, 0.17, 0.24, 0.15 * fScale, cx + lx, y0 + deskH + 0.34 * fScale, tz, zone, 10, EMITTER.amberGlow);
+        b.cyl(ALBEDO.brass, 0.04, 0.10, 0.26 * fScale, cx + lx, y0 + deskH + 0.14 * fScale, tz, zone, 8);
+        b.cyl(ALBEDO.ceiling, 0.15, 0.22, 0.14 * fScale, cx + lx, y0 + deskH + 0.30 * fScale, tz, zone, 10, EMITTER.amberGlow);
+      }
+      // Rear lounge armchairs + floor lamp when room has rear windows!
+      if (env.hasBackWin && D > 3.0) {
+        const rz = z0 + 0.78;
+        b.box(ALBEDO.emerald, Math.min(W * 0.45, 1.45), 0.32 * fScale, 0.56, cx, y0 + 0.07 + 0.16 * fScale, rz, zone);
+        const flH = Math.min(H - 0.42, 1.32 * fScale);
+        b.cyl(ALBEDO.brass, 0.02, 0.09, flH, cx + Math.min(W * 0.32, 1.1), y0 + 0.07 + flH * 0.5, rz, zone, 6);
+        b.cyl(ALBEDO.ceiling, 0.13, 0.18, 0.20 * fScale, cx + Math.min(W * 0.32, 1.1), y0 + 0.07 + flH, rz, zone, 8, EMITTER.amberGlow);
       }
     } else {
-      // HQ-Style Creative Studio / AI Team / Telegram Comms / Hermes 360° Lab / Project Studios:
-      // 1. Giant backlit HDR feature wall / Cinema & Storyboard Monitor
+      // HQ-Style Creative Studio / AI Team / Telegram Comms / Hermes 360° Lab / Google / Drive / Project Studios:
+      // 1. Giant backlit HDR feature wall / Cinema & Storyboard Monitor (double-sided for 360° glass rooms!)
       const boardW = Math.min(W * 0.56, 3.6);
-      const boardH = Math.min(H * 0.48, 1.32 * fScale);
-      const boardZ = env.hasBackWin ? cz - 0.14 : z0 + 0.36;
+      const boardH = Math.min(H * 0.46, 1.25 * fScale);
+      const boardZ = env.hasBackWin ? cz - 0.10 : z0 + 0.34;
       b.box(ALBEDO.metal, boardW + 0.14, boardH + 0.14, 0.09, cx, y0 + H * 0.54, boardZ, zone);
       b.box(ALBEDO.ceiling, boardW, boardH, 0.05, cx, y0 + H * 0.54, boardZ + 0.05, zone, theme.screen);
       if (env.hasBackWin) {
-        // Double-sided glowing display for 360° glass buildings (Hermes, Google, Documents)!
         b.box(ALBEDO.ceiling, boardW, boardH, 0.05, cx, y0 + H * 0.54, boardZ - 0.05, zone, theme.rackLed);
       }
 
-      // 2. Window-facing creative workstations + bright dual HDR screens + chairs
-      const deskCount = Math.max(1, Math.min(3, Math.floor((W - 0.5) / 1.75)));
-      const dZ = z1 - Math.min(D * 0.32, 1.25);
-      const dW = Math.min(1.48, (W - 0.6) / deskCount - 0.22);
-      b.box(ALBEDO.rugWarm, Math.min(W * 0.80, deskCount * 1.85), 0.02, Math.min(D * 0.44, 1.85), cx, y0 + 0.09, dZ, zone);
+      // 2. Front-bay window-facing creative workstations + bright dual HDR screens + desk lamps + chairs
+      const deskCount = Math.max(1, Math.min(3, Math.floor((W - 0.4) / 1.65)));
+      const dZ = z1 - Math.min(D * 0.28, 1.18);
+      const dW = Math.min(1.42, (W - 0.5) / deskCount - 0.18);
+      b.box(ALBEDO.rugWarm, Math.min(W * 0.82, deskCount * 1.80), 0.02, Math.min(D * 0.40, 1.75), cx, y0 + 0.08, dZ, zone);
       for (let i = 0; i < deskCount; i++) {
-        const dx = deskCount === 1 ? cx : T.MathUtils.lerp(x0 + dW * 0.5 + 0.38, x1 - dW * 0.5 - 0.38, i / (deskCount - 1));
-        b.box(theme.style === 'collab' ? ALBEDO.whiteDesk : ALBEDO.oakDesk, dW, 0.07, 0.74, dx, y0 + deskH, dZ, zone);
-        b.box(ALBEDO.metal, 0.05, deskH - 0.06, 0.64, dx - dW * 0.42, y0 + deskH * 0.5, dZ, zone);
-        b.box(ALBEDO.metal, 0.05, deskH - 0.06, 0.64, dx + dW * 0.42, y0 + deskH * 0.5, dZ, zone);
-        // Bright glowing dual-screen workstation (faces outward so it reads immediately through glass!)
-        const monW = Math.min(0.74, dW * 0.58);
-        b.box(ALBEDO.screenBg, monW, 0.42 * fScale, 0.05, dx, y0 + deskH + 0.28 * fScale, dZ - 0.14, zone);
-        b.box(ALBEDO.ceiling, monW * 0.90, 0.34 * fScale, 0.04, dx, y0 + deskH + 0.28 * fScale, dZ - 0.10, zone, i % 2 ? theme.rackLed : theme.screen);
-        // Warm desk accent lamp on alternating desks
+        const dx = deskCount === 1 ? cx : T.MathUtils.lerp(x0 + dW * 0.5 + 0.34, x1 - dW * 0.5 - 0.34, i / (deskCount - 1));
+        b.box(theme.style === 'collab' ? ALBEDO.whiteDesk : ALBEDO.oakDesk, dW, 0.06, 0.70, dx, y0 + deskH, dZ, zone);
+        b.box(ALBEDO.metal, 0.05, deskH - 0.05, 0.60, dx - dW * 0.42, y0 + deskH * 0.5, dZ, zone);
+        b.box(ALBEDO.metal, 0.05, deskH - 0.05, 0.60, dx + dW * 0.42, y0 + deskH * 0.5, dZ, zone);
+        const monW = Math.min(0.72, dW * 0.58);
+        b.box(ALBEDO.screenBg, monW, 0.40 * fScale, 0.05, dx, y0 + deskH + 0.26 * fScale, dZ - 0.14, zone);
+        b.box(ALBEDO.ceiling, monW * 0.90, 0.32 * fScale, 0.04, dx, y0 + deskH + 0.26 * fScale, dZ - 0.10, zone, i % 2 ? theme.rackLed : theme.screen);
         if (i === 0 || i === deskCount - 1) {
-          b.cyl(ALBEDO.brass, 0.03, 0.07, 0.22 * fScale, dx + dW * 0.34, y0 + deskH + 0.13 * fScale, dZ + 0.10, zone, 6);
-          b.cyl(ALBEDO.ceiling, 0.09, 0.13, 0.10 * fScale, dx + dW * 0.34, y0 + deskH + 0.26 * fScale, dZ + 0.10, zone, 8, EMITTER.amberGlow);
+          b.cyl(ALBEDO.brass, 0.03, 0.07, 0.20 * fScale, dx + dW * 0.32, y0 + deskH + 0.12 * fScale, dZ + 0.10, zone, 6);
+          b.cyl(ALBEDO.ceiling, 0.09, 0.13, 0.10 * fScale, dx + dW * 0.32, y0 + deskH + 0.24 * fScale, dZ + 0.10, zone, 8, EMITTER.amberGlow);
         }
-        // Ergonomic chair
         const cCol = theme.style === 'collab'
           ? [ALBEDO.accent, ALBEDO.mustard, ALBEDO.skyBlue][i % 3]
           : theme.chair;
-        b.box(cCol, 0.44, 0.08, 0.42, dx, y0 + chairH, dZ + 0.44, zone);
-        b.box(cCol, 0.44, 0.44 * fScale, 0.08, dx, y0 + chairH + 0.25 * fScale, dZ + 0.62, zone);
+        b.box(cCol, 0.42, 0.07, 0.40, dx, y0 + chairH, dZ + 0.40, zone);
+        b.box(cCol, 0.42, 0.40 * fScale, 0.07, dx, y0 + chairH + 0.23 * fScale, dZ + 0.58, zone);
       }
 
-      // 3. Cozy corner VIP lounge sofa + warm floor lamp + indoor potted ficus tree (HQ Lobby signature!)
-      if (W > 3.2 && D > 2.8) {
-        const px = x1 - 0.46, pz = z1 - 0.46;
-        b.cyl(ALBEDO.pot, 0.20, 0.16, 0.34 * fScale, px, y0 + 0.08 + 0.17 * fScale, pz, zone, 8);
-        b.cyl(ALBEDO.plant, 0.10, 0.36, 0.78 * fScale, px, y0 + 0.08 + 0.72 * fScale, pz, zone, 8);
+      // 3. Rear-bay furnishings for deep / 360° glass rooms (so rear & side windows are NEVER empty!)
+      if (D > 3.4 && (env.hasBackWin || env.hasSideWin)) {
+        const rz = z0 + Math.min(D * 0.24, 1.05);
+        const mtW = Math.min(W * 0.58, 2.8);
+        b.box(ALBEDO.rugTeal, mtW + 0.6, 0.02, 1.35, cx, y0 + 0.08, rz, zone);
+        b.box(ALBEDO.oakDesk, mtW, 0.07, 0.78, cx, y0 + deskH, rz, zone);
+        b.box(ALBEDO.darkWood, 0.08, deskH - 0.05, 0.64, cx - mtW * 0.38, y0 + deskH * 0.5, rz, zone);
+        b.box(ALBEDO.darkWood, 0.08, deskH - 0.05, 0.64, cx + mtW * 0.38, y0 + deskH * 0.5, rz, zone);
+        b.cyl(ALBEDO.brass, 0.04, 0.09, 0.24 * fScale, cx, y0 + deskH + 0.14 * fScale, rz, zone, 8);
+        b.cyl(ALBEDO.ceiling, 0.14, 0.20, 0.12 * fScale, cx, y0 + deskH + 0.28 * fScale, rz, zone, 8, EMITTER.amberGlow);
       }
-      if (W > 3.6 && D > 3.2) {
-        const sx = x0 + 0.95, sz = z1 - 0.72;
-        b.box(ALBEDO.rugTeal, 1.75, 0.02, 1.15, sx, y0 + 0.09, sz, zone);
-        b.box(theme.accent, 1.40, 0.34 * fScale, 0.62, sx, y0 + 0.08 + 0.17 * fScale, sz - 0.10, zone);
-        b.box(theme.accent, 1.40, 0.38 * fScale, 0.14, sx, y0 + 0.08 + 0.44 * fScale, sz - 0.36, zone);
-        // Warm standing floor lamp next to VIP sofa (bright glowing amber beacon at window corner!)
-        const flx = sx - 0.76, flz = sz - 0.22;
-        const flH = Math.min(H - 0.55, 1.48 * fScale);
-        b.cyl(ALBEDO.brass, 0.025, 0.10, flH, flx, y0 + 0.08 + flH * 0.5, flz, zone, 6);
-        b.cyl(ALBEDO.ceiling, 0.15, 0.20, 0.24 * fScale, flx, y0 + 0.08 + flH, flz, zone, 8, EMITTER.amberGlow);
+
+      // 4. Corner VIP lounge sofa + warm standing floor lamp + indoor potted ficus tree
+      if (W > 2.6 && D > 2.4) {
+        const px = x1 - 0.42, pz = z1 - 0.42;
+        b.cyl(ALBEDO.pot, 0.18, 0.14, 0.30 * fScale, px, y0 + 0.07 + 0.15 * fScale, pz, zone, 8);
+        b.cyl(ALBEDO.plant, 0.09, 0.32, 0.72 * fScale, px, y0 + 0.07 + 0.64 * fScale, pz, zone, 8);
+      }
+      if (W > 3.2 && D > 2.8) {
+        const sx = x0 + 0.88, sz = z1 - 0.66;
+        b.box(ALBEDO.rugTeal, 1.60, 0.02, 1.05, sx, y0 + 0.08, sz, zone);
+        b.box(theme.accent, 1.28, 0.32 * fScale, 0.58, sx, y0 + 0.07 + 0.16 * fScale, sz - 0.08, zone);
+        b.box(theme.accent, 1.28, 0.34 * fScale, 0.13, sx, y0 + 0.07 + 0.40 * fScale, sz - 0.32, zone);
+        const flx = sx - 0.68, flz = sz - 0.18;
+        const flH = Math.min(H - 0.45, 1.38 * fScale);
+        b.cyl(ALBEDO.brass, 0.02, 0.09, flH, flx, y0 + 0.07 + flH * 0.5, flz, zone, 6);
+        b.cyl(ALBEDO.ceiling, 0.14, 0.19, 0.22 * fScale, flx, y0 + 0.07 + flH, flz, zone, 8, EMITTER.amberGlow);
       }
     }
   }
@@ -692,71 +722,114 @@ export function prepareCampusBuildingNightShowcase(rawBuilding, themeKey = 'proj
   campusNightShellUniformsTSL.allocatedCount = endIdx;
   const localCutBoxes = rawCutBoxes.slice(0, maxForThis);
 
-  // Compute exact non-overlapping floor bands from window vertical clusters
-  const sortedWins = [...localWins].sort((a, b) => a.center.y - b.center.y);
-  const clusters = [];
-  for (const w of sortedWins) {
-    const last = clusters[clusters.length - 1];
-    const sameBand = last && w.size.y < 3.2 && Math.abs(w.center.y - last.avgY) < 1.55 && (last.maxY - last.minY) < 3.2;
-    if (sameBand) {
-      last.wins.push(w);
-      last.minY = Math.min(last.minY, w.box.min.y);
-      last.maxY = Math.max(last.maxY, w.box.max.y);
-      last.avgY = last.wins.reduce((s, it) => s + it.center.y, 0) / last.wins.length;
-    } else {
-      clusters.push({ wins: [w], minY: w.box.min.y, maxY: w.box.max.y, avgY: w.center.y });
-    }
-  }
-
+  // Build room envelopes PER SOLID BLOCK (every main wing, L-wing & penthouse!) AND per freestanding glass crown
+  // so ZERO rooms, wings, or floors are ever left empty!
   const floorEnvelopes = [];
-  for (let ci = 0; ci < clusters.length; ci++) {
-    const cl = clusters[ci];
-    const nextCl = clusters[ci + 1];
-    const prevCl = clusters[ci - 1];
-    const prevTop = floorEnvelopes.length ? (floorEnvelopes[floorEnvelopes.length - 1].y1 + 0.08) : (totalSolidBox.min.y + 0.14);
-    const rawY0 = prevCl ? Math.max(totalSolidBox.min.y + 0.14, (prevCl.maxY + cl.minY) * 0.5) : Math.max(totalSolidBox.min.y + 0.14, cl.minY - 0.72);
-    const bandY0 = Math.max(prevTop, rawY0);
-    const bandY1 = nextCl ? Math.min(totalSolidBox.max.y - 0.14, Math.max(cl.maxY, (cl.maxY + nextCl.minY) * 0.5)) : Math.min(totalSolidBox.max.y - 0.14, cl.maxY + 0.55);
-    const bandH = bandY1 - bandY0;
-    if (bandH < 0.95) continue;
+  if (!isOracleBespoke) {
+    const coveredWinSet = new Set();
 
-    // Auto-subdivide tall curtain walls (Telegram 4.35m, Supabase 7.5m, Oracle 6.6m) into crisp multi-story floors!
-    const nSub = bandH > 3.85 ? Math.max(2, Math.min(4, Math.round(bandH / 2.45))) : 1;
-    const subH = bandH / nSub;
-    for (let si = 0; si < nSub; si++) {
-      const y0 = bandY0 + si * subH + (si > 0 ? 0.06 : 0);
-      const y1 = bandY0 + (si + 1) * subH - (si < nSub - 1 ? 0.06 : 0);
-      if (y1 - y0 < 0.95) continue;
+    for (const sb of solidBoxes) {
+      const envBox = sb.box;
+      const bW = envBox.max.x - envBox.min.x;
+      const bH = envBox.max.y - envBox.min.y;
+      const bD = envBox.max.z - envBox.min.z;
+      if (bW < 1.2 || bD < 1.2 || bH < 0.9) continue;
 
-      const midY = (y0 + y1) * 0.5;
-      let bestSolid = null;
-      let bestArea = 0;
-      for (const sb of solidBoxes) {
-        if (sb.box.min.y <= midY + 0.45 && sb.box.max.y >= midY - 0.45) {
-          const area = sb.size.x * sb.size.z;
-          if (area > bestArea) {
-            bestArea = area;
-            bestSolid = sb.box;
+      // Gather all windows with real vertical overlap (>= 0.25m) touching this specific solid room/wing block
+      const sbWins = localWins.filter(w =>
+        w.box.max.x >= envBox.min.x - 0.55 && w.box.min.x <= envBox.max.x + 0.55 &&
+        w.box.max.z >= envBox.min.z - 0.55 && w.box.min.z <= envBox.max.z + 0.55 &&
+        (Math.min(w.box.max.y, envBox.max.y) - Math.max(w.box.min.y, envBox.min.y)) >= 0.25
+      );
+      if (!sbWins.length) continue;
+
+      // Skip rooftop equipment boxes that only graze a wider 360° glass crown (e.g. Hermes S2 grazing W2!)
+      const onlyGrazesLargerWrap = sbWins.every(w =>
+        w.isWrapShell && (w.size.x > bW * 1.25 || w.size.z > bD * 1.25)
+      );
+      if (onlyGrazesLargerWrap) continue;
+
+      sbWins.forEach(w => coveredWinSet.add(w));
+      const inset = Math.min(0.22, Math.min(bW, bD) * 0.08);
+      const midZ = (envBox.min.z + envBox.max.z) * 0.5;
+
+      // Separate regular punched floor windows (< 3.0m tall) from full-height curtain walls (>= 3.0m tall)
+      const punchedWins = sbWins.filter(w => w.size.y < 3.0);
+      const bands = [];
+
+      if (punchedWins.length && bH > 3.4) {
+        // Cluster punched floor windows vertically -> yields exact 4 stories on Supabase, 3 stories on AI Team!
+        const sortedP = [...punchedWins].sort((a, b) => a.center.y - b.center.y);
+        const cls = [];
+        for (const w of sortedP) {
+          const last = cls[cls.length - 1];
+          if (last && Math.abs(w.center.y - last.avgY) < 1.35) {
+            last.wins.push(w);
+            last.minY = Math.min(last.minY, w.box.min.y);
+            last.maxY = Math.max(last.maxY, w.box.max.y);
+            last.avgY = last.wins.reduce((s, it) => s + it.center.y, 0) / last.wins.length;
+          } else {
+            cls.push({ wins: [w], minY: w.box.min.y, maxY: w.box.max.y, avgY: w.center.y });
           }
         }
+        for (let ci = 0; ci < cls.length; ci++) {
+          const cl = cls[ci], prev = cls[ci - 1], next = cls[ci + 1];
+          const y0 = prev ? (prev.maxY + cl.minY) * 0.5 : envBox.min.y + 0.08;
+          const y1 = next ? (cl.maxY + next.minY) * 0.5 : envBox.max.y - 0.08;
+          if (y1 - y0 >= 0.85) bands.push({ y0, y1, wins: [...cl.wins, ...sbWins.filter(w => w.size.y >= 3.0)] });
+        }
       }
-      const envBox = bestSolid || totalSolidBox;
-      const inset = Math.min(0.24, Math.min(envBox.max.x - envBox.min.x, envBox.max.z - envBox.min.z) * 0.09);
-      const hasWrap = cl.wins.some(w => w.isWrapShell);
-      const hasFrontWin = hasWrap || cl.wins.some(w => w.isZFace && w.center.z > (envBox.min.z + envBox.max.z) * 0.5);
-      const hasBackWin = hasWrap || cl.wins.some(w => w.isZFace && w.center.z < (envBox.min.z + envBox.max.z) * 0.5);
-      const hasSideWin = hasWrap || cl.wins.some(w => !w.isZFace);
-      floorEnvelopes.push({
-        x0: envBox.min.x + inset,
-        x1: envBox.max.x - inset,
-        z0: envBox.min.z + inset,
-        z1: envBox.max.z - inset,
-        y0,
-        y1,
-        hasFrontWin,
-        hasBackWin,
-        hasSideWin
-      });
+
+      if (!bands.length) {
+        // Single-floor room block (Documents S0..S4, Drive S0..S2, Google S0..S4, Project S0..S1, AI S1)
+        // OR tall curtain-wall-only hall (Telegram S0 5.0m -> 2 stories)
+        const nSub = bH > 3.95 ? Math.max(2, Math.min(4, Math.round(bH / 2.35))) : 1;
+        const innerY0 = envBox.min.y + 0.08;
+        const innerY1 = envBox.max.y - 0.08;
+        const subH = (innerY1 - innerY0) / nSub;
+        for (let si = 0; si < nSub; si++) {
+          const y0 = innerY0 + si * subH + (si > 0 ? 0.05 : 0);
+          const y1 = innerY0 + (si + 1) * subH - (si < nSub - 1 ? 0.05 : 0);
+          if (y1 - y0 >= 0.72) bands.push({ y0, y1, wins: sbWins });
+        }
+      }
+
+      for (const band of bands) {
+        const hasWrap = band.wins.some(w => w.isWrapShell);
+        const hasFrontWin = hasWrap || band.wins.some(w => w.isZFace && w.center.z > midZ);
+        const hasBackWin = hasWrap || band.wins.some(w => w.isZFace && w.center.z < midZ);
+        const hasSideWin = hasWrap || band.wins.some(w => !w.isZFace);
+        floorEnvelopes.push({
+          x0: envBox.min.x + inset,
+          x1: envBox.max.x - inset,
+          z0: envBox.min.z + inset,
+          z1: envBox.max.z - inset,
+          y0: band.y0,
+          y1: band.y1,
+          hasFrontWin,
+          hasBackWin,
+          hasSideWin
+        });
+      }
+    }
+
+    // Also furnish any freestanding 360° glass crowns not enclosed by a solid shell (e.g. Hermes top glass crown W2!)
+    for (const w of localWins) {
+      if (coveredWinSet.has(w)) continue;
+      if (w.isWrapShell && w.size.x >= 1.8 && w.size.z >= 1.8 && w.size.y >= 1.2) {
+        const inset = Math.min(0.20, Math.min(w.size.x, w.size.z) * 0.08);
+        floorEnvelopes.push({
+          x0: w.box.min.x + inset,
+          x1: w.box.max.x - inset,
+          z0: w.box.min.z + inset,
+          z1: w.box.max.z - inset,
+          y0: w.box.min.y + 0.08,
+          y1: w.box.max.y - 0.08,
+          hasFrontWin: true,
+          hasBackWin: true,
+          hasSideWin: true
+        });
+      }
     }
   }
 
