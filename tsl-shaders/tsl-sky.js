@@ -41,7 +41,7 @@ function mulberry32(seed) {
  * Uses tiny pre-oriented tangent quads instead of `THREE.Points` so star sizes render identically
  * on BOTH WebGPU (where hardware point-list is locked to 1px) and WebGL2!
  */
-function buildInstancedStarfield(moonDirVec, uTime, uNightOpacity, count = 1600, radius = 3120) {
+function buildInstancedStarfield(moonDirVec, uTime, uNightOpacity, count = 2400, radius = 3120) {
   const rng = mulberry32(20261225);
   const geo = new T.PlaneGeometry(1, 1);
 
@@ -63,10 +63,10 @@ function buildInstancedStarfield(moonDirVec, uTime, uNightOpacity, count = 1600,
   const starVisualFn = Fn(() => {
     const p = uv().sub(0.5);
     const r = length(p);
-    // Crisp bright diamond pinpoint core + ultra-delicate optical halo, guaranteed 0 at quad edge (r = 0.5)
-    const edgeMask = float(1.0).sub(smoothstep(0.32, 0.50, r));
-    const core = exp(r.mul(r).negate().mul(34.0));
-    const halo = exp(r.negate().mul(9.5)).mul(0.26);
+    // Crisp razor-sharp diamond star pinpoint core + subtle optical glint, guaranteed 0 at quad edge (r = 0.5)
+    const edgeMask = float(1.0).sub(smoothstep(0.28, 0.48, r));
+    const core = exp(r.mul(r).negate().mul(52.0));
+    const halo = exp(r.negate().mul(13.0)).mul(0.18);
     const shape = core.add(halo).mul(edgeMask);
 
     const phase = attribute('aStarPhase', 'vec2');
@@ -109,18 +109,18 @@ function buildInstancedStarfield(moonDirVec, uTime, uNightOpacity, count = 1600,
     // Keep stars strictly clear of the Moon disc itself
     if (dir.dot(moonDirVec) > 0.9965) continue;
 
-    // Realistic astronomical magnitude distribution (many crisp fine stars, few standout bright hero stars)
+    // Realistic astronomical magnitude distribution (razor-sharp fine stars matching real night sky photography!)
     const mag = rng();
     let size, hdr;
-    if (mag > 0.965) {
-      size = 24 + rng() * 11;    // Hero bright stars (~3.5%)
-      hdr = 1.9 + rng() * 0.9;
-    } else if (mag > 0.82) {
-      size = 15 + rng() * 8;     // Medium clear stars (~14.5%)
-      hdr = 1.25 + rng() * 0.65;
+    if (mag > 0.975) {
+      size = 12.5 + rng() * 5.0;  // Hero bright stars (~2.5%)
+      hdr = 1.65 + rng() * 0.75;
+    } else if (mag > 0.84) {
+      size = 7.5 + rng() * 4.5;   // Medium clear stars (~13.5%)
+      hdr = 1.05 + rng() * 0.55;
     } else {
-      size = 7.5 + rng() * 6.5;  // Fine background pinpoint stars (~82%)
-      hdr = 0.65 + rng() * 0.65;
+      size = 4.0 + rng() * 3.5;   // Crisp fine pinpoint stars (~84%)
+      hdr = 0.48 + rng() * 0.52;
     }
     // Gently dim stars sitting very close to the horizon atmospheric mist
     const horFade = T.MathUtils.smoothstep(y, 0.03, 0.16);

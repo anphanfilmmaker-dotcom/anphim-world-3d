@@ -272,9 +272,16 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
       const baseRgb = stageNode.rgb;
       const col = (needBloom ? baseRgb.add(bloomNode.rgb.mul(uBloomMix)) : baseRgb).toVar();
 
-      // Subtle zero-cost architectural clarity, contrast & vibrance (pivoted at linear mid-grey 0.38 so highlights stay clean and shadows gain crisp depth!)
+      // Subtle zero-cost architectural clarity & vibrance on 3D geometry ONLY (skip sky dome pixels where depth >= 0.999
+      // and NEVER subtract linear light below 0, so dark night skies & Milky Way render 100% true to their texture!)
+      const rawDepthSky = scenePassDepth.sample(screenUV).r;
+      const isSkyPixel = smoothstep(0.9985, 0.9996, rawDepthSky);
       const cLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col.assign(max(mix(vec3(cLum), col, float(1.08)).sub(0.38).mul(1.11).add(0.38), vec3(0.0)));
+      const satCol = max(mix(vec3(cLum), col, float(1.07)), vec3(0.0));
+      // Smooth non-subtractive contrast lift (preserves deep shadows without clipping RGB channels to 0!)
+      const contrastGain = float(0.96).add(smoothstep(0.03, 0.55, cLum).mul(0.11));
+      const gradedGeo = satCol.mul(contrastGain);
+      col.assign(mix(gradedGeo, col, isSkyPixel));
 
       // Optional diorama miniature Tilt-Shift blur band (top/bottom edges)
       if (needTilt && aaTexNode) {
