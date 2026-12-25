@@ -435,8 +435,9 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
         return m;
       };
 
-      // 1. Circular Ground Terrace Plinth (flush at Y=0 in Studio; deep slope-anchored retaining foundation added below on Campus!)
+      // 1. Grounded Foundation Apron + Circular Ground Terrace Plinth (preserve exact partId_19 slot for saved a_lookout.json!)
       const {gy} = s;
+      b.solid(towerDark, new T.CylinderGeometry(6.25, 6.45, 0.75, 24), 0, -0.375, 0);
       b.solid(towerConcrete, new T.CylinderGeometry(6.25, 6.25, 0.65, 24), 0, 0.325, 0);
       b.solid(towerLight, new T.CylinderGeometry(6.30, 6.30, 0.09, 24), 0, 0.66, 0);
 
