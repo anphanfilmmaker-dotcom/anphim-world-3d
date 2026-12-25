@@ -321,7 +321,7 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
           ctx.restore();
         });
       });
-      const frontMat = new T.MeshStandardMaterial({map: atlasTex, color: 0xffffff, emissive: 0xfff0d0, emissiveMap: atlasTex, emissiveIntensity: 0.28, alphaTest: 0.5, roughness: 0.66});
+      const frontMat = new T.MeshStandardMaterial({map: atlasTex, color: 0xffffff, emissive: 0xfff2d6, emissiveMap: atlasTex, emissiveIntensity: 0.56, alphaTest: 0.5, roughness: 0.62});
       const sideMat = new T.MeshStandardMaterial({map: atlasTex, color: 0xb6beca, alphaTest: 0.5, roughness: 0.88});
       const frontGeos = [];
       const sideGeos = [];
@@ -413,12 +413,12 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
         lens.userData.addedShape = 'wall_uplight';
         lens.userData.origMaterial = lensMat;
         lens.userData.customMatOwned = true;
-        // 3 evenly spaced real warm PointLight uplight pools (letters 1, 4, 7) illuminate all 9 letters & the Mount Lee slope at Night!
-        const hasPool = (i === 1 || i === 4 || i === 7);
+        // 5 evenly spaced real warm PointLight uplight pools (letters 0, 2, 4, 6, 8) illuminate all 9 letters & the Mount Lee slope brightly at Night!
+        const hasPool = (i % 2 === 0);
         lens.userData.studioLight = {
-          color: '#ffdf9e',
-          intensity: 4.2,
-          castRadius: hasPool ? 20 : 0,
+          color: '#ffe4ad',
+          intensity: 5.2,
+          castRadius: hasPool ? 24 : 0,
           nightOnly: true
         };
         g.add(lens);

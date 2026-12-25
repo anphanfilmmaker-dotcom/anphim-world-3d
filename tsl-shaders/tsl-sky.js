@@ -6,9 +6,8 @@
  */
 import * as T from 'three';
 import {
-  Fn, If, float, vec2, vec3, vec4, uniform, texture, frameGroup, renderGroup,
-  uv, positionLocal, normalize, dot, clamp, mix, smoothstep,
-  sin, acos, exp, floor, fract
+  Fn, If, float, vec2, vec3, uniform, texture, frameGroup, renderGroup,
+  uv, positionLocal, normalize, dot, clamp, mix, smoothstep, sin, pow
 } from 'three/tsl';
 
 // 1x1 fallback white DataTexture so TSL texture() nodes always bind a valid sampler before async JPGs finish loading.
@@ -86,36 +85,19 @@ export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
       dayCol.assign(mix(tintedPhoto, vec3(0.66, 0.87, 0.99), horMist.mul(0.68)));
     });
 
-    // Night sky: Deep midnight + extracted stars + procedural Gaussian moon + twinkle
+    // Night sky: Direct high-res 360° rendered starry night panorama (deep midnight sky, Milky Way & detailed Full Moon)
     const nightCol = mix(uHorizon, uTop, smoothstep(0.0, 0.72, h)).toVar();
     If(uNightLoaded.greaterThan(0.5).and(dayFactor.lessThan(0.99)), () => {
-      const nPhoto = nightTexNode.sample(suv).rgb;
-      const nl = dot(nPhoto, vec3(0.299, 0.587, 0.114));
-      const expected = mix(0.60, 0.30, smoothstep(0.0, 0.55, h));
-      const moonDir = normalize(vec3(0.3944, 0.8735, -0.2857));
-      const md = acos(clamp(dot(dir, moonDir), -1.0, 1.0));
-      const moonDisc = float(1.0).sub(smoothstep(0.024, 0.030, md));
-      const moonHalo = exp(md.mul(md).negate().div(2.0 * 0.055 * 0.055)).mul(0.42)
-        .add(exp(md.negate().div(0.22)).mul(0.10));
-      const stars = smoothstep(0.10, 0.30, nl.sub(expected))
-        .mul(smoothstep(0.04, 0.30, h))
-        .mul(smoothstep(0.30, 0.55, md));
-      const starCell = floor(suv.mul(vec2(2048.0, 1024.0)));
-      const starRnd = fract(sin(dot(starCell, vec2(12.9898, 78.233))).mul(43758.5453));
-      const twinkle = float(0.72).add(sin(uTime.mul(2.3).add(starRnd.mul(6.2831853))).mul(0.28));
-
-      const deep = mix(vec3(0.022, 0.036, 0.080), vec3(0.004, 0.008, 0.024), smoothstep(0.0, 0.70, h));
-      const nBase = deep.add(mix(
-        vec3(0.008, 0.014, 0.028),
-        nPhoto.mul(vec3(0.018, 0.026, 0.048)),
-        smoothstep(0.30, 0.55, md)
-      ));
-      const nLit = nBase
-        .add(vec3(0.86, 0.90, 1.00).mul(stars).mul(twinkle).mul(1.05))
-        .add(vec3(0.42, 0.52, 0.74).mul(moonHalo))
-        .add(vec3(0.96, 0.97, 1.0).mul(moonDisc));
-      const nHorMist = float(1.0).sub(smoothstep(-0.02, 0.12, dir.y));
-      nightCol.assign(mix(nLit, vec3(0.024, 0.040, 0.088), nHorMist.mul(0.82)));
+      // Texture is loaded with NoColorSpace (raw sRGB): decode sRGB -> linear with slightly deeper midnight contrast (2.35)
+      const nPhoto = clamp(nightTexNode.sample(suv).rgb, 0.0, 1.0);
+      const nLin = pow(nPhoto, vec3(2.35));
+      const nLum = dot(nLin, vec3(0.299, 0.587, 0.114));
+      // Keep dark sky deep velvet midnight while giving bright stars & Full Moon clean HDR crispness
+      const highlightBoost = float(1.0).add(smoothstep(0.18, 0.80, nLum).mul(0.85));
+      const nLit = nLin.mul(highlightBoost);
+      // Very subtle mist strictly right along the horizon so mountains/sea blend cleanly without washing out stars
+      const nHorMist = float(1.0).sub(smoothstep(-0.02, 0.065, dir.y));
+      nightCol.assign(mix(nLit, uHorizon, nHorMist.mul(0.45)));
     });
 
     const duskAmt = sin(dayFactor.mul(3.14159265)).mul(0.45);
