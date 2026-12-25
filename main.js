@@ -3408,12 +3408,18 @@ async function main() {
     if (dayNight.amount < 0.02 && !cutawayAnimator?.isInspecting) {
       updateDynamicShadowCamera(viewCam, walking, chaseCam, cameraMoving, now, false, _pointerDragging);
     }
-    // Sync Distance Blur focal distance to the live camera-to-subject distance (subject stays razor-sharp, far distance blurs!)
+    // Sync Distance Blur focal distance & Height Fog / Aerial Perspective to live camera & time-of-day!
     if (postPipeline) {
+      const orbitDist = controls?.target ? viewCam.position.distanceTo(controls.target) : viewCam.position.length();
       const focusDist = (walking || chaseCam)
         ? 26
-        : (camera.isOrthographicCamera ? Math.max(120, viewCam.position.distanceTo(controls.target)) : viewCam.position.distanceTo(controls.target));
+        : (camera.isOrthographicCamera ? Math.max(120, orbitDist) : orbitDist);
       postPipeline.setFocusDistance(focusDist);
+      postPipeline.setHeightFog?.(dayNight.amount, {
+        walking: !!(walking || chaseCam),
+        inspecting: !!cutawayAnimator?.isInspecting,
+        camDist: orbitDist
+      });
     }
     // Never interrupt active camera rotation with periodic background crane shadow rebuilds!
     if (skyMoving || insideShadowDirty || inEdit || (chaseCam && now - lastShadowUpdate >= 33) || (buildMoving && now - lastShadowUpdate >= 180) || (!cameraMoving && !walking && !chaseCam && statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {

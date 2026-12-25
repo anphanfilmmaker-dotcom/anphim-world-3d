@@ -10,6 +10,7 @@
 
 const HIDE_MONEY_KEY = 'anphim.cockpit.hideMoney';
 const MISSIONS_KEY = 'anphim.cockpit.missionsOpen';
+const CLEAN_SHOWCASE_KEY = 'anphim.cockpit.cleanShowcase';
 
 // Top resource icons: KPI field (raw number, formatted text) -> icon, tooltip label and the building a click flies to.
 const RESOURCES = [
@@ -331,6 +332,10 @@ button.cf-note:hover{background:var(--cf-bg2-hover)}
 .cf-modal-foot .cf-btn{height:38px;padding:0 16px;border-radius:12px;background:rgba(255,255,255,.09);border:1px solid var(--cf-line)}
 .cf-modal-foot .cf-primary{background:linear-gradient(155deg,#ffae42 0%,#f08214 100%);color:#172125;border-color:rgba(255,255,255,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 18px rgba(247,148,29,.34);text-shadow:none}
 .cf-modal button:disabled{opacity:.6;cursor:wait}
+/* Clean Showcase Mode (toggled in Settings): hides technical Load, FPS & Walk-hint pills for clean demos/recordings */
+body.cf-clean-showcase #ap-load-timer-wrap,
+body.cf-clean-showcase #ap-perf-hud-wrap,
+body.cf-clean-showcase #ap-walk-hint{display:none!important}
 /* Construction progress pill (top-center during 3D build assembly) */
 .cf-build-toast{position:fixed;z-index:52;top:14px;left:50%;transform:translate3d(-50%,-10px,0) scale(.96);min-width:290px;max-width:min(420px,calc(100vw - 32px));padding:10px 14px;border-radius:16px;pointer-events:none;opacity:0;transition:opacity .2s ease,transform .24s cubic-bezier(.22,1,.36,1)}
 .cf-build-toast.cf-show{opacity:1;transform:translate3d(-50%,0,0) scale(1)}
@@ -405,6 +410,8 @@ export class CockpitFrame {
     this.inside = null;
     this.hideMoney = localStorage.getItem(HIDE_MONEY_KEY) === '1';
     document.body.classList.toggle('cf-hide-money', this.hideMoney);
+    this.cleanShowcase = localStorage.getItem(CLEAN_SHOWCASE_KEY) === '1';
+    document.body.classList.toggle('cf-clean-showcase', this.cleanShowcase);
     this.missionsOpen = localStorage.getItem(MISSIONS_KEY) === '1';
     this.query = '';
 
@@ -903,6 +910,7 @@ export class CockpitFrame {
     const tools = document.body.classList.contains('cf-tools');
     this.slot.controls.innerHTML = `
       <button class="cf-row-btn" data-act="money" aria-pressed="${this.hideMoney}">${icon(this.hideMoney ? 'eyeOff' : 'eye')}${this.hideMoney ? 'Hiện số tiền' : 'Ẩn số tiền'}</button>
+      <button class="cf-row-btn" data-act="showcase" aria-pressed="${this.cleanShowcase}" title="Ẩn thanh Load, FPS và gợi ý phím WASD khi trình chiếu hoặc quay màn hình">${icon(this.cleanShowcase ? 'eyeOff' : 'eye')}Chế độ trình chiếu sạch<em>${this.cleanShowcase ? 'Đang bật' : ''}</em></button>
       <button class="cf-row-btn" data-act="tools" aria-pressed="${tools}" title="Góc máy, lưới, sửa cảnh">${icon('tools')}Công cụ dựng campus<em>${tools ? 'Đang bật' : ''}</em></button>
       ${this.dayNight ? `<button class="cf-row-btn" data-act="night-auto" aria-pressed="${this.dayNight.auto}" title="Ban đêm từ 18:00 đến 06:00 theo giờ máy">${icon('clock')}Ngày đêm theo giờ thật<em>${this.dayNight.auto ? 'Đang bật' : ''}</em></button>` : ''}
       <div class="cf-row-btn" data-tone="${s.tone}" title="${esc(s.title || s.chip.title)}"><i class="cf-dot"></i>${esc(s.label)}<em>${esc(s.when)}</em></div>`;
@@ -1132,6 +1140,11 @@ export class CockpitFrame {
       document.body.classList.toggle('cf-hide-money', this.hideMoney);
       this.render();
       this.onMoneyToggle?.();
+    } else if (act === 'showcase') {
+      this.cleanShowcase = !this.cleanShowcase;
+      localStorage.setItem(CLEAN_SHOWCASE_KEY, this.cleanShowcase ? '1' : '0');
+      document.body.classList.toggle('cf-clean-showcase', this.cleanShowcase);
+      this.renderControls();
     } else if (act === 'night') {
       this.audio?.playClick();
       this.dayNight.setNight(!this.dayNight.night);

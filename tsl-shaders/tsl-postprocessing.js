@@ -12,8 +12,8 @@
 import * as T from 'three';
 import {
   Fn, If, Loop, float, int, vec2, vec3, vec4, uniform, texture,
-  pass, mrt, output, normalView, velocity, screenUV,
-  cos, sin, sqrt, pow, dot, abs, min, max, clamp, mix, smoothstep,
+  pass, mrt, output, normalView, velocity, screenUV, getViewPosition,
+  cos, sin, sqrt, pow, exp, dot, abs, min, max, clamp, mix, smoothstep,
   select, convertToTexture, renderOutput
 } from 'three/tsl';
 import { ao } from '../vendor/tsl/display/GTAONode.js';
@@ -87,6 +87,19 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   const uContrast = uniform(1.14);
   const uBrightness = uniform(0.015);
   const uWarmth = uniform(0.025);
+
+  // Height Fog / Aerial Perspective uniforms (0 extra passes, worldPos reconstructed directly from depth!)
+  const uProjInv = uniform(new T.Matrix4());
+  const uCamWorld = uniform(new T.Matrix4());
+  const uHeightFogColor = uniform(new T.Color('#cce8fa'));
+  const uHeightFogStrength = uniform(0.42);
+  const uHeightFogStart = uniform(180.0);
+  const uHeightFogEnd = uniform(760.0);
+  const uHeightFogBaseY = uniform(1.5);
+  const uHeightFogFalloff = uniform(0.048);
+  const _fogDayCol = new T.Color('#cce8fa');
+  const _fogDuskCol = new T.Color('#c98c72');
+  const _fogNightCol = new T.Color('#112142');
 
   function computePipelineKey() {
     const needBloom = masterEnabled && bloomEnabled;
@@ -283,6 +296,23 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
       const gradedGeo = satCol.mul(contrastGain);
       col.assign(mix(gradedGeo, col, isSkyPixel));
 
+      // Height Fog / Aerial Perspective (separates foreground Campus, midground islands & distant mountain peaks;
+      // strictly skips sky dome pixels so Moon, 2,400 stars, Milky Way & Ghibli clouds remain 100% crisp!)
+      If(uHeightFogStrength.greaterThan(0.002).and(isSkyPixel.lessThan(0.995)), () => {
+        const viewPos = getViewPosition(screenUV, rawDepthSky, uProjInv);
+        const worldPos = uCamWorld.mul(vec4(viewPos, 1.0)).xyz;
+        const camDist = sqrt(max(dot(viewPos, viewPos), 1e-4));
+        const distFade = smoothstep(uHeightFogStart, uHeightFogEnd, camDist);
+        const hAbove = max(worldPos.y.sub(uHeightFogBaseY), 0.0);
+        const valleyWeight = exp(hAbove.mul(uHeightFogFalloff).negate());
+        const fogAmt = clamp(
+          distFade.mul(float(0.20).add(valleyWeight.mul(0.80))).mul(uHeightFogStrength),
+          0.0,
+          0.56
+        ).mul(float(1.0).sub(isSkyPixel));
+        col.assign(mix(col, uHeightFogColor, fogAmt));
+      });
+
       // Optional diorama miniature Tilt-Shift blur band (top/bottom edges)
       if (needTilt && aaTexNode) {
         const band = smoothstep(0.14, 0.48, abs(screenUV.y.sub(0.50)));
@@ -440,6 +470,8 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
       uCameraFar.value = camera.far;
       uIsOrtho.value = camera.isOrthographicCamera ? 1.0 : 0.0;
       uFocusDist.value = focusDistance;
+      uProjInv.value.copy(camera.projectionMatrixInverse);
+      uCamWorld.value.copy(camera.matrixWorld);
     }
 
     // Render single-building hover mask only when hovering (0 overhead otherwise).
@@ -462,6 +494,35 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
 
     pipeline.render();
     if (settleFramesRemaining > 0) settleFramesRemaining--;
+  }
+
+  function setHeightFog(nightAmount = 0, { walking = false, inspecting = false, camDist = 180 } = {}) {
+    if (inspecting) {
+      uHeightFogStrength.value = 0.0;
+      return;
+    }
+    const k = Math.max(0, Math.min(1, Number(nightAmount) || 0));
+    if (k < 0.5) {
+      uHeightFogColor.value.lerpColors(_fogDayCol, _fogDuskCol, k * 2.0);
+    } else {
+      uHeightFogColor.value.lerpColors(_fogDuskCol, _fogNightCol, (k - 0.5) * 2.0);
+    }
+    // Gentle valley mist by day (0.44), warmer at dusk (0.48), crisp subtle indigo at night (0.32)
+    const dayNightStr = k < 0.5
+      ? (0.44 + (k * 2.0) * 0.04)
+      : (0.48 - ((k - 0.5) * 2.0) * 0.16);
+    uHeightFogStrength.value = dayNightStr;
+    if (walking) {
+      uHeightFogStart.value = 72.0;
+      uHeightFogEnd.value = 380.0;
+      uHeightFogFalloff.value = 0.052;
+    } else {
+      // Keep active foreground Campus 100% sharp regardless of orbit zoom; veil only midground & far mountains!
+      const start = Math.max(175.0, camDist * 0.92);
+      uHeightFogStart.value = start;
+      uHeightFogEnd.value = start + 560.0;
+      uHeightFogFalloff.value = 0.046;
+    }
   }
 
   function setEnabled(val) {
@@ -676,6 +737,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     resize,
     render,
     setCamera,
+    setHeightFog,
     setFocusDistance,
     setHoverOutlineOpacity,
     setHoverOutlineBounds,
