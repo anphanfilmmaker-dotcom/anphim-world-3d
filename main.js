@@ -446,7 +446,7 @@ async function main() {
     archGlassUniforms.uGlassSkyLoaded.value = 1;
     window.requestRender?.();
   });
-  skyLoader.load('./assets/sky_night_puresky.webp?v=night_v2', tex => {
+  skyLoader.load('./assets/sky_night_puresky.webp?v=night_v3', tex => {
     skyDomeUniforms.uNightMap.value = configureSkyTex(tex);
     skyDomeUniforms.uNightLoaded.value = 1;
     window.requestRender?.();
