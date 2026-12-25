@@ -446,13 +446,15 @@ async function main() {
     archGlassUniforms.uGlassSkyLoaded.value = 1;
     window.requestRender?.();
   });
-  skyLoader.load('./assets/sky_night_milkyway.webp?v=aaa1', tex => {
-    skyDomeUniforms.uNightMap.value = configureSkyTex(tex);
+  skyLoader.load('./assets/sky_night_milkyway.webp?v=aaa2', tex => {
+    const t = configureSkyTex(tex);
+    t.colorSpace = T.SRGBColorSpace;
+    skyDomeUniforms.uNightMap.value = t;
     skyDomeUniforms.uNightLoaded.value = 1;
     window.requestRender?.();
   });
-  skyLoader.load('./assets/moon_full.webp?v=aaa1', tex => {
-    tex.colorSpace = T.NoColorSpace;
+  skyLoader.load('./assets/moon_full.webp?v=aaa2', tex => {
+    tex.colorSpace = T.SRGBColorSpace;
     tex.wrapS = T.ClampToEdgeWrapping;
     tex.wrapT = T.ClampToEdgeWrapping;
     tex.generateMipmaps = true;

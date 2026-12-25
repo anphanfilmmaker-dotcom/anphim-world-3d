@@ -14,9 +14,9 @@ import {
 } from 'three/tsl';
 
 // 1x1 fallback textures so TSL texture() nodes always bind a valid sampler before async WebPs finish loading.
-function makeFallbackTex(r, g, b, a = 255) {
+function makeFallbackTex(r, g, b, a = 255, colorSpace = T.NoColorSpace) {
   const dt = new T.DataTexture(new Uint8Array([r, g, b, a]), 1, 1, T.RGBAFormat);
-  dt.colorSpace = T.NoColorSpace;
+  dt.colorSpace = colorSpace;
   dt.generateMipmaps = false;
   dt.minFilter = T.LinearFilter;
   dt.magFilter = T.LinearFilter;
@@ -185,15 +185,15 @@ function buildMoonBillboard(moonDirVec, moonTexNode, uMoonLoaded, uNightOpacity)
   moonGroup.add(haloMesh);
 
   // Real photographed crisp Full Moon disc (256x256 RGBA WebP, ~21 KB, ~4.7° natural cinematic diameter)
+  // Displays exact SRGBColorSpace photograph directly with ZERO darkening!
   const moonMat = new T.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
     fog: false,
-    toneMapped: true
+    toneMapped: false
   });
   const moonSample = moonTexNode.sample(uv());
-  const moonLinear = pow(clamp(moonSample.rgb, 0.0, 1.0), vec3(1.85));
-  moonMat.colorNode = moonLinear.mul(vec3(1.48, 1.54, 1.66));
+  moonMat.colorNode = moonSample.rgb.mul(1.18);
   moonMat.opacityNode = moonSample.a.mul(uNightOpacity).mul(uMoonLoaded);
 
   const moonMesh = new T.Mesh(new T.PlaneGeometry(245, 245), moonMat);
@@ -209,9 +209,9 @@ function buildMoonBillboard(moonDirVec, moonTexNode, uMoonLoaded, uNightOpacity)
 }
 
 export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
-  const fallbackDayTex = makeFallbackTex(140, 200, 245, 255);
-  const fallbackNightTex = makeFallbackTex(6, 12, 28, 255);
-  const fallbackMoonTex = makeFallbackTex(220, 226, 240, 0);
+  const fallbackDayTex = makeFallbackTex(140, 200, 245, 255, T.NoColorSpace);
+  const fallbackNightTex = makeFallbackTex(14, 24, 44, 255, T.SRGBColorSpace);
+  const fallbackMoonTex = makeFallbackTex(220, 226, 240, 0, T.SRGBColorSpace);
 
   const uTop = uniform(new T.Color(0x1672cf)).setGroup(renderGroup);
   const uHorizon = uniform(new T.Color(0xa6daf7)).setGroup(renderGroup);
@@ -228,8 +228,8 @@ export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
   const nightTexNode = texture(fallbackNightTex);
   const moonTexNode = texture(fallbackMoonTex);
 
-  // Scenic northern-sky Moon direction (~21° elevation above the mountain skyline & HOLLYWOOD!)
-  const moonDirVec = new T.Vector3(0.28, 0.36, -0.89).normalize();
+  // Scenic northern-sky Moon direction (~14.5° elevation above the mountain skyline & HOLLYWOOD so it's visible in BOTH Overview & Walk!)
+  const moonDirVec = new T.Vector3(0.26, 0.25, -0.93).normalize();
 
   const skyColorFn = Fn(() => {
     const dir = normalize(positionLocal.add(vec3(1e-5)));
@@ -257,15 +257,12 @@ export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
       dayCol.assign(mix(tintedPhoto, vec3(0.66, 0.87, 0.99), horMist.mul(0.68)));
     });
 
-    // Layer 1 Night sky: Ultra-lightweight 1024x512 midnight sky + Milky Way panorama (31 KB!)
+    // Layer 1 Night sky: Direct true-color 1024x512 midnight sky + Milky Way panorama (31 KB, ZERO darkening!)
     const nightCol = mix(uHorizon, uTop, smoothstep(0.0, 0.72, h)).toVar();
     If(uNightLoaded.greaterThan(0.5).and(dayFactor.lessThan(0.99)), () => {
-      const nPhoto = clamp(nightTexNode.sample(suv).rgb, 0.0, 1.0);
-      // Natural sRGB -> linear decode blended gently with normal #081024 night sky tone
-      const nLin = pow(nPhoto, vec3(2.05));
-      const nLit = mix(nightCol, nLin, 0.85);
-      const nHorMist = float(1.0).sub(smoothstep(-0.02, 0.095, dir.y));
-      nightCol.assign(mix(nLit, uHorizon, nHorMist.mul(0.68)));
+      // Loaded with SRGBColorSpace: GPU displays exact true original image brightness & Milky Way colors (NO pow() crushing!)
+      const nPhoto = nightTexNode.sample(suv).rgb;
+      nightCol.assign(nPhoto);
     });
 
     const duskAmt = sin(dayFactor.mul(3.14159265)).mul(0.45);
