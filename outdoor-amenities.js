@@ -376,6 +376,32 @@ export function applyOutdoorAmenityConfig(group, config) {
 }
 
 /**
+ * Registers any built-in or Studio-added `isStudioLight` meshes inside `root` with the live Campus
+ * day-night controller (`campusStudioLights`) and syncs their current day/night state immediately.
+ */
+export function registerOutdoorStudioLights(root, { castPointLight = true } = {}) {
+  if (!root || typeof root.traverse !== 'function') return 0;
+  const nf = _getNightFactor();
+  let count = 0;
+  root.traverse(c => {
+    if (!c.isMesh || !c.userData?.isStudioLight || !c.userData?.studioLight) return;
+    c.userData.noBatch = true;
+    c.userData.noDedup = true;
+    c.userData.nightLamp = true;
+    if (c.material && !Array.isArray(c.material)) {
+      c.material.userData = { ...(c.material.userData || {}), noDedup: true, dynamicMaterial: true, isStudioLightMat: true };
+    }
+    if (!castPointLight) c.userData.studioLight.castRadius = 0;
+    applyStudioLightState(c, nf);
+    if (_studioLightsSink && !_studioLightsSink.includes(c)) {
+      _studioLightsSink.push(c);
+    }
+    count++;
+  });
+  return count;
+}
+
+/**
  * Tags deterministic `partId`s matching `building-studio.html:tagBuildingParts` and applies any saved
  * `buildings_config/<amenityId>.json` (deleted/modified/added parts, corner rounding, PBR materials,
  * texture UV scale/rotation, and live night-synced Studio Lights) onto any large amenity or landmark group!
@@ -394,19 +420,7 @@ export function applySavedAmenityConfig(group, amenityId, { castPointLight = tru
 
   applyOutdoorAmenityConfig(group, cfg);
   ensureAmenityLocalUvMaterials(group);
-
-  // Register any Studio Night Lights added to this large amenity/landmark with live Campus day-night!
-  const nf = _getNightFactor();
-  group.traverse(c => {
-    if (!c.isMesh || !c.userData?.isStudioLight || !c.userData?.studioLight) return;
-    c.userData.noBatch = true;
-    c.userData.nightLamp = true;
-    if (!castPointLight) c.userData.studioLight.castRadius = 0;
-    applyStudioLightState(c, nf);
-    if (_studioLightsSink && !_studioLightsSink.includes(c)) {
-      _studioLightsSink.push(c);
-    }
-  });
+  registerOutdoorStudioLights(group, { castPointLight });
   return true;
 }
 

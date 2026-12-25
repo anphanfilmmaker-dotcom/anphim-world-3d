@@ -18,6 +18,7 @@ import { batchStaticGroup } from './batch-static.js';
 import { buildEzTreeVariant, EZ_TREE_STUDIO_SPECS } from './ez-tree-hybrid.js';
 import { getGhibliBarkMaterial, getGhibliPalmMaterial } from './ghibli-foliage.js';
 import { OUTDOOR_AMENITY_IDS, buildRawOutdoorAmenity, createEditableBatch } from './outdoor-amenities.js';
+import { applyArchSurfaceTSL } from './tsl-shaders/tsl-architecture.js';
 
 export const AMENITY_STUDIO_GROUPS = [
   {
@@ -322,7 +323,7 @@ function buildDistrictLandmarkModel(kind) {
     pole: mat(0x2a333c, { roughness: 0.5 }),
     plaza: mat(0xe9c9a0, { roughness: 0.86 }),
     curb: mat(0xb9bec4, { roughness: 0.84 }),
-    glass: mat(0x286454, { roughness: 0.12, metalness: 0.25 }),
+    glass: applyArchSurfaceTSL(mat(0x286454, { roughness: 0.12, metalness: 0.25 }), 'glass'),
     lampHead: new T.MeshStandardNodeMaterial({ color: 0xfff5d6, emissive: 0xffc66e, emissiveIntensity: 2.0, roughness: 0.2 })
   };
   const lampHead = new T.BoxGeometry(0.34, 0.12, 0.5);

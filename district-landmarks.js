@@ -12,7 +12,7 @@ import {SEA_LEVEL} from './world-landscape.js';
 import {createBoatWakeMaterialTSL, createBoatWakeSystemTSL} from './tsl-shaders/tsl-water.js';
 import {createBotanicalFlowerBed} from './ghibli-meadow.js';
 import {getSunwindDirtMaterials, getGhibliCottageMaterials, createSunwindDirtTrailMesh} from './sunwind-craft.js';
-import {LANDMARK_KIND_TO_AMENITY_ID, createEditableBatch, hasSavedAmenityConfig, applySavedAmenityConfig} from './outdoor-amenities.js';
+import {LANDMARK_KIND_TO_AMENITY_ID, createEditableBatch, hasSavedAmenityConfig, applySavedAmenityConfig, registerOutdoorStudioLights} from './outdoor-amenities.js';
 
 /** How far around `at` a landmark keeps the wild trees away. */
 const LANDMARK_REACH = {'alpine-lodge': 13, 'hill-sign': 5, lookout: 7, 'lagoon-club': 15, beach: 20, 'flower-hill': 17, 'rock-arch': 11};
@@ -399,7 +399,41 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
       const deckOrange = mat(0xd96b38, {roughness: 0.52, metalness: 0.08, flatShading: true});
       const railSteel = mat(0x88919b, {roughness: 0.36, metalness: 0.55});
       const frameDark = mat(0x262d36, {roughness: 0.42, metalness: 0.38});
-      const beaconMat = mat(0xff5a36, {emissive: 0xff4520, emissiveIntensity: 1.8, roughness: 0.25});
+
+      // Night-synced architectural light fixture helper (auto-toggles ON at Night / OFF by Day in BOTH Studio & Campus!)
+      const addNightLight = (geo, x, y, z, {
+        color = '#ffd28a',
+        intensity = 3.0,
+        castRadius = 0,
+        shape = 'wall_uplight',
+        rotY = 0,
+        name = 'lookout-night-light'
+      } = {}) => {
+        const lMat = new T.MeshStandardMaterial({
+          color: new T.Color('#e2e8f0'),
+          emissive: new T.Color(color),
+          emissiveIntensity: 0,
+          roughness: 0.24,
+          metalness: 0.08
+        });
+        lMat.userData = { noDedup: true, dynamicMaterial: true, isStudioLightMat: true };
+        const m = new T.Mesh(geo, lMat);
+        m.position.set(x, y, z);
+        if (rotY) m.rotation.y = rotY;
+        m.name = name;
+        m.castShadow = false;
+        m.receiveShadow = false;
+        m.userData.isStudioLight = true;
+        m.userData.noBatch = true;
+        m.userData.noDedup = true;
+        m.userData.nightLamp = true;
+        m.userData.addedShape = shape;
+        m.userData.origMaterial = lMat;
+        m.userData.customMatOwned = true;
+        m.userData.studioLight = { color, intensity, castRadius, nightOnly: true };
+        s.g.add(m);
+        return m;
+      };
 
       // 1. Grounded Foundation Apron + Circular Ground Terrace Plinth (no lumpy snow/rock mound swallowing the deck!)
       b.solid(towerDark, new T.CylinderGeometry(6.25, 6.45, 0.75, 24), 0, -0.375, 0);
@@ -529,21 +563,63 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
       b.solid(towerLight, new T.CylinderGeometry(0.42, 0.74, 0.44, SIDES), 0, 19.56 + 0.22, 0);
 
       // 7. Triple Rooftop Radar & Telemetry Antenna Array (Y: 20.00 .. 23.40m)
-      // Central hero radar/weather pod + tall telemetry mast + aviation beacon tip
+      // Central hero radar/weather pod + tall telemetry mast + night aviation beacon tip
       b.solid(railSteel, new T.CylinderGeometry(0.10, 0.14, 0.32, 10), 0, 20.16, 0);
       b.solid(towerLight, new T.CylinderGeometry(0.32, 0.28, 0.68, 12), 0, 20.66, 0);
       b.solid(towerDark, new T.CylinderGeometry(0.35, 0.35, 0.06, 12), 0, 21.02, 0);
       b.solid(railSteel, new T.CylinderGeometry(0.04, 0.075, 2.35, 8), 0, 22.20, 0);
       b.solid(towerLight, new T.CylinderGeometry(0.14, 0.14, 0.14, 10), 0, 21.85, 0);
-      b.solid(beaconMat, new T.SphereGeometry(0.11, 10, 8), 0, 23.42, 0);
+      addNightLight(new T.SphereGeometry(0.13, 12, 10), 0, 23.42, 0, {
+        color: '#ff4824', intensity: 3.6, castRadius: 0, shape: 'globe_lamp', name: 'lookout-beacon-center'
+      });
 
-      // Twin flanking side telemetry masts mounted cleanly on outer roof slopes (±X = ±2.82m)
+      // Twin flanking side telemetry masts mounted cleanly on outer roof slopes (±X = ±2.82m) + side aviation beacons
       for (const sx of [-2.82, 2.82]) {
         b.solid(railSteel, new T.CylinderGeometry(0.11, 0.13, 0.22, 8), sx, 18.88, 0);
         b.solid(towerLight, new T.CylinderGeometry(0.14, 0.14, 0.34, 10), sx, 19.16, 0);
         b.solid(railSteel, new T.CylinderGeometry(0.038, 0.055, 3.10, 8), sx, 20.88, 0);
         b.solid(towerLight, new T.CylinderGeometry(0.13, 0.13, 0.20, 10), sx, 20.75, 0);
         b.solid(railSteel, new T.CylinderGeometry(0.09, 0.09, 0.06, 8), sx, 21.75, 0);
+        addNightLight(new T.SphereGeometry(0.09, 10, 8), sx, 22.48, 0, {
+          color: '#ff4824', intensity: 3.4, castRadius: 0, shape: 'globe_lamp', name: sx < 0 ? 'lookout-beacon-left' : 'lookout-beacon-right'
+        });
+      }
+
+      // 8. Built-in Night Architectural Lighting Package (auto ON at Night / OFF by Day in Studio & Campus!)
+      // 8a. Warm golden balcony roof soffit downlights + central observation deck glow pool (1 PointLight)
+      addNightLight(new T.CylinderGeometry(3.48, 3.48, 0.07, SIDES, 1, true), 0, 17.50, 0, {
+        color: '#ffd692', intensity: 2.8, castRadius: 12, shape: 'ceiling_light', name: 'lookout-cab-soffit-ring'
+      });
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        addNightLight(new T.CylinderGeometry(0.14, 0.14, 0.06, 10), Math.sin(ang) * 3.42, 17.48, Math.cos(ang) * 3.42, {
+          color: '#fff0cc', intensity: 3.2, castRadius: 0, shape: 'ceiling_light', name: `lookout-soffit-spot-${i}`
+        });
+      }
+
+      // 8b. Under-balcony warm amber accent ring grazing the flared concrete corbel (Y = 14.32)
+      addNightLight(new T.TorusGeometry(2.72, 0.055, 8, SIDES).rotateX(Math.PI / 2), 0, 14.00, 0, {
+        color: '#ffb866', intensity: 2.6, castRadius: 0, shape: 'led_strip', name: 'lookout-corbel-ring'
+      });
+
+      // 8c. 4 Architectural Shaft Uplights on podium roof grazing the 12-sided hourglass concrete tower (2 opposite PointLights)
+      for (let i = 0; i < 4; i++) {
+        const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        const ux = Math.sin(ang) * 2.95, uz = Math.cos(ang) * 2.95;
+        b.box(frameDark, 0.34, 0.16, 0.24, ux, 3.16, uz, ang);
+        addNightLight(new T.BoxGeometry(0.28, 0.07, 0.18), ux, 3.34, uz, {
+          color: '#ffd28a', intensity: 3.2, castRadius: i % 2 === 0 ? 11 : 0, shape: 'wall_uplight', rotY: ang, name: `lookout-shaft-uplight-${i}`
+        });
+      }
+
+      // 8d. 4 Warm Lobby Entrance Sconce Bars above the 4 glazed podium double-doors (0°, 90°, 180°, 270°)
+      for (let i = 0; i < SIDES; i += 3) {
+        const ang = (i + 0.5) * (Math.PI * 2 / SIDES);
+        const sx = Math.sin(ang) * (podiumFaceR + 0.08);
+        const sz = Math.cos(ang) * (podiumFaceR + 0.08);
+        addNightLight(new T.BoxGeometry(1.48, 0.08, 0.10), sx, 2.30, sz, {
+          color: '#ffe0a3', intensity: 3.0, castRadius: i === 0 ? 8 : 0, shape: 'led_strip', rotY: ang, name: `lookout-door-sconce-${i}`
+        });
       }
 
       return s.finish();
@@ -1038,6 +1114,9 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
           g.traverse(ch => { if (!siteRoot && ch.userData?.landmarkSiteRoot) siteRoot = ch; });
         }
         applySavedAmenityConfig(siteRoot || g, amenityId, { castPointLight: true });
+      } else if (!editable) {
+        // Register any built-in architectural night lights (e.g. Lookout beacons, shaft uplights, soffit ring) with live day-night!
+        registerOutdoorStudioLights(g, { castPointLight: true });
       }
       group.add(g);
     }
