@@ -457,6 +457,7 @@ export function createAddedStudioPart(spec, sourceMeshMap, { nightFactor = 1.0, 
       roughness: 0.24,
       metalness: 0.12
     });
+    mat.userData = { ...(mat.userData || {}), noDedup: true, dynamicMaterial: true, isStudioLightMat: true };
     mesh = new T.Mesh(geo, mat);
     mesh.castShadow = false;
     mesh.receiveShadow = false;
@@ -464,6 +465,7 @@ export function createAddedStudioPart(spec, sourceMeshMap, { nightFactor = 1.0, 
     mesh.userData.customMatOwned = true;
     mesh.userData.isStudioLight = true;
     mesh.userData.noBatch = true;
+    mesh.userData.noDedup = true;
     mesh.userData.studioLight = {
       color: lightColor,
       intensity: Number.isFinite(spec.lightIntensity) ? spec.lightIntensity : info.defaultIntensity,

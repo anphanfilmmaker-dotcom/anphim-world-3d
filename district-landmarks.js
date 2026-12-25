@@ -98,6 +98,7 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
     const amenityId = LANDMARK_KIND_TO_AMENITY_ID[mark.kind] || null;
     const useEditable = Boolean(editable || (amenityId && hasSavedAmenityConfig(amenityId)));
     const g = new T.Group(), b = useEditable ? createEditableBatch() : batch(), lamps = [];
+    g.userData.landmarkSiteRoot = true;
     g.position.set(x, y, z);
     g.rotation.y = turn;
     const world = (lx, lz) => [x + lx * cos + lz * sin, z - lx * sin + lz * cos];
@@ -107,10 +108,20 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
     const finish = () => {
       b.build(g);
       if (lamps.length) {
-        const heads = new T.InstancedMesh(lampHead, M.lampHead, lamps.length), m = new T.Matrix4();
-        lamps.forEach(([lx, ly, lz], i) => heads.setMatrixAt(i, m.makeTranslation(lx, ly, lz)));
-        heads.name = 'district-lamp-heads';
-        g.add(heads);
+        if (useEditable) {
+          // Emit each lamp head as an individual selectable/deletable Mesh so Studio & saved JSONs can edit or delete them 1:1!
+          lamps.forEach(([lx, ly, lz], i) => {
+            const head = new T.Mesh(lampHead, M.lampHead);
+            head.position.set(lx, ly, lz);
+            head.name = `district-lamp-head-${i}`;
+            g.add(head);
+          });
+        } else {
+          const heads = new T.InstancedMesh(lampHead, M.lampHead, lamps.length), m = new T.Matrix4();
+          lamps.forEach(([lx, ly, lz], i) => heads.setMatrixAt(i, m.makeTranslation(lx, ly, lz)));
+          heads.name = 'district-lamp-heads';
+          g.add(heads);
+        }
       }
       return g;
     };
@@ -879,7 +890,13 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
       g.name = 'landmark:' + mark.kind;
       const amenityId = LANDMARK_KIND_TO_AMENITY_ID[mark.kind] || null;
       if (!editable && amenityId && hasSavedAmenityConfig(amenityId)) {
-        applySavedAmenityConfig(g, amenityId, { castPointLight: true });
+        // Apply saved Studio config directly on `siteRoot` (the positioned/rotated `s.g` at `mark.at`),
+        // NEVER on an outer (0,0,0) `holder` wrapper, so added lights & parts sit right on the landmark!
+        let siteRoot = g.userData?.landmarkSiteRoot ? g : null;
+        if (!siteRoot) {
+          g.traverse(ch => { if (!siteRoot && ch.userData?.landmarkSiteRoot) siteRoot = ch; });
+        }
+        applySavedAmenityConfig(siteRoot || g, amenityId, { castPointLight: true });
       }
       group.add(g);
     }

@@ -359,7 +359,10 @@ function buildDistrictLandmarkModel(kind) {
     lampHead,
     editable: true
   });
-  const mark = { kind, at: [0, 0], turn: 0, width: 26, height: 4.5, radius: 11 };
+  // Match physical-topology.json exact dimensions (e.g. flower-hill radius=14, height=5) so Studio & Campus coordinates align 1:1!
+  const mark = kind === 'flower-hill'
+    ? { kind, at: [0, 0], turn: 0, radius: 14, height: 5 }
+    : { kind, at: [0, 0], turn: 0, width: 26, height: 4.5, radius: 11 };
   const accentHex = kind === 'flower-hill' ? 0xd9488f : kind === 'alpine-lodge' ? 0x2f6fb5 : kind === 'rock-arch' ? 0xb5482a : 0x1596a8;
   const built = landmarks.build(
     { id: `studio-${kind}`, landmarks: [mark] },
