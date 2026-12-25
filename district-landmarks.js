@@ -321,7 +321,7 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
           ctx.restore();
         });
       });
-      const frontMat = new T.MeshStandardMaterial({map: atlasTex, emissive: 0xffffff, emissiveMap: atlasTex, emissiveIntensity: 0.72, alphaTest: 0.5, roughness: 0.75});
+      const frontMat = new T.MeshStandardMaterial({map: atlasTex, color: 0xffffff, emissive: 0xfff0d0, emissiveMap: atlasTex, emissiveIntensity: 0.28, alphaTest: 0.5, roughness: 0.66});
       const sideMat = new T.MeshStandardMaterial({map: atlasTex, color: 0xb6beca, alphaTest: 0.5, roughness: 0.88});
       const frontGeos = [];
       const sideGeos = [];
@@ -337,13 +337,29 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
         pg.translate(px, py, pz);
         return pg;
       };
+      // Pre-sample terrain along the sign so letters form a clean, natural horizontal Mount Lee baseline
+      // (gentle ±0.35m organic terrain rhythm, NEVER a lopsided rollercoaster!) while steel posts ground into exact terrain.
+      const letterSamples = chars.map((_, i) => {
+        const along = len / 2 + (i - (chars.length - 1) / 2) * pitch;
+        const u = T.MathUtils.clamp(along / len, 0, 1);
+        const p = curve.getPointAt(u);
+        const t = curve.getTangentAt(u);
+        const gy = ground(p.x, p.z);
+        return { along, u, p, t, gy };
+      });
+      const avgGroundY = letterSamples.reduce((s, it) => s + it.gy, 0) / Math.max(1, letterSamples.length);
+      const floodHousingMat = mat(0x252c35, {roughness: 0.45, metalness: 0.45});
+      const floodPadMat = mat(0x9aa2ab, {roughness: 0.86});
+
       chars.forEach((ch, i) => {
-        const along = len / 2 + (i - (chars.length - 1) / 2) * pitch, t = curve.getTangentAt(along / len);
+        const { p, t, gy } = letterSamples[i];
         let nx = -t.z, nz = t.x;
         if (nx * faces[0] + nz * faces[1] < 0) { nx = -nx; nz = -nz; }
         // Read from the front, the letters run to the reader's right: (nz, -nx).
         const order = t.x * nz - t.z * nx < 0 ? chars.length - 1 - i : i;
-        const p = curve.getPointAt(along / len), base = ground(p.x, p.z) + 0.55 + rand() * 0.45;
+        // Clean horizontal Mount Lee baseline (78% uniform ridge elevation + 22% gentle terrain contour, never buried!)
+        const base = Math.max(gy + 0.45, T.MathUtils.lerp(avgGroundY, gy, 0.22) + 0.65);
+        const faceYaw = Math.atan2(nx, nz);
         // Two faces back to back, the far one lettered the other way round, so the name reads right from both sides.
         [[chars[order], 1], [chars[chars.length - 1 - order], -1]].forEach(([letter, side]) => {
           if (letter === ' ') return;
@@ -357,15 +373,55 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
         if (chars[order] === ' ' && chars[chars.length - 1 - order] === ' ') return;
         // Each letter stands on steel support posts plus angled rear truss braces like Mount Lee.
         for (const o of [-0.28, 0.28]) {
-          const x = p.x + t.x * o * wide, z = p.z + t.z * o * wide, y = ground(x, z) - 0.35;
-          b.box(M.pole, 0.2, base + 0.18 - y, 0.2, x, y, z);
-          const bx = x - nx * 2.4, bz = z - nz * 2.4, by = ground(bx, bz) - 0.25;
+          const x = p.x + t.x * o * wide, z = p.z + t.z * o * wide, y = ground(x, z) - 0.55;
+          b.box(M.pole, 0.2, Math.max(0.4, base + 0.18 - y), 0.2, x, y, z);
+          const bx = x - nx * 2.6, bz = z - nz * 2.6, by = ground(bx, bz) - 0.35;
           beam(b, M.pole, [x - nx * 0.28, base + tall * 0.68, z - nz * 0.28], [bx, by, bz], 0.14);
         }
-        // A low uplight at the foot of each letter, on the side the sign is read from.
-        const lx = p.x + nx * 2.5, lz = p.z + nz * 2.5, ly = ground(lx, lz);
-        b.box(M.pole, 0.14, 0.7, 0.14, lx, ly - 0.1, lz);
-        lamps.push([lx, ly + 0.66, lz]);
+        // Cinematic Ground Floodlight Rig aligned horizontally in front of every letter (auto ON at Night / OFF by Day!)
+        const lx = p.x + nx * 3.1, lz = p.z + nz * 3.1, ly = ground(lx, lz);
+        // Concrete footing pad + angled steel stanchion + floodlight housing tilted 35° upward toward the letter!
+        b.box(floodPadMat, 0.85, 0.38, 0.68, lx, ly - 0.20, lz, faceYaw);
+        b.box(floodHousingMat, 0.14, 0.42, 0.14, lx, ly + 0.14, lz, faceYaw);
+        const housing = new T.Mesh(new T.BoxGeometry(0.76, 0.26, 0.36), floodHousingMat);
+        housing.position.set(lx, ly + 0.60, lz);
+        housing.rotation.order = 'YXZ';
+        housing.rotation.y = faceYaw;
+        housing.rotation.x = 0.58; // Tilted upward toward the giant white letter!
+        housing.castShadow = true;
+        g.add(housing);
+
+        // Glowing architectural LED floodlight lens (synced to live Day/Night via registerOutdoorStudioLights!)
+        const lensMat = new T.MeshStandardMaterial({
+          color: new T.Color('#e2e8f0'),
+          emissive: new T.Color('#ffebc2'),
+          emissiveIntensity: 0,
+          roughness: 0.20,
+          metalness: 0.08
+        });
+        lensMat.userData = { noDedup: true, dynamicMaterial: true, isStudioLightMat: true };
+        const lens = new T.Mesh(new T.BoxGeometry(0.66, 0.18, 0.06), lensMat);
+        lens.position.set(lx - nx * 0.14, ly + 0.68, lz - nz * 0.14);
+        lens.rotation.order = 'YXZ';
+        lens.rotation.y = faceYaw;
+        lens.rotation.x = 0.58;
+        lens.name = `hollywood-flood-lens-${i}`;
+        lens.userData.isStudioLight = true;
+        lens.userData.noBatch = true;
+        lens.userData.noDedup = true;
+        lens.userData.nightLamp = true;
+        lens.userData.addedShape = 'wall_uplight';
+        lens.userData.origMaterial = lensMat;
+        lens.userData.customMatOwned = true;
+        // 3 evenly spaced real warm PointLight uplight pools (letters 1, 4, 7) illuminate all 9 letters & the Mount Lee slope at Night!
+        const hasPool = (i === 1 || i === 4 || i === 7);
+        lens.userData.studioLight = {
+          color: '#ffdf9e',
+          intensity: 4.2,
+          castRadius: hasPool ? 20 : 0,
+          nightOnly: true
+        };
+        g.add(lens);
       });
       if (frontGeos.length) {
         const fm = new T.Mesh(mergeGeometries(frontGeos, false), frontMat);
@@ -380,12 +436,6 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
         sideGeos.forEach(pg => pg.dispose());
       }
       b.build(g);
-      if (lamps.length) {
-        const heads = new T.InstancedMesh(lampHead, M.lampHead, lamps.length), m = new T.Matrix4();
-        lamps.forEach(([lx, ly, lz], i) => heads.setMatrixAt(i, m.makeTranslation(lx, ly, lz)));
-        heads.name = 'district-lamp-heads';
-        g.add(heads);
-      }
       return g;
     },
 

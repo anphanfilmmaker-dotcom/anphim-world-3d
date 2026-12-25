@@ -448,6 +448,25 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         share += w;
       }
       if (share > 0) y = wild * y + (1 - wild) * level / share;
+      // Natural horizontal Mount Lee hillside bench for the HOLLYWOOD sign (x: -78..-30, z: -338..-336):
+      // applied AFTER district-pad blending (strictly north of Film Studio pad z < -313) so all 9 letters H-O-L-L-Y-W-O-O-D
+      // sit horizontally across a natural ~41.8m Mount Lee ridge with a lush crest behind (-Z) and smooth front slope to Film Studio (+Z)!
+      if (x > -108 && x < -2 && z > -374 && z < -313) {
+        const signXMask = 1 - smooth((Math.abs(x + 54) - 27) / 24);
+        const dzBench = z + 337; // 0 = sign line, < 0 = behind crest, > 0 = front slope toward Film Studio (pad starts at z >= -312)
+        const signZMask = dzBench < 0
+          ? 1 - smooth((-dzBench - 7) / 26)
+          : 1 - smooth((dzBench - 6) / 18);
+        const signMask = signXMask * signZMask;
+        if (signMask > 0) {
+          const gentleWave = 0.40 * Math.sin((x + 54) * 0.085) + 0.20 * Math.cos((x + 54) * 0.16);
+          const zSlope = dzBench < 0
+            ? 4.2 * smooth(-dzBench / 18)   // soft green Mount Lee backdrop crest behind the letters
+            : -6.2 * smooth(dzBench / 20);  // smooth grassy front slope meeting Film Studio pad (~35.2m) naturally
+          const benchY = 41.8 + gentleWave + zSlope;
+          y = T.MathUtils.lerp(y, benchY, signMask);
+        }
+      }
       // Smooth the former lagoon meadow between Inverse and Clevergroup into a gentle rolling green lawn (no sudden rocky hump!)
       if (x > -136 && x < -78 && z > 8 && z < 46) {
         const gDist = Math.hypot((x + 108) / 22, (z - 27) / 14);
