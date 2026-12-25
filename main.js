@@ -3349,6 +3349,14 @@ async function main() {
         const zoomExt = Math.max(0, camDist - 240);
         targetNear = 460 + zoomExt * 0.90;
         targetFar = 1180 + zoomExt * 1.35;
+        // Adaptive Perspective near-plane (up to 20x higher 24-bit depth buffer precision when zoomed far out -> ZERO glass/wall Z-fighting!)
+        if (camera.isPerspectiveCamera && viewCam === camera) {
+          const desiredNear = cutawayAnimator?.isInspecting ? 0.8 : T.MathUtils.clamp(camDist * 0.045, 0.8, 18.0);
+          if (Math.abs(camera.near - desiredNear) > Math.max(0.15, camera.near * 0.08)) {
+            camera.near = desiredNear;
+            camera.updateProjectionMatrix();
+          }
+        }
       }
       const fogAlpha = 1 - Math.exp(-5.0 * dtFrame);
       scene.fog.near += (targetNear - scene.fog.near) * fogAlpha;

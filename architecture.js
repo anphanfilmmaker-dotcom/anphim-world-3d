@@ -63,7 +63,7 @@ export function createArchitecture(P) {
     const tealRoof     = applyArchSurface(mat('#2B6E63', 0.55, 0.08), 'roof');                       // #7 Deep Teal Roof
     const roofDark     = applyArchSurface(mat('#3F484E', 0.58, 0.22), 'roof');                       // #8 Charcoal Slate Roof
     const warmLamp     = new T.MeshStandardNodeMaterial({ color: '#FFF6E5', emissive: '#FFD993', emissiveIntensity: 2.2, roughness: 0.20 }); // #9 Architectural Warm-White LED
-    const frostedGlass = new T.MeshStandardNodeMaterial({ color: '#78B8A8', transparent: true, opacity: 0.44, roughness: 0.14, metalness: 0.15, depthWrite: false }); // #10 Frosted Glass
+    const frostedGlass = new T.MeshStandardNodeMaterial({ color: '#78B8A8', transparent: true, opacity: 0.44, roughness: 0.14, metalness: 0.15, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -2.5 }); // #10 Frosted Glass
 
     // Shared procedural CanvasTexture cho tấm pin năng lượng mặt trời (1 mesh duy nhất/tấm -> nhẹ hơn 83%, 0% chớp z-fighting!)
     let solarPanelMat;

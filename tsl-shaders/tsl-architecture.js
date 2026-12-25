@@ -329,6 +329,10 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
   if (kind === 'glass' || kind === 'glass-hq' || kind === 'glass-bank' || kind === 'glass-campus') {
     mat.roughness = Math.min(mat.roughness ?? 0.24, 0.14);
     mat.metalness = Math.max(mat.metalness ?? 0.12, 0.22);
+    // Hardware depth bias prevents far-distance Z-fighting flickering between curtain-wall glass and backing masonry walls
+    mat.polygonOffset = true;
+    mat.polygonOffsetFactor = -1.5;
+    mat.polygonOffsetUnits = -2.5;
     if (kind === 'glass-campus' && !Number.isFinite(mat.userData.glassWalkFade)) {
       mat.userData.glassWalkFade = 0.0;
     }
