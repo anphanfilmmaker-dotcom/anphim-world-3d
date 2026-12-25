@@ -936,9 +936,12 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
   };
   window.__eastIslandTrailClear = eastIslandTrailClear;
 
-  // Ground under a point of the world: the campus ground, and the far land past its edge.
-  const fine = new T.Box3().setFromBufferAttribute(new T.BufferAttribute(terrain.basePosArray, 3));
-  const ground = (x, z) => x >= fine.min.x && x <= fine.max.x && z >= fine.min.z && z <= fine.max.z ? terrain.height(x, z) : terrain.designHeight(x, z);
+  // Ground under a point of the world: use exact rendered terrain / backdrop mesh height (`streetGround`)
+  // so far-land landmarks (e.g. Lookout at z=-304) sit flush on the actual rendered ground triangles!
+  const ground = (x, z) => {
+    const y = streetGround(x, z);
+    return Number.isFinite(y) ? y : terrain.designHeight(x, z);
+  };
   const landmarks = createLandmarks({batch, mat, M, signTexture, plantTrees, ground, circulation, lampHead: LAMP_HEAD});
 
   /** Smoothly sculpted organic rock boulder (replaces faceted low-poly DodecahedronGeometry dice!). */

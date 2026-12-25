@@ -435,8 +435,8 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
         return m;
       };
 
-      // 1. Grounded Foundation Apron + Circular Ground Terrace Plinth (no lumpy snow/rock mound swallowing the deck!)
-      b.solid(towerDark, new T.CylinderGeometry(6.25, 6.45, 0.75, 24), 0, -0.375, 0);
+      // 1. Circular Ground Terrace Plinth (flush at Y=0 in Studio; deep slope-anchored retaining foundation added below on Campus!)
+      const {gy} = s;
       b.solid(towerConcrete, new T.CylinderGeometry(6.25, 6.25, 0.65, 24), 0, 0.325, 0);
       b.solid(towerLight, new T.CylinderGeometry(6.30, 6.30, 0.09, 24), 0, 0.66, 0);
 
@@ -620,6 +620,29 @@ export function createLandmarks({batch, mat, M, signTexture, plantTrees, ground,
         addNightLight(new T.BoxGeometry(1.48, 0.08, 0.10), sx, 2.30, sz, {
           color: '#ffe0a3', intensity: 3.0, castRadius: i === 0 ? 8 : 0, shape: 'led_strip', rotY: ang, name: `lookout-door-sconce-${i}`
         });
+      }
+
+      // 9. Adaptive Terrain Retaining Plinth (Campus only — samples actual slope around R=6.45m so the tower
+      // ALWAYS anchors deeply into mountain/cliff ground with 0 floating gap, while keeping Studio flat at Y=0
+      // and preserving 100% identical partId numbering via `isLandmarkTree = true`!)
+      if (!editable) {
+        let minDrop = 0;
+        for (let i = 0; i < 24; i++) {
+          const a = (i / 24) * Math.PI * 2;
+          for (const r of [3.5, 6.45]) {
+            const d = gy(Math.sin(a) * r, Math.cos(a) * r);
+            if (d < minDrop) minDrop = d;
+          }
+        }
+        const skirtDepth = Math.max(2.4, -minDrop + 2.2);
+        const rBot = 6.25 + Math.min(2.6, skirtDepth * 0.22);
+        const skirt = new T.Mesh(new T.CylinderGeometry(6.25, rBot, skirtDepth, 24), towerDark);
+        skirt.position.set(0, -skirtDepth * 0.5 + 0.05, 0);
+        skirt.name = 'lookout-terrain-foundation';
+        skirt.castShadow = true;
+        skirt.receiveShadow = true;
+        skirt.userData.isLandmarkTree = true;
+        s.g.add(skirt);
       }
 
       return s.finish();
