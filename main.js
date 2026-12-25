@@ -446,9 +446,20 @@ async function main() {
     archGlassUniforms.uGlassSkyLoaded.value = 1;
     window.requestRender?.();
   });
-  skyLoader.load('./assets/sky_night_puresky.webp?v=night_v3', tex => {
+  skyLoader.load('./assets/sky_night_milkyway.webp?v=aaa1', tex => {
     skyDomeUniforms.uNightMap.value = configureSkyTex(tex);
     skyDomeUniforms.uNightLoaded.value = 1;
+    window.requestRender?.();
+  });
+  skyLoader.load('./assets/moon_full.webp?v=aaa1', tex => {
+    tex.colorSpace = T.NoColorSpace;
+    tex.wrapS = T.ClampToEdgeWrapping;
+    tex.wrapT = T.ClampToEdgeWrapping;
+    tex.generateMipmaps = true;
+    tex.minFilter = T.LinearMipmapLinearFilter;
+    tex.magFilter = T.LinearFilter;
+    skyDomeUniforms.uMoonMap.value = tex;
+    skyDomeUniforms.uMoonLoaded.value = 1;
     window.requestRender?.();
   });
   archGlassUniforms.uGlassSunStrength.value = skyDomeUniforms.uSunStrength.value;
@@ -3345,6 +3356,7 @@ async function main() {
     worldBackdrop?.userData?.tick?.(now * 0.001, dayNight.amount);
     worldBackdrop?.userData?.updateCull?.(viewCam.position, scene.fog ? Math.max(1180, scene.fog.far + 80) : 1180);
     const skyMoving = dayNight.tick(now);
+    dayNight.cullLights?.(viewCam.position, now);
     if (bakedTreeShadowReady) {
       const bStr = (bakedTreeShadowsEnabled && cinematicShadowsOn && !cutawayAnimator?.isInspecting)
         ? Math.max(0, 1 - dayNight.amount * 1.4)
