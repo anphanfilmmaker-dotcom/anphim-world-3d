@@ -1171,6 +1171,11 @@ export function createCampusLife(scene, terrain, L) {
           speed: p.cruise,
           braking: 0,
           waitTime: 0,
+          bumpStall: 0,
+          reverseTimer: 0,
+          reverseHold: 0,
+          goThroughTimer: 0,
+          phaseRecoverTimer: 0,
           clearanceTimer: 0,
           hqStopTimer: 0,
           hqStoppedLap: false,
@@ -1236,9 +1241,82 @@ export function createCampusLife(scene, terrain, L) {
       return a.id < b.id;
     };
 
-    // Global anti-deadlock cycle breaker with automatic handoff:
+    // Helper: checks if a car has clear space behind its rear bumper to reverse politely
+    const hasRearSpace = (car) => {
+      const crx = -car.fz, crz = car.fx;
+      for (const o of cars) {
+        if (o === car) continue;
+        const dx = o.wx - car.wx, dz = o.wz - car.wz;
+        if (dx * dx + dz * dz > 5.4 * 5.4) continue;
+        const along = dx * car.fx + dz * car.fz;
+        const across = Math.abs(dx * crx + dz * crz);
+        if (along < -0.5 && along > -5.2 && across < 2.25) return false;
+      }
+      return true;
+    };
+
+    // --- BUMP & AUTO-REVERSE RECOVERY ("Đụng / khóa mũi -> Tự lùi nhường đường -> Tự chạy tiếp!") ---
+    for (const c of cars) {
+      if (c.reverseTimer > 0) c.reverseTimer = Math.max(0, c.reverseTimer - dt);
+      else if (c.reverseHold > 0) c.reverseHold = Math.max(0, c.reverseHold - dt);
+      if (c.goThroughTimer > 0) c.goThroughTimer = Math.max(0, c.goThroughTimer - dt);
+      if (c.phaseRecoverTimer > 0) c.phaseRecoverTimer = Math.max(0, c.phaseRecoverTimer - dt);
+    }
+
+    // Detect any nose-to-fender bump or tight junction lock (< 3.15m while both stopped/crawling)
+    const bumpedNow = new Set();
+    for (let i = 0; i < cars.length; i++) {
+      const a = cars[i];
+      if (a.hqStopTimer > 0 || a.reverseTimer > 0 || a.goThroughTimer > 0 || a.speed > 0.55) continue;
+      for (let j = i + 1; j < cars.length; j++) {
+        const b = cars[j];
+        if (b.hqStopTimer > 0 || b.reverseTimer > 0 || b.goThroughTimer > 0 || b.speed > 0.55) continue;
+        const dx = b.wx - a.wx, dz = b.wz - a.wz;
+        const distSq = dx * dx + dz * dz;
+        if (distSq > 3.15 * 3.15) continue;
+        const dot = a.fx * b.fx + a.fz * b.fz;
+        if (dot > 0.85 && distSq > 2.6 * 2.6) continue;
+        bumpedNow.add(a);
+        bumpedNow.add(b);
+        a.bumpStall = (a.bumpStall || 0) + dt;
+        b.bumpStall = (b.bumpStall || 0) + dt;
+        if (Math.max(a.bumpStall, b.bumpStall) >= 0.60) {
+          const aRear = hasRearSpace(a);
+          const bRear = hasRearSpace(b);
+          let yielder, winner;
+          if (aRear && !bRear) { yielder = a; winner = b; }
+          else if (bRear && !aRear) { yielder = b; winner = a; }
+          else if (a.id > b.id) { yielder = a; winner = b; }
+          else { yielder = b; winner = a; }
+
+          if (aRear || bRear) {
+            // Polite real-world reverse: yielder backs up ~3.6m, holds 0.65s while winner drives smoothly through!
+            yielder.reverseTimer = 1.35;
+            yielder.reverseHold = 0.65;
+            yielder.bumpStall = 0;
+            yielder.waitTime = 0;
+            winner.goThroughTimer = 2.6;
+            winner.bumpStall = 0;
+            winner.waitTime = 0;
+          } else {
+            // Both boxed in from behind: winner smoothly slips out of the lock so traffic resumes immediately!
+            winner.goThroughTimer = 2.6;
+            winner.phaseRecoverTimer = 2.4;
+            winner.bumpStall = 0;
+            winner.waitTime = 0;
+            yielder.reverseHold = 1.4;
+            yielder.bumpStall = 0;
+          }
+        }
+      }
+    }
+    for (const c of cars) {
+      if (!bumpedNow.has(c)) c.bumpStall = Math.max(0, (c.bumpStall || 0) - dt * 2.0);
+    }
+
+    // Global anti-deadlock cycle breaker with automatic handoff + ultimate failsafe:
     // If any non-HQ-stopped car waits > 2.0s at a merge/fork, grant 1 car a 2.4s clearance token;
-    // if that car is still physically blocked nose-on, it hands off the token to the next stuck car immediately!
+    // if still stalled > 4.5s anywhere, trigger gentle auto-reverse or phase recovery so NO car can ever stay stuck!
     let anyActiveClearance = false;
     for (const c of cars) {
       if (c.clearanceCooldown > 0) c.clearanceCooldown = Math.max(0, c.clearanceCooldown - dt);
@@ -1246,11 +1324,21 @@ export function createCampusLife(scene, terrain, L) {
         c.clearanceTimer = Math.max(0, c.clearanceTimer - dt);
         if (c.clearanceTimer > 0) anyActiveClearance = true;
       }
+      if (c.hqStopTimer <= 0 && !c.waitingForHqBox && c.waitTime > 4.5 && c.reverseTimer <= 0 && c.phaseRecoverTimer <= 0) {
+        if (hasRearSpace(c)) {
+          c.reverseTimer = 1.25;
+          c.reverseHold = 0.55;
+        } else {
+          c.goThroughTimer = 2.4;
+          c.phaseRecoverTimer = 2.2;
+        }
+        c.waitTime = 0;
+      }
     }
     if (!anyActiveClearance) {
       let bestStuck = null;
       for (const c of cars) {
-        if (c.hqStopTimer > 0 || c.waitingForHqBox || c.clearanceCooldown > 0 || c.waitTime < 2.0) continue;
+        if (c.hqStopTimer > 0 || c.waitingForHqBox || c.reverseTimer > 0 || c.clearanceCooldown > 0 || c.waitTime < 2.0) continue;
         // Skip cars simply queued right behind another same-lane car ahead of them
         let sameLaneBlocked = false;
         const crx = -c.fz, crz = c.fx;
@@ -1283,7 +1371,15 @@ export function createCampusLife(scene, terrain, L) {
       const rx = -car.fz, rz = car.fx;
       let blockedAhead = false;
       const loopLen = car.sampler.len;
-      const hasClearance = car.clearanceTimer > 0;
+      const hasClearance = car.clearanceTimer > 0 || car.goThroughTimer > 0;
+
+      // Skip forward speed planning while politely reversing or holding after reverse
+      if (car.reverseTimer > 0 || car.reverseHold > 0) {
+        car.speed = 0;
+        car.braking = 1.0;
+        car.waitTime = 0;
+        continue;
+      }
 
       // A. AN PHIM HQ Drop-off Pause (pull into HQ horseshoe, stop 2.0s right in front of HQ stairs, then depart!)
       const hqStopS = car.sampler.hqStopS;
@@ -1440,13 +1536,50 @@ export function createCampusLife(scene, terrain, L) {
       car.waitTime = ((blockedAhead || car.stepBlocked) && car.hqStopTimer <= 0 && car.speed < 0.25) ? (car.waitTime + dt) : 0;
     }
 
-    // 2. Advance every active car with HARD 3D safety clamp + exact HQ stop snap (0 overlapping cars, 0 deadlocks!)
+    // 2. Advance every active car (supports smooth REVERSE backing up + predictive bumper shield + HQ stop snap!)
     for (const car of cars) {
       car.stepBlocked = false;
       const loopLen = car.sampler.len;
-      let stepDist = car.hqStopTimer > 0 ? 0 : car.speed * dt;
       const rx = -car.fz, rz = car.fx;
-      const hasClearance = car.clearanceTimer > 0;
+      const hasClearance = car.clearanceTimer > 0 || car.goThroughTimer > 0;
+
+      // Polite reverse movement: smoothly back up along the route with wheels spinning backwards!
+      if (car.reverseTimer > 0) {
+        let revStep = 2.75 * dt;
+        // Stop backing up early if another car is right behind our rear bumper
+        for (const other of cars) {
+          if (other === car) continue;
+          const dx = other.wx - car.wx, dz = other.wz - car.wz;
+          if (dx * dx + dz * dz > 5.0 * 5.0) continue;
+          const along = dx * car.fx + dz * car.fz;
+          const across = Math.abs(dx * rx + dz * rz);
+          if (along < -0.4 && along > -3.9 && across < 2.15) {
+            revStep = 0;
+            car.reverseTimer = 0;
+            car.reverseHold = 0.5;
+            break;
+          }
+        }
+        car.s = ((car.s - revStep) % loopLen + loopLen) % loopLen;
+        car.wheelAngle -= revStep / (0.30 * (car.wheelScale || 1));
+        for (const wg of car.wheels) wg.rotation.x = car.wheelAngle;
+        const activeNight = car.ready ? nightOn : 0;
+        car.headMat.emissiveIntensity = 0.28 + activeNight * 4.2;
+        car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + 2.4;
+        for (const sp of car.spotLights) sp.intensity = activeNight * 26.0;
+        placeCarOnRoad(car);
+        continue;
+      }
+      if (car.reverseHold > 0) {
+        const activeNight = car.ready ? nightOn : 0;
+        car.headMat.emissiveIntensity = 0.28 + activeNight * 4.2;
+        car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + 2.4;
+        for (const sp of car.spotLights) sp.intensity = activeNight * 26.0;
+        placeCarOnRoad(car);
+        continue;
+      }
+
+      let stepDist = car.hqStopTimer > 0 ? 0 : car.speed * dt;
 
       // Never overshoot the exact HQ drop-off stop point in one frame
       const hqStopS = car.sampler.hqStopS;
@@ -1506,7 +1639,7 @@ export function createCampusLife(scene, terrain, L) {
       }
 
       // Predictive physical bumper shield: NEVER allow stepDist to T-bone or clip a car IN FRONT of our bumper!
-      if (stepDist > 0) {
+      if (stepDist > 0 && car.phaseRecoverTimer <= 0) {
         const nx = car.wx + car.fx * stepDist;
         const nz = car.wz + car.fz * stepDist;
         for (const other of cars) {
