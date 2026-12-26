@@ -397,10 +397,19 @@ function buildCampusToDistrictLoop(ringCCW, spineCenterPts, { laneOffset = 1.40,
   const jx = spineCenterPts[0][0], jz = spineCenterPts[0][1];
   const sJ = ringCCW.closestS(jx, jz);
 
-  // 2. Trim start of highway spine cleanly outside Campus Ring curb (5.2m from ring centerline)
+  // Detect shallow-angle tangential branches (e.g. F35Story branching nearly parallel to the NE corner)
+  const tmpP = new T.Vector3(), tmpF = new T.Vector3();
+  ringCCW.sample(sJ, tmpP, tmpF);
+  const sProbe = spineCenterPts[Math.min(4, spineCenterPts.length - 1)];
+  const spDx = sProbe[0] - jx, spDz = sProbe[1] - jz;
+  const spLen = Math.hypot(spDx, spDz) || 1;
+  const isTangentialBranch = Math.abs(tmpF.x * (spDx / spLen) + tmpF.z * (spDz / spLen)) > 0.65;
+
+  // 2. Trim start of highway spine cleanly outside Campus Ring curb (longer clearance for tangential NE corner!)
+  const trimDist = isTangentialBranch ? 12.5 : 4.4;
   let startIdx = 0;
   for (let i = 0; i < spineCenterPts.length - 1; i++) {
-    if (Math.hypot(spineCenterPts[i][0] - jx, spineCenterPts[i][1] - jz) >= 5.2) {
+    if (Math.hypot(spineCenterPts[i][0] - jx, spineCenterPts[i][1] - jz) >= trimDist) {
       startIdx = i;
       break;
     }
@@ -430,14 +439,14 @@ function buildCampusToDistrictLoop(ringCCW, spineCenterPts, { laneOffset = 1.40,
   }
 
   // 3. Build full closed loop: Ring CCW [sMerge -> sExit] + exitFillet + outLane + turn + retLane + mergeFillet
-  const FILLET_PAD = 5.4;
+  const exitPad  = isTangentialBranch ? 4.0 : 4.2;
+  const mergePad = isTangentialBranch ? 17.5 : 4.2;
   const ringLen = ringCCW.len;
-  const sMerge = ((sJ + FILLET_PAD) % ringLen + ringLen) % ringLen;
-  const sExit  = ((sJ - FILLET_PAD) % ringLen + ringLen) % ringLen;
+  const sMerge = ((sJ + mergePad) % ringLen + ringLen) % ringLen;
+  const sExit  = ((sJ - exitPad)  % ringLen + ringLen) % ringLen;
   const ringSpan = ((sExit - sMerge) % ringLen + ringLen) % ringLen;
 
   const loopPts = [];
-  const tmpP = new T.Vector3(), tmpF = new T.Vector3();
 
   // A. Campus Ring CCW leg (passes right in front of AN PHIM HQ!)
   const ringSteps = Math.max(24, Math.ceil(ringSpan / 1.8));
@@ -1114,6 +1123,7 @@ export function createCampusLife(scene, terrain, L) {
           speed: p.cruise,
           braking: 0,
           waitTime: 0,
+          clearanceTimer: 0,
           hqStopTimer: 0,
           hqStoppedLap: false,
           wheelAngle: 0,
@@ -1170,14 +1180,62 @@ export function createCampusLife(scene, terrain, L) {
     const dt = Math.min(Math.max(dtSec || 0.016, 0), 0.05);
     const nightOn = T.MathUtils.smoothstep(nightAmount, 0.35, 0.80);
 
-    // 1. Compute target speed for each project car (HQ 5s drop-off stop + global 3D IDM + roundabout/fork priority + player yield)
+    // Helper: strict deterministic total-order priority at junctions (prevents mutual 2-car & N-car deadlocks!)
+    const hasCrossingPriority = (a, b) => {
+      if ((a.clearanceTimer || 0) > 0 && (b.clearanceTimer || 0) <= 0) return true;
+      if ((b.clearanceTimer || 0) > 0 && (a.clearanceTimer || 0) <= 0) return false;
+      if (Math.abs((a.waitTime || 0) - (b.waitTime || 0)) > 0.35) return (a.waitTime || 0) > (b.waitTime || 0);
+      return a.id < b.id;
+    };
+
+    // Global anti-deadlock cycle breaker: if any non-HQ-stopped car has waited > 1.8s at a merge/corner,
+    // grant the single longest-waiting front car a 2.6s clearance token so N-car jams dissolve automatically!
+    let anyActiveClearance = false;
+    for (const c of cars) {
+      if (c.clearanceTimer > 0) {
+        c.clearanceTimer = Math.max(0, c.clearanceTimer - dt);
+        if (c.clearanceTimer > 0) anyActiveClearance = true;
+      }
+    }
+    if (!anyActiveClearance) {
+      let bestStuck = null;
+      for (const c of cars) {
+        if (c.hqStopTimer > 0 || c.waitTime < 1.8) continue;
+        // Skip cars simply queued right behind another same-lane car ahead of them
+        let sameLaneBlocked = false;
+        const crx = -c.fz, crz = c.fx;
+        for (const o of cars) {
+          if (o === c) continue;
+          const dx = o.wx - c.wx, dz = o.wz - c.wz;
+          if (dx * dx + dz * dz > 7.5 * 7.5) continue;
+          const dot = c.fx * o.fx + c.fz * o.fz;
+          const al = dx * c.fx + dz * c.fz;
+          const ac = Math.abs(dx * crx + dz * crz);
+          if (dot > 0.65 && al > 0.5 && al < 6.8 && ac < 2.15) {
+            sameLaneBlocked = true;
+            break;
+          }
+        }
+        if (sameLaneBlocked) continue;
+        if (!bestStuck || c.waitTime > bestStuck.waitTime + 0.1 || (Math.abs(c.waitTime - bestStuck.waitTime) <= 0.1 && c.id < bestStuck.id)) {
+          bestStuck = c;
+        }
+      }
+      if (bestStuck) {
+        bestStuck.clearanceTimer = 2.6;
+        bestStuck.waitTime = 0;
+      }
+    }
+
+    // 1. Compute target speed for each project car (HQ 2s stop + global 3D IDM + deadlock-free junction priority + player yield)
     for (const car of cars) {
       let targetSpeed = car.cruise;
       const rx = -car.fz, rz = car.fx;
       let blockedAhead = false;
       const loopLen = car.sampler.len;
+      const hasClearance = car.clearanceTimer > 0;
 
-      // A. AN PHIM HQ Drop-off Pause (pull into HQ horseshoe, stop 5.0s right in front of HQ stairs, then depart!)
+      // A. AN PHIM HQ Drop-off Pause (pull into HQ horseshoe, stop 2.0s right in front of HQ stairs, then depart!)
       const hqStopS = car.sampler.hqStopS;
       if (Number.isFinite(hqStopS)) {
         const distToHq = ((hqStopS - car.s) % loopLen + loopLen) % loopLen;
@@ -1211,36 +1269,41 @@ export function createCampusLife(scene, terrain, L) {
         const dx = other.wx - car.wx;
         const dz = other.wz - car.wz;
         const distSq = dx * dx + dz * dz;
-        if (distSq > 16.5 * 16.5) continue;
+        if (distSq > 16.0 * 16.0) continue;
 
         const along = dx * car.fx + dz * car.fz;
         const across = Math.abs(dx * rx + dz * rz);
         const dirDot = car.fx * other.fx + car.fz * other.fz;
 
         if (dirDot < -0.92) {
-          // Strictly parallel opposite-direction lanes (2.80m apart): only guard true head-on intrusion (< 1.85m)
-          if (along > 0.5 && along < 9.5 && across < 1.85) {
-            if (car.id > other.id) { targetSpeed = 0; blockedAhead = true; }
+          // Strictly parallel opposite-direction lanes (2.80m apart): only guard true head-on intrusion (< 1.75m)
+          if (!hasClearance && along > 0.6 && along < 9.0 && across < 1.75) {
+            if (!hasCrossingPriority(car, other)) { targetSpeed = 0; blockedAhead = true; }
           }
         } else if (dirDot > 0.65) {
           // Same-direction following (smooth convoy spacing with glowing brake lights!)
-          if (along > 0.5 && along < 13.0 && across < 2.25) {
-            const f = T.MathUtils.clamp((along - 5.8) / (13.0 - 5.8), 0, 1);
+          if (along > 0.5 && along < 12.5 && across < 2.20) {
+            const f = T.MathUtils.clamp((along - 5.6) / (12.5 - 5.6), 0, 1);
             targetSpeed = Math.min(targetSpeed, other.speed * f);
-            if (along < 6.0) { targetSpeed = 0; blockedAhead = true; }
+            if (along < 5.8) { targetSpeed = 0; blockedAhead = true; }
           }
         } else {
-          // Merging / Y-fork / Roundabout junction crossing: hold cleanly BEFORE the crossing box!
-          if (along > 0.6 && along < 14.0 && across < 4.2) {
+          // Merging / Y-fork / Roundabout junction crossing: strict deadlock-free priority!
+          if (hasClearance) continue;
+          if (along > 0.6 && along < 13.0 && across < 3.8) {
+            // If the other crossing car is ALREADY stopped waiting and WE have priority, DO NOT STOP — clear the junction!
+            const otherStopped = other.speed < 0.35 && other.hqStopTimer <= 0;
+            if (otherStopped && hasCrossingPriority(car, other)) continue;
+
             const otherAlong = (car.wx - other.wx) * other.fx + (car.wz - other.wz) * other.fz;
             const otherAcross = Math.abs((car.wx - other.wx) * (-other.fz) + (car.wz - other.wz) * other.fx);
-            const otherSeesMe = otherAlong > 0.6 && otherAlong < 14.0 && otherAcross < 4.2;
-            // Car closer to clearing the fork (smaller along) or lower id proceeds; the other waits cleanly outside!
-            const shouldYield = !otherSeesMe || (along > otherAlong + 0.8) || (Math.abs(along - otherAlong) <= 0.8 && car.id > other.id);
+            const otherSeesMe = otherAlong > 0.6 && otherAlong < 13.0 && otherAcross < 3.8;
+            // Car actively clearing the junction (moving & not seeing us) keeps going; otherwise strict priority decides!
+            const shouldYield = (!otherSeesMe && !otherStopped) || !hasCrossingPriority(car, other);
             if (shouldYield) {
-              const f = T.MathUtils.clamp((along - 6.8) / (14.0 - 6.8), 0, 1);
+              const f = T.MathUtils.clamp((along - 6.4) / (13.0 - 6.4), 0, 1);
               targetSpeed = Math.min(targetSpeed, Math.max(0, other.speed * f));
-              if (along < 7.0) { targetSpeed = 0; blockedAhead = true; }
+              if (along < 6.6) { targetSpeed = 0; blockedAhead = true; }
             }
           }
         }
@@ -1265,14 +1328,15 @@ export function createCampusLife(scene, terrain, L) {
         car.speed = Math.min(targetSpeed, car.speed + MAX_ACCEL * dt);
         car.braking = Math.max(0, car.braking - dt * 3.5);
       }
-      car.waitTime = (blockedAhead && car.speed < 0.25) ? (car.waitTime + dt) : 0;
+      car.waitTime = (blockedAhead && car.hqStopTimer <= 0 && car.speed < 0.25) ? (car.waitTime + dt) : 0;
     }
 
-    // 2. Advance every active car with HARD 3D safety clamp + exact HQ stop snap (0 overlapping cars!)
+    // 2. Advance every active car with HARD 3D safety clamp + exact HQ stop snap (0 overlapping cars, 0 deadlocks!)
     for (const car of cars) {
       const loopLen = car.sampler.len;
       let stepDist = car.hqStopTimer > 0 ? 0 : car.speed * dt;
       const rx = -car.fz, rz = car.fx;
+      const hasClearance = car.clearanceTimer > 0;
 
       // Never overshoot the exact HQ drop-off stop point in one frame
       const hqStopS = car.sampler.hqStopS;
@@ -1290,20 +1354,34 @@ export function createCampusLife(scene, terrain, L) {
       for (const other of cars) {
         if (other === car) continue;
         const dx = other.wx - car.wx, dz = other.wz - car.wz;
-        if (dx * dx + dz * dz > 8.0 * 8.0) continue;
+        if (dx * dx + dz * dz > 7.5 * 7.5) continue;
         const along = dx * car.fx + dz * car.fz;
         const across = Math.abs(dx * rx + dz * rz);
         const dirDot = car.fx * other.fx + car.fz * other.fz;
-        const corridorW = dirDot < -0.92 ? 1.75 : (dirDot > 0.65 ? 2.10 : 3.40);
-        const minNose = dirDot > 0.65 ? 5.0 : 5.6;
-        if (along > 0.55 && along < minNose && across < corridorW) {
-          const otherAlong = (car.wx - other.wx) * other.fx + (car.wz - other.wz) * other.fz;
-          const otherSeesMe = otherAlong > 0.55 && otherAlong < minNose;
-          if (!otherSeesMe || along > otherAlong + 0.5 || (Math.abs(along - otherAlong) <= 0.5 && car.id > other.id)) {
+
+        if (dirDot > 0.65) {
+          // Same-lane hard rear-end clamp (always active!)
+          if (along > 0.55 && along < 4.9 && across < 2.05) {
             stepDist = 0;
             car.speed = 0;
             car.braking = 1.0;
             break;
+          }
+        } else if (!hasClearance) {
+          // Crossing / opposite-lane hard clamp: NEVER deadlock against a stopped crossing car if we have priority!
+          const corridorW = dirDot < -0.92 ? 1.65 : 2.95;
+          const minNose = 5.1;
+          if (along > 0.65 && along < minNose && across < corridorW) {
+            const otherStopped = other.speed < 0.35 && other.hqStopTimer <= 0;
+            if (otherStopped && hasCrossingPriority(car, other)) continue;
+            const otherAlong = (car.wx - other.wx) * other.fx + (car.wz - other.wz) * other.fz;
+            const otherSeesMe = otherAlong > 0.65 && otherAlong < minNose;
+            if ((!otherSeesMe && !otherStopped) || !hasCrossingPriority(car, other)) {
+              stepDist = 0;
+              car.speed = 0;
+              car.braking = 1.0;
+              break;
+            }
           }
         }
       }
