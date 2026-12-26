@@ -452,9 +452,11 @@ function buildCampusToDistrictLoop(ringCCW, spineCenterPts, { laneOffset = 1.40,
   appendPolyline(loopPts, exitFillet);
 
   // C. Outbound Highway + District Road to Project Lot
+  const outStartIdx = loopPts.length;
   appendPolyline(loopPts, outLane);
 
   // D. Turnaround at Project Lot (or scenic beach loop for closed-loop districts like Clevergroup)
+  const farTurnIdx = loopPts.length;
   if (beachLoopPts && beachLoopPts.length >= 6) {
     appendPolyline(loopPts, beachLoopPts);
   } else {
@@ -481,6 +483,11 @@ function buildCampusToDistrictLoop(ringCCW, spineCenterPts, { laneOffset = 1.40,
   appendPolyline(loopPts, mergeFillet);
 
   const sampler = createLoopSampler(loopPts);
+  // Record exact outbound / turnaround arc-lengths so speech bubbles know whether the car is heading TO project or FROM project!
+  const outPt = loopPts[Math.min(outStartIdx, loopPts.length - 1)];
+  const farPt = loopPts[Math.min(farTurnIdx, loopPts.length - 1)];
+  sampler.outStartS = sampler.closestS(outPt[0], outPt[1]);
+  sampler.farTurnS  = sampler.closestS(farPt[0], farPt[1]);
   if (ringCCW.hqDropoffXZ) {
     const [hx, hz] = ringCCW.hqDropoffXZ;
     const sHq = sampler.closestS(hx, hz);
@@ -1154,7 +1161,7 @@ export function createCampusLife(scene, terrain, L) {
 
   const MAX_ACCEL = 3.0;
   const MAX_BRAKE = 8.2;
-  const HQ_STOP_SECONDS = 5.0;
+  const HQ_STOP_SECONDS = 2.0;
 
   function tick(elapsedSec, dtSec, nightAmount = 0, playerPos = null) {
     fireflies.setNight(nightAmount);
@@ -1318,11 +1325,252 @@ export function createCampusLife(scene, terrain, L) {
     return true;
   }
 
+  // --- 3. INTERACTIVE CLICK-TO-TALK CAR SPEECH BUBBLE (Tracks moving car at 60 FPS!) ---
+  const escHtml = s => String(s ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+
+  const SPEECH_TEMPLATES = {
+    'to-project': [
+      (p, c) => `Tôi đang đến <strong>${p}</strong> (${c}) đây!`,
+      (p, c) => `Vừa nhận brief ở HQ, đang phi thẳng tới <strong>${p}</strong>!`,
+      (p, c) => `Chở ekip qua khu <strong>${c}</strong> chạy dự án <strong>${p}</strong> liền!`,
+      (p, c) => `Đang chạy tiến độ <strong>${p}</strong>, hẹn gặp ở <strong>${c}</strong> nha sếp!`,
+      (p, c) => `Tới ngay đây! Tôi đang thẳng tiến đến <strong>${p}</strong>!`
+    ],
+    'to-hq': [
+      (p, c) => `Em từ <strong>${p}</strong> (${c}) về báo cáo HQ đây!`,
+      (p, c) => `Em vừa từ <strong>${c}</strong> về, mang file <strong>${p}</strong> qua HQ nè!`,
+      (p, c) => `Xong cảnh ở <strong>${p}</strong> rồi, em ghé AN PHIM HQ chút nhé!`,
+      (p, c) => `Em từ khu <strong>${c}</strong> đang chạy về HQ họp nhanh với team!`,
+      (p, c) => `Em từ <strong>${p}</strong> về sảnh HQ giao bản dựng cho sếp đây!`
+    ],
+    'hq-stop': [
+      (p, c) => `Em ghé sảnh HQ 2 giây lấy brief <strong>${p}</strong> rồi đi liền!`,
+      (p, c) => `Em từ <strong>${c}</strong> vừa tạt vào HQ giao file <strong>${p}</strong> nè sếp!`,
+      (p, c) => `Đang dừng trước nhà HQ đón ekip cho <strong>${p}</strong>, 2 giây thôi!`,
+      (p, c) => `Check-in sảnh HQ xong em phi thẳng qua <strong>${p}</strong> ngay!`,
+      (p, c) => `Em tạt HQ 2 giây nạp năng lượng rồi chạy tiếp <strong>${p}</strong>!`
+    ],
+    'internal': [
+      (p) => `Tôi đang chạy dự án nội bộ <strong>${p}</strong> quanh Campus đây!`,
+      (p) => `Em đang vòng qua sảnh HQ cập nhật tiến độ <strong>${p}</strong>!`,
+      (p) => `Đang lo việc nhà <strong>${p}</strong> cho AN PHIM nè sếp!`,
+      (p) => `Vừa ghé HQ xong, em tiếp tục tour <strong>${p}</strong> ngay!`
+    ]
+  };
+
+  function getCarTripPhase(car) {
+    if (car.hqStopTimer > 0) return 'hq-stop';
+    if (!car.districtId || car.districtId === 'campus-ring') return 'internal';
+    const sm = car.sampler;
+    if (Number.isFinite(sm?.farTurnS) && Number.isFinite(sm?.hqStopS)) {
+      const len = sm.len;
+      // Forward distance from HQ stop to current car position vs to the far project turnaround:
+      // [hqStopS -> farTurnS] = heading OUT to project; [farTurnS -> hqStopS] = returning FROM project to HQ!
+      const sinceHq = ((car.s - sm.hqStopS) % len + len) % len;
+      const toFar   = ((sm.farTurnS - sm.hqStopS) % len + len) % len;
+      return sinceHq <= toFar ? 'to-project' : 'to-hq';
+    }
+    return 'to-project';
+  }
+
+  let bubbleEl = null;
+  let bubbleInner = null;
+  let bubbleBadge = null;
+  let bubbleText = null;
+  let activeBubbleCar = null;
+  let activeBubbleUntil = 0;
+  let bubbleFadeTimer = null;
+  const _bubbleProj = new T.Vector3();
+  const _pickSphere = new T.Sphere(new T.Vector3(), 2.35);
+  const _pickHitPt = new T.Vector3();
+
+  function ensureBubbleDom() {
+    if (bubbleEl || typeof document === 'undefined') return;
+    if (!document.getElementById('ap-car-bubble-style')) {
+      const st = document.createElement('style');
+      st.id = 'ap-car-bubble-style';
+      st.textContent = `
+        @keyframes apCarBubblePop {
+          0%   { opacity: 0; transform: scale(0.55) translateY(10px); }
+          65%  { opacity: 1; transform: scale(1.05) translateY(-2px); }
+          100% { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        @keyframes apCarBubbleFloat {
+          0%, 100% { transform: translateY(0px); }
+          50%      { transform: translateY(-3px); }
+        }
+        #ap-car-speech-wrap {
+          position: fixed;
+          left: 0; top: 0;
+          z-index: 950;
+          pointer-events: none;
+          will-change: transform, opacity;
+          display: none;
+        }
+        #ap-car-speech-card {
+          position: relative;
+          max-width: 276px;
+          padding: 9px 13px 10px;
+          border-radius: 14px;
+          background: rgba(15, 22, 34, 0.90);
+          border: 1px solid rgba(251, 191, 36, 0.55);
+          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+          backdrop-filter: blur(10px);
+          -webkit-backdrop-filter: blur(10px);
+          color: #f8fafc;
+          font-family: Inter, system-ui, -apple-system, sans-serif;
+          font-size: 12.5px;
+          line-height: 1.42;
+          transform-origin: bottom center;
+          transition: opacity 260ms ease, transform 260ms ease;
+        }
+        #ap-car-speech-card.pop {
+          animation: apCarBubblePop 340ms cubic-bezier(0.22, 1.35, 0.36, 1) both,
+                     apCarBubbleFloat 2.4s ease-in-out 360ms infinite;
+        }
+        #ap-car-speech-card.closing {
+          opacity: 0;
+          transform: scale(0.88) translateY(-6px);
+          animation: none;
+        }
+        #ap-car-speech-card::after {
+          content: '';
+          position: absolute;
+          left: 50%; bottom: -7px;
+          width: 12px; height: 12px;
+          background: rgba(15, 22, 34, 0.92);
+          border-right: 1px solid rgba(251, 191, 36, 0.55);
+          border-bottom: 1px solid rgba(251, 191, 36, 0.55);
+          transform: translateX(-50%) rotate(45deg);
+        }
+        #ap-car-speech-badge {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          margin-bottom: 4px;
+          padding: 1.5px 7px;
+          border-radius: 999px;
+          background: rgba(251, 191, 36, 0.16);
+          border: 1px solid rgba(251, 191, 36, 0.35);
+          color: #fcd34d;
+          font-size: 10.5px;
+          font-weight: 700;
+          letter-spacing: 0.03em;
+          text-transform: uppercase;
+        }
+        #ap-car-speech-text strong {
+          color: #fde68a;
+          font-weight: 700;
+        }
+      `;
+      document.head.appendChild(st);
+    }
+    bubbleEl = document.createElement('div');
+    bubbleEl.id = 'ap-car-speech-wrap';
+    bubbleEl.innerHTML = `<div id="ap-car-speech-card"><div id="ap-car-speech-badge"></div><div id="ap-car-speech-text"></div></div>`;
+    document.body.appendChild(bubbleEl);
+    bubbleInner = bubbleEl.querySelector('#ap-car-speech-card');
+    bubbleBadge = bubbleEl.querySelector('#ap-car-speech-badge');
+    bubbleText  = bubbleEl.querySelector('#ap-car-speech-text');
+  }
+
+  function pickCar(raycaster) {
+    if (!raycaster || !cars.length) return null;
+    let bestCar = null;
+    let bestDist = Infinity;
+    const origin = raycaster.ray.origin;
+    for (const car of cars) {
+      if (!car.root.visible) continue;
+      _pickSphere.center.set(car.root.position.x, car.root.position.y + 0.95, car.root.position.z);
+      if (raycaster.ray.intersectSphere(_pickSphere, _pickHitPt)) {
+        const d = origin.distanceTo(_pickHitPt);
+        if (d < bestDist) {
+          bestDist = d;
+          bestCar = car;
+        }
+      }
+    }
+    return bestCar ? { car: bestCar, distance: bestDist } : null;
+  }
+
+  function showCarSpeech(car) {
+    if (!car) return;
+    ensureBubbleDom();
+    if (!bubbleEl) return;
+
+    const phase = getCarTripPhase(car);
+    const pool = SPEECH_TEMPLATES[phase] || SPEECH_TEMPLATES['to-project'];
+    let idx = Math.floor(Math.random() * pool.length);
+    if (pool.length > 1 && car.lastSpeechKey === `${phase}:${idx}`) {
+      idx = (idx + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length;
+    }
+    car.lastSpeechKey = `${phase}:${idx}`;
+
+    const projSafe = escHtml(car.projectName || 'Dự án');
+    const clientRaw = String(car.clientName || 'AN PHIM');
+    const clientSafe = escHtml(clientRaw);
+    const phaseLabel = phase === 'hq-stop'
+      ? 'Đang dừng sảnh HQ'
+      : (phase === 'to-hq' ? 'Đang về HQ' : (phase === 'internal' ? 'Nội bộ Campus' : `Đang đi ${clientRaw}`));
+
+    bubbleBadge.textContent = `🚗 ${phaseLabel}`;
+    bubbleText.innerHTML = pool[idx](projSafe, clientSafe);
+
+    activeBubbleCar = car;
+    activeBubbleUntil = performance.now() + 4600;
+    if (bubbleFadeTimer) { clearTimeout(bubbleFadeTimer); bubbleFadeTimer = null; }
+
+    bubbleEl.style.display = 'block';
+    bubbleInner.classList.remove('closing', 'pop');
+    // Force reflow so re-clicking the same car replays the spring pop animation!
+    void bubbleInner.offsetWidth;
+    bubbleInner.classList.add('pop');
+    window.requestRender?.();
+  }
+
+  function updateSpeechBubble(viewCam, domElement) {
+    if (!activeBubbleCar || !bubbleEl || !viewCam || !domElement) return false;
+    const now = performance.now();
+    if (!activeBubbleCar.root.visible || now > activeBubbleUntil) {
+      if (!bubbleInner.classList.contains('closing')) {
+        bubbleInner.classList.add('closing');
+        bubbleFadeTimer = setTimeout(() => {
+          if (bubbleEl) bubbleEl.style.display = 'none';
+          activeBubbleCar = null;
+        }, 260);
+      }
+      return false;
+    }
+
+    _bubbleProj.set(
+      activeBubbleCar.root.position.x,
+      activeBubbleCar.root.position.y + 2.35,
+      activeBubbleCar.root.position.z
+    );
+    _bubbleProj.project(viewCam);
+    if (_bubbleProj.z < -1 || _bubbleProj.z > 1) {
+      bubbleEl.style.display = 'none';
+      return true;
+    }
+    const rect = domElement.getBoundingClientRect();
+    const sx = rect.left + (_bubbleProj.x * 0.5 + 0.5) * rect.width;
+    const sy = rect.top  + (-_bubbleProj.y * 0.5 + 0.5) * rect.height;
+    bubbleEl.style.display = 'block';
+    bubbleEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+    window.requestRender?.();
+    return true;
+  }
+
   return {
     root,
     fireflies,
     cars,
     syncProjects,
+    pickCar,
+    showCarSpeech,
+    updateSpeechBubble,
     getActiveVehicles: () => cars.map(c => ({
       projectId: c.projectId,
       projectName: c.projectName,
