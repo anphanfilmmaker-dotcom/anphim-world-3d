@@ -26,6 +26,7 @@ import {
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { campusRingCurve } from './road-surfaces.js';
 import { accessRoadAlignment } from './access-roads.js';
+import { districtPlan, slotFrame, slotLots } from './district-layout.js';
 import { ghibliWindTSL } from './tsl-shaders/tsl-nature.js';
 
 function mulberry32(seed) {
@@ -181,20 +182,31 @@ function buildFireflies(terrain) {
 
 /**
  * Dense closed-loop polyline sampler with exact O(log N) arc-length interpolation.
- * Guarantees smooth right-hand lanes and crisp U-turn arcs with ZERO spline overshoot!
+ * Guarantees smooth right-hand lanes and crisp turns with ZERO spline overshoot!
  */
 function createLoopSampler(ptsXZ) {
-  const n = ptsXZ.length;
+  const clean = [];
+  for (const p of ptsXZ) {
+    if (!clean.length || Math.hypot(p[0] - clean[clean.length - 1][0], p[1] - clean[clean.length - 1][1]) > 0.12) {
+      clean.push(p);
+    }
+  }
+  while (clean.length > 2 && Math.hypot(clean[0][0] - clean[clean.length - 1][0], clean[0][1] - clean[clean.length - 1][1]) < 0.12) {
+    clean.pop();
+  }
+  const n = clean.length;
   const cum = new Float32Array(n + 1);
   let total = 0;
   for (let i = 0; i < n; i++) {
-    const a = ptsXZ[i];
-    const b = ptsXZ[(i + 1) % n];
+    const a = clean[i];
+    const b = clean[(i + 1) % n];
     total += Math.hypot(b[0] - a[0], b[1] - a[1]);
     cum[i + 1] = total;
   }
 
   return {
+    pts: clean,
+    cum,
     len: total,
     sample(s, outPos, outFwd) {
       const d = ((s % total) + total) % total;
@@ -204,21 +216,38 @@ function createLoopSampler(ptsXZ) {
         if (cum[mid] <= d) lo = mid;
         else hi = mid - 1;
       }
-      const a = ptsXZ[lo];
-      const b = ptsXZ[(lo + 1) % n];
+      const a = clean[lo];
+      const b = clean[(lo + 1) % n];
       const segLen = Math.max(1e-5, cum[lo + 1] - cum[lo]);
       const t = (d - cum[lo]) / segLen;
       outPos.set(a[0] + (b[0] - a[0]) * t, 0, a[1] + (b[1] - a[1]) * t);
       outFwd.set((b[0] - a[0]) / segLen, 0, (b[1] - a[1]) / segLen);
+    },
+    closestS(x, z) {
+      let bestDistSq = Infinity;
+      let bestS = 0;
+      for (let i = 0; i < n; i++) {
+        const a = clean[i], b = clean[(i + 1) % n];
+        const dx = b[0] - a[0], dz = b[1] - a[1];
+        const l2 = dx * dx + dz * dz || 1e-8;
+        const t = T.MathUtils.clamp(((x - a[0]) * dx + (z - a[1]) * dz) / l2, 0, 1);
+        const px = a[0] + dx * t, pz = a[1] + dz * t;
+        const d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+        if (d2 < bestDistSq) {
+          bestDistSq = d2;
+          bestS = cum[i] + t * (cum[i + 1] - cum[i]);
+        }
+      }
+      return bestS;
     }
   };
 }
 
 /**
  * Builds a closed single-lane loop along a closed center curve (`campusRingCurve`) with right-hand offset.
- * `dir = +1` follows curve forward (`+lateral`), `dir = -1` follows curve backward (`-lateral`).
+ * `dir = -1` goes COUNTER-CLOCKWISE (S->E->N->W->S) so `+right` = OUTER lane (zero crossing on every district exit/merge!).
  */
-function buildClosedRingLane(curve, dir = 1, lateral = 1.95, step = 1.4) {
+function buildClosedRingLane(curve, dir = -1, lateral = 1.95, step = 1.4) {
   const len = curve.getLength();
   const count = Math.max(48, Math.ceil(len / step));
   const pts = [];
@@ -228,7 +257,6 @@ function buildClosedRingLane(curve, dir = 1, lateral = 1.95, step = 1.4) {
     const u = dir > 0 ? (i / count) : (1 - i / count);
     curve.getPointAt(u % 1, p);
     curve.getTangentAt(u % 1, t).normalize();
-    // Forward = t * dir; right-hand normal = (-fwd.z, fwd.x) = (-t.z * dir, t.x * dir)
     const rx = -t.z * dir;
     const rz =  t.x * dir;
     pts.push([p.x + rx * lateral, p.z + rz * lateral]);
@@ -236,80 +264,153 @@ function buildClosedRingLane(curve, dir = 1, lateral = 1.95, step = 1.4) {
   return createLoopSampler(pts);
 }
 
-/**
- * Builds a smooth closed two-way right-hand touring loop along one or more chained accessRoad curves!
- * Outbound travels on right lane (+laneOffset), sweeps smoothly around a turnaround semicircle,
- * returns on the opposite right lane (-laneOffset), and sweeps cleanly around the start turnaround!
- */
-function buildTwoWayHighwayLoop(curves, { laneOffset = 1.45, trimStart = 6.0, trimEnd = 6.0, step = 1.8 } = {}) {
-  // Sample centerline points smoothly across all chained curves
-  const center = [];
-  const tmpP = new T.Vector3();
-  for (let ci = 0; ci < curves.length; ci++) {
-    const c = curves[ci];
-    const len = c.getLength();
-    const s0 = ci === 0 ? Math.min(trimStart, len * 0.25) : 0;
-    const s1 = ci === curves.length - 1 ? Math.max(s0 + 2, len - Math.min(trimEnd, len * 0.25)) : len;
-    const segLen = Math.max(0.5, s1 - s0);
-    const n = Math.max(4, Math.ceil(segLen / step));
-    for (let i = (ci === 0 ? 0 : 1); i <= n; i++) {
-      const u = T.MathUtils.clamp((s0 + (i / n) * segLen) / len, 0, 1);
-      c.getPointAt(u, tmpP);
-      // Avoid duplicate vertices at curve welds
-      if (center.length) {
-        const prev = center[center.length - 1];
-        if (Math.hypot(tmpP.x - prev[0], tmpP.z - prev[1]) < 0.25) continue;
-      }
-      center.push([tmpP.x, tmpP.z]);
+function sampleCurvePts(curve, step = 1.6, stopAtXZ = null) {
+  if (!curve) return [];
+  const len = curve.getLength();
+  const n = Math.max(4, Math.ceil(len / step));
+  const pts = [];
+  const p = new T.Vector3();
+  let bestIdx = n;
+  let bestD2 = Infinity;
+  for (let i = 0; i <= n; i++) {
+    curve.getPointAt(i / n, p);
+    pts.push([p.x, p.z]);
+    if (stopAtXZ) {
+      const d2 = (p.x - stopAtXZ[0]) ** 2 + (p.z - stopAtXZ[1]) ** 2;
+      if (d2 < bestD2) { bestD2 = d2; bestIdx = i; }
     }
   }
-  if (center.length < 3) return null;
+  return stopAtXZ ? pts.slice(0, Math.max(2, bestIdx + 1)) : pts;
+}
 
-  const m = center.length;
+function appendPolyline(dst, src) {
+  for (const pt of src) {
+    if (!dst.length || Math.hypot(pt[0] - dst[dst.length - 1][0], pt[1] - dst[dst.length - 1][1]) > 0.25) {
+      dst.push(pt);
+    }
+  }
+}
+
+function bezierFilletPts(p0, t0, p2, t2, steps = 6) {
+  const det = t0[0] * (-t2[1]) - t0[1] * (-t2[0]);
+  let c1x = 0.5 * (p0[0] + p2[0]);
+  let c1z = 0.5 * (p0[1] + p2[1]);
+  if (Math.abs(det) > 0.18) {
+    const rx = p2[0] - p0[0], rz = p2[1] - p0[1];
+    const a = (rx * (-t2[1]) - rz * (-t2[0])) / det;
+    const maxReach = Math.hypot(rx, rz) * 1.15;
+    if (a > 0 && a < maxReach) {
+      c1x = p0[0] + t0[0] * a;
+      c1z = p0[1] + t0[1] * a;
+    }
+  }
+  const out = [];
+  for (let k = 1; k < steps; k++) {
+    const u = k / steps, iu = 1 - u;
+    out.push([
+      iu * iu * p0[0] + 2 * iu * u * c1x + u * u * p2[0],
+      iu * iu * p0[1] + 2 * iu * u * c1z + u * u * p2[1]
+    ]);
+  }
+  return out;
+}
+
+/**
+ * Stitches ONE seamless, 100% right-hand closed shuttle loop:
+ *   AN PHIM Campus Ring (CCW outer roundabout passing HQ)
+ *     -> smooth right-turn fillet -> Access Highway (+laneOffset) -> District Gate -> Project's exact Lot
+ *     -> smooth U-turn (or scenic beach loop if `beachLoopPts` is provided)
+ *     -> Return Highway (-laneOffset) -> smooth right-turn fillet back onto Campus Ring!
+ */
+function buildCampusToDistrictLoop(ringCCW, spineCenterPts, { laneOffset = 1.40, beachLoopPts = null } = {}) {
+  if (!ringCCW || !spineCenterPts || spineCenterPts.length < 2) return ringCCW;
+
+  // 1. Junction point on Campus Ring CCW outer lane
+  const jx = spineCenterPts[0][0], jz = spineCenterPts[0][1];
+  const sJ = ringCCW.closestS(jx, jz);
+
+  // 2. Trim start of highway spine cleanly outside Campus Ring curb (5.2m from ring centerline)
+  let startIdx = 0;
+  for (let i = 0; i < spineCenterPts.length - 1; i++) {
+    if (Math.hypot(spineCenterPts[i][0] - jx, spineCenterPts[i][1] - jz) >= 5.2) {
+      startIdx = i;
+      break;
+    }
+  }
+  const spine = spineCenterPts.slice(startIdx);
+  if (spine.length < 2) return ringCCW;
+
+  // Compute smooth forward tangents along the spine
+  const m = spine.length;
   const fwd = new Array(m);
   for (let i = 0; i < m; i++) {
-    const prev = center[Math.max(0, i - 1)];
-    const next = center[Math.min(m - 1, i + 1)];
+    const prev = spine[Math.max(0, i - 1)];
+    const next = spine[Math.min(m - 1, i + 1)];
     const dx = next[0] - prev[0], dz = next[1] - prev[1];
     const l = Math.hypot(dx, dz) || 1;
     fwd[i] = [dx / l, dz / l];
   }
 
-  const loopPts = [];
-  // 1. Outbound lane (shifted +laneOffset to the right: (-fz, fx))
+  // Outbound right-hand lane (+laneOffset) & Return right-hand lane (-laneOffset, reversed)
+  const outLane = new Array(m);
+  const retLane = new Array(m);
   for (let i = 0; i < m; i++) {
     const [fx, fz] = fwd[i];
-    loopPts.push([center[i][0] + (-fz) * laneOffset, center[i][1] + fx * laneOffset]);
+    const rx = -fz, rz = fx;
+    outLane[i] = [spine[i][0] + rx * laneOffset, spine[i][1] + rz * laneOffset];
+    retLane[m - 1 - i] = [spine[i][0] - rx * laneOffset, spine[i][1] - rz * laneOffset];
   }
-  // 2. Smooth 10-step U-turn semicircle at far end (sweeps from +right around +forward to -right)
-  const [ex, ez] = center[m - 1];
-  const [efx, efz] = fwd[m - 1];
-  const erx = -efz, erz = efx;
-  for (let k = 1; k < 10; k++) {
-    const ang = (k / 10) * Math.PI; // 0 = +right, PI/2 = +forward, PI = -right
-    const cA = Math.cos(ang), sA = Math.sin(ang);
-    loopPts.push([
-      ex + (erx * cA + efx * sA) * laneOffset,
-      ez + (erz * cA + efz * sA) * laneOffset
-    ]);
+
+  // 3. Build full closed loop: Ring CCW [sMerge -> sExit] + exitFillet + outLane + turn + retLane + mergeFillet
+  const FILLET_PAD = 5.4;
+  const ringLen = ringCCW.len;
+  const sMerge = ((sJ + FILLET_PAD) % ringLen + ringLen) % ringLen;
+  const sExit  = ((sJ - FILLET_PAD) % ringLen + ringLen) % ringLen;
+  const ringSpan = ((sExit - sMerge) % ringLen + ringLen) % ringLen;
+
+  const loopPts = [];
+  const tmpP = new T.Vector3(), tmpF = new T.Vector3();
+
+  // A. Campus Ring CCW leg (passes right in front of AN PHIM HQ!)
+  const ringSteps = Math.max(24, Math.ceil(ringSpan / 1.8));
+  for (let i = 0; i <= ringSteps; i++) {
+    ringCCW.sample(sMerge + (i / ringSteps) * ringSpan, tmpP, tmpF);
+    loopPts.push([tmpP.x, tmpP.z]);
   }
-  // 3. Return lane (shifted -laneOffset from outbound = right-hand side of return travel!)
-  for (let i = m - 1; i >= 0; i--) {
-    const [fx, fz] = fwd[i];
-    loopPts.push([center[i][0] - (-fz) * laneOffset, center[i][1] - fx * laneOffset]);
+
+  // B. Smooth right-turn exit fillet: Ring CCW (sExit) -> outLane[0]
+  ringCCW.sample(sExit, tmpP, tmpF);
+  const exitFillet = bezierFilletPts([tmpP.x, tmpP.z], [tmpF.x, tmpF.z], outLane[0], fwd[0], 6);
+  appendPolyline(loopPts, exitFillet);
+
+  // C. Outbound Highway + District Road to Project Lot
+  appendPolyline(loopPts, outLane);
+
+  // D. Turnaround at Project Lot (or scenic beach loop for closed-loop districts like Clevergroup)
+  if (beachLoopPts && beachLoopPts.length >= 6) {
+    appendPolyline(loopPts, beachLoopPts);
+  } else {
+    const [ex, ez] = spine[m - 1];
+    const [efx, efz] = fwd[m - 1];
+    const erx = -efz, erz = efx;
+    for (let k = 1; k < 10; k++) {
+      const ang = (k / 10) * Math.PI;
+      const cA = Math.cos(ang), sA = Math.sin(ang);
+      loopPts.push([
+        ex + (erx * cA + efx * sA) * laneOffset,
+        ez + (erz * cA + efz * sA) * laneOffset
+      ]);
+    }
   }
-  // 4. Smooth 10-step U-turn semicircle at start end (sweeps from -right around -forward back to +right)
-  const [sx, sz] = center[0];
-  const [sfx, sfz] = fwd[0];
-  const srx = -sfz, srz = sfx;
-  for (let k = 1; k < 10; k++) {
-    const ang = (k / 10) * Math.PI;
-    const cA = Math.cos(ang), sA = Math.sin(ang);
-    loopPts.push([
-      sx + (-srx * cA - sfx * sA) * laneOffset,
-      sz + (-srz * cA - sfz * sA) * laneOffset
-    ]);
-  }
+
+  // E. Return Highway back to Campus Ring
+  appendPolyline(loopPts, retLane);
+
+  // F. Smooth right-turn merge fillet: retLane[last] -> Ring CCW (sMerge)
+  const retEndFwd = [-fwd[0][0], -fwd[0][1]];
+  ringCCW.sample(sMerge, tmpP, tmpF);
+  const mergeFillet = bezierFilletPts(retLane[retLane.length - 1], retEndFwd, [tmpP.x, tmpP.z], [tmpF.x, tmpF.z], 6);
+  appendPolyline(loopPts, mergeFillet);
 
   return createLoopSampler(loopPts);
 }
@@ -532,8 +633,43 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
   return rig;
 }
 
+const ALL_VEHICLE_MODELS = [
+  'sedan-sports', 'suv-luxury', 'hatchback-sports', 'taxi',
+  'delivery', 'suv', 'sedan', 'van'
+];
+
+// District-flavored model rotation so each client district gets realistic varied vehicles
+const DISTRICT_MODEL_PALETTE = {
+  'film-studio': ['delivery', 'van', 'sedan-sports', 'suv-luxury'],
+  'k87k':        ['suv', 'suv-luxury', 'van', 'sedan'],
+  'vistax':      ['sedan-sports', 'suv-luxury', 'van', 'hatchback-sports', 'taxi', 'sedan'],
+  '9kolor':      ['hatchback-sports', 'sedan-sports', 'van', 'suv'],
+  'clevergroup': ['suv-luxury', 'hatchback-sports', 'taxi', 'sedan'],
+  'inverse':     ['sedan', 'taxi', 'van', 'sedan-sports'],
+  'f35story':    ['sedan', 'suv', 'delivery', 'sedan-sports']
+};
+
+function hashString(str) {
+  let h = 2166136261 >>> 0;
+  const s = String(str || '');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function normClientKey(v) {
+  return String(v || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
 /**
- * Creates the full Living World system (Night Fireflies + World-Wide Collision-Free EV Traffic).
+ * Creates the full Living World system:
+ *  1. GPU Instanced Night Fireflies (1 draw call, 0 ms by day)
+ *  2. Project-Driven Commuter Traffic:
+ *     - EXACTLY 1 Kenney GLB vehicle per active running project (`status === 'Đang làm'`)
+ *     - Each vehicle commutes seamlessly from AN PHIM Campus Ring out to its project's Client District & exact Lot, then back!
+ *     - Global 3D anti-collision + anti-deadlock roundabout priority + pooled rigs (0 WebGPU shader recompiles!).
  */
 export function createCampusLife(scene, terrain, L) {
   const root = new T.Group();
@@ -553,21 +689,20 @@ export function createCampusLife(scene, terrain, L) {
   const fireflies = buildFireflies(terrain);
   root.add(fireflies.mesh);
 
-  // --- 2. WORLD-WIDE COLLISION-FREE EV TRAFFIC ---
-  const cars = [];
-  const routes = new Map();
+  // --- 2. PROJECT-DRIVEN CAMPUS -> DISTRICT COMMUTER TRAFFIC ---
+  const plan = districtPlan(L);
+  const tpl = plan?.template || { width: 42, roadWidth: 7.2, lotSize: [14, 14] };
+  const slotsById = new Map((plan?.slots || []).map(s => [s.id, s]));
 
-  // Route 1 & 2: Campus Ring Boulevard (Inner +1 & Outer -1 separated right-hand lanes)
-  if (L?.roadPlan?.ringCorners) {
-    const ring = campusRingCurve(L.roadPlan);
-    routes.set('campus-in',  buildClosedRingLane(ring,  1, 1.95));
-    routes.set('campus-out', buildClosedRingLane(ring, -1, 1.95));
-  }
+  // Campus Ring Counter-Clockwise Outer Roundabout Lane (all district exits/merges are clean right-hand turns!)
+  const ringCCW = L?.roadPlan?.ringCorners
+    ? buildClosedRingLane(campusRingCurve(L.roadPlan), -1, 1.95, 1.4)
+    : null;
 
-  // Routes 3..7: ALL inter-district highways across the entire AN PHIM World!
-  const accessList = L?.expansion?.clientDistricts?.accessRoads || [];
-  const byId = new Map(accessList.map(r => [r.id, r]));
-  const curveOf = id => byId.has(id) ? accessRoadAlignment(byId.get(id)).curve : null;
+  // Access highway curves from physical-topology.json
+  const accessList = plan?.accessRoads || [];
+  const accessById = new Map(accessList.map(r => [r.id, r]));
+  const curveOf = id => accessById.has(id) ? accessRoadAlignment(accessById.get(id)).curve : null;
 
   const studioC   = curveOf('road:district-studio-ascent');
   const k87kC     = curveOf('road:district-branch-northwest');
@@ -576,21 +711,153 @@ export function createCampusLife(scene, terrain, L) {
   const vistaxC   = curveOf('road:district-island-north');
   const kolor9C   = curveOf('road:district-island-south');
   const southRivC = curveOf('road:district-river-south');
+  const swBranchC = curveOf('road:district-branch-southwest');
+  const filmHillC = curveOf('road:district-film-hill');
 
-  if (studioC)   routes.set('hwy-hollywood', buildTwoWayHighwayLoop([studioC], { laneOffset: 1.42, trimStart: 12.5, trimEnd: 5.5 }));
-  if (k87kC)     routes.set('hwy-k87k',      buildTwoWayHighwayLoop([k87kC],   { laneOffset: 1.42, trimStart: 11.0, trimEnd: 5.5 }));
-  if (f35C)      routes.set('hwy-f35',       buildTwoWayHighwayLoop([f35C],    { laneOffset: 1.42, trimStart: 13.5, trimEnd: 5.5 }));
-  if (bridgeC && vistaxC) routes.set('hwy-east-vistax', buildTwoWayHighwayLoop([bridgeC, vistaxC], { laneOffset: 1.42, trimStart: 12.5, trimEnd: 5.5 }));
-  if (kolor9C) {
-    // Runs cleanly from south of the East Bridge Y-fork straight through 9KOLOR's scenic curved avenue (zero Y-fork crossing!)
-    const k9Slot = (L?.expansion?.clientDistricts?.slots || []).find(s => s.clientId === '9kolor');
-    const k9Pts = k9Slot?.road?.points?.map(([u, v]) => new T.Vector3(k9Slot.gateXZ[0] + u, 0, k9Slot.gateXZ[1] + v));
-    const k9Curves = k9Pts && k9Pts.length >= 2
-      ? [kolor9C, new T.CatmullRomCurve3(k9Pts.slice(0, -1), false, 'centripetal')]
-      : [kolor9C];
-    routes.set('hwy-east-9kolor', buildTwoWayHighwayLoop(k9Curves, { laneOffset: 1.38, trimStart: 8.5, trimEnd: 8.0 }));
+  /** Builds the centerline polyline from Campus Ring junction -> Access Highway(s) -> District Gate for any slotId. */
+  function buildAccessSpineToSlot(slot) {
+    const pts = [];
+    const id = slot.id;
+    const gx = slot.gateXZ[0], gz = slot.gateXZ[1];
+
+    if (id === 'district:W1') {
+      appendPolyline(pts, sampleCurvePts(bridgeC, 1.8));
+      appendPolyline(pts, sampleCurvePts(vistaxC, 1.6));
+    } else if (id === 'district:W2') {
+      appendPolyline(pts, sampleCurvePts(bridgeC, 1.8));
+      appendPolyline(pts, sampleCurvePts(kolor9C, 1.6));
+    } else if (id === 'district:N1') {
+      appendPolyline(pts, sampleCurvePts(studioC, 1.8));
+    } else if (id === 'district:W3') {
+      appendPolyline(pts, sampleCurvePts(studioC, 1.8, [-40, -96]));
+      appendPolyline(pts, sampleCurvePts(k87kC, 1.8));
+    } else if (id === 'district:E3') {
+      appendPolyline(pts, sampleCurvePts(f35C, 1.8));
+    } else if (id === 'district:N2') {
+      appendPolyline(pts, sampleCurvePts(southRivC, 1.8, [-73, 78]));
+      appendPolyline(pts, sampleCurvePts(swBranchC, 1.4));
+    } else if (id === 'district:E1') {
+      // Short straight west connector from Campus Ring West edge (-52, -24) to Inverse Gate (-70, -24)
+      const c = new T.LineCurve3(new T.Vector3(-52, 0, gz), new T.Vector3(gx, 0, gz));
+      appendPolyline(pts, sampleCurvePts(c, 1.6));
+    } else if (id === 'district:S1') {
+      appendPolyline(pts, sampleCurvePts(southRivC, 1.8, [-73, 78]));
+      appendPolyline(pts, sampleCurvePts(filmHillC, 1.6));
+    } else if (id === 'district:S2') {
+      appendPolyline(pts, sampleCurvePts(southRivC, 1.8, [-145, 152.2]));
+      appendPolyline(pts, sampleCurvePts(new T.LineCurve3(new T.Vector3(-145, 0, 152.2), new T.Vector3(gx, 0, gz)), 1.6));
+    } else if (id === 'district:S3') {
+      appendPolyline(pts, sampleCurvePts(southRivC, 1.8, [-82, 152.2]));
+      appendPolyline(pts, sampleCurvePts(new T.LineCurve3(new T.Vector3(-82, 0, 152.2), new T.Vector3(gx, 0, gz)), 1.6));
+    } else if (id === 'district:E2') {
+      appendPolyline(pts, sampleCurvePts(new T.LineCurve3(new T.Vector3(gx, 0, -56), new T.Vector3(gx, 0, gz)), 1.6));
+    } else if (ringCCW) {
+      // Fallback: straight line from nearest Campus Ring edge to slot gate
+      const sNearest = ringCCW.closestS(gx, gz);
+      const rp = new T.Vector3(), rf = new T.Vector3();
+      ringCCW.sample(sNearest, rp, rf);
+      appendPolyline(pts, sampleCurvePts(new T.LineCurve3(new T.Vector3(rp.x, 0, rp.z), new T.Vector3(gx, 0, gz)), 1.8));
+    }
+    return pts;
   }
-  if (southRivC) routes.set('hwy-south-river', buildTwoWayHighwayLoop([southRivC], { laneOffset: 1.42, trimStart: 12.5, trimEnd: 7.0 }));
+
+  const routeCache = new Map();
+
+  /** Returns a cached seamless Campus -> Project District (& Lot) closed commuter loop sampler. */
+  function getProjectCommuteRoute(slotId, lotNumber = null) {
+    if (!slotId || !slotsById.has(slotId)) {
+      return { routeKey: 'campus-ring', sampler: ringCCW };
+    }
+    const slot = slotsById.get(slotId);
+    const frame = slotFrame(slot, tpl);
+    const road = frame?.road;
+
+    // Resolve exact lot distance along the district's internal road (so the car drives right to that project's lot!)
+    let targetS = road ? Math.max(22, road.len - 8) : 24;
+    if (road && !road.joins && lotNumber != null) {
+      const lots = slotLots(slot, tpl);
+      const hit = lots.find(l => l.n === lotNumber);
+      if (hit && Number.isFinite(hit.s)) {
+        targetS = T.MathUtils.clamp(hit.s + 4, 20, Math.max(22, road.len - 5));
+      }
+    }
+    const bucketS = road?.joins ? 'loop' : String(Math.round(targetS / 4) * 4);
+    const routeKey = `commute:${slotId}:${bucketS}`;
+    if (routeCache.has(routeKey)) return { routeKey, sampler: routeCache.get(routeKey) };
+
+    const spinePts = buildAccessSpineToSlot(slot);
+    let beachLoopPts = null;
+
+    if (road && road.len > 4) {
+      if (road.joins) {
+        // Closed-loop district (e.g. Clevergroup Beach): drive stem up to loop entry (12.5m),
+        // cruise the full scenic beach loop passing every villa, then exit back out!
+        const stemEnd = Math.min(12.5, road.len * 0.25);
+        for (let d = 1.6; d <= stemEnd; d += 1.6) {
+          const [u, v] = road.at(d);
+          appendPolyline(spinePts, [frame.toWorld(u, v)]);
+        }
+        beachLoopPts = [];
+        for (let d = stemEnd + 1.6; d <= road.len - 1.5; d += 1.8) {
+          const [u, v, tu, tv] = road.at(d);
+          // Slight right-hand offset along the beach loop
+          const w0 = frame.toWorld(u, v);
+          const w1 = frame.toWorld(u + tu, v + tv);
+          const fx = w1[0] - w0[0], fz = w1[1] - w0[1];
+          const fl = Math.hypot(fx, fz) || 1;
+          beachLoopPts.push([w0[0] + (-fz / fl) * 1.15, w0[1] + (fx / fl) * 1.15]);
+        }
+      } else {
+        for (let d = 1.6; d <= targetS; d += 1.8) {
+          const [u, v] = road.at(d);
+          appendPolyline(spinePts, [frame.toWorld(u, v)]);
+        }
+        const [eu, ev] = road.at(targetS);
+        appendPolyline(spinePts, [frame.toWorld(eu, ev)]);
+      }
+    }
+
+    const sampler = buildCampusToDistrictLoop(ringCCW, spinePts, {
+      laneOffset: 1.40,
+      beachLoopPts
+    });
+    routeCache.set(routeKey, sampler);
+    return { routeKey, sampler };
+  }
+
+  /** Resolves a running project -> { slotId, clientKey, lotNumber } using live clientDistricts + topology fallback. */
+  function resolveProjectDestination(proj, clientDistricts) {
+    // 1. Exact built project plot target (knows exact slotId + lot number!)
+    const target = clientDistricts?.getProjectBuildTarget?.(proj.id);
+    if (target?.slotId && slotsById.has(target.slotId)) {
+      const sl = slotsById.get(target.slotId);
+      return { slotId: target.slotId, clientKey: sl.clientId || normClientKey(proj.client), lotNumber: target.lot ?? null };
+    }
+
+    const want = normClientKey(proj.client);
+    // 2. Live district assignment (handles dynamically added clients!)
+    if (want && Array.isArray(clientDistricts?.districts)) {
+      for (const d of clientDistricts.districts) {
+        if (!d?.client || !slotsById.has(d.id)) continue;
+        const names = [d.client.id, d.client.name, ...(d.client.aliases || [])].map(normClientKey);
+        if (names.includes(want)) {
+          return { slotId: d.id, clientKey: d.client.id || want, lotNumber: null };
+        }
+      }
+    }
+
+    // 3. Static topology slot fallback (`slot.clientId`)
+    if (want) {
+      for (const sl of slotsById.values()) {
+        if (sl.clientId && normClientKey(sl.clientId) === want) {
+          return { slotId: sl.id, clientKey: sl.clientId, lotNumber: null };
+        }
+      }
+    }
+
+    // 4. Internal AN PHIM project (cruises right around Campus Ring past HQ!)
+    return { slotId: null, clientKey: 'internal', lotNumber: null };
+  }
 
   const shadowTex = makeCarShadowTexture();
   const shadowMat = shadowTex ? new T.MeshBasicNodeMaterial({
@@ -609,22 +876,6 @@ export function createCampusLife(scene, terrain, L) {
     shadowMat
   };
 
-  // 10 real Kenney Car Kit GLB vehicles covering the ENTIRE AN PHIM World (zero identical twins on the same route!)
-  const FLEET = [
-    // Campus Ring Boulevard (4 cars: 2 inner lane, 2 outer lane)
-    { route: 'campus-in',       sFrac: 0.14, cruise: 5.6, model: 'sedan-sports' },     // Sporty Coupe w/ Spoiler
-    { route: 'campus-in',       sFrac: 0.64, cruise: 5.8, model: 'suv-luxury' },       // Amber Luxury SUV
-    { route: 'campus-out',      sFrac: 0.26, cruise: 5.6, model: 'hatchback-sports' }, // Mint Sporty Hatchback
-    { route: 'campus-out',      sFrac: 0.76, cruise: 5.2, model: 'taxi' },             // Golden Studio Taxi
-    // Inter-District World Highways (6 touring cars across all outer biomes!)
-    { route: 'hwy-hollywood',   sFrac: 0.15, cruise: 6.4, model: 'delivery' },         // Studio Gear Delivery Truck -> Film Studio / HOLLYWOOD
-    { route: 'hwy-k87k',        sFrac: 0.22, cruise: 6.2, model: 'suv' },              // Emerald 4x4 SUV -> K87K Snow Mountain
-    { route: 'hwy-f35',         sFrac: 0.30, cruise: 6.6, model: 'sedan' },            // Terracotta Sedan -> F35STORY Red Canyon
-    { route: 'hwy-east-vistax', sFrac: 0.08, cruise: 6.4, model: 'van' },              // Cobalt Crew Van -> East Bridge & VistaX
-    { route: 'hwy-east-9kolor', sFrac: 0.56, cruise: 6.0, model: 'sedan-sports' },     // Sporty Coupe -> 9KOLOR Countryside Avenue
-    { route: 'hwy-south-river', sFrac: 0.18, cruise: 6.8, model: 'hatchback-sports' }  // Coastal Hatchback -> CleverGroup Beach
-  ];
-
   const carsGroup = new T.Group();
   carsGroup.name = 'campus-ev-traffic';
   carsGroup.userData.keepInArrivalZone = true;
@@ -632,43 +883,41 @@ export function createCampusLife(scene, terrain, L) {
   carsGroup.userData.notLamp = true;
   root.add(carsGroup);
 
-  for (let i = 0; i < FLEET.length; i++) {
-    const spec = FLEET[i];
-    const sampler = routes.get(spec.route);
-    if (!sampler || sampler.len < 8) continue;
-    const built = buildTrafficVehicleRig(spec.model, sharedMats);
-    carsGroup.add(built.root);
-    cars.push({
-      id: i,
-      ...built,
-      routeKey: spec.route,
-      sampler,
-      s: ((spec.sFrac % 1) + 1) % 1 * sampler.len,
-      cruise: spec.cruise,
-      speed: spec.cruise,
-      braking: 0,
-      wheelAngle: 0,
-      wx: 0,
-      wz: 0,
-      fx: 0,
-      fz: 1
-    });
+  const cars = [];
+  const retiredPool = new Map(); // modelKey -> Array<rig> (keeps SpotLights alive -> 0 WebGPU shader recompiles!)
+  let nextCarId = 1;
+  let lastSyncSignature = null;
+
+  function acquireRig(modelKey) {
+    const bucket = retiredPool.get(modelKey);
+    if (bucket && bucket.length) {
+      const rig = bucket.pop();
+      rig.root.visible = true;
+      return rig;
+    }
+    const rig = buildTrafficVehicleRig(modelKey, sharedMats);
+    carsGroup.add(rig.root);
+    return rig;
   }
 
-  // Group cars by route for exact same-lane IDM spacing
-  const byRoute = new Map();
-  for (const car of cars) {
-    if (!byRoute.has(car.routeKey)) byRoute.set(car.routeKey, []);
-    byRoute.get(car.routeKey).push(car);
+  function retireRig(car) {
+    car.root.visible = false;
+    car.root.position.set(0, -200, 0);
+    for (const sp of car.spotLights) sp.intensity = 0;
+    if (!retiredPool.has(car.modelKey)) retiredPool.set(car.modelKey, []);
+    retiredPool.get(car.modelKey).push({
+      root: car.root,
+      wheels: car.wheels,
+      wheelScale: car.wheelScale,
+      ready: car.ready,
+      headMat: car.headMat,
+      tailMat: car.tailMat,
+      spotLights: car.spotLights
+    });
   }
 
   const _pos = new T.Vector3();
   const _fwd = new T.Vector3();
-
-  const SAFE_FOLLOW_GAP = 12.5;
-  const HARD_MIN_GAP    = 7.0;
-  const MAX_ACCEL       = 2.8;
-  const MAX_BRAKE       = 7.5;
 
   function placeCarOnRoad(car) {
     car.sampler.sample(car.s, _pos, _fwd);
@@ -688,7 +937,142 @@ export function createCampusLife(scene, terrain, L) {
     car.root.rotation.x = -Math.atan2(yFront - yRear, axleHalf * 2);
   }
 
-  for (const car of cars) placeCarOnRoad(car);
+  /**
+   * Synchronizes the live traffic fleet 1-to-1 with currently running projects (`status === 'Đang làm'`).
+   * - Exact count: N running projects === N active Kenney GLB cars.
+   * - Each car commutes along a seamless route from AN PHIM Campus Ring -> its project's District & Lot -> back!
+   */
+  function syncProjects(runningProjects = [], clientDistricts = null) {
+    const list = Array.isArray(runningProjects) ? runningProjects : [];
+    // Pre-assign distinct models within each district so peers in the same district never duplicate models!
+    const distModelCursor = new Map();
+    const plans = list.map((proj, idx) => {
+      const dest = resolveProjectDestination(proj, clientDistricts);
+      const palette = DISTRICT_MODEL_PALETTE[dest.clientKey] || ALL_VEHICLE_MODELS;
+      const dKey = dest.slotId || 'campus-ring';
+      const rank = distModelCursor.get(dKey) || 0;
+      distModelCursor.set(dKey, rank + 1);
+      const h = hashString(proj.id || `${proj.client}:${proj.name}:${idx}`);
+      const modelKey = palette[rank % palette.length];
+      return {
+        projectId: proj.id || `proj_${idx}`,
+        projectName: proj.name || 'Dự án',
+        clientName: proj.client || 'AN PHIM',
+        slotId: dest.slotId,
+        clientKey: dest.clientKey,
+        lotNumber: dest.lotNumber,
+        modelKey,
+        cruise: 5.5 + ((h % 13) / 12) * 1.4 // 5.5 .. 6.9 m/s natural speed variation
+      };
+    });
+
+    const sig = plans.map(p => `${p.projectId}|${p.slotId || 'ring'}|${p.lotNumber ?? ''}|${p.modelKey}`).join(';');
+    if (sig === lastSyncSignature) return cars.length;
+    lastSyncSignature = sig;
+
+    // Count peers per district so cars heading to the same district start evenly spaced along their full round trip!
+    const distCounts = new Map();
+    for (const p of plans) {
+      const k = p.slotId || 'campus-ring';
+      distCounts.set(k, (distCounts.get(k) || 0) + 1);
+    }
+    const distCursor = new Map();
+
+    // Reuse existing active cars whose projectId is still running (zero jump on refresh!)
+    const existingByProj = new Map(cars.map(c => [c.projectId, c]));
+    const keptProjIds = new Set();
+    const nextCars = [];
+
+    for (let i = 0; i < plans.length; i++) {
+      const p = plans[i];
+      const { routeKey, sampler } = getProjectCommuteRoute(p.slotId, p.lotNumber);
+      if (!sampler || sampler.len < 8) continue;
+
+      const dKey = p.slotId || 'campus-ring';
+      const idxInDist = distCursor.get(dKey) || 0;
+      distCursor.set(dKey, idxInDist + 1);
+      const countInDist = distCounts.get(dKey) || 1;
+
+      const prev = existingByProj.get(p.projectId);
+      if (prev && prev.modelKey === p.modelKey) {
+        keptProjIds.add(p.projectId);
+        if (prev.routeKey !== routeKey) {
+          prev.routeKey = routeKey;
+          prev.sampler = sampler;
+          prev.s = prev.sampler.closestS(prev.wx, prev.wz);
+        }
+        prev.projectName = p.projectName;
+        prev.clientName = p.clientName;
+        prev.districtId = p.slotId || 'campus-ring';
+        prev.root.userData.projectId = p.projectId;
+        prev.root.userData.projectName = p.projectName;
+        prev.root.userData.clientName = p.clientName;
+        prev.root.userData.districtId = prev.districtId;
+        nextCars.push(prev);
+      } else {
+        const rig = acquireRig(p.modelKey);
+        const phaseOffset = (hashString(dKey) % 100) / 100;
+        const sFrac = (phaseOffset + (idxInDist + 0.5) / countInDist) % 1;
+        const car = {
+          id: nextCarId++,
+          ...rig,
+          modelKey: p.modelKey,
+          projectId: p.projectId,
+          projectName: p.projectName,
+          clientName: p.clientName,
+          districtId: p.slotId || 'campus-ring',
+          routeKey,
+          sampler,
+          s: sFrac * sampler.len,
+          cruise: p.cruise,
+          speed: p.cruise,
+          braking: 0,
+          waitTime: 0,
+          wheelAngle: 0,
+          wx: 0,
+          wz: 0,
+          fx: 0,
+          fz: 1
+        };
+        car.root.userData.projectId = p.projectId;
+        car.root.userData.projectName = p.projectName;
+        car.root.userData.clientName = p.clientName;
+        car.root.userData.districtId = car.districtId;
+        placeCarOnRoad(car);
+        nextCars.push(car);
+      }
+    }
+
+    // Retire cars whose projects finished or paused (pooled, never destroying SpotLights!)
+    for (const old of cars) {
+      if (!keptProjIds.has(old.projectId)) retireRig(old);
+    }
+
+    cars.length = 0;
+    for (const c of nextCars) cars.push(c);
+
+    // 1-pass initial separation check so no two newly spawned cars ever overlap on Frame 1!
+    for (let pass = 0; pass < 3; pass++) {
+      let moved = false;
+      for (let i = 0; i < cars.length; i++) {
+        const a = cars[i];
+        for (let j = i + 1; j < cars.length; j++) {
+          const b = cars[j];
+          if (Math.hypot(a.wx - b.wx, a.wz - b.wz) < 11.0) {
+            b.s = ((b.s + 14.0) % b.sampler.len + b.sampler.len) % b.sampler.len;
+            placeCarOnRoad(b);
+            moved = true;
+          }
+        }
+      }
+      if (!moved) break;
+    }
+
+    return cars.length;
+  }
+
+  const MAX_ACCEL = 3.0;
+  const MAX_BRAKE = 8.2;
 
   function tick(elapsedSec, dtSec, nightAmount = 0, playerPos = null) {
     fireflies.setNight(nightAmount);
@@ -697,56 +1081,53 @@ export function createCampusLife(scene, terrain, L) {
     const dt = Math.min(Math.max(dtSec || 0.016, 0), 0.05);
     const nightOn = T.MathUtils.smoothstep(nightAmount, 0.35, 0.80);
 
-    // 1. Compute target speed for each car (same-route spacing + global 3D junction/bridge yield + player yield)
+    // 1. Compute target speed for each project car (global 3D IDM + roundabout/fork priority + anti-deadlock + player yield)
     for (const car of cars) {
       let targetSpeed = car.cruise;
-      const loopLen = car.sampler.len;
-      const peers = byRoute.get(car.routeKey);
-
-      // A. Same-route longitudinal spacing
-      if (peers && peers.length > 1) {
-        let minGap = Infinity;
-        let leadSpeed = car.cruise;
-        for (const other of peers) {
-          if (other === car) continue;
-          const gap = ((other.s - car.s) % loopLen + loopLen) % loopLen;
-          if (gap > 0.001 && gap < minGap) {
-            minGap = gap;
-            leadSpeed = other.speed;
-          }
-        }
-        if (minGap < SAFE_FOLLOW_GAP) {
-          const factor = T.MathUtils.clamp((minGap - HARD_MIN_GAP) / (SAFE_FOLLOW_GAP - HARD_MIN_GAP), 0, 1);
-          targetSpeed = Math.min(targetSpeed, leadSpeed * factor);
-        }
-      }
-
-      // B. Global 3D anti-collision across ALL cars (protects shared East Bridge & Y-forks!)
       const rx = -car.fz, rz = car.fx;
+      let blockedAhead = false;
+
       for (const other of cars) {
         if (other === car) continue;
         const dx = other.wx - car.wx;
         const dz = other.wz - car.wz;
         const distSq = dx * dx + dz * dz;
-        if (distSq > 16 * 16) continue;
+        if (distSq > 16.5 * 16.5) continue;
+
         const along = dx * car.fx + dz * car.fz;
         const across = Math.abs(dx * rx + dz * rz);
         const dirDot = car.fx * other.fx + car.fz * other.fz;
-        // Parallel opposite lanes (dirDot < -0.82) pass cleanly with 2.84m separation;
-        // same-direction or Y-fork crossing paths yield smoothly!
-        const isForkCross = dirDot > -0.82;
-        const corridorW = isForkCross ? 3.4 : 2.1;
-        if (along > -0.2 && along < 12.5 && across < corridorW) {
-          const otherSeesMe = ((car.wx - other.wx) * other.fx + (car.wz - other.wz) * other.fz) > -0.2;
-          if (!otherSeesMe || car.id > other.id) {
-            const f3d = T.MathUtils.clamp((along - 5.6) / (12.5 - 5.6), 0, 1);
-            targetSpeed = Math.min(targetSpeed, other.speed * f3d);
-            if (along < 6.0) targetSpeed = 0;
+
+        if (dirDot < -0.92) {
+          // Strictly parallel opposite-direction lanes (2.80m apart): only guard true head-on intrusion (< 1.85m)
+          if (along > 0.5 && along < 9.5 && across < 1.85) {
+            if (car.id > other.id) { targetSpeed = 0; blockedAhead = true; }
+          }
+        } else if (dirDot > 0.65) {
+          // Same-direction following (smooth convoy spacing with glowing brake lights!)
+          if (along > 0.5 && along < 13.0 && across < 2.25) {
+            const f = T.MathUtils.clamp((along - 5.8) / (13.0 - 5.8), 0, 1);
+            targetSpeed = Math.min(targetSpeed, other.speed * f);
+            if (along < 6.0) { targetSpeed = 0; blockedAhead = true; }
+          }
+        } else {
+          // Merging / Y-fork / Roundabout junction crossing: hold cleanly BEFORE the crossing box!
+          if (along > 0.6 && along < 14.0 && across < 4.2) {
+            const otherAlong = (car.wx - other.wx) * other.fx + (car.wz - other.wz) * other.fz;
+            const otherAcross = Math.abs((car.wx - other.wx) * (-other.fz) + (car.wz - other.wz) * other.fx);
+            const otherSeesMe = otherAlong > 0.6 && otherAlong < 14.0 && otherAcross < 4.2;
+            // Car closer to clearing the fork (smaller along) or lower id proceeds; the other waits cleanly outside!
+            const shouldYield = !otherSeesMe || (along > otherAlong + 0.8) || (Math.abs(along - otherAlong) <= 0.8 && car.id > other.id);
+            if (shouldYield) {
+              const f = T.MathUtils.clamp((along - 6.8) / (14.0 - 6.8), 0, 1);
+              targetSpeed = Math.min(targetSpeed, Math.max(0, other.speed * f));
+              if (along < 7.0) { targetSpeed = 0; blockedAhead = true; }
+            }
           }
         }
       }
 
-      // C. Politely yield to player walking onto the road
+      // Politely yield to player walking onto the road
       if (playerPos) {
         const dx = playerPos.x - car.wx;
         const dz = playerPos.z - car.wz;
@@ -754,6 +1135,7 @@ export function createCampusLife(scene, terrain, L) {
         const across = Math.abs(dx * rx + dz * rz);
         if (along > 0.5 && along < 8.5 && across < 2.1) {
           targetSpeed = 0;
+          blockedAhead = true;
         }
       }
 
@@ -764,37 +1146,28 @@ export function createCampusLife(scene, terrain, L) {
         car.speed = Math.min(targetSpeed, car.speed + MAX_ACCEL * dt);
         car.braking = Math.max(0, car.braking - dt * 3.5);
       }
+      car.waitTime = (blockedAhead && car.speed < 0.25) ? (car.waitTime + dt) : 0;
     }
 
-    // 2. Advance every car with HARD minimum-gap clamp (same-route + global 3D guard!)
+    // 2. Advance every active car with HARD 3D safety clamp (0 overlapping cars!)
     for (const car of cars) {
       const loopLen = car.sampler.len;
       let stepDist = car.speed * dt;
-      const peers = byRoute.get(car.routeKey);
-      if (peers && peers.length > 1) {
-        for (const other of peers) {
-          if (other === car) continue;
-          const gap = ((other.s - car.s) % loopLen + loopLen) % loopLen;
-          const maxSafe = Math.max(0, gap - HARD_MIN_GAP);
-          if (stepDist > maxSafe) {
-            stepDist = maxSafe;
-            car.speed = Math.min(car.speed, other.speed);
-            car.braking = 1.0;
-          }
-        }
-      }
-      // Global 3D hard stop if another car is right in front or crossing a Y-fork
       const rx = -car.fz, rz = car.fx;
+
       for (const other of cars) {
         if (other === car) continue;
         const dx = other.wx - car.wx, dz = other.wz - car.wz;
+        if (dx * dx + dz * dz > 8.0 * 8.0) continue;
         const along = dx * car.fx + dz * car.fz;
         const across = Math.abs(dx * rx + dz * rz);
         const dirDot = car.fx * other.fx + car.fz * other.fz;
-        const corridorW = dirDot > -0.82 ? 3.1 : 1.95;
-        if (along > -0.2 && along < 5.5 && across < corridorW) {
-          const otherSeesMe = ((car.wx - other.wx) * other.fx + (car.wz - other.wz) * other.fz) > -0.2;
-          if (!otherSeesMe || car.id > other.id) {
+        const corridorW = dirDot < -0.92 ? 1.75 : (dirDot > 0.65 ? 2.10 : 3.40);
+        const minNose = dirDot > 0.65 ? 5.0 : 5.6;
+        if (along > 0.55 && along < minNose && across < corridorW) {
+          const otherAlong = (car.wx - other.wx) * other.fx + (car.wz - other.wz) * other.fz;
+          const otherSeesMe = otherAlong > 0.55 && otherAlong < minNose;
+          if (!otherSeesMe || along > otherAlong + 0.5 || (Math.abs(along - otherAlong) <= 0.5 && car.id > other.id)) {
             stepDist = 0;
             car.speed = 0;
             car.braking = 1.0;
@@ -820,5 +1193,18 @@ export function createCampusLife(scene, terrain, L) {
     return true;
   }
 
-  return { root, fireflies, cars, routes, tick };
+  return {
+    root,
+    fireflies,
+    cars,
+    syncProjects,
+    getActiveVehicles: () => cars.map(c => ({
+      projectId: c.projectId,
+      projectName: c.projectName,
+      clientName: c.clientName,
+      districtId: c.districtId,
+      modelKey: c.modelKey
+    })),
+    tick
+  };
 }

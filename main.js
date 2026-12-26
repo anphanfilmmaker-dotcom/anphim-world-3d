@@ -2097,7 +2097,9 @@ async function main() {
     cutawayAnimator.buildInterior(view, view.selectedDay);
     if (buildingPanels) buildingPanels.render();
   }
-  dataConnector.subscribe(refreshInside);
+  const syncProjectTraffic = () => campusLife?.syncProjects?.(dataConnector.getRunningProjects(), clientDistricts);
+  dataConnector.subscribe(() => { refreshInside(); syncProjectTraffic(); });
+  window.__campusLife = campusLife;
 
   // Deduplicate identical materials & normalize WebGPU pipeline flags BEFORE dayNight scans lamps/windows!
   optimizeSceneMaterialsAndPipelines(scene);
@@ -2155,7 +2157,7 @@ async function main() {
 
   // Campus-view frame: resource bar, missions, world-anchored building card, quick jump
   const frameBuildings = () => [...L.buildings, {...L.schedule, kind: 'facility'}, ...marketingRoom, ...clientDistricts.buildings];
-  clientDistricts.onChange = () => { anchorCache.clear(); cockpitFrame.setBuildings(frameBuildings()); syncDistrictRoads(); markShadowsDirty(); };
+  clientDistricts.onChange = () => { anchorCache.clear(); cockpitFrame.setBuildings(frameBuildings()); syncDistrictRoads(); syncProjectTraffic(); markShadowsDirty(); };
   const overlookExplorer = createOverlookExplorer({scene, terrain});
   overlookExplorerRef = overlookExplorer;
   overlookExplorer.clearOverlappingTrees();
@@ -2927,6 +2929,7 @@ async function main() {
   // để vào Campus là xoay mượt 60 FPS và bấm mở tòa nhà phản hồi tức thì!
   try {
     clientDistricts.ensureHydrated?.();
+    syncProjectTraffic();
   } catch (e) { console.warn('[BOOT] ensureHydrated warning:', e); }
   await Promise.all([
     Promise.resolve(worldBackdrop?.userData?.startScatterStream?.()).catch(e => console.warn('[BOOT] startScatterStream warning:', e)),
