@@ -206,7 +206,7 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
       else add(o.matrixWorld);
     };
     const visit = o => {
-      if (o === group || o.userData.interior || o.userData.isStudioLight || !o.visible) return;
+      if (o === group || o.userData.interior || o.userData.isStudioLight || o.userData.notLamp || !o.visible) return;
       const m = o.isMesh && !Array.isArray(o.material) && (o.material.isMeshStandardMaterial || o.material.isMeshStandardNodeMaterial) ? o.material : null;
       if (m) {
         if (!lit.has(m)) {

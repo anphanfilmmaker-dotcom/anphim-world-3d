@@ -2916,7 +2916,7 @@ async function main() {
 
   // Render on demand: 60fps while user/camera/events move, light 16fps ambient idle for gentle wind/koi/birds.
   // Smart Shadow Caching: chỉ vẽ lại shadow map khi thật sự đổi ánh sáng/nội thất/editor (không xả shadow pass liên tục khi đang đi bộ/chạy xe).
-  const IDLE_RENDER_MS = 60, ACTIVE_AFTER_INPUT_MS = 1200, REPORT_MS = 1000, SHADOW_CRANE_MS = 12000;
+  const IDLE_RENDER_MS = 32, ACTIVE_AFTER_INPUT_MS = 1200, REPORT_MS = 1000, SHADOW_CRANE_MS = 12000;
   let slowReports = 0, fastReports = 0;
   let activeUntil = 0, lastRender = 0, lastReport = 0, lastShadowUpdate = 0, initialSyncDone = false;
   const keepRendering = () => { activeUntil = performance.now() + ACTIVE_AFTER_INPUT_MS; };

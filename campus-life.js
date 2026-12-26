@@ -249,13 +249,14 @@ function buildStylizedCarMesh(bodyHex, accentHex, sharedMats) {
   }
 
   // Per-car LED Headlights & Taillights (brake lights brighten dynamically when braking!)
+  // CRITICAL: `notLamp: true` prevents day-night.js static streetlamp scanner from spawning frozen PointLights behind moving cars!
   const headMat = new T.MeshStandardNodeMaterial({
     color: 0xf8fafc,
     emissive: 0xfff3d4,
     emissiveIntensity: 0.25,
     roughness: 0.18
   });
-  headMat.userData = { noDedup: true, dynamicMaterial: true };
+  headMat.userData = { noDedup: true, dynamicMaterial: true, notLamp: true };
 
   const tailMat = new T.MeshStandardNodeMaterial({
     color: 0xb91c1c,
@@ -263,7 +264,7 @@ function buildStylizedCarMesh(bodyHex, accentHex, sharedMats) {
     emissiveIntensity: 0.35,
     roughness: 0.22
   });
-  tailMat.userData = { noDedup: true, dynamicMaterial: true };
+  tailMat.userData = { noDedup: true, dynamicMaterial: true, notLamp: true };
 
   for (const sx of [-0.46, 0.46]) {
     const hl = new T.Mesh(sharedMats.lampGeo, headMat);
@@ -429,6 +430,7 @@ export function createCampusLife(scene, terrain, L) {
 
     const carsGroup = new T.Group();
     carsGroup.name = 'campus-ev-traffic';
+    carsGroup.userData.notLamp = true;
     root.add(carsGroup);
 
     for (const spec of FLEET) {
