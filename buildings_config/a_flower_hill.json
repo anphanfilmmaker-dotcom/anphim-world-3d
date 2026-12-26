@@ -1,0 +1,295 @@
+{
+  "buildingType": "a_flower_hill",
+  "version": 3,
+  "savedAt": "13:41:33 25/12/2026",
+  "colors": {
+    "glassColor": "#2D8781",
+    "accentColor": "#ED8038"
+  },
+  "toggles": {},
+  "scales": {
+    "towerScale": 1,
+    "podiumScale": 1
+  },
+  "modifiedParts": [
+    {
+      "partId": "a_flower_hill_part_62",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 2.35,
+        "y": 6.58,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.05,
+        "fr": 0.05,
+        "bl": 0.05,
+        "br": 0.05,
+        "top": 0,
+        "bottom": 0
+      }
+    },
+    {
+      "partId": "a_flower_hill_part_63",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 1.175,
+        "y": 6.58,
+        "z": 2.035
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.05,
+        "fr": 0.05,
+        "bl": 0.05,
+        "br": 0.05,
+        "top": 0,
+        "bottom": 0
+      }
+    },
+    {
+      "partId": "a_flower_hill_part_64",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -1.175,
+        "y": 6.58,
+        "z": 2.035
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.05,
+        "fr": 0.05,
+        "bl": 0.05,
+        "br": 0.05,
+        "top": 0,
+        "bottom": 0
+      }
+    },
+    {
+      "partId": "a_flower_hill_part_66",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -1.175,
+        "y": 6.58,
+        "z": -2.035
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.05,
+        "fr": 0.05,
+        "bl": 0.05,
+        "br": 0.05,
+        "top": 0,
+        "bottom": 0
+      }
+    },
+    {
+      "partId": "a_flower_hill_part_67",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 1.175,
+        "y": 6.58,
+        "z": -2.035
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.05,
+        "fr": 0.05,
+        "bl": 0.05,
+        "br": 0.05,
+        "top": 0,
+        "bottom": 0
+      }
+    },
+    {
+      "partId": "a_flower_hill_part_69",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 1.45,
+        "y": 5.31,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "wood",
+      "materialScale": 0.7,
+      "materialRotation": 90
+    },
+    {
+      "partId": "a_flower_hill_part_70",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 1.68,
+        "y": 5.76,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "wood",
+      "materialScale": 0.65
+    }
+  ],
+  "addedParts": [
+    {
+      "partId": "a_flower_hill_light_my2ly2or_1",
+      "kind": "light",
+      "name": "🔆 Đèn Trần Ốp/Âm",
+      "position": {
+        "x": -0.089,
+        "y": 7.849,
+        "z": -0.066
+      },
+      "scale": {
+        "x": 0.65,
+        "y": 0.08,
+        "z": 0.65
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "shape": "ceiling_light",
+      "isLight": true,
+      "lightColor": "#fff3d6",
+      "lightIntensity": 2.8,
+      "lightCastRadius": 7.5,
+      "nightOnly": true
+    },
+    {
+      "partId": "a_flower_hill_light_my2lyumc_2",
+      "kind": "light",
+      "name": "🔮 Đèn Cầu Tròn",
+      "position": {
+        "x": -14.516,
+        "y": 2.914,
+        "z": 1.754
+      },
+      "scale": {
+        "x": 0.42,
+        "y": 0.42,
+        "z": 0.42
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "shape": "globe_lamp",
+      "isLight": true,
+      "lightColor": "#ffd28a",
+      "lightIntensity": 3,
+      "lightCastRadius": 9,
+      "nightOnly": true
+    },
+    {
+      "partId": "a_flower_hill_light_dup_my2lzs3q_3",
+      "kind": "light",
+      "name": "📋 🔮 Đèn Cầu Tròn",
+      "position": {
+        "x": -14.531,
+        "y": 2.914,
+        "z": -1.748
+      },
+      "scale": {
+        "x": 0.42,
+        "y": 0.42,
+        "z": 0.42
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "sourcePartId": "a_flower_hill_light_my2lyumc_2",
+      "shape": "globe_lamp",
+      "isLight": true,
+      "lightColor": "#ffd28a",
+      "lightIntensity": 3,
+      "lightCastRadius": 9,
+      "nightOnly": true
+    }
+  ],
+  "deletedPartIds": [
+    "a_flower_hill_part_71",
+    "a_flower_hill_part_65",
+    "a_flower_hill_part_74",
+    "a_flower_hill_part_75",
+    "a_flower_hill_part_76"
+  ],
+  "deletedParts": [
+    "💡 Thanh Đèn LED Chiếu Sáng"
+  ]
+}

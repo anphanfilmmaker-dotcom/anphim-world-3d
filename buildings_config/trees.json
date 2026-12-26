@@ -234,7 +234,9 @@
         "mid": 2778184,
         "sun": 13691644,
         "highlight": 16777215
-      }
+      },
+      "branchSpread": 0.65,
+      "branchAngle": 12
     },
     {
       "id": "pine-frost",

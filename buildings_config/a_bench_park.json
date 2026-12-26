@@ -1,0 +1,174 @@
+{
+  "buildingType": "a_bench_park",
+  "version": 3,
+  "savedAt": "23:45:09 24/12/2026",
+  "colors": {
+    "glassColor": "#2D8781",
+    "accentColor": "#ED8038"
+  },
+  "toggles": {},
+  "scales": {
+    "towerScale": 1,
+    "podiumScale": 1
+  },
+  "modifiedParts": [
+    {
+      "partId": "a_bench_park_part_0",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": 0,
+        "y": 0.45,
+        "z": 0.14
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "wood",
+      "materialRotation": 90
+    },
+    {
+      "partId": "a_bench_park_part_1",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": 0,
+        "y": 0.45,
+        "z": -0.02
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "wood",
+      "materialRotation": 90
+    },
+    {
+      "partId": "a_bench_park_part_2",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": 0,
+        "y": 0.45,
+        "z": -0.17
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "wood",
+      "materialRotation": 90
+    },
+    {
+      "partId": "a_bench_park_part_3",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 0.67,
+        "z": -0.24
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": -0.16,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "wood",
+      "materialRotation": 90
+    },
+    {
+      "partId": "a_bench_park_part_4",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 0.85,
+        "z": -0.27
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": -0.16,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "wood",
+      "materialRotation": 90
+    },
+    {
+      "partId": "a_bench_park_part_5",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": -0.72,
+        "y": 0.22,
+        "z": -0.02
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_bench_park_part_6",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": 0.72,
+        "y": 0.22,
+        "z": -0.02
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    }
+  ],
+  "addedParts": [],
+  "deletedPartIds": [
+    "a_bench_park_part_9",
+    "a_bench_park_part_10"
+  ],
+  "deletedParts": []
+}

@@ -1,0 +1,151 @@
+{
+  "buildingType": "a_sign_reserve",
+  "version": 3,
+  "savedAt": "13:35:15 25/12/2026",
+  "colors": {
+    "glassColor": "#2D8781",
+    "accentColor": "#ED8038"
+  },
+  "toggles": {},
+  "scales": {
+    "towerScale": 1,
+    "podiumScale": 1
+  },
+  "modifiedParts": [
+    {
+      "partId": "a_sign_reserve_part_4",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -1.28,
+        "y": 4.5,
+        "z": -0.004
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "wood",
+      "materialRotation": 90
+    },
+    {
+      "partId": "a_sign_reserve_part_5",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 1.28,
+        "y": 4.5,
+        "z": -0.072
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "wood",
+      "materialRotation": 90
+    },
+    {
+      "partId": "a_sign_reserve_part_6",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 3.68,
+        "z": 0.155
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0.025
+      },
+      "visible": true,
+      "materialPreset": "wood",
+      "materialRotation": 90
+    },
+    {
+      "partId": "a_sign_reserve_part_7",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 2.86,
+        "z": 0.084
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "wood",
+      "materialRotation": 90
+    },
+    {
+      "partId": "a_sign_reserve_part_8",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 2.04,
+        "z": 0.084
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": -0.02
+      },
+      "visible": true,
+      "materialPreset": "wood",
+      "materialRotation": 90
+    },
+    {
+      "partId": "a_sign_reserve_part_9",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 4.24,
+        "z": 0.155
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "wood",
+      "materialRotation": 90
+    }
+  ],
+  "addedParts": [],
+  "deletedPartIds": [],
+  "deletedParts": []
+}

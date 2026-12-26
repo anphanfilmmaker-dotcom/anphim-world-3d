@@ -1,7 +1,7 @@
 {
   "buildingType": "vault",
   "version": 3,
-  "savedAt": "2026-11-16T12:13:45.449Z",
+  "savedAt": "17:35:06 24/12/2026",
   "colors": {
     "glassColor": "#2D8781",
     "accentColor": "#ED8038"
@@ -18,6 +18,35 @@
     "podiumScale": 1
   },
   "modifiedParts": [],
+  "addedParts": [
+    {
+      "partId": "vault_light_my1fcufh_1",
+      "kind": "light",
+      "name": "🔦 Đèn Hắt Tường",
+      "position": {
+        "x": 0,
+        "y": 3.846,
+        "z": 4.166
+      },
+      "scale": {
+        "x": 0.36,
+        "y": 0.24,
+        "z": 0.22
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "shape": "wall_uplight",
+      "isLight": true,
+      "lightColor": "#ffd28a",
+      "lightIntensity": 3.4,
+      "lightCastRadius": 6.5,
+      "nightOnly": true
+    }
+  ],
   "deletedPartIds": [],
   "deletedParts": []
 }

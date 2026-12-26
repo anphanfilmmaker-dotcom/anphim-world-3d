@@ -1,7 +1,7 @@
 {
   "buildingType": "oracle",
   "version": 3,
-  "savedAt": "15:26:00 18/11/2026",
+  "savedAt": "17:55:37 24/12/2026",
   "colors": {
     "glassColor": "#2D8781",
     "accentColor": "#ED8038"
@@ -18,7 +18,777 @@
     "towerScale": 1,
     "podiumScale": 1
   },
-  "modifiedParts": [],
+  "modifiedParts": [
+    {
+      "partId": "oracle_part_1",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": 0,
+        "y": 0.39,
+        "z": -0.2
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.55,
+        "fr": 0.55,
+        "bl": 0.55,
+        "br": 0.55
+      }
+    },
+    {
+      "partId": "oracle_part_38",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -5.82,
+        "y": 2.54,
+        "z": 4.25
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.05,
+        "fr": 0.05,
+        "bl": 0.05,
+        "br": 0.05
+      }
+    },
+    {
+      "partId": "oracle_part_40",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 5.9,
+        "y": 2.54,
+        "z": 4.25
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.05,
+        "fr": 0.05,
+        "bl": 0.05,
+        "br": 0.05
+      }
+    },
+    {
+      "partId": "oracle_part_87",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -5.35,
+        "y": 3.65,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.45,
+        "fr": 0,
+        "bl": 0.45,
+        "br": 0
+      }
+    },
+    {
+      "partId": "oracle_part_88",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": -5.35,
+        "y": 0.43,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.35,
+        "fr": 0,
+        "bl": 0.35,
+        "br": 0
+      }
+    },
+    {
+      "partId": "oracle_part_89",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": -5.35,
+        "y": 0.43,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.35,
+        "fr": 0,
+        "bl": 0.35,
+        "br": 0
+      }
+    },
+    {
+      "partId": "oracle_part_90",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -5.35,
+        "y": 2.38,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.4,
+        "fr": 0,
+        "bl": 0.4,
+        "br": 0
+      }
+    },
+    {
+      "partId": "oracle_part_91",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -5.35,
+        "y": 2.38,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.35,
+        "fr": 0,
+        "bl": 0.35,
+        "br": 0
+      }
+    },
+    {
+      "partId": "oracle_part_92",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -5.35,
+        "y": 4.33,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.4,
+        "fr": 0,
+        "bl": 0.4,
+        "br": 0
+      }
+    },
+    {
+      "partId": "oracle_part_93",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -5.35,
+        "y": 4.33,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.4,
+        "fr": 0,
+        "bl": 0.4,
+        "br": 0
+      }
+    },
+    {
+      "partId": "oracle_part_94",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -5.35,
+        "y": 6.28,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.4,
+        "fr": 0,
+        "bl": 0.4,
+        "br": 0
+      }
+    },
+    {
+      "partId": "oracle_part_95",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -5.35,
+        "y": 6.28,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.3,
+        "fr": 0,
+        "bl": 0.3,
+        "br": 0
+      }
+    },
+    {
+      "partId": "oracle_part_96",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 5.35,
+        "y": 3.65,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0,
+        "fr": 0.35,
+        "bl": 0,
+        "br": 0.35
+      }
+    },
+    {
+      "partId": "oracle_part_97",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": 5.35,
+        "y": 0.43,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0,
+        "fr": 0.35,
+        "bl": 0,
+        "br": 0.35
+      },
+      "materialPreset": "travertine"
+    },
+    {
+      "partId": "oracle_part_98",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": 5.35,
+        "y": 0.43,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0,
+        "fr": 0.35,
+        "bl": 0,
+        "br": 0.35
+      }
+    },
+    {
+      "partId": "oracle_part_99",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 5.35,
+        "y": 2.38,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0,
+        "fr": 0.35,
+        "bl": 0,
+        "br": 0.35
+      }
+    },
+    {
+      "partId": "oracle_part_100",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 5.35,
+        "y": 2.38,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0,
+        "fr": 0.35,
+        "bl": 0,
+        "br": 0.35
+      }
+    },
+    {
+      "partId": "oracle_part_101",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 5.35,
+        "y": 4.33,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0,
+        "fr": 0.35,
+        "bl": 0,
+        "br": 0.35
+      }
+    },
+    {
+      "partId": "oracle_part_102",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 5.35,
+        "y": 4.33,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0,
+        "fr": 0.35,
+        "bl": 0,
+        "br": 0.35
+      }
+    },
+    {
+      "partId": "oracle_part_103",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 5.35,
+        "y": 6.28,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0,
+        "fr": 0.35,
+        "bl": 0,
+        "br": 0.35
+      }
+    },
+    {
+      "partId": "oracle_part_104",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 5.35,
+        "y": 6.28,
+        "z": -0.66
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0,
+        "fr": 0.35,
+        "bl": 0,
+        "br": 0.35
+      }
+    },
+    {
+      "partId": "oracle_part_105",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -3.2,
+        "y": 2.24,
+        "z": 3.85
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.2,
+        "fr": 0.2,
+        "bl": 0.2,
+        "br": 0.2
+      }
+    },
+    {
+      "partId": "oracle_part_106",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -3.2,
+        "y": 2.36,
+        "z": 3.85
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.15,
+        "fr": 0.15,
+        "bl": 0.15,
+        "br": 0.15
+      }
+    },
+    {
+      "partId": "oracle_part_117",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 7.25,
+        "z": -2.378
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 0.8
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "oracle_part_118",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 7.59,
+        "z": -2.39
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 0.8
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.65,
+        "fr": 0.65,
+        "bl": 0.65,
+        "br": 0.65
+      }
+    },
+    {
+      "partId": "oracle_part_138",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 3.9,
+        "y": 7.6,
+        "z": 2.1
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.35,
+        "fr": 0.35,
+        "bl": 0.35,
+        "br": 0.35
+      }
+    },
+    {
+      "partId": "oracle_part_139",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 3.9,
+        "y": 7.79,
+        "z": 2.1
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.35,
+        "fr": 0.35,
+        "bl": 0.35,
+        "br": 0.35
+      },
+      "materialPreset": "wood"
+    }
+  ],
+  "addedParts": [
+    {
+      "partId": "oracle_light_my1fo9sq_2",
+      "kind": "light",
+      "name": "🔦 Đèn Hắt Tường",
+      "position": {
+        "x": -5.827,
+        "y": 2.454,
+        "z": 4.268
+      },
+      "scale": {
+        "x": 0.36,
+        "y": 0.24,
+        "z": 0.22
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "shape": "wall_uplight",
+      "cornerRadii": {
+        "fl": 0.1,
+        "fr": 0.1,
+        "bl": 0.1,
+        "br": 0.1
+      },
+      "isLight": true,
+      "lightColor": "#ffd28a",
+      "lightIntensity": 3.4,
+      "lightCastRadius": 9,
+      "nightOnly": true
+    },
+    {
+      "partId": "oracle_light_dup_my1fpyg9_3",
+      "kind": "light",
+      "name": "📋 🔦 Đèn Hắt Tường",
+      "position": {
+        "x": 5.907,
+        "y": 2.454,
+        "z": 4.268
+      },
+      "scale": {
+        "x": 0.36,
+        "y": 0.24,
+        "z": 0.22
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "sourcePartId": "oracle_light_my1fo9sq_2",
+      "shape": "wall_uplight",
+      "cornerRadii": {
+        "fl": 0.1,
+        "fr": 0.1,
+        "bl": 0.1,
+        "br": 0.1
+      },
+      "isLight": true,
+      "lightColor": "#ffd28a",
+      "lightIntensity": 3.4,
+      "lightCastRadius": 9,
+      "nightOnly": true
+    }
+  ],
   "deletedPartIds": [],
-  "deletedParts": []
+  "deletedParts": [
+    "💡 Line Đèn LED"
+  ]
 }

@@ -1,7 +1,7 @@
 {
   "buildingType": "database",
   "version": 3,
-  "savedAt": "2026-11-16T16:39:13.381Z",
+  "savedAt": "18:04:10 24/12/2026",
   "colors": {
     "glassColor": "#2D8781",
     "accentColor": "#ED8038"
@@ -17,7 +17,435 @@
     "towerScale": 1,
     "podiumScale": 1
   },
-  "modifiedParts": [],
-  "deletedPartIds": [],
-  "deletedParts": []
+  "modifiedParts": [
+    {
+      "partId": "database_part_8",
+      "name": "🌿 Bồn Cây Xanh / Trụ Đỡ Bê Tông",
+      "position": {
+        "x": 1.583,
+        "y": 0.41,
+        "z": 3.95
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "database_part_9",
+      "name": "🌿 Bồn Cây Xanh / Trụ Đỡ Bê Tông",
+      "position": {
+        "x": 1.585,
+        "y": 0.72,
+        "z": 3.95
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "database_part_10",
+      "name": "🌿 Bồn Cây Xanh / Trụ Đỡ Bê Tông",
+      "position": {
+        "x": 2.427,
+        "y": 0.41,
+        "z": 3.95
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "database_part_11",
+      "name": "🌿 Bồn Cây Xanh / Trụ Đỡ Bê Tông",
+      "position": {
+        "x": 2.425,
+        "y": 0.72,
+        "z": 3.95
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "database_part_12",
+      "name": "🌿 Bồn Cây Xanh / Trụ Đỡ Bê Tông",
+      "position": {
+        "x": 3.247,
+        "y": 0.41,
+        "z": 3.95
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "database_part_13",
+      "name": "🌿 Bồn Cây Xanh / Trụ Đỡ Bê Tông",
+      "position": {
+        "x": 3.25,
+        "y": 0.72,
+        "z": 3.95
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "database_part_16",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": -4.301,
+        "y": 0.59,
+        "z": 3.628
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 0.6
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.2,
+        "fr": 0.2,
+        "bl": 0,
+        "br": 0
+      }
+    },
+    {
+      "partId": "database_part_17",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -4.309,
+        "y": 0.81,
+        "z": 3.39
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "database_part_18",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -4.35,
+        "y": 0.84,
+        "z": 3.894
+      },
+      "scale": {
+        "x": 0.68,
+        "y": 0.68,
+        "z": 0.68
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0.4,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "database_part_19",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": 4.214,
+        "y": 0.59,
+        "z": 3.555
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 0.8
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.25,
+        "fr": 0.25,
+        "bl": 0,
+        "br": 0
+      }
+    },
+    {
+      "partId": "database_part_20",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 4.2,
+        "y": 0.81,
+        "z": 3.453
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 0.95
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.25,
+        "fr": 0.25,
+        "bl": 0,
+        "br": 0
+      }
+    },
+    {
+      "partId": "database_part_21",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 4.145,
+        "y": 0.84,
+        "z": 3.756
+      },
+      "scale": {
+        "x": 0.68,
+        "y": 0.68,
+        "z": 0.68
+      },
+      "rotation": {
+        "x": -3.142,
+        "y": 1.042,
+        "z": -3.142
+      },
+      "visible": true
+    },
+    {
+      "partId": "database_part_48",
+      "name": "🏢 Tháp Kính Nghiêng Biểu Tượng",
+      "position": {
+        "x": -0.073,
+        "y": 0,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "database_part_49",
+      "name": "🏢 Tháp Kính Nghiêng Biểu Tượng",
+      "position": {
+        "x": 0.077,
+        "y": 0,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "database_part_94",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -3.38,
+        "y": 1.406,
+        "z": 3.69
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "database_part_95",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -0.82,
+        "y": 1.372,
+        "z": 3.69
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "database_part_102",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": -2.1,
+        "y": 0.215,
+        "z": 4.22
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.15,
+        "fr": 0.15,
+        "bl": 0.15,
+        "br": 0.15
+      }
+    },
+    {
+      "partId": "database_part_103",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": -2.1,
+        "y": 0.09,
+        "z": 4.435
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1.7
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.2,
+        "fr": 0.2,
+        "bl": 0.2,
+        "br": 0.2
+      }
+    }
+  ],
+  "addedParts": [
+    {
+      "partId": "database_light_my1gccdp_6",
+      "kind": "light",
+      "name": "🔆 Đèn Trần Ốp/Âm",
+      "position": {
+        "x": -2.254,
+        "y": 2.75,
+        "z": 3.732
+      },
+      "scale": {
+        "x": 0.4,
+        "y": 0.08,
+        "z": 0.4
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": -3.142
+      },
+      "visible": true,
+      "shape": "ceiling_light",
+      "isLight": true,
+      "lightColor": "#fff3d6",
+      "lightIntensity": 2.8,
+      "lightCastRadius": 7.5,
+      "nightOnly": true
+    }
+  ],
+  "deletedPartIds": [
+    "database_part_3",
+    "database_part_2",
+    "database_part_15",
+    "database_part_14"
+  ],
+  "deletedParts": [
+    "🌿 Bồn Cây Xanh / Trụ Đỡ Bê Tông",
+    "🔦 Đèn Hắt Tường"
+  ]
 }

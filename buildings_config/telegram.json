@@ -1,7 +1,7 @@
 {
   "buildingType": "telegram",
   "version": 3,
-  "savedAt": "2026-11-16T12:13:45.449Z",
+  "savedAt": "17:41:47 24/12/2026",
   "colors": {
     "glassColor": "#2D8781",
     "accentColor": "#ED8038"
@@ -17,7 +17,186 @@
     "towerScale": 1,
     "podiumScale": 1
   },
-  "modifiedParts": [],
-  "deletedPartIds": [],
-  "deletedParts": []
+  "modifiedParts": [
+    {
+      "partId": "telegram_part_0",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": 0,
+        "y": 0.12,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.95,
+        "fr": 0.95,
+        "bl": 0.95,
+        "br": 0.95
+      }
+    },
+    {
+      "partId": "telegram_part_1",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": -4.1,
+        "y": 0.41,
+        "z": 3.603
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.5,
+        "fr": 0.5,
+        "bl": 0.5,
+        "br": 0.5
+      }
+    },
+    {
+      "partId": "telegram_part_2",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": -4.1,
+        "y": 0.585,
+        "z": 3.615
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.4,
+        "fr": 0.4,
+        "bl": 0.4,
+        "br": 0.4
+      }
+    },
+    {
+      "partId": "telegram_part_3",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -4.1,
+        "y": 0.62,
+        "z": 3.604
+      },
+      "scale": {
+        "x": 0.56,
+        "y": 0.56,
+        "z": 0.56
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0.4,
+        "z": 0
+      },
+      "visible": true
+    },
+    {
+      "partId": "telegram_part_4",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": 4.1,
+        "y": 0.41,
+        "z": 3.6
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.5,
+        "fr": 0.5,
+        "bl": 0.5,
+        "br": 0.5
+      }
+    },
+    {
+      "partId": "telegram_part_5",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": 4.1,
+        "y": 0.585,
+        "z": 3.604
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "cornerRadii": {
+        "fl": 0.4,
+        "fr": 0.4,
+        "bl": 0.4,
+        "br": 0.4
+      }
+    },
+    {
+      "partId": "telegram_part_6",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 4.1,
+        "y": 0.62,
+        "z": 3.631
+      },
+      "scale": {
+        "x": 0.54,
+        "y": 0.54,
+        "z": 0.54
+      },
+      "rotation": {
+        "x": -3.142,
+        "y": 0.942,
+        "z": -3.142
+      },
+      "visible": true
+    }
+  ],
+  "addedParts": [],
+  "deletedPartIds": [
+    "telegram_part_9",
+    "telegram_part_8",
+    "telegram_part_7"
+  ],
+  "deletedParts": [
+    "🧱 Khối Kiến Trúc",
+    "🏛️ Bậc Đá & Bệ Đế Nền"
+  ]
 }

@@ -1,7 +1,7 @@
 {
   "buildingType": "bank",
   "version": 3,
-  "savedAt": "21:50:37 22/12/2026",
+  "savedAt": "23:33:51 24/12/2026",
   "colors": {
     "glassColor": "#2D8781",
     "accentColor": "#ED8038"
@@ -43,7 +43,9 @@
         "fl": 1,
         "fr": 1,
         "bl": 1,
-        "br": 1
+        "br": 1,
+        "top": 0,
+        "bottom": 0
       }
     },
     {
@@ -69,7 +71,9 @@
         "fl": 1.15,
         "fr": 1.15,
         "bl": 1.15,
-        "br": 1.15
+        "br": 1.15,
+        "top": 0,
+        "bottom": 0
       }
     },
     {
@@ -95,7 +99,9 @@
         "fl": 0.65,
         "fr": 0.65,
         "bl": 0.65,
-        "br": 0.65
+        "br": 0.65,
+        "top": 0,
+        "bottom": 0
       }
     },
     {
@@ -121,7 +127,9 @@
         "fl": 0.6,
         "fr": 0.6,
         "bl": 0.6,
-        "br": 0.6
+        "br": 0.6,
+        "top": 0,
+        "bottom": 0
       }
     },
     {
@@ -147,7 +155,9 @@
         "fl": 0.45,
         "fr": 0.45,
         "bl": 0.45,
-        "br": 0.45
+        "br": 0.45,
+        "top": 0,
+        "bottom": 0
       }
     },
     {
@@ -173,8 +183,120 @@
         "fl": 0.45,
         "fr": 0.45,
         "bl": 0.45,
-        "br": 0.45
+        "br": 0.45,
+        "top": 0,
+        "bottom": 0
       }
+    },
+    {
+      "partId": "bank_part_79",
+      "name": "🟧 Chi Tiết Điểm Nhấn Cam",
+      "position": {
+        "x": 0,
+        "y": 6.81,
+        "z": 0.02
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "terracotta",
+      "materialScale": 2.95
+    },
+    {
+      "partId": "bank_part_80",
+      "name": "🏛️ Bậc Đá & Bệ Đế Nền",
+      "position": {
+        "x": 6.72,
+        "y": 0.41,
+        "z": -0.8
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "travertine",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_81",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 6.7,
+        "y": 2.575,
+        "z": -0.8
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "travertine",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_82",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 6.72,
+        "y": 4.63,
+        "z": -0.8
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "travertine",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_83",
+      "name": "🟧 Chi Tiết Điểm Nhấn Cam",
+      "position": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "terracotta",
+      "materialScale": 2.5
     },
     {
       "partId": "bank_part_89",
@@ -194,7 +316,9 @@
         "y": 0,
         "z": 0
       },
-      "visible": true
+      "visible": true,
+      "materialPreset": "glass",
+      "materialScale": 2.5
     },
     {
       "partId": "bank_part_90",
@@ -214,7 +338,9 @@
         "y": 0,
         "z": 0
       },
-      "visible": true
+      "visible": true,
+      "materialPreset": "darkMetal",
+      "materialScale": 2.5
     },
     {
       "partId": "bank_part_91",
@@ -234,7 +360,9 @@
         "y": 0,
         "z": 0
       },
-      "visible": true
+      "visible": true,
+      "materialPreset": "darkMetal",
+      "materialScale": 2.5
     },
     {
       "partId": "bank_part_92",
@@ -254,7 +382,9 @@
         "y": 0,
         "z": 0
       },
-      "visible": true
+      "visible": true,
+      "materialPreset": "darkMetal",
+      "materialScale": 2.5
     },
     {
       "partId": "bank_part_93",
@@ -274,7 +404,339 @@
         "y": 0,
         "z": 0
       },
-      "visible": true
+      "visible": true,
+      "materialPreset": "darkMetal",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_94",
+      "name": "🪟 Tấm Kính Kiến Trúc",
+      "position": {
+        "x": 8.22,
+        "y": 2.425,
+        "z": -2.2
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "glass",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_95",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 8.22,
+        "y": 2.43,
+        "z": -2.71
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "darkMetal",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_96",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 8.22,
+        "y": 2.43,
+        "z": -1.69
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "darkMetal",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_97",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 8.22,
+        "y": 1.25,
+        "z": -2.2
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "darkMetal",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_98",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 8.22,
+        "y": 3.61,
+        "z": -2.2
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "darkMetal",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_99",
+      "name": "🪟 Tấm Kính Kiến Trúc",
+      "position": {
+        "x": 8.22,
+        "y": 2.425,
+        "z": -0.8
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "glass",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_100",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 8.22,
+        "y": 2.43,
+        "z": -1.31
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "darkMetal",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_101",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 8.22,
+        "y": 2.43,
+        "z": -0.29
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "darkMetal",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_102",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 8.22,
+        "y": 1.25,
+        "z": -0.8
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "darkMetal",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_103",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 8.22,
+        "y": 3.61,
+        "z": -0.8
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "darkMetal",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_104",
+      "name": "🪟 Tấm Kính Kiến Trúc",
+      "position": {
+        "x": 8.22,
+        "y": 2.425,
+        "z": 0.6
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "glass",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_105",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 8.22,
+        "y": 2.43,
+        "z": 0.09
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "darkMetal",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_106",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 8.22,
+        "y": 2.43,
+        "z": 1.11
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "darkMetal",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_107",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 8.22,
+        "y": 1.25,
+        "z": 0.6
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "darkMetal",
+      "materialScale": 2.5
+    },
+    {
+      "partId": "bank_part_108",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 8.22,
+        "y": 3.61,
+        "z": 0.6
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "darkMetal",
+      "materialScale": 2.5
     },
     {
       "partId": "bank_part_109",
@@ -982,7 +1444,9 @@
         "fl": 0.45,
         "fr": 0.45,
         "bl": 0.45,
-        "br": 0.45
+        "br": 0.45,
+        "top": 0,
+        "bottom": 0
       }
     },
     {
@@ -1008,7 +1472,9 @@
         "fl": 0.4,
         "fr": 0.4,
         "bl": 0.4,
-        "br": 0.4
+        "br": 0.4,
+        "top": 0,
+        "bottom": 0
       }
     },
     {
@@ -1034,7 +1500,9 @@
         "fl": 0.45,
         "fr": 0.45,
         "bl": 0.45,
-        "br": 0.45
+        "br": 0.45,
+        "top": 0,
+        "bottom": 0
       }
     },
     {
@@ -1060,7 +1528,9 @@
         "fl": 0.4,
         "fr": 0.4,
         "bl": 0.4,
-        "br": 0.4
+        "br": 0.4,
+        "top": 0,
+        "bottom": 0
       }
     }
   ],
@@ -1090,7 +1560,9 @@
         "fl": 0.45,
         "fr": 0.45,
         "bl": 0.45,
-        "br": 0.45
+        "br": 0.45,
+        "top": 0,
+        "bottom": 0
       }
     },
     {
@@ -1118,7 +1590,9 @@
         "fl": 0.4,
         "fr": 0.4,
         "bl": 0.4,
-        "br": 0.4
+        "br": 0.4,
+        "top": 0,
+        "bottom": 0
       }
     },
     {
@@ -1190,7 +1664,9 @@
         "fl": 0.45,
         "fr": 0.45,
         "bl": 0.45,
-        "br": 0.45
+        "br": 0.45,
+        "top": 0,
+        "bottom": 0
       }
     },
     {
@@ -1218,7 +1694,9 @@
         "fl": 0.4,
         "fr": 0.4,
         "bl": 0.4,
-        "br": 0.4
+        "br": 0.4,
+        "top": 0,
+        "bottom": 0
       }
     },
     {

@@ -1,7 +1,7 @@
 {
   "buildingType": "a_gate_pillar",
   "version": 3,
-  "savedAt": "19:52:26 24/12/2026",
+  "savedAt": "23:33:06 24/12/2026",
   "colors": {
     "glassColor": "#2D8781",
     "accentColor": "#ED8038"
@@ -35,8 +35,11 @@
         "fl": 0.2,
         "fr": 0.2,
         "bl": 0.2,
-        "br": 0.2
-      }
+        "br": 0.2,
+        "top": 0.12,
+        "bottom": 0.08
+      },
+      "materialPreset": "plaster"
     },
     {
       "partId": "a_gate_pillar_part_1",
@@ -61,8 +64,33 @@
         "fl": 0.05,
         "fr": 0.05,
         "bl": 0.05,
-        "br": 0.05
-      }
+        "br": 0.05,
+        "top": 0,
+        "bottom": 0
+      },
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_gate_pillar_part_2",
+      "name": "🟧 Chi Tiết Điểm Nhấn Cam",
+      "position": {
+        "x": 0,
+        "y": 1.18,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "color": "#ed8a38",
+      "materialPreset": "plaster"
     },
     {
       "partId": "a_gate_pillar_part_3",
@@ -87,8 +115,11 @@
         "fl": 0.1,
         "fr": 0.1,
         "bl": 0.1,
-        "br": 0.1
-      }
+        "br": 0.1,
+        "top": 0,
+        "bottom": 0
+      },
+      "materialPreset": "plaster"
     }
   ],
   "addedParts": [
@@ -113,8 +144,16 @@
       },
       "visible": true,
       "shape": "glow_panel",
+      "cornerRadii": {
+        "fl": 0.15,
+        "fr": 0.15,
+        "bl": 0.15,
+        "br": 0.15,
+        "top": 0.17,
+        "bottom": 0
+      },
       "isLight": true,
-      "lightColor": "#ff9442",
+      "lightColor": "#ffd28a",
       "lightIntensity": 2.3,
       "lightCastRadius": 8,
       "nightOnly": true

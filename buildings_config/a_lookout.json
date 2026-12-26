@@ -1,0 +1,571 @@
+{
+  "buildingType": "a_lookout",
+  "version": 3,
+  "savedAt": "21:16:56 25/12/2026",
+  "colors": {
+    "glassColor": "#2D8781",
+    "accentColor": "#ED8038"
+  },
+  "toggles": {},
+  "scales": {
+    "towerScale": 1,
+    "podiumScale": 1
+  },
+  "modifiedParts": [
+    {
+      "partId": "a_lookout_part_19",
+      "name": "🌿 Bồn Cây Xanh / Trụ Đỡ Bê Tông",
+      "position": {
+        "x": 0,
+        "y": -0.375,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_20",
+      "name": "🌿 Bồn Cây Xanh / Trụ Đỡ Bê Tông",
+      "position": {
+        "x": 0,
+        "y": 0.325,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_21",
+      "name": "🌿 Bồn Cây Xanh / Trụ Đỡ Bê Tông",
+      "position": {
+        "x": 0,
+        "y": 0.66,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_79",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 0.67,
+        "z": 5.85
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "rock"
+    },
+    {
+      "partId": "a_lookout_part_80",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 5.85,
+        "y": 0.67,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 1.571,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "rock"
+    },
+    {
+      "partId": "a_lookout_part_82",
+      "name": "🌿 Bồn Cây Xanh / Trụ Đỡ Bê Tông",
+      "position": {
+        "x": 0,
+        "y": 1.54,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_83",
+      "name": "🏛️ Bệ Tháp Trụ Đài Xoay (Pedestal)",
+      "position": {
+        "x": 0,
+        "y": 2.53,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_84",
+      "name": "🏛️ Bệ Tháp Trụ Đài Xoay (Pedestal)",
+      "position": {
+        "x": 0,
+        "y": 2.9,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_85",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 3.14,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "color": "#cecbc5",
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_89",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 1.25,
+        "y": 0.74,
+        "z": 4.665
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0.262,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "rock"
+    },
+    {
+      "partId": "a_lookout_part_96",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 4.665,
+        "y": 0.74,
+        "z": -1.25
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": -3.142,
+        "y": 1.309,
+        "z": -3.142
+      },
+      "visible": true,
+      "materialPreset": "rock"
+    },
+    {
+      "partId": "a_lookout_part_110",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": -4.665,
+        "y": 0.74,
+        "z": 1.25
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": -1.309,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "rock"
+    },
+    {
+      "partId": "a_lookout_part_114",
+      "name": "🏛️ Bệ Tháp Trụ Đài Xoay (Pedestal)",
+      "position": {
+        "x": 0,
+        "y": 4.3,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_115",
+      "name": "🏛️ Bệ Tháp Trụ Đài Xoay (Pedestal)",
+      "position": {
+        "x": 0,
+        "y": 6.6,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_116",
+      "name": "🏛️ Bệ Tháp Trụ Đài Xoay (Pedestal)",
+      "position": {
+        "x": 0,
+        "y": 5.45,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_117",
+      "name": "📡 Cột Phát Sóng Cao Tần / Chảo Vi Ba",
+      "position": {
+        "x": 0,
+        "y": 8.85,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_118",
+      "name": "📡 Cột Phát Sóng Cao Tần / Chảo Vi Ba",
+      "position": {
+        "x": 0,
+        "y": 7.75,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_119",
+      "name": "📡 Cột Phát Sóng Cao Tần / Chảo Vi Ba",
+      "position": {
+        "x": 0,
+        "y": 10.95,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_120",
+      "name": "📡 Cột Phát Sóng Cao Tần / Chảo Vi Ba",
+      "position": {
+        "x": 0,
+        "y": 9.95,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_121",
+      "name": "📡 Cột Phát Sóng Cao Tần / Chảo Vi Ba",
+      "position": {
+        "x": 0,
+        "y": 12.95,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_122",
+      "name": "📡 Cột Phát Sóng Cao Tần / Chảo Vi Ba",
+      "position": {
+        "x": 0,
+        "y": 11.95,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "color": "#ffffff",
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_125",
+      "name": "📡 Cột Phát Sóng Cao Tần / Chảo Vi Ba",
+      "position": {
+        "x": 0,
+        "y": 14.65,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_222",
+      "name": "🧱 Khối Kiến Trúc",
+      "position": {
+        "x": 0,
+        "y": 15.295,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_242",
+      "name": "📡 Cột Phát Sóng Cao Tần / Chảo Vi Ba",
+      "position": {
+        "x": 0,
+        "y": 18.15,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_243",
+      "name": "📡 Cột Phát Sóng Cao Tần / Chảo Vi Ba",
+      "position": {
+        "x": 0,
+        "y": 18.94,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    },
+    {
+      "partId": "a_lookout_part_244",
+      "name": "📡 Cột Phát Sóng Cao Tần / Chảo Vi Ba",
+      "position": {
+        "x": 0,
+        "y": 19.78,
+        "z": 0
+      },
+      "scale": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "visible": true,
+      "materialPreset": "plaster"
+    }
+  ],
+  "addedParts": [],
+  "deletedPartIds": [
+    "a_lookout_part_81"
+  ],
+  "deletedParts": [
+    "🌿 Bồn Cây Xanh / Trụ Đỡ Bê Tông"
+  ]
+}
