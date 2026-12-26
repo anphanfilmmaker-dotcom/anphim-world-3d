@@ -316,8 +316,76 @@ function bezierFilletPts(p0, t0, p2, t2, steps = 6) {
 }
 
 /**
+ * Builds the Campus Ring Counter-Clockwise outer roundabout lane, seamlessly routed THROUGH
+ * the AN PHIM HQ Arrival horseshoe drop-off loop (`road:HQ-arrival`) so every commuter car
+ * pulls in front of AN PHIM HQ stairs, pauses 5s, then exits back onto Campus Ring!
+ */
+function buildCampusRingWithHQDropoff(roadPlan, lateral = 1.95, step = 1.4) {
+  const ringCurve = campusRingCurve(roadPlan);
+  const baseRing = buildClosedRingLane(ringCurve, -1, lateral, step);
+  const a = roadPlan?.arrival;
+  if (!a || !a.turnRadius || !a.centerXZ) return baseRing;
+
+  const r = a.turnRadius;
+  const zc = a.centerXZ[1];
+  const front = zc - r; // 17.5 (exact HQ dropoff apex!)
+  const hqCurve = new T.CurvePath();
+  if (roadPlan.flowingArrival) {
+    hqCurve.add(new T.CubicBezierCurve3(new T.Vector3(-r, 0, 36), new T.Vector3(-r, 0, 27), new T.Vector3(-r, 0, front), new T.Vector3(0, 0, front)));
+    hqCurve.add(new T.CubicBezierCurve3(new T.Vector3(0, 0, front), new T.Vector3(r, 0, front), new T.Vector3(r, 0, 27), new T.Vector3(r, 0, 36)));
+  } else {
+    const k = 0.5522847498;
+    hqCurve.add(new T.LineCurve3(new T.Vector3(-r, 0, 36), new T.Vector3(-r, 0, zc)));
+    hqCurve.add(new T.CubicBezierCurve3(new T.Vector3(-r, 0, zc), new T.Vector3(-r, 0, zc - k * r), new T.Vector3(-k * r, 0, front), new T.Vector3(0, 0, front)));
+    hqCurve.add(new T.CubicBezierCurve3(new T.Vector3(0, 0, front), new T.Vector3(k * r, 0, front), new T.Vector3(r, 0, zc - k * r), new T.Vector3(r, 0, zc)));
+    hqCurve.add(new T.LineCurve3(new T.Vector3(r, 0, zc), new T.Vector3(r, 0, 36)));
+  }
+
+  // Sample exact HQ horseshoe points inside z <= 33.8 so left/right fillets smoothly connect to Campus Ring South edge (z = 36 + lateral)
+  const rawHq = sampleCurvePts(hqCurve, 1.1);
+  const hqPts = rawHq.filter(p => p[1] <= 33.8);
+  if (hqPts.length < 6) return baseRing;
+
+  const ringLen = baseRing.len;
+  const sEnter = baseRing.closestS(-r - 5.8, 36 + lateral);
+  const sLeave = baseRing.closestS( r + 5.8, 36 + lateral);
+  const mainSpan = ((sEnter - sLeave) % ringLen + ringLen) % ringLen;
+
+  const loopPts = [];
+  const tmpP = new T.Vector3(), tmpF = new T.Vector3();
+
+  // 1. Main Campus Ring CCW (from east of HQ exit around E -> N -> W -> S back to west of HQ entry)
+  const mainSteps = Math.max(48, Math.ceil(mainSpan / step));
+  for (let i = 0; i <= mainSteps; i++) {
+    baseRing.sample(sLeave + (i / mainSteps) * mainSpan, tmpP, tmpF);
+    loopPts.push([tmpP.x, tmpP.z]);
+  }
+
+  // 2. Smooth left-turn entry fillet from Campus Ring South edge into Left HQ Gate Pillar
+  baseRing.sample(sEnter, tmpP, tmpF);
+  const hqInDir = [hqPts[1][0] - hqPts[0][0], hqPts[1][1] - hqPts[0][1]];
+  const hqInLen = Math.hypot(hqInDir[0], hqInDir[1]) || 1;
+  appendPolyline(loopPts, bezierFilletPts([tmpP.x, tmpP.z], [tmpF.x, tmpF.z], hqPts[0], [hqInDir[0] / hqInLen, hqInDir[1] / hqInLen], 6));
+
+  // 3. Exact HQ Arrival horseshoe arch right past AN PHIM HQ stairs (0, 17.5)
+  appendPolyline(loopPts, hqPts);
+
+  // 4. Smooth left-turn exit fillet from Right HQ Gate Pillar back onto Campus Ring South edge
+  const lastIdx = hqPts.length - 1;
+  const hqOutDir = [hqPts[lastIdx][0] - hqPts[lastIdx - 1][0], hqPts[lastIdx][1] - hqPts[lastIdx - 1][1]];
+  const hqOutLen = Math.hypot(hqOutDir[0], hqOutDir[1]) || 1;
+  baseRing.sample(sLeave, tmpP, tmpF);
+  appendPolyline(loopPts, bezierFilletPts(hqPts[lastIdx], [hqOutDir[0] / hqOutLen, hqOutDir[1] / hqOutLen], [tmpP.x, tmpP.z], [tmpF.x, tmpF.z], 6));
+
+  const sampler = createLoopSampler(loopPts);
+  sampler.hqDropoffXZ = a.dropoffXZ ? [a.dropoffXZ[0], a.dropoffXZ[1]] : [0, front];
+  sampler.hqStopS = sampler.closestS(sampler.hqDropoffXZ[0], sampler.hqDropoffXZ[1]);
+  return sampler;
+}
+
+/**
  * Stitches ONE seamless, 100% right-hand closed shuttle loop:
- *   AN PHIM Campus Ring (CCW outer roundabout passing HQ)
+ *   AN PHIM Campus Ring (CCW outer roundabout passing INTO HQ Arrival Drop-off Loop!)
  *     -> smooth right-turn fillet -> Access Highway (+laneOffset) -> District Gate -> Project's exact Lot
  *     -> smooth U-turn (or scenic beach loop if `beachLoopPts` is provided)
  *     -> Return Highway (-laneOffset) -> smooth right-turn fillet back onto Campus Ring!
@@ -412,7 +480,18 @@ function buildCampusToDistrictLoop(ringCCW, spineCenterPts, { laneOffset = 1.40,
   const mergeFillet = bezierFilletPts(retLane[retLane.length - 1], retEndFwd, [tmpP.x, tmpP.z], [tmpF.x, tmpF.z], 6);
   appendPolyline(loopPts, mergeFillet);
 
-  return createLoopSampler(loopPts);
+  const sampler = createLoopSampler(loopPts);
+  if (ringCCW.hqDropoffXZ) {
+    const [hx, hz] = ringCCW.hqDropoffXZ;
+    const sHq = sampler.closestS(hx, hz);
+    const hp = new T.Vector3(), hf = new T.Vector3();
+    sampler.sample(sHq, hp, hf);
+    if (Math.hypot(hp.x - hx, hp.z - hz) < 2.0) {
+      sampler.hqDropoffXZ = [hx, hz];
+      sampler.hqStopS = sHq;
+    }
+  }
+  return sampler;
 }
 
 function makeCarShadowTexture() {
@@ -694,9 +773,9 @@ export function createCampusLife(scene, terrain, L) {
   const tpl = plan?.template || { width: 42, roadWidth: 7.2, lotSize: [14, 14] };
   const slotsById = new Map((plan?.slots || []).map(s => [s.id, s]));
 
-  // Campus Ring Counter-Clockwise Outer Roundabout Lane (all district exits/merges are clean right-hand turns!)
+  // Campus Ring Counter-Clockwise Outer Roundabout Lane routed THROUGH the HQ Arrival Drop-off horseshoe!
   const ringCCW = L?.roadPlan?.ringCorners
-    ? buildClosedRingLane(campusRingCurve(L.roadPlan), -1, 1.95, 1.4)
+    ? buildCampusRingWithHQDropoff(L.roadPlan, 1.95, 1.4)
     : null;
 
   // Access highway curves from physical-topology.json
@@ -1028,6 +1107,8 @@ export function createCampusLife(scene, terrain, L) {
           speed: p.cruise,
           braking: 0,
           waitTime: 0,
+          hqStopTimer: 0,
+          hqStoppedLap: false,
           wheelAngle: 0,
           wx: 0,
           wz: 0,
@@ -1073,6 +1154,7 @@ export function createCampusLife(scene, terrain, L) {
 
   const MAX_ACCEL = 3.0;
   const MAX_BRAKE = 8.2;
+  const HQ_STOP_SECONDS = 5.0;
 
   function tick(elapsedSec, dtSec, nightAmount = 0, playerPos = null) {
     fireflies.setNight(nightAmount);
@@ -1081,11 +1163,41 @@ export function createCampusLife(scene, terrain, L) {
     const dt = Math.min(Math.max(dtSec || 0.016, 0), 0.05);
     const nightOn = T.MathUtils.smoothstep(nightAmount, 0.35, 0.80);
 
-    // 1. Compute target speed for each project car (global 3D IDM + roundabout/fork priority + anti-deadlock + player yield)
+    // 1. Compute target speed for each project car (HQ 5s drop-off stop + global 3D IDM + roundabout/fork priority + player yield)
     for (const car of cars) {
       let targetSpeed = car.cruise;
       const rx = -car.fz, rz = car.fx;
       let blockedAhead = false;
+      const loopLen = car.sampler.len;
+
+      // A. AN PHIM HQ Drop-off Pause (pull into HQ horseshoe, stop 5.0s right in front of HQ stairs, then depart!)
+      const hqStopS = car.sampler.hqStopS;
+      if (Number.isFinite(hqStopS)) {
+        const distToHq = ((hqStopS - car.s) % loopLen + loopLen) % loopLen;
+        const distPastHq = loopLen - distToHq;
+        if (car.hqStoppedLap && distPastHq > 22.0 && distToHq > 22.0) {
+          car.hqStoppedLap = false;
+        }
+        if (car.hqStopTimer > 0) {
+          car.hqStopTimer = Math.max(0, car.hqStopTimer - dt);
+          targetSpeed = 0;
+          car.speed = 0;
+          car.braking = 1.0;
+          blockedAhead = true;
+        } else if (!car.hqStoppedLap) {
+          if (distToHq <= 0.45) {
+            car.hqStopTimer = HQ_STOP_SECONDS;
+            car.hqStoppedLap = true;
+            targetSpeed = 0;
+            car.speed = 0;
+            car.braking = 1.0;
+            blockedAhead = true;
+          } else if (distToHq < 11.5) {
+            // Smooth cinematic braking into the HQ front steps!
+            targetSpeed = Math.min(targetSpeed, Math.max(0.85, (distToHq - 0.25) * 0.62));
+          }
+        }
+      }
 
       for (const other of cars) {
         if (other === car) continue;
@@ -1149,11 +1261,24 @@ export function createCampusLife(scene, terrain, L) {
       car.waitTime = (blockedAhead && car.speed < 0.25) ? (car.waitTime + dt) : 0;
     }
 
-    // 2. Advance every active car with HARD 3D safety clamp (0 overlapping cars!)
+    // 2. Advance every active car with HARD 3D safety clamp + exact HQ stop snap (0 overlapping cars!)
     for (const car of cars) {
       const loopLen = car.sampler.len;
-      let stepDist = car.speed * dt;
+      let stepDist = car.hqStopTimer > 0 ? 0 : car.speed * dt;
       const rx = -car.fz, rz = car.fx;
+
+      // Never overshoot the exact HQ drop-off stop point in one frame
+      const hqStopS = car.sampler.hqStopS;
+      if (stepDist > 0 && Number.isFinite(hqStopS) && !car.hqStoppedLap) {
+        const distToHq = ((hqStopS - car.s) % loopLen + loopLen) % loopLen;
+        if (distToHq > 0 && distToHq <= stepDist + 0.35) {
+          stepDist = distToHq;
+          car.hqStopTimer = HQ_STOP_SECONDS;
+          car.hqStoppedLap = true;
+          car.speed = 0;
+          car.braking = 1.0;
+        }
+      }
 
       for (const other of cars) {
         if (other === car) continue;
