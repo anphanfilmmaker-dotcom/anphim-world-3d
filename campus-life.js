@@ -433,11 +433,13 @@ function buildStylizedCarMesh(bodyHex, accentHex, sharedMats) {
     tl.position.set(sx, 0.58, -1.52);
     root.add(tl);
 
-    const spot = new T.SpotLight(0xfff4d6, 0, 24, 0.74, 0.78, 1.35);
+    // Mount SpotLight strictly IN FRONT of the headlight lens (z=1.56 > bumper 1.51, y=0.56)
+    // so light projects cleanly FORWARD onto the asphalt (ZERO light leaking onto hood, windshield, or underbody!)
+    const spot = new T.SpotLight(0xfff4d6, 0, 22, 0.68, 0.76, 1.45);
     spot.name = sx < 0 ? 'campus-ev-spot-left' : 'campus-ev-spot-right';
     spot.castShadow = false;
-    spot.position.set(sx, 0.78, 1.05);
-    spot.target.position.set(sx * 1.15, -0.35, 7.6);
+    spot.position.set(sx, 0.56, 1.56);
+    spot.target.position.set(sx * 1.15, -0.55, 7.2);
     root.add(spot, spot.target);
     spotLights.push(spot);
   }
@@ -732,10 +734,10 @@ export function createCampusLife(scene, terrain, L) {
       car.wheelAngle += stepDist / 0.28;
       for (const wg of car.wheels) wg.rotation.x = car.wheelAngle;
 
-      // Bright crisp dual SpotLight headlights + glowing lenses + dynamic brake lights
-      car.headMat.emissiveIntensity = 0.28 + nightOn * 4.8;
+      // Crisp balanced dual SpotLight headlights (bright road wash without blowing out asphalt to flat white!)
+      car.headMat.emissiveIntensity = 0.28 + nightOn * 4.2;
       car.tailMat.emissiveIntensity = 0.30 + nightOn * 1.85 + car.braking * 2.4;
-      const spotPower = nightOn * 42.0;
+      const spotPower = nightOn * 26.0;
       for (const sp of car.spotLights) sp.intensity = spotPower;
 
       placeCarOnRoad(car);
