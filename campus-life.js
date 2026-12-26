@@ -300,15 +300,15 @@ function buildCarSmokeTrails() {
     const headFade = smoothstep(0.0, 0.055, u);
     const tailFade = float(1.0).sub(smoothstep(0.66, 1.0, u));
 
-    // Warm sunlit cream-dust highlights + soft stone-mist midtones (harmonizes cleanly on dark asphalt)
-    const crestMix = smoothstep(0.36, 0.72, painterly);
-    const midCol   = vec3(0.82, 0.80, 0.75);
-    const litCol   = vec3(0.98, 0.95, 0.89);
+    // Warm brownish-silver taupe road dust (linear RGB calibrated for ACES + sRGB gamma so it never looks chalk-white!)
+    const crestMix = smoothstep(0.34, 0.74, painterly);
+    const midCol   = vec3(0.24, 0.20, 0.17); // sRGB ~#857A72 muted dusty brown-silver
+    const litCol   = vec3(0.44, 0.39, 0.34); // sRGB ~#B0A69C sunlit warm silver-taupe
     const dayCol   = mix(midCol, litCol, crestMix);
-    const nightCol = dayCol.mul(vec3(0.50, 0.56, 0.68));
+    const nightCol = dayCol.mul(vec3(0.46, 0.48, 0.54));
     const col      = mix(dayCol, nightCol, uNightDim);
 
-    const alpha = stippleMask.mul(radial).mul(headFade).mul(tailFade).mul(meta.w).mul(0.76);
+    const alpha = stippleMask.mul(radial).mul(headFade).mul(tailFade).mul(meta.w).mul(0.64);
     return vec4(col, alpha);
   })();
 
