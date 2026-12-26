@@ -1864,18 +1864,8 @@ async function main() {
   document.querySelector('#btn-toggle-editor-hud')?.addEventListener('click', () => {
     ensureCampusEditor().then(() => document.querySelector('#btn-toggle-editor-hud')?.click());
   }, _sig);
-  document.querySelector('#btn-toggle-grid-hud')?.addEventListener('click', () => {
-    ensureCampusEditor().then(() => document.querySelector('#btn-toggle-grid-hud')?.click());
-  }, _sig);
   document.querySelector('#btn-toggle-edit')?.addEventListener('click', () => {
     ensureCampusEditor().then(() => document.querySelector('#btn-toggle-edit')?.click());
-  }, _sig);
-  document.querySelector('#btn-toggle-aside-hud')?.addEventListener('click', () => {
-    const aside = document.querySelector('#main-aside-panel');
-    if (aside) {
-      const isHidden = aside.style.display === 'none' || aside.getAttribute('style')?.includes('none');
-      aside.style.setProperty('display', isHidden ? 'block' : 'none', 'important');
-    }
   }, _sig);
   document.querySelectorAll('[data-quick-view]').forEach(btn => {
     btn.addEventListener('click', () => view(btn.dataset.quickView), _sig);
@@ -2395,46 +2385,17 @@ async function main() {
   const stateVisuals = createStateVisuals({scene, renderer, buildingObjects, dataConnector, circulation});
   window.__stateVisuals = stateVisuals;
 
-  // Chế độ click chọn tòa nhà (Cockpit / Cutaway)
-  // Mặc định: BẬT, bấm vào tòa là bay vào bên trong; tắt trong "Công cụ" khi làm cảnh quan
-  let buildingClickEnabled = true;
-  window.buildingClickEnabled = true;
-
-  function updateBuildingClickUI() {
-    const btn = document.getElementById('btn-toggle-building-click');
-    const lbl = document.getElementById('lbl-building-click');
-    const ico = document.getElementById('ico-building-click');
-    if (btn && lbl && ico) {
-      if (buildingClickEnabled) {
-        btn.style.background = '#E8F6F5';
-        btn.style.color = '#1E8C86';
-        btn.style.borderColor = '#2BA8A2';
-        lbl.textContent = 'Click Tòa: BẬT';
-        ico.textContent = '🔓';
-      } else {
-        btn.style.background = '#f1f5f9';
-        btn.style.color = '#64748b';
-        btn.style.borderColor = '#cbd5e1';
-        lbl.textContent = 'Click Tòa: TẮT';
-        ico.textContent = '🔒';
-      }
-    }
-    window.buildingClickEnabled = buildingClickEnabled;
-  }
+  // Chế độ click chọn tòa nhà (Cockpit / Cutaway — chỉnh trong Settings ⚙️)
+  const BUILDING_CLICK_KEY = 'anphim.cockpit.buildingClick';
+  let buildingClickEnabled = localStorage.getItem(BUILDING_CLICK_KEY) !== '0';
+  window.buildingClickEnabled = buildingClickEnabled;
 
   window.setBuildingClickEnabled = function(enabled) {
     buildingClickEnabled = !!enabled;
-    updateBuildingClickUI();
+    window.buildingClickEnabled = buildingClickEnabled;
+    try { localStorage.setItem(BUILDING_CLICK_KEY, buildingClickEnabled ? '1' : '0'); } catch {}
+    cockpitFrame?.renderControls?.();
   };
-
-  const toggleBuildingClickBtn = document.getElementById('btn-toggle-building-click');
-  if (toggleBuildingClickBtn) {
-    toggleBuildingClickBtn.onclick = () => {
-      buildingClickEnabled = !buildingClickEnabled;
-      updateBuildingClickUI();
-    };
-    updateBuildingClickUI();
-  }
 
   // Phím ESC để thoát ngay chế độ Cockpit/Cutaway nếu đang mở
   window.addEventListener('keydown', e => {

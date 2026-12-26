@@ -11,6 +11,7 @@
 const HIDE_MONEY_KEY = 'anphim.cockpit.hideMoney';
 const MISSIONS_KEY = 'anphim.cockpit.missionsOpen';
 const CLEAN_SHOWCASE_KEY = 'anphim.cockpit.cleanShowcase';
+const BUILDING_CLICK_KEY = 'anphim.cockpit.buildingClick';
 
 // Top resource icons: KPI field (raw number, formatted text) -> icon, tooltip label and the building a click flies to.
 const RESOURCES = [
@@ -20,15 +21,44 @@ const RESOURCES = [
   {key: 'missingDocumentsCount', label: 'Thiếu giấy tờ', icon: 'doc', color: '#7cc4f5', warn: true, jump: 'bld:facility:documents'}
 ];
 
-/** 348520000 -> "348,5 tr": the top bar shows short amounts, the tooltip the full one. */
+/** 348520000 -> "348,5tr", 32400000 -> "32,4tr": ultra-compact Vietnamese currency formatting. */
 const compact = n => {
-  const a = Math.abs(n);
-  const f = (v, unit) => v.toLocaleString('vi-VN', {maximumFractionDigits: 1}) + ' ' + unit;
-  if (a >= 1e9) return f(n / 1e9, 'tỷ');
-  if (a >= 1e6) return f(n / 1e6, 'tr');
-  if (a >= 1e4) return f(n / 1e3, 'k');
-  return n.toLocaleString('vi-VN');
+  const num = Number(n);
+  if (!Number.isFinite(num)) return String(n ?? '');
+  const a = Math.abs(num);
+  const f = (v, unit) => v.toLocaleString('vi-VN', {maximumFractionDigits: 1}) + unit;
+  if (a >= 1e9) return f(num / 1e9, 'tỷ');
+  if (a >= 1e6) return f(num / 1e6, 'tr');
+  if (a >= 1e3) return Math.round(num / 1e3).toLocaleString('vi-VN') + 'k';
+  return num.toLocaleString('vi-VN') + 'đ';
 };
+
+/** Parses formatted VND text like "32.400.000 đ" or raw numbers into compact "32,4tr". */
+function compactMoneyValue(val) {
+  if (val == null || val === '') return '—';
+  if (typeof val === 'number') return compact(val);
+  const s = String(val).trim();
+  // Already compact?
+  if (/^\-?\d+(?:[.,]\d+)?\s*(?:tr|tỷ|k)$/i.test(s)) return s.replace(/\s+/g, '');
+  // Parse Vietnamese thousand-dot formatted VND ("32.400.000 đ" -> 32400000)
+  const cleaned = s.replace(/\s*(?:đ|vnd|vnđ)\s*$/i, '').replace(/\./g, '').replace(/,/g, '.').trim();
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? compact(n) : s;
+}
+
+function factIconName(label = '', isMoney = false) {
+  const l = String(label || '').toLowerCase();
+  if (l.includes('deadline') || l.includes('hạn') || l.includes('lịch')) return 'calendar';
+  if (l.includes('đã nhận') || l.includes('khoản thu') || l.includes('thu gần')) return 'incoming';
+  if (isMoney || l.includes('ngân sách') || l.includes('tiền') || l.includes('chi gần')) return 'coin';
+  if (l.includes('dự án') && !l.includes('giấy')) return 'crane';
+  if (l.includes('giấy tờ') || l.includes('hợp đồng')) return 'doc';
+  if (l.includes('drive') || l.includes('thư mục')) return 'folder';
+  if (l.includes('việc chờ') || l.includes('thiếu') || l.includes('cảnh báo')) return 'alert';
+  if (l.includes('agent') || l.includes('ai')) return 'robot';
+  if (l.includes('kiểm tra') || l.includes('quét') || l.includes('sao lưu')) return 'clock';
+  return 'spark';
+}
 
 // Buildings with their own quick-jump button; other facilities go under "Hạ tầng".
 const MAIN_JUMPS = ['bld:facility:hq', 'bld:facility:bank', 'bld:facility:documents', 'bld:facility:schedule', 'bld:facility:ai', 'bld:facility:marketing'];
@@ -126,7 +156,14 @@ const ICONS = {
   robot: '<rect x="4.5" y="8" width="15" height="11" rx="3.5"/><path d="M12 8V4.5M9 13v1.5M15 13v1.5M2 12.5v3M22 12.5v3"/><circle cx="12" cy="3.5" r="1"/>',
   volume: '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a9.5 9.5 0 0 1 0 14"/>',
   volumeOff: '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M22 9l-6 6M16 9l6 6"/>',
-  pin: '<path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>'
+  pin: '<path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/>',
+  unlock: '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 7.6-1.7"/>',
+  check: '<path d="M5 13l4 4L19 7"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  arrowRight: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  spark: '<path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/>'
 };
 
 const icon = (name, size = 16) =>
@@ -304,18 +341,35 @@ button.cf-note:hover{background:var(--cf-bg2-hover)}
 .cf-menu-list button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:7px 10px;border-radius:10px;font-size:12px;font-weight:700;transition:background .14s ease}
 .cf-menu-list button:hover{background:var(--cf-bg2-hover)}
 .cf-menu-list span{color:var(--cf-mute);font-size:10.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
-/* World-Anchored Floating Glass Card (design-glass-game-hud: projects 3D anchor, clamps viewport & flips below near top) */
-.cf-anchor{position:fixed;z-index:46;pointer-events:none;width:288px;max-width:calc(100vw - 32px);padding:10px 12px;border-radius:16px;opacity:0;transform:translate3d(0,4px,0) scale(.97);transition:opacity .15s ease,transform .18s cubic-bezier(.22,1,.36,1);will-change:left,top,opacity,transform}
+/* World-Anchored 2D Flat-Vector Editorial Building Hover Card (matches AN PHIM 2D car speech bubbles!) */
+.cf-anchor{position:fixed;z-index:46;pointer-events:none;min-width:214px;max-width:min(286px,calc(100vw - 32px));opacity:0;transform:translate3d(0,8px,0) scale(.92);transition:opacity .15s ease,transform .2s cubic-bezier(.22,1.32,.36,1);will-change:left,top,opacity,transform;--cf2d-accent:#1F6E65}
 .cf-anchor.cf-show{opacity:1;transform:translate3d(0,0,0) scale(1)}
-.cf-anchor::after{content:"";position:absolute;left:var(--cf-arrow,50%);bottom:-6px;width:10px;height:10px;background:rgba(16,25,32,.92);border-right:1px solid var(--cf-line);border-bottom:1px solid var(--cf-line);transform:translateX(-50%) rotate(45deg)}
-.cf-anchor[data-flip=below]::after{bottom:auto;top:-6px;border-right:0;border-bottom:0;border-left:1px solid var(--cf-line-hi);border-top:1px solid var(--cf-line-hi)}
+.cf-anchor[data-tone=ok],.cf-anchor[data-tone=done]{--cf2d-accent:#1F6E65}
+.cf-anchor[data-tone=warn]{--cf2d-accent:#E0911E}
+.cf-anchor[data-tone=alert]{--cf2d-accent:#D95338}
+.cf-anchor[data-tone=info]{--cf2d-accent:#D96B27}
+.cf-anchor[data-tone=idle]{--cf2d-accent:#4B5E6F}
+.cf-anchor-offset{position:absolute;inset:0;transform:translate(5px,5px);border-radius:15px;background:var(--cf2d-accent);border:2.2px solid #18222D;z-index:0}
+.cf-anchor-body{position:relative;z-index:1;padding:10px 13px 10px;border-radius:15px;background:#FAF6EE;border:2.4px solid #18222D;color:#18222D}
+.cf-anchor-tail{position:absolute;left:var(--cf-arrow,50%);bottom:-13px;transform:translateX(-50%);width:26px;height:16px;z-index:2;overflow:visible}
+.cf-anchor[data-flip=below] .cf-anchor-tail{bottom:auto;top:-13px;transform:translateX(-50%) scaleY(-1)}
 .cf-anchor-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
-.cf-anchor-head b{font-size:13px;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cf-anchor-sub{font-size:10.5px;color:var(--cf-mute);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cf-anchor-facts{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:7px;padding-top:6px;border-top:1px solid rgba(255,255,255,.09);font-size:11px}
-.cf-anchor-facts span{color:var(--cf-mute)}
-.cf-anchor-facts strong{color:var(--cf-text);font-weight:800;font-variant-numeric:tabular-nums;margin-left:4px}
-.cf-anchor-cta{margin-top:6px;font-size:10.5px;font-weight:800;color:var(--cf-accent-hi);display:flex;align-items:center;gap:4px}
+.cf-anchor-head b{font-size:13px;font-weight:900;color:#18222D;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-anchor-pill{flex:none;display:inline-flex;align-items:center;gap:3px;padding:2px 7px;border-radius:7px;background:var(--cf2d-accent);color:#FAF6EE;border:1.6px solid #18222D;font-size:9.5px;font-weight:900;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap}
+.cf-anchor-pill .cf-ico{width:11px;height:11px;stroke-width:2.6}
+.cf-anchor-sub{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;font-weight:700;color:#475569;margin-top:4px}
+.cf-anchor-sub-l{display:inline-flex;align-items:center;gap:4px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-anchor-sub-l .cf-ico{width:12px;height:12px;color:var(--cf2d-accent);flex:none}
+.cf-anchor-pct{flex:none;font-size:10.5px;font-weight:900;color:#18222D;font-variant-numeric:tabular-nums}
+.cf-anchor-bar{height:7px;border-radius:99px;background:#E8DFCE;border:1.6px solid #18222D;overflow:hidden;margin-top:6px}
+.cf-anchor-bar i{display:block;height:100%;background:var(--cf2d-accent);border-radius:99px}
+.cf-anchor-facts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding-top:7px;border-top:1.5px dashed rgba(24,34,45,.2)}
+.cf-anchor-fact{display:inline-flex;align-items:center;gap:4px;padding:2.5px 7px;border-radius:8px;background:#EFE8D8;border:1.5px solid #18222D;font-size:11px;font-weight:800;color:#18222D;font-variant-numeric:tabular-nums;max-width:100%}
+.cf-anchor-fact .cf-ico{width:12px;height:12px;color:var(--cf2d-accent);flex:none;stroke-width:2.3}
+.cf-anchor-fact span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-anchor-cta{margin-top:7px;font-size:10.5px;font-weight:800;color:#C95516;display:inline-flex;align-items:center;gap:4px}
+.cf-anchor-cta.is-locked{color:#64748b}
+.cf-anchor-cta .cf-ico{width:12px;height:12px;stroke-width:2.5}
 /* Spatial Glass Modal for adding a new project on a NEW lot */
 .cf-modal-bg{position:fixed;inset:0;z-index:60;display:none;place-items:center;padding:16px;background:rgba(7,12,16,.56);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);pointer-events:auto}
 .cf-modal-bg.cf-open{display:grid}
@@ -472,7 +526,7 @@ export class CockpitFrame {
       </div>
       <div class="cf-place" role="navigation" aria-label="Khu vực" data-slot="place"></div>
       <div class="cf-chip cf-tiles" role="navigation" aria-label="Đi nhanh" data-slot="jump"></div>
-      <div class="cf-chip cf-anchor" data-slot="tip" aria-live="polite"></div>
+      <div class="cf-anchor" data-slot="tip" aria-live="polite"></div>
       <div class="cf-chip cf-build-toast" data-slot="buildToast" aria-live="polite"></div>
       <div class="cf-modal-bg" data-slot="newModal" role="dialog" aria-modal="true" aria-label="Thêm dự án mới"></div>`;
     document.body.appendChild(root);
@@ -542,7 +596,7 @@ export class CockpitFrame {
     tip.classList.add('cf-show');
   }
 
-  /** Building or clickable NEW lot under the pointer, or null. */
+  /** Building or clickable NEW lot under the pointer, or null (2D Flat-Vector Icon-First Card!). */
   setHovered(target) {
     const id = target?.id || null;
     if (id === (this.tipId || null)) return;
@@ -553,44 +607,66 @@ export class CockpitFrame {
       tip.classList.remove('cf-show');
       return;
     }
-    if (target.kind === 'new-client') {
+    const wrap2D = (tone, bodyHtml) => {
+      tip.dataset.tone = tone || 'info';
       tip.innerHTML = `
-        <div class="cf-anchor-head">
-          <b>+ Thêm khách hàng mới</b>
-          <span class="cf-tag" data-tone="ok">NEW CLIENT</span>
-        </div>
-        <div class="cf-anchor-sub">Khu đất dự trữ · ${esc(target.slotLabel)}</div>
-        <div class="cf-anchor-cta">Bấm để mở quận khách hàng tại đây →</div>`;
+        <div class="cf-anchor-offset"></div>
+        <div class="cf-anchor-body">${bodyHtml}</div>
+        <svg class="cf-anchor-tail" viewBox="0 0 28 18" fill="none">
+          <path d="M8 2 L19 15 L25 2 Z" fill="var(--cf2d-accent)" stroke="#18222D" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M3 0 L14 13 L21 0 Z" fill="#FAF6EE"/>
+          <path d="M3 1 L14 13 L21 1" stroke="#18222D" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>`;
       this.updateAnchor();
+    };
+    if (target.kind === 'new-client') {
+      wrap2D('ok', `
+        <div class="cf-anchor-head">
+          <b>Khách hàng mới</b>
+          <span class="cf-anchor-pill">${icon('plus', 11)} NEW</span>
+        </div>
+        <div class="cf-anchor-sub"><span class="cf-anchor-sub-l">${icon('pin', 12)}${esc(target.slotLabel)}</span></div>
+        <div class="cf-anchor-cta">${icon('arrowRight', 12)} Mở quận mới</div>`);
       return;
     }
     if (target.lotNumber != null && target.clientName) {
       const lotStr = String(target.lotNumber).padStart(2, '0');
-      tip.innerHTML = `
+      wrap2D('warn', `
         <div class="cf-anchor-head">
-          <b>+ Thêm dự án mới</b>
-          <span class="cf-tag" data-tone="warn">NEW</span>
+          <b>Dự án mới</b>
+          <span class="cf-anchor-pill">${icon('plus', 11)} LÔ ${lotStr}</span>
         </div>
-        <div class="cf-anchor-sub">Quận ${esc(target.clientName)} · Lô ${lotStr}</div>
-        <div class="cf-anchor-cta">Bấm để tạo &amp; xây dự án tại đây →</div>`;
-      this.updateAnchor();
+        <div class="cf-anchor-sub"><span class="cf-anchor-sub-l">${icon('building', 12)}${esc(target.clientName)}</span></div>
+        <div class="cf-anchor-cta">${icon('arrowRight', 12)} Tạo &amp; xây</div>`);
       return;
     }
     this.hovered = this.byId.get(id) || target;
     const c = this.data.getBuildingSummary(this.hovered);
     const title = c?.title || this.label(this.hovered);
     const tone = c?.status?.tone || 'info';
-    const facts = (c?.facts || []).slice(0, 2);
-    tip.innerHTML = `
+    const statusIco = (tone === 'ok' || tone === 'done') ? 'check' : (tone === 'alert' || tone === 'warn' ? 'alert' : 'clock');
+    const facts = (c?.facts || []).slice(0, 3);
+    const canClick = window.buildingClickEnabled !== false;
+    const fmtFact = f => {
+      const ico = factIconName(f.label, f.money);
+      const valHtml = f.money
+        ? esc(this.hideMoney ? '•••' : compactMoneyValue(f.value))
+        : this.text(f.value);
+      const displayHtml = (valHtml === '' || valHtml == null) ? this.text(f.label) : valHtml;
+      return `<span class="cf-anchor-fact" title="${esc(f.label)}: ${esc(f.money && this.hideMoney ? '•••' : f.value)}">${icon(ico, 12)}<span>${displayHtml}</span></span>`;
+    };
+    wrap2D(tone, `
       <div class="cf-anchor-head">
         <b>${esc(title)}</b>
-        ${c?.status ? `<span class="cf-tag" data-tone="${esc(tone)}">${esc(String(c.status.label).toUpperCase())}</span>` : ''}
+        ${c?.status ? `<span class="cf-anchor-pill">${icon(statusIco, 11)} ${esc(String(c.status.label))}</span>` : ''}
       </div>
-      ${c?.subtitle ? `<div class="cf-anchor-sub">${esc(c.subtitle)}${c.progress != null ? ` · ${c.progress}%` : ''}</div>` : ''}
-      ${c?.progress != null ? `<div class="cf-bar" data-tone="${tone === 'done' ? 'ok' : ''}"><i style="width:${c.progress}%"></i></div>` : ''}
-      ${facts.length ? `<div class="cf-anchor-facts">${facts.map(f => `<div><span>${this.text(f.label)}:</span><strong>${f.money ? esc(this.money(f.value)) : this.text(f.value)}</strong></div>`).join('')}</div>` : ''}
-      <div class="cf-anchor-cta">Bấm để vào xem bên trong →</div>`;
-    this.updateAnchor();
+      ${(c?.subtitle || c?.progress != null) ? `<div class="cf-anchor-sub">
+        <span class="cf-anchor-sub-l">${icon(this.hovered.kind === 'project' ? 'crane' : 'building', 12)}${esc(c.subtitle || '')}</span>
+        ${c.progress != null ? `<span class="cf-anchor-pct">${c.progress}%</span>` : ''}
+      </div>` : ''}
+      ${c?.progress != null ? `<div class="cf-anchor-bar"><i style="width:${c.progress}%"></i></div>` : ''}
+      ${facts.length ? `<div class="cf-anchor-facts">${facts.map(fmtFact).join('')}</div>` : ''}
+      <div class="cf-anchor-cta${canClick ? '' : ' is-locked'}">${icon(canClick ? 'arrowRight' : 'lock', 12)} ${canClick ? 'Vào xem' : 'Click tòa đang tắt'}</div>`);
     this.renderBuilding();
   }
 
@@ -908,10 +984,12 @@ export class CockpitFrame {
   renderControls() {
     const s = dataState(this.data.getDataStatus());
     const tools = document.body.classList.contains('cf-tools');
+    const bClick = window.buildingClickEnabled !== false;
     this.slot.controls.innerHTML = `
+      <button class="cf-row-btn" data-act="building-click" aria-pressed="${bClick}" title="Bật/tắt click vào tòa nhà để bay vào xem bên trong">${icon(bClick ? 'unlock' : 'lock')}Click vào tòa nhà<em>${bClick ? 'Đang bật' : 'Đang tắt'}</em></button>
       <button class="cf-row-btn" data-act="money" aria-pressed="${this.hideMoney}">${icon(this.hideMoney ? 'eyeOff' : 'eye')}${this.hideMoney ? 'Hiện số tiền' : 'Ẩn số tiền'}</button>
       <button class="cf-row-btn" data-act="showcase" aria-pressed="${this.cleanShowcase}" title="Ẩn thanh Load, FPS và gợi ý phím WASD khi trình chiếu hoặc quay màn hình">${icon(this.cleanShowcase ? 'eyeOff' : 'eye')}Chế độ trình chiếu sạch<em>${this.cleanShowcase ? 'Đang bật' : ''}</em></button>
-      <button class="cf-row-btn" data-act="tools" aria-pressed="${tools}" title="Góc máy, lưới, sửa cảnh">${icon('tools')}Công cụ dựng campus<em>${tools ? 'Đang bật' : ''}</em></button>
+      <button class="cf-row-btn" data-act="tools" aria-pressed="${tools}" title="Góc máy, sửa cảnh">${icon('tools')}Công cụ dựng campus<em>${tools ? 'Đang bật' : ''}</em></button>
       ${this.dayNight ? `<button class="cf-row-btn" data-act="night-auto" aria-pressed="${this.dayNight.auto}" title="Ban đêm từ 18:00 đến 06:00 theo giờ máy">${icon('clock')}Ngày đêm theo giờ thật<em>${this.dayNight.auto ? 'Đang bật' : ''}</em></button>` : ''}
       <div class="cf-row-btn" data-tone="${s.tone}" title="${esc(s.title || s.chip.title)}"><i class="cf-dot"></i>${esc(s.label)}<em>${esc(s.when)}</em></div>`;
   }
@@ -986,7 +1064,7 @@ export class CockpitFrame {
       <div class="cf-row"><h3 class="cf-fill" title="${esc(c.title)}">${esc(c.title)}</h3>${c.status ? `<span class="cf-tag" data-tone="${esc(tone)}">${esc(String(c.status.label).toUpperCase())}</span>` : ''}</div>
       <div class="cf-card-sub">${esc(c.subtitle)}${c.progress != null ? ` · ${c.progress}% mốc` : ''}</div>
       ${c.progress != null ? `<div class="cf-bar" data-tone="${tone === 'done' ? 'ok' : ''}"><i style="width:${c.progress}%"></i></div>` : ''}
-      <ul class="cf-facts">${c.facts.map(f => `<li><span>${this.text(f.label)}</span><b>${f.money ? esc(this.money(f.value)) : this.text(f.value)}</b></li>`).join('')}</ul>
+      <ul class="cf-facts">${c.facts.map(f => `<li><span>${this.text(f.label)}</span><b title="${esc(f.money && !this.hideMoney ? f.value : '')}">${f.money ? (this.hideMoney ? '•••' : esc(compactMoneyValue(f.value))) : this.text(f.value)}</b></li>`).join('')}</ul>
       ${c.next ? `<div class="cf-next"><b>Việc tiếp theo:</b> ${this.text(c.next)}</div>` : ''}
       <div class="cf-actions">${enter}${c.page ? this.link(c.page, 'Mở ' + c.page.label, 'cf-btn') : ''}</div>
     </div>`;
@@ -1140,6 +1218,14 @@ export class CockpitFrame {
       document.body.classList.toggle('cf-hide-money', this.hideMoney);
       this.render();
       this.onMoneyToggle?.();
+    } else if (act === 'building-click') {
+      const next = !(window.buildingClickEnabled !== false);
+      if (window.setBuildingClickEnabled) window.setBuildingClickEnabled(next);
+      else {
+        window.buildingClickEnabled = next;
+        try { localStorage.setItem(BUILDING_CLICK_KEY, next ? '1' : '0'); } catch {}
+        this.renderControls();
+      }
     } else if (act === 'showcase') {
       this.cleanShowcase = !this.cleanShowcase;
       localStorage.setItem(CLEAN_SHOWCASE_KEY, this.cleanShowcase ? '1' : '0');
