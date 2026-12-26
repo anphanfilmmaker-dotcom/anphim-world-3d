@@ -316,15 +316,19 @@ function bezierFilletPts(p0, t0, p2, t2, steps = 6) {
 }
 
 /**
- * Builds the Campus Ring Counter-Clockwise outer roundabout lane, seamlessly routed THROUGH
- * the AN PHIM HQ Arrival horseshoe drop-off loop (`road:HQ-arrival`) so every commuter car
- * pulls in front of AN PHIM HQ stairs, pauses 5s, then exits back onto Campus Ring!
+ * Builds the Campus Ring two-way boulevard network (`ringCCW` outer lane, `ringCW` inner lane)
+ * plus the exact AN PHIM HQ Arrival horseshoe drop-off curve (`road:HQ-arrival`) so every project
+ * car automatically picks the SHORTEST two-way path between AN PHIM HQ and its project district!
  */
-function buildCampusRingWithHQDropoff(roadPlan, lateral = 1.95, step = 1.4) {
+function buildCampusRingNetwork(roadPlan, lateral = 1.95, step = 1.4) {
   const ringCurve = campusRingCurve(roadPlan);
-  const baseRing = buildClosedRingLane(ringCurve, -1, lateral, step);
+  const ringCCW = buildClosedRingLane(ringCurve, -1, lateral, step); // Outer lane: S(East) -> E(North) -> N(West) -> W(South)
+  const ringCW  = buildClosedRingLane(ringCurve,  1, lateral, step); // Inner lane: S(West) -> W(North) -> N(East) -> E(South)
+
   const a = roadPlan?.arrival;
-  if (!a || !a.turnRadius || !a.centerXZ) return baseRing;
+  if (!a || !a.turnRadius || !a.centerXZ) {
+    return { ringCCW, ringCW, ringFullWithHq: ringCCW, hqPts: null, hqDropoffXZ: null, r: 7, lateral };
+  }
 
   const r = a.turnRadius;
   const zc = a.centerXZ[1];
@@ -341,72 +345,87 @@ function buildCampusRingWithHQDropoff(roadPlan, lateral = 1.95, step = 1.4) {
     hqCurve.add(new T.LineCurve3(new T.Vector3(r, 0, zc), new T.Vector3(r, 0, 36)));
   }
 
-  // Sample exact HQ horseshoe points inside z <= 33.8 so left/right fillets smoothly connect to Campus Ring South edge (z = 36 + lateral)
-  const rawHq = sampleCurvePts(hqCurve, 1.1);
-  const hqPts = rawHq.filter(p => p[1] <= 33.8);
-  if (hqPts.length < 6) return baseRing;
+  // Exact HQ horseshoe arch inside z <= 31.8 (passes cleanly through both gate pillars & apex [0, 17.5]!)
+  const rawHq = sampleCurvePts(hqCurve, 1.0);
+  const hqPts = rawHq.filter(p => p[1] <= 31.8);
+  const hqDropoffXZ = a.dropoffXZ ? [a.dropoffXZ[0], a.dropoffXZ[1]] : [0, front];
 
-  const ringLen = baseRing.len;
-  const sEnter = baseRing.closestS(-r - 5.8, 36 + lateral);
-  const sLeave = baseRing.closestS( r + 5.8, 36 + lateral);
-  const mainSpan = ((sEnter - sLeave) % ringLen + ringLen) % ringLen;
-
-  const loopPts = [];
-  const tmpP = new T.Vector3(), tmpF = new T.Vector3();
-
-  // 1. Main Campus Ring CCW (from east of HQ exit around E -> N -> W -> S back to west of HQ entry)
-  const mainSteps = Math.max(48, Math.ceil(mainSpan / step));
-  for (let i = 0; i <= mainSteps; i++) {
-    baseRing.sample(sLeave + (i / mainSteps) * mainSpan, tmpP, tmpF);
-    loopPts.push([tmpP.x, tmpP.z]);
+  // Full Campus Ring loop through HQ (used ONLY for Internal AN PHIM projects!)
+  let ringFullWithHq = ringCCW;
+  if (hqPts.length >= 6) {
+    const ringLen = ringCCW.len;
+    const sEnter = ringCCW.closestS(-r - 5.6, 36 + lateral);
+    const sLeave = ringCCW.closestS( r + 5.6, 36 + lateral);
+    const mainSpan = ((sEnter - sLeave) % ringLen + ringLen) % ringLen;
+    const loopPts = [];
+    const tmpP = new T.Vector3(), tmpF = new T.Vector3();
+    const mainSteps = Math.max(48, Math.ceil(mainSpan / step));
+    for (let i = 0; i <= mainSteps; i++) {
+      ringCCW.sample(sLeave + (i / mainSteps) * mainSpan, tmpP, tmpF);
+      loopPts.push([tmpP.x, tmpP.z]);
+    }
+    ringCCW.sample(sEnter, tmpP, tmpF);
+    appendPolyline(loopPts, bezierFilletPts([tmpP.x, tmpP.z], [tmpF.x, tmpF.z], hqPts[0], [0, -1], 6));
+    appendPolyline(loopPts, hqPts);
+    ringCCW.sample(sLeave, tmpP, tmpF);
+    appendPolyline(loopPts, bezierFilletPts(hqPts[hqPts.length - 1], [0, 1], [tmpP.x, tmpP.z], [tmpF.x, tmpF.z], 6));
+    ringFullWithHq = createLoopSampler(loopPts);
+    ringFullWithHq.hqDropoffXZ = hqDropoffXZ;
+    ringFullWithHq.hqStopS = ringFullWithHq.closestS(hqDropoffXZ[0], hqDropoffXZ[1]);
   }
 
-  // 2. Smooth left-turn entry fillet from Campus Ring South edge into Left HQ Gate Pillar
-  baseRing.sample(sEnter, tmpP, tmpF);
-  const hqInDir = [hqPts[1][0] - hqPts[0][0], hqPts[1][1] - hqPts[0][1]];
-  const hqInLen = Math.hypot(hqInDir[0], hqInDir[1]) || 1;
-  appendPolyline(loopPts, bezierFilletPts([tmpP.x, tmpP.z], [tmpF.x, tmpF.z], hqPts[0], [hqInDir[0] / hqInLen, hqInDir[1] / hqInLen], 6));
+  return { ringCCW, ringCW, ringFullWithHq, hqPts, hqDropoffXZ, r, lateral };
+}
 
-  // 3. Exact HQ Arrival horseshoe arch right past AN PHIM HQ stairs (0, 17.5)
-  appendPolyline(loopPts, hqPts);
-
-  // 4. Smooth left-turn exit fillet from Right HQ Gate Pillar back onto Campus Ring South edge
-  const lastIdx = hqPts.length - 1;
-  const hqOutDir = [hqPts[lastIdx][0] - hqPts[lastIdx - 1][0], hqPts[lastIdx][1] - hqPts[lastIdx - 1][1]];
-  const hqOutLen = Math.hypot(hqOutDir[0], hqOutDir[1]) || 1;
-  baseRing.sample(sLeave, tmpP, tmpF);
-  appendPolyline(loopPts, bezierFilletPts(hqPts[lastIdx], [hqOutDir[0] / hqOutLen, hqOutDir[1] / hqOutLen], [tmpP.x, tmpP.z], [tmpF.x, tmpF.z], 6));
-
-  const sampler = createLoopSampler(loopPts);
-  sampler.hqDropoffXZ = a.dropoffXZ ? [a.dropoffXZ[0], a.dropoffXZ[1]] : [0, front];
-  sampler.hqStopS = sampler.closestS(sampler.hqDropoffXZ[0], sampler.hqDropoffXZ[1]);
-  return sampler;
+function appendRingArc(dst, ring, sStart, sEnd, step = 1.6) {
+  const len = ring.len;
+  const span = ((sEnd - sStart) % len + len) % len;
+  if (span < 0.5 || span > len - 0.5) return;
+  const n = Math.max(4, Math.ceil(span / step));
+  const p = new T.Vector3(), f = new T.Vector3();
+  for (let i = 0; i <= n; i++) {
+    ring.sample(sStart + (i / n) * span, p, f);
+    appendPolyline(dst, [[p.x, p.z]]);
+  }
 }
 
 /**
- * Stitches ONE seamless, 100% right-hand closed shuttle loop:
- *   AN PHIM Campus Ring (CCW outer roundabout passing INTO HQ Arrival Drop-off Loop!)
- *     -> smooth right-turn fillet -> Access Highway (+laneOffset) -> District Gate -> Project's exact Lot
- *     -> smooth U-turn (or scenic beach loop if `beachLoopPts` is provided)
- *     -> Return Highway (-laneOffset) -> smooth right-turn fillet back onto Campus Ring!
+ * Stitches the TRUE SHORTEST-PATH two-way shuttle loop between AN PHIM HQ and a project's District & Lot!
+ * - Automatically compares Eastbound (CCW outer) vs Westbound (CW inner) distance from HQ to the district's
+ *   Campus Ring junction and uses ONLY the shortest side of Campus Ring (ZERO wasted laps around Campus!).
+ * - Keeps the HQ Arrival horseshoe strictly one-way (Left Gate -> 2s stop at HQ steps -> Right Gate).
  */
-function buildCampusToDistrictLoop(ringCCW, spineCenterPts, { laneOffset = 1.40, beachLoopPts = null } = {}) {
-  if (!ringCCW || !spineCenterPts || spineCenterPts.length < 2) return ringCCW;
+function buildCampusToDistrictLoop(campusNet, spineCenterPts, { laneOffset = 1.40, beachLoopPts = null } = {}) {
+  if (!campusNet?.ringCCW || !spineCenterPts || spineCenterPts.length < 2) {
+    return campusNet?.ringFullWithHq || campusNet?.ringCCW;
+  }
 
-  // 1. Junction point on Campus Ring CCW outer lane
+  const { ringCCW, ringCW, hqPts, hqDropoffXZ, r, lateral } = campusNet;
   const jx = spineCenterPts[0][0], jz = spineCenterPts[0][1];
-  const sJ = ringCCW.closestS(jx, jz);
 
-  // Detect shallow-angle tangential branches (e.g. F35Story branching nearly parallel to the NE corner)
+  // Compare shortest arc distance from HQ South Gate to Junction J along East (CCW) vs West (CW)
+  const sHqEastStart = ringCCW.closestS( r + 5.4, 36 + lateral);
+  const sHqWestStart = ringCW.closestS(  r - 5.2, 36 - lateral);
+  const sJ_ccw = ringCCW.closestS(jx, jz);
+  const sJ_cw  = ringCW.closestS(jx, jz);
+  const distEast = ((sJ_ccw - sHqEastStart) % ringCCW.len + ringCCW.len) % ringCCW.len;
+  const distWest = ((sJ_cw  - sHqWestStart) % ringCW.len  + ringCW.len)  % ringCW.len;
+  const useEast = distEast <= distWest;
+
+  const outRing = useEast ? ringCCW : ringCW;
+  const retRing = useEast ? ringCW  : ringCCW;
+  const sJ_out  = useEast ? sJ_ccw  : sJ_cw;
+  const sJ_ret  = useEast ? sJ_cw   : sJ_ccw;
+
+  // Trim start of highway spine cleanly outside Campus Ring curb (extra clearance for shallow tangential branches)
   const tmpP = new T.Vector3(), tmpF = new T.Vector3();
-  ringCCW.sample(sJ, tmpP, tmpF);
+  outRing.sample(sJ_out, tmpP, tmpF);
   const sProbe = spineCenterPts[Math.min(4, spineCenterPts.length - 1)];
   const spDx = sProbe[0] - jx, spDz = sProbe[1] - jz;
   const spLen = Math.hypot(spDx, spDz) || 1;
-  const isTangentialBranch = Math.abs(tmpF.x * (spDx / spLen) + tmpF.z * (spDz / spLen)) > 0.65;
+  const isTangential = Math.abs(tmpF.x * (spDx / spLen) + tmpF.z * (spDz / spLen)) > 0.65;
+  const trimDist = isTangential ? 9.5 : 4.8;
 
-  // 2. Trim start of highway spine cleanly outside Campus Ring curb (longer clearance for tangential NE corner!)
-  const trimDist = isTangentialBranch ? 12.5 : 4.4;
   let startIdx = 0;
   for (let i = 0; i < spineCenterPts.length - 1; i++) {
     if (Math.hypot(spineCenterPts[i][0] - jx, spineCenterPts[i][1] - jz) >= trimDist) {
@@ -415,9 +434,8 @@ function buildCampusToDistrictLoop(ringCCW, spineCenterPts, { laneOffset = 1.40,
     }
   }
   const spine = spineCenterPts.slice(startIdx);
-  if (spine.length < 2) return ringCCW;
+  if (spine.length < 2) return campusNet.ringFullWithHq;
 
-  // Compute smooth forward tangents along the spine
   const m = spine.length;
   const fwd = new Array(m);
   for (let i = 0; i < m; i++) {
@@ -428,7 +446,6 @@ function buildCampusToDistrictLoop(ringCCW, spineCenterPts, { laneOffset = 1.40,
     fwd[i] = [dx / l, dz / l];
   }
 
-  // Outbound right-hand lane (+laneOffset) & Return right-hand lane (-laneOffset, reversed)
   const outLane = new Array(m);
   const retLane = new Array(m);
   for (let i = 0; i < m; i++) {
@@ -438,33 +455,34 @@ function buildCampusToDistrictLoop(ringCCW, spineCenterPts, { laneOffset = 1.40,
     retLane[m - 1 - i] = [spine[i][0] - rx * laneOffset, spine[i][1] - rz * laneOffset];
   }
 
-  // 3. Build full closed loop: Ring CCW [sMerge -> sExit] + exitFillet + outLane + turn + retLane + mergeFillet
-  const exitPad  = isTangentialBranch ? 4.0 : 4.2;
-  const mergePad = isTangentialBranch ? 17.5 : 4.2;
-  const ringLen = ringCCW.len;
-  const sMerge = ((sJ + mergePad) % ringLen + ringLen) % ringLen;
-  const sExit  = ((sJ - exitPad)  % ringLen + ringLen) % ringLen;
-  const ringSpan = ((sExit - sMerge) % ringLen + ringLen) % ringLen;
-
   const loopPts = [];
 
-  // A. Campus Ring CCW leg (passes right in front of AN PHIM HQ!)
-  const ringSteps = Math.max(24, Math.ceil(ringSpan / 1.8));
-  for (let i = 0; i <= ringSteps; i++) {
-    ringCCW.sample(sMerge + (i / ringSteps) * ringSpan, tmpP, tmpF);
-    loopPts.push([tmpP.x, tmpP.z]);
+  // 1. HQ Arrival Horseshoe (Left Gate -> 2s stop at [0, 17.5] -> Right Gate)
+  if (hqPts && hqPts.length >= 6) {
+    appendPolyline(loopPts, hqPts);
   }
 
-  // B. Smooth right-turn exit fillet: Ring CCW (sExit) -> outLane[0]
-  ringCCW.sample(sExit, tmpP, tmpF);
-  const exitFillet = bezierFilletPts([tmpP.x, tmpP.z], [tmpF.x, tmpF.z], outLane[0], fwd[0], 6);
-  appendPolyline(loopPts, exitFillet);
+  // 2. Exit Right HQ Gate -> shortest-side Campus Ring outbound lane -> District junction J
+  const sOutFromHq = useEast
+    ? ringCCW.closestS( r + 5.4, 36 + lateral)  // Eastbound outer lane (+12.4, 37.95)
+    : ringCW.closestS(  r - 5.4, 36 - lateral); // Westbound inner lane (+1.6, 34.05)
+  const sExit = ((sJ_out - 4.6) % outRing.len + outRing.len) % outRing.len;
 
-  // C. Outbound Highway + District Road to Project Lot
+  if (hqPts && hqPts.length >= 6) {
+    outRing.sample(sOutFromHq, tmpP, tmpF);
+    appendPolyline(loopPts, bezierFilletPts(hqPts[hqPts.length - 1], [0, 1], [tmpP.x, tmpP.z], [tmpF.x, tmpF.z], 6));
+  }
+  appendRingArc(loopPts, outRing, sOutFromHq, sExit, 1.6);
+
+  // 3. Smooth exit fillet from Campus Ring -> Highway Outbound Right Lane
+  outRing.sample(sExit, tmpP, tmpF);
+  appendPolyline(loopPts, bezierFilletPts([tmpP.x, tmpP.z], [tmpF.x, tmpF.z], outLane[0], fwd[0], 6));
+
+  // 4. Outbound Highway + District Internal Road -> Project's exact Lot
   const outStartIdx = loopPts.length;
   appendPolyline(loopPts, outLane);
 
-  // D. Turnaround at Project Lot (or scenic beach loop for closed-loop districts like Clevergroup)
+  // 5. Turnaround at Project Lot (or scenic beach loop for closed-loop districts like Clevergroup)
   const farTurnIdx = loopPts.length;
   if (beachLoopPts && beachLoopPts.length >= 6) {
     appendPolyline(loopPts, beachLoopPts);
@@ -482,23 +500,34 @@ function buildCampusToDistrictLoop(ringCCW, spineCenterPts, { laneOffset = 1.40,
     }
   }
 
-  // E. Return Highway back to Campus Ring
+  // 6. Return Highway back toward Campus Ring
   appendPolyline(loopPts, retLane);
 
-  // F. Smooth right-turn merge fillet: retLane[last] -> Ring CCW (sMerge)
+  // 7. Smooth merge fillet onto shortest-side Campus Ring return lane (opposite lane of outbound!) -> straight back to HQ!
+  const sMerge = ((sJ_ret + 4.8) % retRing.len + retRing.len) % retRing.len;
+  const sRetToHq = useEast
+    ? ringCW.closestS( -r + 5.4, 36 - lateral)  // Westbound inner lane arriving at (-1.6, 34.05) -> right turn into Left Gate!
+    : ringCCW.closestS(-r - 5.4, 36 + lateral); // Eastbound outer lane arriving at (-12.4, 37.95) -> left turn into Left Gate!
+
   const retEndFwd = [-fwd[0][0], -fwd[0][1]];
-  ringCCW.sample(sMerge, tmpP, tmpF);
-  const mergeFillet = bezierFilletPts(retLane[retLane.length - 1], retEndFwd, [tmpP.x, tmpP.z], [tmpF.x, tmpF.z], 6);
-  appendPolyline(loopPts, mergeFillet);
+  retRing.sample(sMerge, tmpP, tmpF);
+  appendPolyline(loopPts, bezierFilletPts(retLane[retLane.length - 1], retEndFwd, [tmpP.x, tmpP.z], [tmpF.x, tmpF.z], 6));
+  appendRingArc(loopPts, retRing, sMerge, sRetToHq, 1.6);
+
+  // 8. Smooth entry fillet into Left HQ Gate Pillar
+  if (hqPts && hqPts.length >= 6) {
+    retRing.sample(sRetToHq, tmpP, tmpF);
+    appendPolyline(loopPts, bezierFilletPts([tmpP.x, tmpP.z], [tmpF.x, tmpF.z], hqPts[0], [0, -1], 6));
+  }
 
   const sampler = createLoopSampler(loopPts);
-  // Record exact outbound / turnaround arc-lengths so speech bubbles know whether the car is heading TO project or FROM project!
   const outPt = loopPts[Math.min(outStartIdx, loopPts.length - 1)];
   const farPt = loopPts[Math.min(farTurnIdx, loopPts.length - 1)];
   sampler.outStartS = sampler.closestS(outPt[0], outPt[1]);
   sampler.farTurnS  = sampler.closestS(farPt[0], farPt[1]);
-  if (ringCCW.hqDropoffXZ) {
-    const [hx, hz] = ringCCW.hqDropoffXZ;
+  sampler.shortestSide = useEast ? 'east' : 'west';
+  if (hqDropoffXZ) {
+    const [hx, hz] = hqDropoffXZ;
     const sHq = sampler.closestS(hx, hz);
     const hp = new T.Vector3(), hf = new T.Vector3();
     sampler.sample(sHq, hp, hf);
@@ -789,10 +818,11 @@ export function createCampusLife(scene, terrain, L) {
   const tpl = plan?.template || { width: 42, roadWidth: 7.2, lotSize: [14, 14] };
   const slotsById = new Map((plan?.slots || []).map(s => [s.id, s]));
 
-  // Campus Ring Counter-Clockwise Outer Roundabout Lane routed THROUGH the HQ Arrival Drop-off horseshoe!
-  const ringCCW = L?.roadPlan?.ringCorners
-    ? buildCampusRingWithHQDropoff(L.roadPlan, 1.95, 1.4)
+  // Campus Ring two-way boulevard network + HQ Arrival horseshoe drop-off!
+  const campusNet = L?.roadPlan?.ringCorners
+    ? buildCampusRingNetwork(L.roadPlan, 1.95, 1.4)
     : null;
+  const ringCCW = campusNet?.ringCCW || null;
 
   // Access highway curves from physical-topology.json
   const accessList = plan?.accessRoads || [];
@@ -861,7 +891,7 @@ export function createCampusLife(scene, terrain, L) {
   /** Returns a cached seamless Campus -> Project District (& Lot) closed commuter loop sampler. */
   function getProjectCommuteRoute(slotId, lotNumber = null) {
     if (!slotId || !slotsById.has(slotId)) {
-      return { routeKey: 'campus-ring', sampler: ringCCW };
+      return { routeKey: 'campus-ring', sampler: campusNet?.ringFullWithHq || ringCCW };
     }
     const slot = slotsById.get(slotId);
     const frame = slotFrame(slot, tpl);
@@ -912,7 +942,7 @@ export function createCampusLife(scene, terrain, L) {
       }
     }
 
-    const sampler = buildCampusToDistrictLoop(ringCCW, spinePts, {
+    const sampler = buildCampusToDistrictLoop(campusNet, spinePts, {
       laneOffset: 1.40,
       beachLoopPts
     });
@@ -1200,7 +1230,7 @@ export function createCampusLife(scene, terrain, L) {
     if (!anyActiveClearance) {
       let bestStuck = null;
       for (const c of cars) {
-        if (c.hqStopTimer > 0 || c.waitTime < 1.8) continue;
+        if (c.hqStopTimer > 0 || c.waitingForHqBox || c.waitTime < 2.2) continue;
         // Skip cars simply queued right behind another same-lane car ahead of them
         let sameLaneBlocked = false;
         const crx = -c.fz, crz = c.fx;
@@ -1264,6 +1294,46 @@ export function createCampusLife(scene, terrain, L) {
         }
       }
 
+      // A2. Symmetrical "Don't Block the HQ Gate Plaza" + Left-Gate Merge Mutex:
+      // Keeps Right Gate exit 100% open & prevents East-returning and West-returning cars from merging into Left Gate simultaneously!
+      car.waitingForHqBox = false;
+      if (car.sampler.shortestSide === 'east' && car.fx < -0.7 && car.wz > 32.2 && car.wz < 36.2 && car.wx > 11.8 && car.wx < 18.5) {
+        let plazaBusy = false;
+        for (const other of cars) {
+          if (other === car) continue;
+          // Hold if any car is STRICTLY inside the South HQ plaza (-11.2..+11.2) — never triggered by cars waiting at opposite hold lines!
+          const inSouthPlaza = other.wx > -10.5 && other.wx < 11.2 && other.wz > 28.5 && other.wz < 36.5;
+          const turningLeftGate = other.wx > -11.2 && other.wx < -4.2 && other.wz > 27.5 && other.wz < 39.2;
+          if (inSouthPlaza || turningLeftGate) {
+            plazaBusy = true;
+            break;
+          }
+        }
+        if (plazaBusy) {
+          targetSpeed = 0;
+          blockedAhead = true;
+          car.waitingForHqBox = true;
+        }
+      } else if (car.sampler.shortestSide === 'west' && car.fx > 0.7 && car.wz > 36.2 && car.wz < 39.8 && car.wx < -11.8 && car.wx > -18.5) {
+        let gateCrossBusy = false;
+        for (const other of cars) {
+          if (other === car) continue;
+          // Hold if any Westbound car is STRICTLY inside the South HQ plaza (-10.5..+11.2) OR inside Left Gate funnel
+          const westboundInPlaza = other.wx > -10.5 && other.wx < 11.2 && other.wz > 28.5 && other.wz < 36.4 && other.fx < -0.25;
+          const insideLeftFunnel = other.wx > -11.2 && other.wx < -4.2 && other.wz > 27.5 && other.wz < 38.8;
+          if (westboundInPlaza || insideLeftFunnel) {
+            gateCrossBusy = true;
+            break;
+          }
+        }
+        if (gateCrossBusy) {
+          targetSpeed = 0;
+          blockedAhead = true;
+          car.waitingForHqBox = true;
+        }
+      }
+
+      // B. Global 3D anti-collision across ALL cars
       for (const other of cars) {
         if (other === car) continue;
         const dx = other.wx - car.wx;
@@ -1367,7 +1437,15 @@ export function createCampusLife(scene, terrain, L) {
             car.braking = 1.0;
             break;
           }
-        } else if (!hasClearance) {
+        } else if (hasClearance) {
+          // Even with clearance token, NEVER physically overlap another car's body!
+          if ((other.speed > 0.5 && along > 0.4 && along < 4.8 && across < 2.65) || (along > 0.1 && along < 3.6 && across < 2.15)) {
+            stepDist = 0;
+            car.speed = 0;
+            car.braking = 1.0;
+            break;
+          }
+        } else {
           // Crossing / opposite-lane hard clamp: NEVER deadlock against a stopped crossing car if we have priority!
           const corridorW = dirDot < -0.92 ? 1.65 : 2.95;
           const minNose = 5.1;
