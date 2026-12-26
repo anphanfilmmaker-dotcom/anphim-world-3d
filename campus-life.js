@@ -446,14 +446,32 @@ function buildCampusToDistrictLoop(campusNet, spineCenterPts, { laneOffset = 1.4
     fwd[i] = [dx / l, dz / l];
   }
 
-  const outLane = new Array(m);
-  const retLane = new Array(m);
+  const rawOut = new Array(m);
+  const rawRet = new Array(m);
   for (let i = 0; i < m; i++) {
     const [fx, fz] = fwd[i];
     const rx = -fz, rz = fx;
-    outLane[i] = [spine[i][0] + rx * laneOffset, spine[i][1] + rz * laneOffset];
-    retLane[m - 1 - i] = [spine[i][0] - rx * laneOffset, spine[i][1] - rz * laneOffset];
+    rawOut[i] = [spine[i][0] + rx * laneOffset, spine[i][1] + rz * laneOffset];
+    rawRet[m - 1 - i] = [spine[i][0] - rx * laneOffset, spine[i][1] - rz * laneOffset];
   }
+
+  // Eliminate inside-corner bowtie fold-backs at sharp 90° highway junctions (e.g. East Bridge [130, 15] Y-fork!)
+  const cleanOffsetLane = (pts, dirFn) => {
+    const out = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      const prev = out[out.length - 1];
+      const dx = pts[i][0] - prev[0], dz = pts[i][1] - prev[1];
+      const [rfx, rfz] = dirFn(i);
+      if (dx * rfx + dz * rfz <= 0.05) continue; // skip folded-back inside-corner vertex!
+      out.push(pts[i]);
+    }
+    return out.length >= 2 ? out : pts;
+  };
+  const outLane = cleanOffsetLane(rawOut, i => fwd[i]);
+  const retLane = cleanOffsetLane(rawRet, i => {
+    const k = m - 1 - i;
+    return [-fwd[k][0], -fwd[k][1]];
+  });
 
   const loopPts = [];
 
@@ -1218,10 +1236,12 @@ export function createCampusLife(scene, terrain, L) {
       return a.id < b.id;
     };
 
-    // Global anti-deadlock cycle breaker: if any non-HQ-stopped car has waited > 1.8s at a merge/corner,
-    // grant the single longest-waiting front car a 2.6s clearance token so N-car jams dissolve automatically!
+    // Global anti-deadlock cycle breaker with automatic handoff:
+    // If any non-HQ-stopped car waits > 2.0s at a merge/fork, grant 1 car a 2.4s clearance token;
+    // if that car is still physically blocked nose-on, it hands off the token to the next stuck car immediately!
     let anyActiveClearance = false;
     for (const c of cars) {
+      if (c.clearanceCooldown > 0) c.clearanceCooldown = Math.max(0, c.clearanceCooldown - dt);
       if (c.clearanceTimer > 0) {
         c.clearanceTimer = Math.max(0, c.clearanceTimer - dt);
         if (c.clearanceTimer > 0) anyActiveClearance = true;
@@ -1230,7 +1250,7 @@ export function createCampusLife(scene, terrain, L) {
     if (!anyActiveClearance) {
       let bestStuck = null;
       for (const c of cars) {
-        if (c.hqStopTimer > 0 || c.waitingForHqBox || c.waitTime < 2.2) continue;
+        if (c.hqStopTimer > 0 || c.waitingForHqBox || c.clearanceCooldown > 0 || c.waitTime < 2.0) continue;
         // Skip cars simply queued right behind another same-lane car ahead of them
         let sameLaneBlocked = false;
         const crx = -c.fz, crz = c.fx;
@@ -1294,17 +1314,18 @@ export function createCampusLife(scene, terrain, L) {
         }
       }
 
-      // A2. Symmetrical "Don't Block the HQ Gate Plaza" + Left-Gate Merge Mutex:
-      // Keeps Right Gate exit 100% open & prevents East-returning and West-returning cars from merging into Left Gate simultaneously!
+      // A2. Symmetrical HQ Gate Stop-Bar & Plaza Rules (prevents BOTH T-boning at Right Gate & Left Gate merge collisions!):
       car.waitingForHqBox = false;
-      if (car.sampler.shortestSide === 'east' && car.fx < -0.7 && car.wz > 32.2 && car.wz < 36.2 && car.wx > 11.8 && car.wx < 18.5) {
+      if (car.sampler.shortestSide === 'east' && car.fx < -0.7 && car.wz > 32.2 && car.wz < 36.2 && car.wx > 11.8 && car.wx < 18.8) {
+        // 1. East-side returning Westbound on inner South lane (z=34): hold east of Right Gate crosswalk if ANY car
+        //    is descending the Right HQ driveway (x > 2.5, z > 21.5), crossing the South plaza, or turning into Left Gate!
         let plazaBusy = false;
         for (const other of cars) {
           if (other === car) continue;
-          // Hold if any car is STRICTLY inside the South HQ plaza (-11.2..+11.2) — never triggered by cars waiting at opposite hold lines!
-          const inSouthPlaza = other.wx > -10.5 && other.wx < 11.2 && other.wz > 28.5 && other.wz < 36.5;
+          const descendingRightArm = other.wx > 2.5 && other.wx < 11.4 && other.wz > 21.2 && other.wz < 36.5;
+          const inSouthPlaza = other.wx > -10.5 && other.wx < 11.4 && other.wz > 28.5 && other.wz < 36.5;
           const turningLeftGate = other.wx > -11.2 && other.wx < -4.2 && other.wz > 27.5 && other.wz < 39.2;
-          if (inSouthPlaza || turningLeftGate) {
+          if (descendingRightArm || inSouthPlaza || turningLeftGate) {
             plazaBusy = true;
             break;
           }
@@ -1314,11 +1335,27 @@ export function createCampusLife(scene, terrain, L) {
           blockedAhead = true;
           car.waitingForHqBox = true;
         }
+      } else if (car.fz > 0.55 && car.wx > 4.2 && car.wx < 9.5 && car.wz > 26.0 && car.wz < 30.8) {
+        // 2. Any car descending Right HQ Gate stop-bar (z ≈ 29.8): yield cleanly behind the crosswalk if a Westbound
+        //    car has ALREADY entered the intersection box in front of Right Gate (x ∈ [2.5, 11.8], z ∈ [32.2, 36.5])!
+        let rightGateCrossBusy = false;
+        for (const other of cars) {
+          if (other === car) continue;
+          if (other.wx > 2.5 && other.wx < 11.8 && other.wz > 32.2 && other.wz < 36.5 && other.fx < -0.3) {
+            rightGateCrossBusy = true;
+            break;
+          }
+        }
+        if (rightGateCrossBusy) {
+          targetSpeed = 0;
+          blockedAhead = true;
+          car.waitingForHqBox = true;
+        }
       } else if (car.sampler.shortestSide === 'west' && car.fx > 0.7 && car.wz > 36.2 && car.wz < 39.8 && car.wx < -11.8 && car.wx > -18.5) {
+        // 3. West-side returning Eastbound on outer South lane (z=38): yield west of Left Gate crosswalk while a Westbound car crosses!
         let gateCrossBusy = false;
         for (const other of cars) {
           if (other === car) continue;
-          // Hold if any Westbound car is STRICTLY inside the South HQ plaza (-10.5..+11.2) OR inside Left Gate funnel
           const westboundInPlaza = other.wx > -10.5 && other.wx < 11.2 && other.wz > 28.5 && other.wz < 36.4 && other.fx < -0.25;
           const insideLeftFunnel = other.wx > -11.2 && other.wx < -4.2 && other.wz > 27.5 && other.wz < 38.8;
           if (westboundInPlaza || insideLeftFunnel) {
@@ -1360,6 +1397,8 @@ export function createCampusLife(scene, terrain, L) {
         } else {
           // Merging / Y-fork / Roundabout junction crossing: strict deadlock-free priority!
           if (hasClearance) continue;
+          // NEVER yield to a car that is explicitly holding at a stop-bar waiting for US to clear the HQ box!
+          if (other.waitingForHqBox && other.speed < 0.4) continue;
           if (along > 0.6 && along < 13.0 && across < 3.8) {
             // If the other crossing car is ALREADY stopped waiting and WE have priority, DO NOT STOP — clear the junction!
             const otherStopped = other.speed < 0.35 && other.hqStopTimer <= 0;
@@ -1398,11 +1437,12 @@ export function createCampusLife(scene, terrain, L) {
         car.speed = Math.min(targetSpeed, car.speed + MAX_ACCEL * dt);
         car.braking = Math.max(0, car.braking - dt * 3.5);
       }
-      car.waitTime = (blockedAhead && car.hqStopTimer <= 0 && car.speed < 0.25) ? (car.waitTime + dt) : 0;
+      car.waitTime = ((blockedAhead || car.stepBlocked) && car.hqStopTimer <= 0 && car.speed < 0.25) ? (car.waitTime + dt) : 0;
     }
 
     // 2. Advance every active car with HARD 3D safety clamp + exact HQ stop snap (0 overlapping cars, 0 deadlocks!)
     for (const car of cars) {
+      car.stepBlocked = false;
       const loopLen = car.sampler.len;
       let stepDist = car.hqStopTimer > 0 ? 0 : car.speed * dt;
       const rx = -car.fz, rz = car.fx;
@@ -1438,11 +1478,12 @@ export function createCampusLife(scene, terrain, L) {
             break;
           }
         } else if (hasClearance) {
-          // Even with clearance token, NEVER physically overlap another car's body!
-          if ((other.speed > 0.5 && along > 0.4 && along < 4.8 && across < 2.65) || (along > 0.1 && along < 3.6 && across < 2.15)) {
+          // Clearance token: still yield to MOVING crossing cars, while predictive 1.88m bumper shield below protects stopped cars!
+          if (other.speed > 0.5 && along > 0.4 && along < 4.8 && across < 2.65) {
             stepDist = 0;
             car.speed = 0;
             car.braking = 1.0;
+            car.stepBlocked = true;
             break;
           }
         } else {
@@ -1460,6 +1501,39 @@ export function createCampusLife(scene, terrain, L) {
               car.braking = 1.0;
               break;
             }
+          }
+        }
+      }
+
+      // Predictive physical bumper shield: NEVER allow stepDist to T-bone or clip a car IN FRONT of our bumper!
+      if (stepDist > 0) {
+        const nx = car.wx + car.fx * stepDist;
+        const nz = car.wz + car.fz * stepDist;
+        for (const other of cars) {
+          if (other === car) continue;
+          const curDx = other.wx - car.wx, curDz = other.wz - car.wz;
+          const curDistSq = curDx * curDx + curDz * curDz;
+          if (curDistSq > 6.5 * 6.5) continue;
+          const along = curDx * car.fx + curDz * car.fz;
+          if (along <= 0.45) continue; // car is beside or behind us — moving forward pulls away cleanly!
+          const nextDx = other.wx - nx, nextDz = other.wz - nz;
+          const nextDistSq = nextDx * nextDx + nextDz * nextDz;
+          if (nextDistSq >= curDistSq) continue;
+          const dirDot = car.fx * other.fx + car.fz * other.fz;
+          const across = Math.abs(curDx * rx + curDz * rz);
+          // Opposite parallel lanes pass cleanly; clearance token only guards direct nose-on (< 1.50m lateral)!
+          if (hasClearance && other.speed < 0.25 && across > 1.48) continue;
+          const minBody = (dirDot < -0.78 && across > 1.80) ? 1.82 : (hasClearance && other.speed < 0.25 ? 1.68 : 2.42);
+          if (nextDistSq < minBody * minBody) {
+            stepDist = 0;
+            car.speed = 0;
+            car.braking = 1.0;
+            car.stepBlocked = true;
+            if (hasClearance) {
+              car.clearanceTimer = 0;
+              car.clearanceCooldown = 2.8;
+            }
+            break;
           }
         }
       }
