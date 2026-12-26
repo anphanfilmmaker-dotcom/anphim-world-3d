@@ -6,19 +6,25 @@
  *     - Flower Hill ([264, 64], hugging the 5m blooming mound!)
  *     - 9KOLOR countryside groves & wildflower trails
  *     - VistaX lush meadows & central park
- *  2. Collision-Free Stylized Campus Mini EV Traffic (6 vehicles on 2 separated right-hand lanes):
- *     - Follows exact `campusRingCurve(L.roadPlan)` asphalt lanes (+1.95m & -1.95m)
- *     - IDM longitudinal spacing + hard minimum-gap clamp (mathematically IMPOSSIBLE to drive through each other!)
- *     - Brake lights brighten on deceleration; yields politely to player in Walk/Character mode
- *     - Crisp LED headlights, red taillights, rotating wheels, and zero-PointLight additive night beams
+ *  2. World-Wide Collision-Free Stylized EV Traffic (10 vehicles across ALL Campus & District highways):
+ *     - Campus Ring Boulevard (4 cars, 2 separated right-hand lanes)
+ *     - North Highway -> Film Studio / HOLLYWOOD (1 car)
+ *     - Northwest Highway -> K87K Snow Mountain (1 car)
+ *     - Northeast Highway -> F35STORY Red Canyon (1 car)
+ *     - East Ocean Bridge -> VistaX & 9KOLOR (2 cars, sharing the bridge with global 3D anti-collision!)
+ *     - South Riverfront Highway -> CleverGroup Beach (1 car)
+ *     - Each car carries 2 REAL bright SpotLight headlights (`castShadow = false`, ZERO fake ground decals!)
+ *     - Every mesh tagged `keepInArrivalZone = true` so urban clearance never deletes a car body!
+ *     - Dual-layer anti-collision: same-route IDM hard clamp + global 3D junction/bridge yield braking!
  */
 import * as T from 'three';
 import {
-  Fn, float, vec2, vec3, vec4, uniform, attribute,
+  Fn, float, vec3, vec4, uniform, attribute,
   positionGeometry, uv, cameraViewMatrix, cameraProjectionMatrix,
-  sin, cos, exp, length, smoothstep, clamp
+  sin, cos, exp, length, smoothstep
 } from 'three/tsl';
 import { campusRingCurve } from './road-surfaces.js';
+import { accessRoadAlignment } from './access-roads.js';
 import { ghibliWindTSL } from './tsl-shaders/tsl-nature.js';
 
 function mulberry32(seed) {
@@ -38,15 +44,11 @@ function mulberry32(seed) {
 function buildFireflies(terrain) {
   const rng = mulberry32(9902026);
   const ZONES = [
-    // Campus Koi Pond (hovering over water, lily pads, red bridge & stone lanterns)
     { name: 'koi-pond',      cx:   0, cz: -38.5, rx: 16.5, rz: 10.5, count: 40, minH: 0.55, maxH: 2.7 },
-    // Flower Hill (hugging the 5m mound terraces & summit gazebo)
     { name: 'flower-hill',   cx: 264, cz:  64.0, rx: 17.5, rz: 17.5, count: 40, minH: 0.65, maxH: 2.8, moundR: 14, moundH: 5.0 },
-    // 9KOLOR romantic meadows, curved lanes & trail to Flower Hill
     { name: '9kolor-west',   cx: 168, cz:  46.0, rx: 16.0, rz: 13.0, count: 22, minH: 0.60, maxH: 2.6 },
     { name: '9kolor-center', cx: 198, cz:  58.0, rx: 17.0, rz: 14.0, count: 26, minH: 0.60, maxH: 2.8 },
     { name: '9kolor-trail',  cx: 230, cz:  60.0, rx: 15.0, rz: 12.0, count: 20, minH: 0.60, maxH: 2.6 },
-    // VistaX lush meadows, cottages & shared central wildflower park between VistaX & 9KOLOR
     { name: 'vistax-west',   cx: 172, cz: -16.0, rx: 16.0, rz: 13.0, count: 22, minH: 0.60, maxH: 2.6 },
     { name: 'vistax-center', cx: 208, cz: -24.0, rx: 18.0, rz: 14.0, count: 26, minH: 0.60, maxH: 2.8 },
     { name: 'vistax-park',   cx: 194, cz:  16.0, rx: 20.0, rz: 15.0, count: 24, minH: 0.60, maxH: 2.7 }
@@ -55,7 +57,7 @@ function buildFireflies(terrain) {
   const total = ZONES.reduce((s, z) => s + z.count, 0);
   const geo = new T.PlaneGeometry(1, 1);
   const basePosScale = new Float32Array(total * 4);
-  const motionParams = new Float32Array(total * 4); // [phase, driftSpeed, pulseSpeed, hueMix]
+  const motionParams = new Float32Array(total * 4);
   const posAttr = new T.InstancedBufferAttribute(basePosScale, 4);
   const motAttr = new T.InstancedBufferAttribute(motionParams, 4);
   geo.setAttribute('aFireflyBase', posAttr);
@@ -71,7 +73,6 @@ function buildFireflies(terrain) {
     toneMapped: false
   });
 
-  // Camera-facing GPU billboard + smooth 3D Lissajous floating path
   mat.vertexNode = Fn(() => {
     const base = attribute('aFireflyBase', 'vec4');
     const mot = attribute('aFireflyMotion', 'vec4');
@@ -86,7 +87,6 @@ function buildFireflies(terrain) {
     );
     const worldCenter = base.xyz.add(drift);
     const mvCenter = cameraViewMatrix.mul(vec4(worldCenter, 1.0));
-    // Gentle size breathe synchronized with bioluminescent glow pulse
     const pulse = float(0.55).add(sin(uTime.mul(mot.z).add(ph.mul(2.3))).mul(0.45));
     const scale = base.w.mul(float(0.65).add(pulse.mul(0.55)));
     const mvPos = vec4(
@@ -106,10 +106,8 @@ function buildFireflies(terrain) {
     const halo = exp(r.negate().mul(7.5)).mul(0.42);
     const shape = core.add(halo).mul(edge);
 
-    // Organic on/off summer firefly blink (stays softly dim then blooms brightly!)
     const wave = sin(uTime.mul(mot.z).add(mot.x.mul(2.3))).mul(0.5).add(0.5);
     const blink = smoothstep(0.18, 0.92, wave);
-    // Warm golden-lime bioluminescence (#e4ff6b -> #ffc845)
     const hueMix = mot.w;
     const colA = vec3(0.92, 1.00, 0.36);
     const colB = vec3(1.00, 0.78, 0.24);
@@ -122,6 +120,8 @@ function buildFireflies(terrain) {
 
   const mesh = new T.InstancedMesh(geo, mat, total);
   mesh.name = 'campus-night-fireflies';
+  mesh.userData.keepInArrivalZone = true;
+  mesh.userData.notLamp = true;
   mesh.frustumCulled = false;
   mesh.raycast = () => {};
   mesh.renderOrder = 5;
@@ -143,7 +143,6 @@ function buildFireflies(terrain) {
           gy += z.moundH * Math.max(0, 1 - u * u);
         }
       }
-      // Over Koi pond water, ensure minimum elevation is above water level (~0.2m)
       if (z.name === 'koi-pond') gy = Math.max(gy, 0.15);
       const y = gy + z.minH + rng() * (z.maxH - z.minH);
       const size = 0.28 + rng() * 0.24;
@@ -180,122 +179,138 @@ function buildFireflies(terrain) {
 }
 
 /**
- * 2. Stylized Compact Campus EV / Shuttle mesh factory (cozy modern architectural diorama proportions).
- * Local +Z = forward, Y = 0 sits cleanly on asphalt surface!
+ * Dense closed-loop polyline sampler with exact O(log N) arc-length interpolation.
+ * Guarantees smooth right-hand lanes and crisp U-turn arcs with ZERO spline overshoot!
  */
-function buildStylizedCarMesh(bodyHex, accentHex, sharedMats) {
-  const root = new T.Group();
-  root.name = 'campus-ev-car';
-
-  const bodyMat = new T.MeshStandardNodeMaterial({ color: bodyHex, roughness: 0.34, metalness: 0.14 });
-  const trimMat = new T.MeshStandardNodeMaterial({ color: accentHex, roughness: 0.42, metalness: 0.20 });
-
-  // Lower sculpted body chassis (L = 3.05m, W = 1.42m, H = 0.52m)
-  // Uses a dedicated soft contact-shadow quad under the car (moving cars skip static shadow map to prevent frozen ghost shadows!)
-  const chassis = new T.Mesh(new T.BoxGeometry(1.42, 0.48, 3.02), bodyMat);
-  chassis.position.set(0, 0.50, 0);
-  chassis.receiveShadow = true;
-  root.add(chassis);
-
-  // Soft grounded contact shadow following the car smoothly at 60 FPS
-  if (sharedMats.shadowMat) {
-    const sh = new T.Mesh(sharedMats.shadowGeo, sharedMats.shadowMat);
-    sh.position.set(0, 0.025, 0);
-    sh.rotation.x = -Math.PI / 2;
-    sh.renderOrder = 2;
-    root.add(sh);
+function createLoopSampler(ptsXZ) {
+  const n = ptsXZ.length;
+  const cum = new Float32Array(n + 1);
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const a = ptsXZ[i];
+    const b = ptsXZ[(i + 1) % n];
+    total += Math.hypot(b[0] - a[0], b[1] - a[1]);
+    cum[i + 1] = total;
   }
 
-  // Subtle front hood & rear bumper accents
-  const bumperF = new T.Mesh(new T.BoxGeometry(1.46, 0.16, 0.14), sharedMats.bumper);
-  bumperF.position.set(0, 0.32, 1.50);
-  root.add(bumperF);
-  const bumperR = new T.Mesh(new T.BoxGeometry(1.46, 0.16, 0.14), sharedMats.bumper);
-  bumperR.position.set(0, 0.32, -1.50);
-  root.add(bumperR);
+  return {
+    len: total,
+    sample(s, outPos, outFwd) {
+      const d = ((s % total) + total) % total;
+      let lo = 0, hi = n - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (cum[mid] <= d) lo = mid;
+        else hi = mid - 1;
+      }
+      const a = ptsXZ[lo];
+      const b = ptsXZ[(lo + 1) % n];
+      const segLen = Math.max(1e-5, cum[lo + 1] - cum[lo]);
+      const t = (d - cum[lo]) / segLen;
+      outPos.set(a[0] + (b[0] - a[0]) * t, 0, a[1] + (b[1] - a[1]) * t);
+      outFwd.set((b[0] - a[0]) / segLen, 0, (b[1] - a[1]) / segLen);
+    }
+  };
+}
 
-  // Side accent stripe
-  const stripe = new T.Mesh(new T.BoxGeometry(1.45, 0.07, 2.55), trimMat);
-  stripe.position.set(0, 0.42, 0);
-  root.add(stripe);
+/**
+ * Builds a closed single-lane loop along a closed center curve (`campusRingCurve`) with right-hand offset.
+ * `dir = +1` follows curve forward (`+lateral`), `dir = -1` follows curve backward (`-lateral`).
+ */
+function buildClosedRingLane(curve, dir = 1, lateral = 1.95, step = 1.4) {
+  const len = curve.getLength();
+  const count = Math.max(48, Math.ceil(len / step));
+  const pts = [];
+  const p = new T.Vector3();
+  const t = new T.Vector3();
+  for (let i = 0; i < count; i++) {
+    const u = dir > 0 ? (i / count) : (1 - i / count);
+    curve.getPointAt(u % 1, p);
+    curve.getTangentAt(u % 1, t).normalize();
+    // Forward = t * dir; right-hand normal = (-fwd.z, fwd.x) = (-t.z * dir, t.x * dir)
+    const rx = -t.z * dir;
+    const rz =  t.x * dir;
+    pts.push([p.x + rx * lateral, p.z + rz * lateral]);
+  }
+  return createLoopSampler(pts);
+}
 
-  // Cabin glasshouse + roof cap (slightly tapered modern cozy EV silhouette)
-  const cabinGlass = new T.Mesh(new T.BoxGeometry(1.26, 0.50, 1.72), sharedMats.cabinGlass);
-  cabinGlass.position.set(0, 0.96, -0.08);
-  root.add(cabinGlass);
+/**
+ * Builds a smooth closed two-way right-hand touring loop along one or more chained accessRoad curves!
+ * Outbound travels on right lane (+laneOffset), sweeps smoothly around a turnaround semicircle,
+ * returns on the opposite right lane (-laneOffset), and sweeps cleanly around the start turnaround!
+ */
+function buildTwoWayHighwayLoop(curves, { laneOffset = 1.45, trimStart = 6.0, trimEnd = 6.0, step = 1.8 } = {}) {
+  // Sample centerline points smoothly across all chained curves
+  const center = [];
+  const tmpP = new T.Vector3();
+  for (let ci = 0; ci < curves.length; ci++) {
+    const c = curves[ci];
+    const len = c.getLength();
+    const s0 = ci === 0 ? Math.min(trimStart, len * 0.25) : 0;
+    const s1 = ci === curves.length - 1 ? Math.max(s0 + 2, len - Math.min(trimEnd, len * 0.25)) : len;
+    const segLen = Math.max(0.5, s1 - s0);
+    const n = Math.max(4, Math.ceil(segLen / step));
+    for (let i = (ci === 0 ? 0 : 1); i <= n; i++) {
+      const u = T.MathUtils.clamp((s0 + (i / n) * segLen) / len, 0, 1);
+      c.getPointAt(u, tmpP);
+      // Avoid duplicate vertices at curve welds
+      if (center.length) {
+        const prev = center[center.length - 1];
+        if (Math.hypot(tmpP.x - prev[0], tmpP.z - prev[1]) < 0.25) continue;
+      }
+      center.push([tmpP.x, tmpP.z]);
+    }
+  }
+  if (center.length < 3) return null;
 
-  const roof = new T.Mesh(new T.BoxGeometry(1.22, 0.10, 1.58), bodyMat);
-  roof.position.set(0, 1.24, -0.10);
-  root.add(roof);
-
-  // 4 rotating wheels with alloy hubs (radius = 0.28m -> axle at Y = 0.28m sits flush on Y = 0!)
-  const wheels = [];
-  const wheelCoords = [
-    [-0.70, 0.28,  0.92],
-    [ 0.70, 0.28,  0.92],
-    [-0.70, 0.28, -0.92],
-    [ 0.70, 0.28, -0.92]
-  ];
-  for (const [wx, wy, wz] of wheelCoords) {
-    const wg = new T.Group();
-    wg.position.set(wx, wy, wz);
-    const tire = new T.Mesh(sharedMats.tireGeo, sharedMats.tire);
-    tire.rotation.z = Math.PI / 2;
-    const hub = new T.Mesh(sharedMats.hubGeo, sharedMats.hub);
-    hub.rotation.z = Math.PI / 2;
-    wg.add(tire, hub);
-    root.add(wg);
-    wheels.push(wg);
+  const m = center.length;
+  const fwd = new Array(m);
+  for (let i = 0; i < m; i++) {
+    const prev = center[Math.max(0, i - 1)];
+    const next = center[Math.min(m - 1, i + 1)];
+    const dx = next[0] - prev[0], dz = next[1] - prev[1];
+    const l = Math.hypot(dx, dz) || 1;
+    fwd[i] = [dx / l, dz / l];
   }
 
-  // Per-car LED Headlights & Taillights (brake lights brighten dynamically when braking!)
-  // CRITICAL: `notLamp: true` prevents day-night.js static streetlamp scanner from spawning frozen PointLights behind moving cars!
-  const headMat = new T.MeshStandardNodeMaterial({
-    color: 0xf8fafc,
-    emissive: 0xfff3d4,
-    emissiveIntensity: 0.25,
-    roughness: 0.18
-  });
-  headMat.userData = { noDedup: true, dynamicMaterial: true, notLamp: true };
-
-  const tailMat = new T.MeshStandardNodeMaterial({
-    color: 0xb91c1c,
-    emissive: 0xff2828,
-    emissiveIntensity: 0.35,
-    roughness: 0.22
-  });
-  tailMat.userData = { noDedup: true, dynamicMaterial: true, notLamp: true };
-
-  for (const sx of [-0.46, 0.46]) {
-    const hl = new T.Mesh(sharedMats.lampGeo, headMat);
-    hl.position.set(sx, 0.56, 1.52);
-    root.add(hl);
-
-    const tl = new T.Mesh(sharedMats.lampGeo, tailMat);
-    tl.position.set(sx, 0.58, -1.52);
-    root.add(tl);
+  const loopPts = [];
+  // 1. Outbound lane (shifted +laneOffset to the right: (-fz, fx))
+  for (let i = 0; i < m; i++) {
+    const [fx, fz] = fwd[i];
+    loopPts.push([center[i][0] + (-fz) * laneOffset, center[i][1] + fx * laneOffset]);
+  }
+  // 2. Smooth 10-step U-turn semicircle at far end (sweeps from +right around +forward to -right)
+  const [ex, ez] = center[m - 1];
+  const [efx, efz] = fwd[m - 1];
+  const erx = -efz, erz = efx;
+  for (let k = 1; k < 10; k++) {
+    const ang = (k / 10) * Math.PI; // 0 = +right, PI/2 = +forward, PI = -right
+    const cA = Math.cos(ang), sA = Math.sin(ang);
+    loopPts.push([
+      ex + (erx * cA + efx * sA) * laneOffset,
+      ez + (erz * cA + efz * sA) * laneOffset
+    ]);
+  }
+  // 3. Return lane (shifted -laneOffset from outbound = right-hand side of return travel!)
+  for (let i = m - 1; i >= 0; i--) {
+    const [fx, fz] = fwd[i];
+    loopPts.push([center[i][0] - (-fz) * laneOffset, center[i][1] - fx * laneOffset]);
+  }
+  // 4. Smooth 10-step U-turn semicircle at start end (sweeps from -right around -forward back to +right)
+  const [sx, sz] = center[0];
+  const [sfx, sfz] = fwd[0];
+  const srx = -sfz, srz = sfx;
+  for (let k = 1; k < 10; k++) {
+    const ang = (k / 10) * Math.PI;
+    const cA = Math.cos(ang), sA = Math.sin(ang);
+    loopPts.push([
+      sx + (-srx * cA - sfx * sA) * laneOffset,
+      sz + (-srz * cA - sfz * sA) * laneOffset
+    ]);
   }
 
-  // Real attached SpotLight headlight (child of car.root -> moves 1:1 with car, castShadow = false -> ~0.3ms GPU!)
-  // Lights up wet asphalt, raised curbs, crosswalks, tree trunks & the rear bumper of any car ahead!
-  const spotLight = new T.SpotLight(0xfff1cf, 0, 16, 0.56, 0.78, 1.65);
-  spotLight.name = 'campus-ev-headlight-spot';
-  spotLight.castShadow = false;
-  spotLight.position.set(0, 0.72, 1.56);
-  spotLight.target.position.set(0, 0.05, 8.8);
-  root.add(spotLight, spotLight.target);
-
-  // Subtle dual-lamp atmospheric beam cone right out of the left & right lenses (complements the real SpotLight!)
-  const beamsGroup = new T.Group();
-  beamsGroup.visible = false;
-  const beam = new T.Mesh(sharedMats.beamGeo, sharedMats.beamMat);
-  beam.position.set(0, 0.08, 4.45);
-  beam.rotation.x = -Math.PI / 2;
-  beam.renderOrder = 3;
-  beamsGroup.add(beam);
-  root.add(beamsGroup);
-
-  return { root, wheels, headMat, tailMat, beamsGroup, spotLight };
+  return createLoopSampler(loopPts);
 }
 
 function makeCarShadowTexture() {
@@ -319,286 +334,412 @@ function makeCarShadowTexture() {
   return tex;
 }
 
-function makeHeadlightBeamTexture() {
-  if (typeof document === 'undefined') return null;
-  // On PlaneGeometry rotated -PI/2 around X: canvas y=0 is local -Z (RIGHT AT THE FRONT BUMPER),
-  // and canvas y=256 is local +Z (FAR AHEAD ON THE ROAD)!
-  const W = 256, H = 256;
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, W, H);
+/**
+ * 2. Stylized Compact Campus EV mesh factory with 2 REAL bright SpotLight headlights (`castShadow = false`)
+ *    and ZERO fake ground decals! Every mesh tagged `keepInArrivalZone = true`.
+ */
+function buildStylizedCarMesh(bodyHex, accentHex, sharedMats) {
+  const root = new T.Group();
+  root.name = 'campus-ev-car';
+  root.userData.keepInArrivalZone = true;
+  root.userData.notLamp = true;
 
-  // Draw 2 overlapping silky-soft Gaussian headlight cones fanning forward from left & right lamps (y=0 -> y=256)
-  const img = ctx.createImageData(W, H);
-  const d = img.data;
-  const lamps = [-0.18, 0.18]; // normalized X offset of left/right headlights inside 2.8m-wide quad
-  for (let py = 0; py < H; py++) {
-    const v = py / (H - 1); // 0 = right at front bumper, 1 = 6m ahead
-    // Smooth entry right at bumper (avoids hard cut at v=0) & smooth exponential falloff hitting exact 0 at v=1
-    const entry = Math.min(1, v / 0.06);
-    const fadeLong = Math.pow(Math.max(0, 1 - v), 1.85) * Math.exp(-v * 1.45);
-    const coneHalfW = 0.095 + v * 0.29; // fans smoothly wider as beam travels forward
-    for (let px = 0; px < W; px++) {
-      const u = (px / (W - 1)) * 2 - 1; // -1 .. +1
-      // Guarantee exact 0 alpha well before left/right edges
-      const edgeX = Math.max(0, 1 - Math.pow(Math.abs(u), 3.0));
-      let val = 0;
-      for (const lx of lamps) {
-        const dx = (u - lx) / coneHalfW;
-        val += Math.exp(-0.5 * dx * dx * 2.2);
-      }
-      const alpha = Math.min(1, val * 0.72) * entry * fadeLong * edgeX;
-      const idx = (py * W + px) * 4;
-      d[idx]     = 255;
-      d[idx + 1] = 244;
-      d[idx + 2] = 212;
-      d[idx + 3] = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
-    }
+  const bodyMat = new T.MeshStandardNodeMaterial({ color: bodyHex, roughness: 0.34, metalness: 0.14 });
+  const trimMat = new T.MeshStandardNodeMaterial({ color: accentHex, roughness: 0.42, metalness: 0.20 });
+
+  // Sculpted lower body chassis (L = 3.05m, W = 1.42m, H = 0.48m)
+  const chassis = new T.Mesh(new T.BoxGeometry(1.42, 0.48, 3.02), bodyMat);
+  chassis.position.set(0, 0.50, 0);
+  chassis.receiveShadow = true;
+  root.add(chassis);
+
+  // Soft grounded contact shadow following the car at 60 FPS
+  if (sharedMats.shadowMat) {
+    const sh = new T.Mesh(sharedMats.shadowGeo, sharedMats.shadowMat);
+    sh.position.set(0, 0.025, 0);
+    sh.rotation.x = -Math.PI / 2;
+    sh.renderOrder = 2;
+    root.add(sh);
   }
-  ctx.putImageData(img, 0, 0);
-  const tex = new T.CanvasTexture(c);
-  tex.colorSpace = T.SRGBColorSpace;
-  return tex;
+
+  // Front & rear bumpers
+  const bumperF = new T.Mesh(new T.BoxGeometry(1.46, 0.16, 0.14), sharedMats.bumper);
+  bumperF.position.set(0, 0.32, 1.50);
+  root.add(bumperF);
+  const bumperR = new T.Mesh(new T.BoxGeometry(1.46, 0.16, 0.14), sharedMats.bumper);
+  bumperR.position.set(0, 0.32, -1.50);
+  root.add(bumperR);
+
+  // Side accent trim stripe
+  const stripe = new T.Mesh(new T.BoxGeometry(1.45, 0.07, 2.55), trimMat);
+  stripe.position.set(0, 0.42, 0);
+  root.add(stripe);
+
+  // Cabin glasshouse + roof cap
+  const cabinGlass = new T.Mesh(new T.BoxGeometry(1.26, 0.50, 1.72), sharedMats.cabinGlass);
+  cabinGlass.position.set(0, 0.96, -0.08);
+  root.add(cabinGlass);
+
+  const roof = new T.Mesh(new T.BoxGeometry(1.22, 0.10, 1.58), bodyMat);
+  roof.position.set(0, 1.24, -0.10);
+  root.add(roof);
+
+  // 4 rotating wheels with alloy hubs
+  const wheels = [];
+  const wheelCoords = [
+    [-0.70, 0.28,  0.92],
+    [ 0.70, 0.28,  0.92],
+    [-0.70, 0.28, -0.92],
+    [ 0.70, 0.28, -0.92]
+  ];
+  for (const [wx, wy, wz] of wheelCoords) {
+    const wg = new T.Group();
+    wg.position.set(wx, wy, wz);
+    const tire = new T.Mesh(sharedMats.tireGeo, sharedMats.tire);
+    tire.rotation.z = Math.PI / 2;
+    const hub = new T.Mesh(sharedMats.hubGeo, sharedMats.hub);
+    hub.rotation.z = Math.PI / 2;
+    wg.add(tire, hub);
+    root.add(wg);
+    wheels.push(wg);
+  }
+
+  // Per-car LED Headlight & Taillight lenses (`notLamp: true` keeps day-night static scanner away!)
+  const headMat = new T.MeshStandardNodeMaterial({
+    color: 0xffffff,
+    emissive: 0xfff5d8,
+    emissiveIntensity: 0.28,
+    roughness: 0.14
+  });
+  headMat.userData = { noDedup: true, dynamicMaterial: true, notLamp: true };
+
+  const tailMat = new T.MeshStandardNodeMaterial({
+    color: 0xb91c1c,
+    emissive: 0xff2828,
+    emissiveIntensity: 0.35,
+    roughness: 0.22
+  });
+  tailMat.userData = { noDedup: true, dynamicMaterial: true, notLamp: true };
+
+  // 2 REAL bright SpotLight headlights mounted right on the left & right lamps (castShadow = false, 0 fake decals!)
+  const spotLights = [];
+  for (const sx of [-0.46, 0.46]) {
+    const hl = new T.Mesh(sharedMats.lampGeo, headMat);
+    hl.position.set(sx, 0.56, 1.52);
+    root.add(hl);
+
+    const tl = new T.Mesh(sharedMats.lampGeo, tailMat);
+    tl.position.set(sx, 0.58, -1.52);
+    root.add(tl);
+
+    const spot = new T.SpotLight(0xfff4d6, 0, 24, 0.50, 0.72, 1.40);
+    spot.name = sx < 0 ? 'campus-ev-spot-left' : 'campus-ev-spot-right';
+    spot.castShadow = false;
+    spot.position.set(sx, 0.62, 1.56);
+    spot.target.position.set(sx * 1.15, 0.0, 11.8);
+    root.add(spot, spot.target);
+    spotLights.push(spot);
+  }
+
+  // Protect EVERY descendant mesh/group from urban arrival-zone spatial clearance!
+  root.traverse(o => {
+    o.userData.keepInArrivalZone = true;
+    o.userData.notLamp = true;
+  });
+
+  return { root, wheels, headMat, tailMat, spotLights };
 }
 
 /**
- * Creates the full Living World system (Night Fireflies + Collision-Free Campus Ring EV Traffic).
+ * Creates the full Living World system (Night Fireflies + World-Wide Collision-Free EV Traffic).
  */
 export function createCampusLife(scene, terrain, L) {
   const root = new T.Group();
   root.name = 'anphim-campus-life';
+  root.userData.keepInArrivalZone = true;
+  root.userData.notLamp = true;
   scene.add(root);
+
+  // Exact road surface height including bridge decks (identical to client-districts.js:598!)
+  const roadYAt = (x, z) => Math.max(
+    terrain?.height ? terrain.height(x, z) : 0,
+    terrain?.world?.deck ? terrain.world.deck(x, z) : -Infinity
+  ) + 0.075;
 
   // --- 1. NIGHT FIREFLIES ---
   const fireflies = buildFireflies(terrain);
   root.add(fireflies.mesh);
 
-  // --- 2. COLLISION-FREE CAMPUS RING EV TRAFFIC ---
+  // --- 2. WORLD-WIDE COLLISION-FREE EV TRAFFIC ---
   const cars = [];
-  let loopLen = 0;
-  let ringCurve = null;
-  let beamMat = null;
+  const routes = new Map();
 
+  // Route 1 & 2: Campus Ring Boulevard (Inner +1 & Outer -1 separated right-hand lanes)
   if (L?.roadPlan?.ringCorners) {
-    ringCurve = campusRingCurve(L.roadPlan);
-    loopLen = ringCurve.getLength();
-
-    const beamTex = makeHeadlightBeamTexture();
-    const shadowTex = makeCarShadowTexture();
-    beamMat = new T.MeshBasicNodeMaterial({
-      map: beamTex,
-      color: 0xfff1cc,
-      transparent: true,
-      opacity: 0.0,
-      blending: T.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -4,
-      polygonOffsetUnits: -4
-    });
-
-    const shadowMat = shadowTex ? new T.MeshBasicNodeMaterial({
-      map: shadowTex,
-      transparent: true,
-      opacity: 0.9,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3
-    }) : null;
-
-    const sharedMats = {
-      bumper: new T.MeshStandardNodeMaterial({ color: 0x262d36, roughness: 0.62, metalness: 0.25 }),
-      cabinGlass: new T.MeshStandardNodeMaterial({ color: 0x1b3440, roughness: 0.14, metalness: 0.35 }),
-      tire: new T.MeshStandardNodeMaterial({ color: 0x1d2228, roughness: 0.86, metalness: 0.05 }),
-      hub: new T.MeshStandardNodeMaterial({ color: 0xd4dce4, roughness: 0.32, metalness: 0.70 }),
-      tireGeo: new T.CylinderGeometry(0.28, 0.28, 0.20, 14),
-      hubGeo: new T.CylinderGeometry(0.15, 0.15, 0.215, 10),
-      lampGeo: new T.BoxGeometry(0.24, 0.11, 0.06),
-      beamGeo: new T.PlaneGeometry(2.8, 6.0),
-      shadowGeo: new T.PlaneGeometry(1.88, 3.45),
-      shadowMat,
-      beamMat
-    };
-
-    // 6 stylish Campus EVs on 2 strictly separated right-hand lanes (3 per lane, spaced ~125m apart!)
-    // Lane +1 (dir = +1, lateral = +1.95m right-hand inside lane) & Lane -1 (dir = -1, lateral = -1.95m right-hand outside lane)
-    const FLEET = [
-      // Lane +1 (travels +s)
-      { lane:  1, sFrac: 0.04, cruise: 5.2, body: 0xf4efe4, accent: 0xed8038 }, // Ivory + AN PHIM Orange
-      { lane:  1, sFrac: 0.37, cruise: 6.1, body: 0x2f7d73, accent: 0xf2e8d5 }, // Jade Teal + Cream
-      { lane:  1, sFrac: 0.70, cruise: 4.9, body: 0xed8038, accent: 0x24303c }, // AN PHIM Orange + Slate
-      // Lane -1 (travels -s, opposite separated lane -> 3.90m center-to-center = ZERO crossing!)
-      { lane: -1, sFrac: 0.18, cruise: 5.6, body: 0x3b5875, accent: 0xe6ecf2 }, // Coastal Slate Blue
-      { lane: -1, sFrac: 0.52, cruise: 4.8, body: 0xd97d54, accent: 0xf6f1e6 }, // Warm Terracotta
-      { lane: -1, sFrac: 0.85, cruise: 6.0, body: 0x5c8a5e, accent: 0xf3ead8 }  // Sage Studio Shuttle
-    ];
-
-    const carsGroup = new T.Group();
-    carsGroup.name = 'campus-ev-traffic';
-    carsGroup.userData.notLamp = true;
-    root.add(carsGroup);
-
-    for (const spec of FLEET) {
-      const built = buildStylizedCarMesh(spec.body, spec.accent, sharedMats);
-      carsGroup.add(built.root);
-      cars.push({
-        ...built,
-        lane: spec.lane,
-        dir: spec.lane, // +1 travels +s, -1 travels -s -> strictly right-hand traffic!
-        lateralOffset: spec.lane * 1.95,
-        s: ((spec.sFrac % 1) + 1) % 1 * loopLen,
-        cruise: spec.cruise,
-        speed: spec.cruise,
-        braking: 0,
-        wheelAngle: 0
-      });
-    }
+    const ring = campusRingCurve(L.roadPlan);
+    routes.set('campus-in',  buildClosedRingLane(ring,  1, 1.95));
+    routes.set('campus-out', buildClosedRingLane(ring, -1, 1.95));
   }
 
-  // Reusable scratch vectors (zero per-frame GC allocations!)
-  const _p = new T.Vector3();
-  const _tan = new T.Vector3();
-  const _fwd = new T.Vector3();
-  const _right = new T.Vector3();
-  const _pos = new T.Vector3();
+  // Routes 3..7: ALL inter-district highways across the entire AN PHIM World!
+  const accessList = L?.expansion?.clientDistricts?.accessRoads || [];
+  const byId = new Map(accessList.map(r => [r.id, r]));
+  const curveOf = id => byId.has(id) ? accessRoadAlignment(byId.get(id)).curve : null;
 
-  const SAFE_FOLLOW_GAP = 12.0; // Begin smooth deceleration when closing within 12m of car ahead
-  const HARD_MIN_GAP    = 6.8;  // Mathematically enforced minimum center-to-center distance (car length = 3.05m -> >= 3.75m bumper gap!)
-  const MAX_ACCEL       = 2.6;
-  const MAX_BRAKE       = 6.8;
+  const studioC   = curveOf('road:district-studio-ascent');
+  const k87kC     = curveOf('road:district-branch-northwest');
+  const f35C      = curveOf('road:district-branch-northeast');
+  const bridgeC   = curveOf('road:district-bridge-east');
+  const vistaxC   = curveOf('road:district-island-north');
+  const kolor9C   = curveOf('road:district-island-south');
+  const southRivC = curveOf('road:district-river-south');
+
+  if (studioC)   routes.set('hwy-hollywood', buildTwoWayHighwayLoop([studioC], { laneOffset: 1.42, trimStart: 12.5, trimEnd: 5.5 }));
+  if (k87kC)     routes.set('hwy-k87k',      buildTwoWayHighwayLoop([k87kC],   { laneOffset: 1.42, trimStart: 11.0, trimEnd: 5.5 }));
+  if (f35C)      routes.set('hwy-f35',       buildTwoWayHighwayLoop([f35C],    { laneOffset: 1.42, trimStart: 13.5, trimEnd: 5.5 }));
+  if (bridgeC && vistaxC) routes.set('hwy-east-vistax', buildTwoWayHighwayLoop([bridgeC, vistaxC], { laneOffset: 1.42, trimStart: 12.5, trimEnd: 5.5 }));
+  if (kolor9C) {
+    // Runs cleanly from south of the East Bridge Y-fork straight through 9KOLOR's scenic curved avenue (zero Y-fork crossing!)
+    const k9Slot = (L?.expansion?.clientDistricts?.slots || []).find(s => s.clientId === '9kolor');
+    const k9Pts = k9Slot?.road?.points?.map(([u, v]) => new T.Vector3(k9Slot.gateXZ[0] + u, 0, k9Slot.gateXZ[1] + v));
+    const k9Curves = k9Pts && k9Pts.length >= 2
+      ? [kolor9C, new T.CatmullRomCurve3(k9Pts.slice(0, -1), false, 'centripetal')]
+      : [kolor9C];
+    routes.set('hwy-east-9kolor', buildTwoWayHighwayLoop(k9Curves, { laneOffset: 1.38, trimStart: 8.5, trimEnd: 8.0 }));
+  }
+  if (southRivC) routes.set('hwy-south-river', buildTwoWayHighwayLoop([southRivC], { laneOffset: 1.42, trimStart: 12.5, trimEnd: 7.0 }));
+
+  const shadowTex = makeCarShadowTexture();
+  const shadowMat = shadowTex ? new T.MeshBasicNodeMaterial({
+    map: shadowTex,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3
+  }) : null;
+
+  const sharedMats = {
+    bumper: new T.MeshStandardNodeMaterial({ color: 0x262d36, roughness: 0.62, metalness: 0.25 }),
+    cabinGlass: new T.MeshStandardNodeMaterial({ color: 0x1b3440, roughness: 0.14, metalness: 0.35 }),
+    tire: new T.MeshStandardNodeMaterial({ color: 0x1d2228, roughness: 0.86, metalness: 0.05 }),
+    hub: new T.MeshStandardNodeMaterial({ color: 0xd4dce4, roughness: 0.32, metalness: 0.70 }),
+    tireGeo: new T.CylinderGeometry(0.28, 0.28, 0.20, 14),
+    hubGeo: new T.CylinderGeometry(0.15, 0.15, 0.215, 10),
+    lampGeo: new T.BoxGeometry(0.24, 0.11, 0.06),
+    shadowGeo: new T.PlaneGeometry(1.88, 3.45),
+    shadowMat
+  };
+
+  // 10 stylized EVs covering the ENTIRE AN PHIM World (Campus + Hollywood + Snow Mountain + Red Canyon + East Bridge/VistaX/9KOLOR + South River)!
+  const FLEET = [
+    // Campus Ring Boulevard (4 cars: 2 inner lane, 2 outer lane)
+    { route: 'campus-in',       sFrac: 0.14, cruise: 5.4, body: 0xf4efe4, accent: 0xed8038 }, // Ivory + AN PHIM Orange
+    { route: 'campus-in',       sFrac: 0.64, cruise: 6.0, body: 0x2f7d73, accent: 0xf2e8d5 }, // Jade Teal + Cream
+    { route: 'campus-out',      sFrac: 0.26, cruise: 5.6, body: 0x3b5875, accent: 0xe6ecf2 }, // Coastal Slate Blue
+    { route: 'campus-out',      sFrac: 0.76, cruise: 5.0, body: 0xed8038, accent: 0x24303c }, // AN PHIM Orange + Slate
+    // Inter-District World Highways (6 touring cars across all outer biomes!)
+    { route: 'hwy-hollywood',   sFrac: 0.15, cruise: 6.8, body: 0xd97d54, accent: 0xf6f1e6 }, // Terracotta -> Film Studio / HOLLYWOOD
+    { route: 'hwy-k87k',        sFrac: 0.22, cruise: 6.2, body: 0xe8eef4, accent: 0x2f6fb5 }, // Alpine White -> K87K Snow Mountain
+    { route: 'hwy-f35',         sFrac: 0.30, cruise: 6.6, body: 0x5c8a5e, accent: 0xf3ead8 }, // Sage Green -> F35STORY Red Canyon
+    { route: 'hwy-east-vistax', sFrac: 0.08, cruise: 6.4, body: 0xf4efe4, accent: 0x2f7d73 }, // Cream Shuttle -> East Bridge & VistaX
+    { route: 'hwy-east-9kolor', sFrac: 0.56, cruise: 6.0, body: 0xe89ab4, accent: 0xfaf6f0 }, // Blossom Rose -> East Bridge & 9KOLOR
+    { route: 'hwy-south-river', sFrac: 0.18, cruise: 6.8, body: 0x4b6b8a, accent: 0xf2c258 }  // River Navy -> CleverGroup Beach
+  ];
+
+  const carsGroup = new T.Group();
+  carsGroup.name = 'campus-ev-traffic';
+  carsGroup.userData.keepInArrivalZone = true;
+  carsGroup.userData.notLamp = true;
+  root.add(carsGroup);
+
+  for (let i = 0; i < FLEET.length; i++) {
+    const spec = FLEET[i];
+    const sampler = routes.get(spec.route);
+    if (!sampler || sampler.len < 8) continue;
+    const built = buildStylizedCarMesh(spec.body, spec.accent, sharedMats);
+    carsGroup.add(built.root);
+    cars.push({
+      id: i,
+      ...built,
+      routeKey: spec.route,
+      sampler,
+      s: ((spec.sFrac % 1) + 1) % 1 * sampler.len,
+      cruise: spec.cruise,
+      speed: spec.cruise,
+      braking: 0,
+      wheelAngle: 0,
+      wx: 0,
+      wz: 0,
+      fx: 0,
+      fz: 1
+    });
+  }
+
+  // Group cars by route for exact same-lane IDM spacing
+  const byRoute = new Map();
+  for (const car of cars) {
+    if (!byRoute.has(car.routeKey)) byRoute.set(car.routeKey, []);
+    byRoute.get(car.routeKey).push(car);
+  }
+
+  const _pos = new T.Vector3();
+  const _fwd = new T.Vector3();
+
+  const SAFE_FOLLOW_GAP = 12.5;
+  const HARD_MIN_GAP    = 7.0;
+  const MAX_ACCEL       = 2.8;
+  const MAX_BRAKE       = 7.5;
 
   function placeCarOnRoad(car) {
-    const u = ((car.s % loopLen) + loopLen) % loopLen / loopLen;
-    ringCurve.getPointAt(u, _p);
-    ringCurve.getTangentAt(u, _tan).normalize();
+    car.sampler.sample(car.s, _pos, _fwd);
+    car.wx = _pos.x;
+    car.wz = _pos.z;
+    car.fx = _fwd.x;
+    car.fz = _fwd.z;
 
-    // Forward direction along lane travel
-    _fwd.copy(_tan).multiplyScalar(car.dir);
-    // Curve right vector (-tan.z, 0, tan.x) -> lane +1 sits +1.95m, lane -1 sits -1.95m (3.90m separated!)
-    _right.set(-_tan.z, 0, _tan.x);
-
-    const wx = _p.x + _right.x * car.lateralOffset;
-    const wz = _p.z + _right.z * car.lateralOffset;
-
-    // Sample exact asphalt surface height at front & rear axles so all 4 tires hug slopes cleanly
     const axleHalf = 0.95;
-    const yFront = (terrain?.height ? terrain.height(wx + _fwd.x * axleHalf, wz + _fwd.z * axleHalf) : 0) + 0.072;
-    const yRear  = (terrain?.height ? terrain.height(wx - _fwd.x * axleHalf, wz - _fwd.z * axleHalf) : 0) + 0.072;
+    const yFront = roadYAt(car.wx + car.fx * axleHalf, car.wz + car.fz * axleHalf);
+    const yRear  = roadYAt(car.wx - car.fx * axleHalf, car.wz - car.fz * axleHalf);
     const wy = 0.5 * (yFront + yRear);
 
-    car.root.position.set(wx, wy, wz);
+    car.root.position.set(car.wx, wy, car.wz);
     car.root.rotation.order = 'YXZ';
-    car.root.rotation.y = Math.atan2(_fwd.x, _fwd.z);
+    car.root.rotation.y = Math.atan2(car.fx, car.fz);
     car.root.rotation.x = -Math.atan2(yFront - yRear, axleHalf * 2);
   }
 
-  // Initial placement on frame 0
   for (const car of cars) placeCarOnRoad(car);
 
-  const lanes = [
-    cars.filter(c => c.lane === 1),
-    cars.filter(c => c.lane === -1)
-  ];
-
   function tick(elapsedSec, dtSec, nightAmount = 0, playerPos = null) {
-    // 1. Update Night Fireflies (0 ms when day!)
     fireflies.setNight(nightAmount);
+    if (!cars.length) return false;
 
-    if (!cars.length || !ringCurve || loopLen <= 0) return false;
     const dt = Math.min(Math.max(dtSec || 0.016, 0), 0.05);
     const nightOn = T.MathUtils.smoothstep(nightAmount, 0.35, 0.80);
-    if (beamMat) beamMat.opacity = nightOn * 0.28;
 
-    // 2. Same-lane longitudinal anti-collision physics (IDM spacing + hard min-gap clamp!)
-    for (const laneCars of lanes) {
-      const n = laneCars.length;
-      for (let i = 0; i < n; i++) {
-        const car = laneCars[i];
+    // 1. Compute target speed for each car (same-route spacing + global 3D junction/bridge yield + player yield)
+    for (const car of cars) {
+      let targetSpeed = car.cruise;
+      const loopLen = car.sampler.len;
+      const peers = byRoute.get(car.routeKey);
 
-        // Find the closest car strictly ahead on THIS same lane (wrapped modulo loopLen)
-        let minAheadGap = Infinity;
+      // A. Same-route longitudinal spacing
+      if (peers && peers.length > 1) {
+        let minGap = Infinity;
         let leadSpeed = car.cruise;
-        for (let j = 0; j < n; j++) {
-          if (i === j) continue;
-          const other = laneCars[j];
-          const rawDelta = (other.s - car.s) * car.dir;
-          const gap = ((rawDelta % loopLen) + loopLen) % loopLen;
-          if (gap > 0.001 && gap < minAheadGap) {
-            minAheadGap = gap;
+        for (const other of peers) {
+          if (other === car) continue;
+          const gap = ((other.s - car.s) % loopLen + loopLen) % loopLen;
+          if (gap > 0.001 && gap < minGap) {
+            minGap = gap;
             leadSpeed = other.speed;
           }
         }
-
-        let targetSpeed = car.cruise;
-        if (minAheadGap < SAFE_FOLLOW_GAP) {
-          const factor = T.MathUtils.clamp((minAheadGap - HARD_MIN_GAP) / (SAFE_FOLLOW_GAP - HARD_MIN_GAP), 0, 1);
+        if (minGap < SAFE_FOLLOW_GAP) {
+          const factor = T.MathUtils.clamp((minGap - HARD_MIN_GAP) / (SAFE_FOLLOW_GAP - HARD_MIN_GAP), 0, 1);
           targetSpeed = Math.min(targetSpeed, leadSpeed * factor);
-        }
-
-        // Politely yield if the user walks onto the road right in front of this car!
-        if (playerPos) {
-          const u = ((car.s % loopLen) + loopLen) % loopLen / loopLen;
-          ringCurve.getPointAt(u, _p);
-          ringCurve.getTangentAt(u, _tan).normalize();
-          _fwd.copy(_tan).multiplyScalar(car.dir);
-          _right.set(-_tan.z, 0, _tan.x);
-          _pos.set(_p.x + _right.x * car.lateralOffset, 0, _p.z + _right.z * car.lateralOffset);
-          const dx = playerPos.x - _pos.x;
-          const dz = playerPos.z - _pos.z;
-          const along = dx * _fwd.x + dz * _fwd.z;
-          const across = Math.abs(dx * _right.x + dz * _right.z);
-          if (along > 0.5 && along < 8.5 && across < 2.1) {
-            targetSpeed = 0;
-          }
-        }
-
-        // Smooth acceleration / braking response
-        if (targetSpeed < car.speed) {
-          car.speed = Math.max(targetSpeed, car.speed - MAX_BRAKE * dt);
-          car.braking = Math.min(1, car.braking + dt * 5.0);
-        } else {
-          car.speed = Math.min(targetSpeed, car.speed + MAX_ACCEL * dt);
-          car.braking = Math.max(0, car.braking - dt * 3.5);
         }
       }
 
-      // Advance positions with HARD minimum-gap clamp (100% mathematically impossible to overlap!)
-      for (let i = 0; i < n; i++) {
-        const car = laneCars[i];
-        let stepDist = car.speed * dt;
-        for (let j = 0; j < n; j++) {
-          if (i === j) continue;
-          const other = laneCars[j];
-          const gap = (((other.s - car.s) * car.dir) % loopLen + loopLen) % loopLen;
-          const maxSafeStep = Math.max(0, gap - HARD_MIN_GAP);
-          if (stepDist > maxSafeStep) {
-            stepDist = maxSafeStep;
+      // B. Global 3D anti-collision across ALL cars (protects shared East Bridge & Y-forks!)
+      const rx = -car.fz, rz = car.fx;
+      for (const other of cars) {
+        if (other === car) continue;
+        const dx = other.wx - car.wx;
+        const dz = other.wz - car.wz;
+        const distSq = dx * dx + dz * dz;
+        if (distSq > 16 * 16) continue;
+        const along = dx * car.fx + dz * car.fz;
+        const across = Math.abs(dx * rx + dz * rz);
+        const dirDot = car.fx * other.fx + car.fz * other.fz;
+        // Parallel opposite lanes (dirDot < -0.82) pass cleanly with 2.84m separation;
+        // same-direction or Y-fork crossing paths yield smoothly!
+        const isForkCross = dirDot > -0.82;
+        const corridorW = isForkCross ? 3.4 : 2.1;
+        if (along > -0.2 && along < 12.5 && across < corridorW) {
+          const otherSeesMe = ((car.wx - other.wx) * other.fx + (car.wz - other.wz) * other.fz) > -0.2;
+          if (!otherSeesMe || car.id > other.id) {
+            const f3d = T.MathUtils.clamp((along - 5.6) / (12.5 - 5.6), 0, 1);
+            targetSpeed = Math.min(targetSpeed, other.speed * f3d);
+            if (along < 6.0) targetSpeed = 0;
+          }
+        }
+      }
+
+      // C. Politely yield to player walking onto the road
+      if (playerPos) {
+        const dx = playerPos.x - car.wx;
+        const dz = playerPos.z - car.wz;
+        const along = dx * car.fx + dz * car.fz;
+        const across = Math.abs(dx * rx + dz * rz);
+        if (along > 0.5 && along < 8.5 && across < 2.1) {
+          targetSpeed = 0;
+        }
+      }
+
+      if (targetSpeed < car.speed) {
+        car.speed = Math.max(targetSpeed, car.speed - MAX_BRAKE * dt);
+        car.braking = Math.min(1, car.braking + dt * 5.0);
+      } else {
+        car.speed = Math.min(targetSpeed, car.speed + MAX_ACCEL * dt);
+        car.braking = Math.max(0, car.braking - dt * 3.5);
+      }
+    }
+
+    // 2. Advance every car with HARD minimum-gap clamp (same-route + global 3D guard!)
+    for (const car of cars) {
+      const loopLen = car.sampler.len;
+      let stepDist = car.speed * dt;
+      const peers = byRoute.get(car.routeKey);
+      if (peers && peers.length > 1) {
+        for (const other of peers) {
+          if (other === car) continue;
+          const gap = ((other.s - car.s) % loopLen + loopLen) % loopLen;
+          const maxSafe = Math.max(0, gap - HARD_MIN_GAP);
+          if (stepDist > maxSafe) {
+            stepDist = maxSafe;
             car.speed = Math.min(car.speed, other.speed);
             car.braking = 1.0;
           }
         }
-        car.s = ((car.s + car.dir * stepDist) % loopLen + loopLen) % loopLen;
-
-        // Spin wheels accurately matching traveled arc distance (radius = 0.28m)
-        car.wheelAngle += stepDist / 0.28;
-        for (const wg of car.wheels) wg.rotation.x = car.wheelAngle;
-
-        // Update Headlights, Real SpotLight, Brake/Taillights & Subtle Night Air Beams
-        car.headMat.emissiveIntensity = 0.22 + nightOn * 3.2;
-        car.tailMat.emissiveIntensity = 0.28 + nightOn * 1.65 + car.braking * 2.1;
-        if (car.spotLight) car.spotLight.intensity = nightOn * 14.0;
-        car.beamsGroup.visible = nightOn > 0.08;
-
-        placeCarOnRoad(car);
       }
+      // Global 3D hard stop if another car is right in front or crossing a Y-fork
+      const rx = -car.fz, rz = car.fx;
+      for (const other of cars) {
+        if (other === car) continue;
+        const dx = other.wx - car.wx, dz = other.wz - car.wz;
+        const along = dx * car.fx + dz * car.fz;
+        const across = Math.abs(dx * rx + dz * rz);
+        const dirDot = car.fx * other.fx + car.fz * other.fz;
+        const corridorW = dirDot > -0.82 ? 3.1 : 1.95;
+        if (along > -0.2 && along < 5.5 && across < corridorW) {
+          const otherSeesMe = ((car.wx - other.wx) * other.fx + (car.wz - other.wz) * other.fz) > -0.2;
+          if (!otherSeesMe || car.id > other.id) {
+            stepDist = 0;
+            car.speed = 0;
+            car.braking = 1.0;
+            break;
+          }
+        }
+      }
+
+      car.s = ((car.s + stepDist) % loopLen + loopLen) % loopLen;
+      car.wheelAngle += stepDist / 0.28;
+      for (const wg of car.wheels) wg.rotation.x = car.wheelAngle;
+
+      // Bright crisp dual SpotLight headlights + glowing lenses + dynamic brake lights
+      car.headMat.emissiveIntensity = 0.28 + nightOn * 4.5;
+      car.tailMat.emissiveIntensity = 0.30 + nightOn * 1.85 + car.braking * 2.4;
+      const spotPower = nightOn * 36.0;
+      for (const sp of car.spotLights) sp.intensity = spotPower;
+
+      placeCarOnRoad(car);
     }
 
     return true;
   }
 
-  return { root, fireflies, cars, tick };
+  return { root, fireflies, cars, routes, tick };
 }
