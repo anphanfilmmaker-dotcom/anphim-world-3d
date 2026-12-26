@@ -19,9 +19,9 @@
  */
 import * as T from 'three';
 import {
-  Fn, float, vec3, vec4, uniform, attribute,
-  positionGeometry, uv, cameraViewMatrix, cameraProjectionMatrix,
-  sin, cos, exp, length, smoothstep
+  Fn, float, vec2, vec3, vec4, uniform, attribute,
+  positionGeometry, positionLocal, uv, cameraViewMatrix, cameraProjectionMatrix, cameraPosition,
+  sin, cos, exp, length, min, max, mix, normalize, smoothstep
 } from 'three/tsl';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { campusRingCurve } from './road-surfaces.js';
@@ -181,11 +181,211 @@ function buildFireflies(terrain) {
 }
 
 /**
- * Dense closed-loop polyline sampler with exact O(log N) arc-length interpolation.
- * Guarantees smooth right-hand lanes and crisp turns with ZERO spline overshoot!
+ * 1b. GPU Instanced 2D Stylized Car Exhaust Smoke — 1 single draw call, crisp 2D vector puff SDF in TSL v3!
+ *     Zero shader recompiles, zero per-frame allocations, auto-dims softly at night.
+ */
+function buildCarExhaustSmoke() {
+  const MAX_PUFFS = 240;
+  const geo = new T.PlaneGeometry(1, 1);
+  const posScaleArr = new Float32Array(MAX_PUFFS * 4);
+  const stateArr = new Float32Array(MAX_PUFFS * 4);
+  const posScaleAttr = new T.InstancedBufferAttribute(posScaleArr, 4);
+  const stateAttr = new T.InstancedBufferAttribute(stateArr, 4);
+  posScaleAttr.setUsage(T.DynamicDrawUsage);
+  stateAttr.setUsage(T.DynamicDrawUsage);
+  geo.setAttribute('aSmokePosScale', posScaleAttr);
+  geo.setAttribute('aSmokeState', stateAttr);
+
+  const uNightDim = uniform(0.0);
+
+  const mat = new T.MeshBasicNodeMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    blending: T.NormalBlending,
+    fog: false,
+    toneMapped: true
+  });
+  mat.userData = { notLamp: true, noDedup: true };
+
+  // Proven WebGPU TSL v3 billboard pattern (`positionNode` preserves full MRT/UV/varying pipeline!)
+  mat.positionNode = Fn(() => {
+    const lp = positionLocal;
+    const ps = attribute('aSmokePosScale', 'vec4');
+    const st = attribute('aSmokeState', 'vec4');
+    const centerW = ps.xyz;
+    const sz = ps.w;
+    const toCam = normalize(cameraPosition.sub(centerW));
+    const camRight = normalize(vec3(toCam.z, 0.0, toCam.x.negate()).add(vec3(1e-5, 0.0, 0.0)));
+    const camUp = normalize(vec3(
+      toCam.y.negate().mul(toCam.x),
+      max(0.001, toCam.x.mul(toCam.x).add(toCam.z.mul(toCam.z))),
+      toCam.y.negate().mul(toCam.z)
+    ));
+    const cR = cos(st.y);
+    const sR = sin(st.y);
+    const rx = lp.x.mul(cR).sub(lp.y.mul(sR)).mul(sz);
+    const ry = lp.x.mul(sR).add(lp.y.mul(cR)).mul(sz);
+    return centerW.add(camRight.mul(rx)).add(camUp.mul(ry));
+  })();
+
+  // Crisp 2D multi-lobe illustrated cartoon smoke puff SDF with cel highlight & subtle 2D ink rim!
+  const _smokeOut = Fn(() => {
+    const st = attribute('aSmokeState', 'vec4');
+    const p = uv().sub(0.5).mul(2.0);
+    const d0 = length(p.sub(vec2( 0.00, -0.02))).sub(0.56);
+    const d1 = length(p.sub(vec2(-0.38,  0.16))).sub(0.38);
+    const d2 = length(p.sub(vec2( 0.36,  0.20))).sub(0.36);
+    const d3 = length(p.sub(vec2( 0.22, -0.25))).sub(0.34);
+    const d4 = length(p.sub(vec2(-0.26, -0.22))).sub(0.33);
+    const d = min(min(min(d0, d1), min(d2, d3)), d4);
+
+    // Crisp 2D flat-vector silhouette
+    const fillMask = float(1.0).sub(smoothstep(-0.04, 0.04, d));
+    // Two-tone 2D flat editorial shading (sunlit warm cream top + cool misty underside)
+    const shadeT = smoothstep(-0.40, 0.32, p.y.sub(p.x.mul(0.20)));
+    const topCol = vec3(1.00, 0.985, 0.95);
+    const botCol = vec3(0.84, 0.88, 0.92);
+    const bodyCol = mix(botCol, topCol, shadeT);
+    // Crisp 2D comic slate-ink contour around outer rim
+    const rimMask = smoothstep(-0.17, -0.05, d).mul(fillMask);
+    const inkCol = vec3(0.24, 0.31, 0.38);
+    const flat2D = mix(bodyCol, inkCol, rimMask.mul(0.58));
+    // Softly harmonize under night streetlights
+    const nightCol = flat2D.mul(vec3(0.56, 0.62, 0.72));
+    const col = mix(flat2D, nightCol, uNightDim);
+    return vec4(col, fillMask.mul(st.w));
+  })();
+
+  mat.colorNode = _smokeOut.xyz;
+  mat.opacityNode = _smokeOut.w;
+
+  const mesh = new T.InstancedMesh(geo, mat, MAX_PUFFS);
+  mesh.name = 'campus-car-exhaust-2d';
+  mesh.userData.keepInArrivalZone = true;
+  mesh.userData.notLamp = true;
+  mesh.frustumCulled = false;
+  mesh.raycast = () => {};
+  mesh.renderOrder = 6;
+
+  const dummy = new T.Object3D();
+  dummy.updateMatrix();
+  for (let i = 0; i < MAX_PUFFS; i++) {
+    mesh.setMatrixAt(i, dummy.matrix);
+    posScaleArr[i * 4 + 1] = -200;
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  posScaleAttr.needsUpdate = true;
+  stateAttr.needsUpdate = true;
+
+  // CPU ring-buffer particle pool (zero GC allocations per frame!)
+  const pool = Array.from({ length: MAX_PUFFS }, () => ({
+    active: false,
+    x: 0, y: -200, z: 0,
+    vx: 0, vy: 0, vz: 0,
+    age: 0, life: 1,
+    s0: 0.16, s1: 0.62,
+    rot: 0, rotVel: 0,
+    peakAlpha: 0.68
+  }));
+  let cursor = 0;
+  let activeCount = 0;
+  const rng = mulberry32(20260808);
+
+  function spawn(x, y, z, vx, vy, vz, { s0 = 0.16, s1 = 0.62, life = 0.85, peakAlpha = 0.72 } = {}) {
+    let slot = null;
+    for (let k = 0; k < MAX_PUFFS; k++) {
+      const idx = (cursor + k) % MAX_PUFFS;
+      if (!pool[idx].active) {
+        slot = pool[idx];
+        cursor = (idx + 1) % MAX_PUFFS;
+        break;
+      }
+    }
+    if (!slot) {
+      slot = pool[cursor];
+      cursor = (cursor + 1) % MAX_PUFFS;
+    } else {
+      activeCount++;
+    }
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.z = z;
+    slot.vx = vx;
+    slot.vy = vy;
+    slot.vz = vz;
+    slot.age = 0;
+    slot.life = life;
+    slot.s0 = s0;
+    slot.s1 = s1;
+    slot.rot = rng() * Math.PI * 2;
+    slot.rotVel = (rng() - 0.5) * 2.4;
+    slot.peakAlpha = peakAlpha;
+  }
+
+  function update(dt, nightAmount = 0) {
+    uNightDim.value = T.MathUtils.smoothstep(nightAmount, 0.28, 0.80);
+    if (activeCount === 0) return;
+    const drag = Math.exp(-2.35 * dt);
+    let alive = 0;
+    for (let i = 0; i < MAX_PUFFS; i++) {
+      const p = pool[i];
+      const o = i * 4;
+      if (!p.active) {
+        posScaleArr[o + 3] = 0;
+        stateArr[o + 3] = 0;
+        continue;
+      }
+      p.age += dt;
+      if (p.age >= p.life) {
+        p.active = false;
+        posScaleArr[o + 3] = 0;
+        stateArr[o + 3] = 0;
+        continue;
+      }
+      alive++;
+      p.vx *= drag;
+      p.vz *= drag;
+      p.vy = p.vy * Math.exp(-1.1 * dt) + 0.14 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.rot += p.rotVel * dt;
+
+      const u = p.age / p.life;
+      // Snappy ease-out pop into soft 2D cloud, then gentle shrink/dissolve on exit
+      const grow = 1 - (1 - u) * (1 - u);
+      const shrink = u > 0.72 ? (1 - ((u - 0.72) / 0.28) * 0.24) : 1.0;
+      const scale = (p.s0 + (p.s1 - p.s0) * grow) * shrink;
+      const fadeIn = Math.min(1, u / 0.14);
+      const fadeOut = u < 0.35 ? 1.0 : Math.pow(Math.max(0, 1 - (u - 0.35) / 0.65), 1.35);
+      const alpha = p.peakAlpha * fadeIn * fadeOut;
+
+      posScaleArr[o]     = p.x;
+      posScaleArr[o + 1] = p.y;
+      posScaleArr[o + 2] = p.z;
+      posScaleArr[o + 3] = scale;
+
+      stateArr[o]     = u;
+      stateArr[o + 1] = p.rot;
+      stateArr[o + 2] = 0;
+      stateArr[o + 3] = alpha;
+    }
+    activeCount = alive;
+    posScaleAttr.needsUpdate = true;
+    stateAttr.needsUpdate = true;
+  }
+
+  return { mesh, spawn, update, rng };
+}
+
+/**
+ * Dense closed-loop polyline sampler with localized corner-fillet smoothing + wheelbase chord tangents.
+ * Guarantees silky C1-continuous steering through every 90° junction, curve & U-turn with ZERO heading snaps!
  */
 function createLoopSampler(ptsXZ) {
-  const clean = [];
+  let clean = [];
   for (const p of ptsXZ) {
     if (!clean.length || Math.hypot(p[0] - clean[clean.length - 1][0], p[1] - clean[clean.length - 1][1]) > 0.12) {
       clean.push(p);
@@ -194,6 +394,51 @@ function createLoopSampler(ptsXZ) {
   while (clean.length > 2 && Math.hypot(clean[0][0] - clean[clean.length - 1][0], clean[0][1] - clean[clean.length - 1][1]) < 0.12) {
     clean.pop();
   }
+
+  // 2 localized corner-rounding passes ONLY on bent vertices (dot < 0.992):
+  // straight road segments stay 100% razor-straight while every sharp corner becomes a smooth quadratic arc!
+  for (let pass = 0; pass < 2; pass++) {
+    const m = clean.length;
+    if (m < 4) break;
+    const rounded = [];
+    for (let i = 0; i < m; i++) {
+      const prev = clean[(i - 1 + m) % m];
+      const curr = clean[i];
+      const next = clean[(i + 1) % m];
+      const v1x = curr[0] - prev[0], v1z = curr[1] - prev[1];
+      const v2x = next[0] - curr[0], v2z = next[1] - curr[1];
+      const l1 = Math.hypot(v1x, v1z);
+      const l2 = Math.hypot(v2x, v2z);
+      if (l1 < 0.25 || l2 < 0.25) {
+        rounded.push(curr);
+        continue;
+      }
+      const d1x = v1x / l1, d1z = v1z / l1;
+      const d2x = v2x / l2, d2z = v2z / l2;
+      const dot = d1x * d2x + d1z * d2z;
+      if (dot < 0.992) {
+        const pull = Math.min(l1 * 0.32, l2 * 0.32, 1.75);
+        const q1x = curr[0] - d1x * pull, q1z = curr[1] - d1z * pull;
+        const q2x = curr[0] + d2x * pull, q2z = curr[1] + d2z * pull;
+        const mx = 0.25 * q1x + 0.5 * curr[0] + 0.25 * q2x;
+        const mz = 0.25 * q1z + 0.5 * curr[1] + 0.25 * q2z;
+        rounded.push([q1x, q1z], [mx, mz], [q2x, q2z]);
+      } else {
+        rounded.push(curr);
+      }
+    }
+    const dedup = [];
+    for (const p of rounded) {
+      if (!dedup.length || Math.hypot(p[0] - dedup[dedup.length - 1][0], p[1] - dedup[dedup.length - 1][1]) > 0.10) {
+        dedup.push(p);
+      }
+    }
+    while (dedup.length > 2 && Math.hypot(dedup[0][0] - dedup[dedup.length - 1][0], dedup[0][1] - dedup[dedup.length - 1][1]) < 0.10) {
+      dedup.pop();
+    }
+    clean = dedup;
+  }
+
   const n = clean.length;
   const cum = new Float32Array(n + 1);
   let total = 0;
@@ -204,24 +449,45 @@ function createLoopSampler(ptsXZ) {
     cum[i + 1] = total;
   }
 
+  const sampleRawPos = (s, out) => {
+    const d = ((s % total) + total) % total;
+    let lo = 0, hi = n - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (cum[mid] <= d) lo = mid;
+      else hi = mid - 1;
+    }
+    const a = clean[lo];
+    const b = clean[(lo + 1) % n];
+    const segLen = Math.max(1e-5, cum[lo + 1] - cum[lo]);
+    const t = (d - cum[lo]) / segLen;
+    out.set(a[0] + (b[0] - a[0]) * t, 0, a[1] + (b[1] - a[1]) * t);
+  };
+
+  const _pCenter = new T.Vector3();
+  const _pFront  = new T.Vector3();
+  const _pRear   = new T.Vector3();
+  const HALF_WB  = 0.95; // Real car half-wheelbase: yields C1-smooth steering across every turn!
+
   return {
     pts: clean,
     cum,
     len: total,
+    samplePos: sampleRawPos,
     sample(s, outPos, outFwd) {
-      const d = ((s % total) + total) % total;
-      let lo = 0, hi = n - 1;
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (cum[mid] <= d) lo = mid;
-        else hi = mid - 1;
-      }
-      const a = clean[lo];
-      const b = clean[(lo + 1) % n];
-      const segLen = Math.max(1e-5, cum[lo + 1] - cum[lo]);
-      const t = (d - cum[lo]) / segLen;
-      outPos.set(a[0] + (b[0] - a[0]) * t, 0, a[1] + (b[1] - a[1]) * t);
-      outFwd.set((b[0] - a[0]) / segLen, 0, (b[1] - a[1]) / segLen);
+      sampleRawPos(s, _pCenter);
+      sampleRawPos(s + HALF_WB, _pFront);
+      sampleRawPos(s - HALF_WB, _pRear);
+      // Blended wheelbase position keeps cars dead-center on straights and glides naturally through tight bends
+      outPos.set(
+        _pCenter.x * 0.64 + (_pFront.x + _pRear.x) * 0.18,
+        0,
+        _pCenter.z * 0.64 + (_pFront.z + _pRear.z) * 0.18
+      );
+      const dx = _pFront.x - _pRear.x;
+      const dz = _pFront.z - _pRear.z;
+      const l = Math.hypot(dx, dz) || 1e-5;
+      outFwd.set(dx / l, 0, dz / l);
     },
     closestS(x, z) {
       let bestDistSq = Infinity;
@@ -735,8 +1001,11 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
 
   const rig = {
     root,
+    modelSlot,
     wheels: [],
+    frontWheels: [],
     wheelScale: s,
+    exhaustLocal: [0.34 * s, 0.34 * s, tlZ * s - 0.28],
     ready: false,
     headMat,
     tailMat,
@@ -768,7 +1037,11 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
         o.receiveShadow = true;
       }
       if (DRIVING_WHEEL_NAMES.has(o.name)) {
+        o.rotation.order = 'YXZ';
         rig.wheels.push(o);
+        if (o.name === 'wheel-front-left' || o.name === 'wheel-front-right') {
+          rig.frontWheels.push(o);
+        }
       }
     });
 
@@ -776,6 +1049,7 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
     if (shadowMesh) shadowMesh.visible = true;
     for (const lm of lensMeshes) lm.visible = true;
     rig.ready = true;
+    root.userData.glbReady = true;
   });
 
   return rig;
@@ -833,9 +1107,11 @@ export function createCampusLife(scene, terrain, L) {
     terrain?.world?.deck ? terrain.world.deck(x, z) : -Infinity
   ) + 0.075;
 
-  // --- 1. NIGHT FIREFLIES ---
+  // --- 1. NIGHT FIREFLIES & 2D CAR EXHAUST SMOKE ---
   const fireflies = buildFireflies(terrain);
   root.add(fireflies.mesh);
+  const exhaustSmoke = buildCarExhaustSmoke();
+  root.add(exhaustSmoke.mesh);
 
   // --- 2. PROJECT-DRIVEN CAMPUS -> DISTRICT COMMUTER TRAFFIC ---
   const plan = districtPlan(L);
@@ -1065,11 +1341,14 @@ export function createCampusLife(scene, terrain, L) {
     car.root.position.set(0, -200, 0);
     for (const sp of car.spotLights) sp.intensity = 0;
     if (!retiredPool.has(car.modelKey)) retiredPool.set(car.modelKey, []);
-    retiredPool.get(car.modelKey).push({
+    retiredPool.get(car.modelKey).push(car.rig || {
       root: car.root,
+      modelSlot: car.modelSlot,
       wheels: car.wheels,
+      frontWheels: car.frontWheels,
       wheelScale: car.wheelScale,
-      ready: car.ready,
+      exhaustLocal: car.exhaustLocal,
+      ready: !!(car.rig?.ready || car.ready || car.root?.userData?.glbReady),
       headMat: car.headMat,
       tailMat: car.tailMat,
       spotLights: car.spotLights
@@ -1078,8 +1357,17 @@ export function createCampusLife(scene, terrain, L) {
 
   const _pos = new T.Vector3();
   const _fwd = new T.Vector3();
+  const _probeP = new T.Vector3();
+  const _probeF1 = new T.Vector3();
+  const _probeF2 = new T.Vector3();
 
-  function placeCarOnRoad(car) {
+  function wrapAngle(a) {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
+  }
+
+  function placeCarOnRoad(car, dt = 0) {
     car.sampler.sample(car.s, _pos, _fwd);
     car.fx = _fwd.x;
     car.fz = _fwd.z;
@@ -1093,10 +1381,55 @@ export function createCampusLife(scene, terrain, L) {
     const yRear  = roadYAt(car.wx - car.fx * axleHalf, car.wz - car.fz * axleHalf);
     const wy = 0.5 * (yFront + yRear);
 
+    const targetYaw = Math.atan2(car.fx, car.fz) + (car.overtakeYaw || 0);
+    const targetPitch = -Math.atan2(yFront - yRear, axleHalf * 2);
+
+    if (dt <= 0 || car.visualYaw == null) {
+      car.visualYaw = targetYaw;
+      car.visualPitch = targetPitch;
+      car.bodyRoll = 0;
+      car.bodyPitch = 0;
+      car.steerAngle = 0;
+    } else {
+      const dyaw = wrapAngle(targetYaw - car.visualYaw);
+      const isMoving = car.speed > 0.12 || car.reverseTimer > 0;
+      const yawFollow = isMoving ? 9.5 : 5.5;
+      const stepYaw = dyaw * (1 - Math.exp(-yawFollow * dt));
+      car.visualYaw = wrapAngle(car.visualYaw + stepYaw);
+
+      // Smooth slope pitch
+      car.visualPitch += (targetPitch - car.visualPitch) * (1 - Math.exp(-10.0 * dt));
+
+      // Front-wheel Ackermann visual steering + gentle suspension body roll & accel/brake pitch!
+      const yawRate = stepYaw / Math.max(dt, 1e-4);
+      const desiredSteer = isMoving ? T.MathUtils.clamp(dyaw * 2.1, -0.38, 0.38) : 0;
+      car.steerAngle += (desiredSteer - car.steerAngle) * (1 - Math.exp(-12.0 * dt));
+
+      const desiredRoll = isMoving
+        ? T.MathUtils.clamp(-yawRate * Math.min(car.speed, 6.2) * 0.011, -0.065, 0.065)
+        : 0;
+      car.bodyRoll += (desiredRoll - car.bodyRoll) * (1 - Math.exp(-9.0 * dt));
+
+      const accelDelta = (car.speed - (car.prevSpeed ?? car.speed)) / Math.max(dt, 1e-4);
+      const desiredBodyPitch = T.MathUtils.clamp(-accelDelta * 0.0045 + car.braking * 0.018, -0.026, 0.032);
+      car.bodyPitch += (desiredBodyPitch - car.bodyPitch) * (1 - Math.exp(-10.0 * dt));
+      car.prevSpeed = car.speed;
+    }
+
     car.root.position.set(car.wx, wy, car.wz);
     car.root.rotation.order = 'YXZ';
-    car.root.rotation.y = Math.atan2(car.fx, car.fz) + (car.overtakeYaw || 0);
-    car.root.rotation.x = -Math.atan2(yFront - yRear, axleHalf * 2);
+    car.root.rotation.y = car.visualYaw;
+    car.root.rotation.x = car.visualPitch;
+
+    if (car.modelSlot) {
+      car.modelSlot.rotation.order = 'YXZ';
+      car.modelSlot.rotation.z = car.bodyRoll || 0;
+      car.modelSlot.rotation.x = car.bodyPitch || 0;
+    }
+    if (car.frontWheels && car.frontWheels.length) {
+      const steer = car.steerAngle || 0;
+      for (const fw of car.frontWheels) fw.rotation.y = steer;
+    }
   }
 
   /**
@@ -1177,6 +1510,7 @@ export function createCampusLife(scene, terrain, L) {
         const sFrac = (phaseOffset + (idxInDist + 0.5) / countInDist) % 1;
         const car = {
           id: nextCarId++,
+          rig,
           ...rig,
           modelKey: p.modelKey,
           projectId: p.projectId,
@@ -1204,6 +1538,13 @@ export function createCampusLife(scene, terrain, L) {
           overtakeTarget: 0,
           overtakeYaw: 0,
           overtakingCarId: null,
+          visualYaw: null,
+          visualPitch: 0,
+          bodyRoll: 0,
+          bodyPitch: 0,
+          steerAngle: 0,
+          prevSpeed: p.cruise,
+          smokeCooldown: ((hashString(p.projectId) % 40) / 100),
           wheelAngle: 0,
           wx: 0,
           wz: 0,
@@ -1251,6 +1592,8 @@ export function createCampusLife(scene, terrain, L) {
   const MAX_BRAKE = 8.2;
   const HQ_STOP_SECONDS = 2.0;
   const PROJECT_STOP_SECONDS = 5.0;
+
+  const isCarReady = (car) => !!(car.rig?.ready || car.ready || car.root?.userData?.glbReady);
 
   function tick(elapsedSec, dtSec, nightAmount = 0, playerPos = null) {
     fireflies.setNight(nightAmount);
@@ -1414,6 +1757,15 @@ export function createCampusLife(scene, terrain, L) {
       let blockedAhead = false;
       const loopLen = car.sampler.len;
       const hasClearance = car.clearanceTimer > 0 || car.goThroughTimer > 0;
+
+      // Natural curvature-aware cornering speed (cars glide smoothly through 90° turns, HQ arch & U-turns!)
+      car.sampler.sample(car.s + 0.6, _probeP, _probeF1);
+      car.sampler.sample(car.s + 5.2, _probeP, _probeF2);
+      const bend = 1 - T.MathUtils.clamp(_probeF1.x * _probeF2.x + _probeF1.z * _probeF2.z, -1, 1);
+      if (bend > 0.04) {
+        const cornerCap = T.MathUtils.clamp(car.cruise * (1 - bend * 0.44), 2.75, car.cruise);
+        targetSpeed = Math.min(targetSpeed, cornerCap);
+      }
 
       // Skip forward speed planning while politely reversing or holding after reverse
       if (car.reverseTimer > 0 || car.reverseHold > 0) {
@@ -1686,19 +2038,19 @@ export function createCampusLife(scene, terrain, L) {
         car.s = ((car.s - revStep) % loopLen + loopLen) % loopLen;
         car.wheelAngle -= revStep / (0.30 * (car.wheelScale || 1));
         for (const wg of car.wheels) wg.rotation.x = car.wheelAngle;
-        const activeNight = car.ready ? nightOn : 0;
+        const activeNight = isCarReady(car) ? nightOn : 0;
         car.headMat.emissiveIntensity = 0.28 + activeNight * 4.2;
         car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + 2.4;
         for (const sp of car.spotLights) sp.intensity = activeNight * 26.0;
-        placeCarOnRoad(car);
+        placeCarOnRoad(car, dt);
         continue;
       }
       if (car.reverseHold > 0) {
-        const activeNight = car.ready ? nightOn : 0;
+        const activeNight = isCarReady(car) ? nightOn : 0;
         car.headMat.emissiveIntensity = 0.28 + activeNight * 4.2;
         car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + 2.4;
         for (const sp of car.spotLights) sp.intensity = activeNight * 26.0;
-        placeCarOnRoad(car);
+        placeCarOnRoad(car, dt);
         continue;
       }
 
@@ -1817,14 +2169,53 @@ export function createCampusLife(scene, terrain, L) {
       for (const wg of car.wheels) wg.rotation.x = car.wheelAngle;
 
       // Crisp balanced dual SpotLight headlights (activated cleanly as soon as GLB resolves)
-      const activeNight = car.ready ? nightOn : 0;
+      const activeNight = isCarReady(car) ? nightOn : 0;
       car.headMat.emissiveIntensity = 0.28 + activeNight * 4.2;
       car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + car.braking * 2.4;
       const spotPower = activeNight * 26.0;
       for (const sp of car.spotLights) sp.intensity = spotPower;
 
-      placeCarOnRoad(car);
+      placeCarOnRoad(car, dt);
     }
+
+    // 3. Emit subtle 2D stylized cartoon exhaust smoke puffs behind each active car!
+    for (const car of cars) {
+      if (!isCarReady(car) || !car.root.visible) continue;
+      car.smokeCooldown = (car.smokeCooldown || 0) - dt;
+      if (car.smokeCooldown > 0) continue;
+
+      const isReversing = car.reverseTimer > 0;
+      const isIdle = car.speed < 0.25 && !isReversing;
+      const isLaunching = !isIdle && !isReversing && car.speed < 3.4 && car.braking < 0.25;
+      const r = exhaustSmoke.rng;
+
+      // Rhythm: subtle occasional puff when parked; lively burst on launch; airy rhythmic trail while cruising
+      car.smokeCooldown = isIdle
+        ? (0.72 + r() * 0.38)
+        : (isLaunching ? (0.12 + r() * 0.05) : (isReversing ? 0.18 : (0.19 + r() * 0.08)));
+
+      const [ex, ey, ez] = car.exhaustLocal || [0.34, 0.34, -1.55];
+      const yaw = car.visualYaw ?? Math.atan2(car.fx, car.fz);
+      const sY = Math.sin(yaw), cY = Math.cos(yaw);
+      // Transform local tailpipe (ex, ey, ez) into world coordinates
+      const wx = car.root.position.x + ex * cY + ez * sY;
+      const wy = car.root.position.y + ey;
+      const wz = car.root.position.z - ex * sY + ez * cY;
+
+      const kick = isIdle ? 0.55 : (isLaunching ? 1.85 : 1.35);
+      const jitter = (r() - 0.5) * 0.55;
+      const vx = -sY * kick + cY * jitter;
+      const vz = -cY * kick - sY * jitter;
+      const vy = (isIdle ? 0.62 : 0.88) + r() * 0.32;
+
+      exhaustSmoke.spawn(wx, wy, wz, vx, vy, vz, {
+        s0: isIdle ? 0.20 : 0.28,
+        s1: isIdle ? (0.54 + r() * 0.12) : (isLaunching ? (0.98 + r() * 0.20) : (0.76 + r() * 0.18)),
+        life: isIdle ? (0.68 + r() * 0.18) : (0.85 + r() * 0.26),
+        peakAlpha: isIdle ? 0.62 : (isLaunching ? 0.90 : 0.80)
+      });
+    }
+    exhaustSmoke.update(dt, nightAmount);
 
     return true;
   }
