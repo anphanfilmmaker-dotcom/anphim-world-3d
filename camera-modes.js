@@ -90,7 +90,6 @@ export function createCameraModes({
         <g id="apc-compass"><polygon points="12,4.2 14.7,12 9.3,12" fill="#d94e43"/><polygon points="12,19.8 14.7,12 9.3,12" fill="currentColor" fill-opacity=".55"/></g>
       </svg><span>Recentre</span>
     </button>
-    <button type="button" class="apc-pill" id="apc-character" title="Chọn nhân vật để dạo campus">${svg(ICONS.character)}<span class="apc-dot"></span><span>Character</span></button>
   `;
   document.body.append(root);
   const hint = document.createElement('div');
@@ -100,7 +99,6 @@ export function createCameraModes({
 
   const modeBtns = [...root.querySelectorAll('.apc-mode')];
   const compass = root.querySelector('#apc-compass');
-  const charBtn = root.querySelector('#apc-character');
   const projBtn = root.querySelector('#apc-proj');
   const projLabel = root.querySelector('#apc-proj-label');
   if (projBtn && (!getProjectionMode || !setProjectionMode)) projBtn.style.display = 'none';
@@ -111,7 +109,7 @@ export function createCameraModes({
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', String(on));
     }
-    charBtn.classList.toggle('on', !!playerController?.isPlaying?.());
+    window.__cockpitFrame?.renderExplorerState?.(!!playerController?.isPlaying?.());
     if (projBtn && getProjectionMode) {
       const isDiorama = getProjectionMode() === 'diorama';
       projBtn.classList.toggle('on', isDiorama && mode !== 'walk');
@@ -360,12 +358,6 @@ export function createCameraModes({
   root.querySelector('#apc-recentre').addEventListener('click', () => {
     if (mode === 'walk') setMode(prevMode);
     recentre();
-  });
-  charBtn.addEventListener('click', () => {
-    if (mode === 'walk') setMode(prevMode);
-    if (playerController?.isPlaying?.()) playerController.exitPlayMode?.();
-    else playerController?.showLobby?.();
-    syncUI();
   });
 
   // ---- Compass (Recentre) ----

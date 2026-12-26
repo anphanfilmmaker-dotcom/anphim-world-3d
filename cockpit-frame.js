@@ -163,7 +163,8 @@ const ICONS = {
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   arrowRight: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
-  spark: '<path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/>'
+  spark: '<path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/>',
+  explorer: '<circle cx="12" cy="7.5" r="3.5"/><path d="M5.5 20.5v-1.2A5.3 5.3 0 0 1 10.8 14h2.4a5.3 5.3 0 0 1 5.3 5.3v1.2"/>'
 };
 
 const icon = (name, size = 16) =>
@@ -411,17 +412,26 @@ body.cf-clean-showcase #ap-walk-hint{display:none!important}
 @media (max-width:640px){.cf-top{gap:5px}.cf-res{padding:0 9px 0 4px;gap:5px}.cf-res-ico{width:24px;height:24px}.cf-place .cf-lbl{display:none}.cf-tiles{bottom:calc(var(--cf-pad) + 58px);gap:4px;padding:4px}.cf-tile{width:38px;height:38px;flex:none}}
 }
 
-/* Builder tools (old top nav and shader dock) only show in "Công cụ" mode. */
-body.cf-frame:not(.cf-tools) #clean-top-nav,body.cf-frame:not(.cf-tools) #game-shader-dock{display:none!important}
+/* Builder tools (old top nav) only show in "Công cụ" mode; Graphics TSL v3 dock now lives inside Settings (⚙️). */
+body.cf-frame:not(.cf-tools) #clean-top-nav{display:none!important}
 body.cf-frame.cf-tools #clean-top-nav{top:80px!important}
+/* Compact TSL v3 WebGPU Graphics panel embedded cleanly inside Settings (⚙️) */
+#cockpit-frame-root .cf-gfx-slot{margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,.1)}
+#cockpit-frame-root .cf-gfx-slot #game-shader-dock{display:block!important;position:static!important;transform:none!important;width:100%!important;max-width:none!important;padding:8px 9px!important;border-radius:11px!important;background:rgba(10,18,28,.55)!important;border:1px solid rgba(56,189,248,.26)!important;color:#f1f5f9;font-size:11px;user-select:none}
+#cockpit-frame-root .cf-gfx-slot .ap-gfx-head{display:flex;align-items:center;gap:5px;font-weight:800;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:#38bdf8;margin-bottom:7px}
+#cockpit-frame-root .cf-gfx-slot .ap-gfx-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px 8px;align-items:center}
+#cockpit-frame-root .cf-gfx-slot .ap-gfx-chk{display:flex;align-items:center;gap:5px;cursor:pointer;font-weight:700;font-size:11px;white-space:nowrap}
+#cockpit-frame-root .cf-gfx-slot .ap-gfx-chk input{margin:0;cursor:pointer}
+#cockpit-frame-root .cf-gfx-slot .ap-gfx-sel{width:100%;background:#152232;color:#e2e8f0;border:1px solid rgba(56,189,248,.32);border-radius:7px;padding:3px 5px;font-size:10.5px;font-weight:700;cursor:pointer}
+#cockpit-frame-root .cf-gfx-slot .ap-gfx-sep{height:1px;background:rgba(255,255,255,.1);margin:7px 0}
+#cockpit-frame-root .cf-place .cf-explorer-btn[aria-pressed=true]{background:linear-gradient(155deg,#ffae42 0%,#f08214 100%);color:#172125;border-color:rgba(255,255,255,.4);text-shadow:none}
 /* The old Details panel (opened from the builder toolbar) sits below the bars, beside the right column. */
-body.cf-frame #main-aside-panel{top:var(--cf-tools-top,166px);right:14px;z-index:46;max-height:calc(100vh - var(--cf-tools-top,166px) - var(--cf-bh,49px) - 35px)}
+body.cf-frame #main-aside-panel{top:var(--cf-tools-top,126px);right:14px;z-index:46;max-height:calc(100vh - var(--cf-tools-top,126px) - var(--cf-bh,49px) - 35px)}
 body.cf-frame:not(.cf-tools) #main-aside-panel{visibility:hidden}
 body.cf-frame:not(.cf-tools) .footer{display:none}
-body.cf-frame.cf-tools #game-shader-dock{top:var(--cf-dock-top,126px)!important}
-body.cf-frame.cf-tools #cockpit-frame-root .cf-side,body.cf-frame.cf-tools #cockpit-frame-root .cf-dock{top:var(--cf-tools-top,166px);max-height:calc(100vh - var(--cf-tools-top,166px) - var(--cf-bh,49px) - 35px)}
-/* The Hollywood character picker also starts below the builder toolbar, so its close button stays clickable. */
-body.cf-frame.cf-tools #ap-lobby{top:var(--cf-tools-top,166px);max-height:calc(100vh - var(--cf-tools-top,166px) - var(--cf-bh,49px) - 35px);overflow-y:auto}
+body.cf-frame.cf-tools #cockpit-frame-root .cf-side,body.cf-frame.cf-tools #cockpit-frame-root .cf-dock{top:var(--cf-tools-top,126px);max-height:calc(100vh - var(--cf-tools-top,126px) - var(--cf-bh,49px) - 35px)}
+/* The character picker starts below the builder toolbar when tools mode is active. */
+body.cf-frame.cf-tools #ap-lobby{top:var(--cf-tools-top,126px);max-height:calc(100vh - var(--cf-tools-top,126px) - var(--cf-bh,49px) - 35px);overflow-y:auto}
 body.cf-frame.cf-tools #ap-lobby .ap-lb-list{min-height:96px}
 /* Inside a building the existing detail wing takes the right side; its KPI header and left wing are replaced by this frame. */
 body.cf-frame #cockpit-hud-root{inset:82px 0 70px auto!important;width:392px!important;padding:0 14px 0 0!important;z-index:44!important}
@@ -443,14 +453,15 @@ export class CockpitFrame {
    * @param {() => object[]} [o.getDistricts]  client districts ({id, client, landscape, projects, lots})
    * @param {(d: object) => void} [o.onEnterDistrict]  fly to a client district
    */
-  constructor({dataConnector, buildings, onEnterBuilding, onOverview, onViewpoint, onPinView, onMoneyToggle, getDistricts, onEnterDistrict, dayNight, audio, projectAnchor, onCreateProject, onCreateClient}) {
+  constructor({dataConnector, buildings, onEnterBuilding, onOverview, onExplorer, onPinView, onMoneyToggle, getDistricts, onEnterDistrict, dayNight, audio, projectAnchor, onCreateProject, onCreateClient}) {
     this.dayNight = dayNight;
     this.audio = audio;
     this.projectAnchor = projectAnchor || null;
     this.onCreateProject = onCreateProject || null;
     this.onCreateClient = onCreateClient || null;
-    this.onViewpoint = onViewpoint || null;
+    this.onExplorer = onExplorer || null;
     this.onPinView = onPinView || null;
+    this.explorerActive = false;
     this.onMoneyToggle = onMoneyToggle;
     this.getDistricts = getDistricts || (() => []);
     this.onEnterDistrict = onEnterDistrict;
@@ -845,10 +856,8 @@ export class CockpitFrame {
     document.body.style.setProperty('--cf-aside', (detailsWidth ? detailsWidth + 10 : 0) + 'px');
     this.root.classList.toggle('cf-details', detailsWidth > 0);
     if (tools) {
-      const dock = document.getElementById('game-shader-dock');
-      const dockTop = 80 + (this.builderToolbar?.offsetHeight || 0) + 6;
-      document.body.style.setProperty('--cf-dock-top', dockTop + 'px');
-      document.body.style.setProperty('--cf-tools-top', dockTop + (dock ? dock.offsetHeight + 8 : 0) + 'px');
+      const toolsTop = 80 + (this.builderToolbar?.offsetHeight || 0) + 8;
+      document.body.style.setProperty('--cf-tools-top', toolsTop + 'px');
     }
     this.layoutSettings();
   }
@@ -983,6 +992,8 @@ export class CockpitFrame {
 
   renderControls() {
     const s = dataState(this.data.getDataStatus());
+    // Preserve live #game-shader-dock DOM node (keeps all WebGPU checkbox/select handlers & state!)
+    const existingDock = document.getElementById('game-shader-dock');
     const tools = document.body.classList.contains('cf-tools');
     const bClick = window.buildingClickEnabled !== false;
     this.slot.controls.innerHTML = `
@@ -991,7 +1002,12 @@ export class CockpitFrame {
       <button class="cf-row-btn" data-act="showcase" aria-pressed="${this.cleanShowcase}" title="Ẩn thanh Load, FPS và gợi ý phím WASD khi trình chiếu hoặc quay màn hình">${icon(this.cleanShowcase ? 'eyeOff' : 'eye')}Chế độ trình chiếu sạch<em>${this.cleanShowcase ? 'Đang bật' : ''}</em></button>
       <button class="cf-row-btn" data-act="tools" aria-pressed="${tools}" title="Góc máy, sửa cảnh">${icon('tools')}Công cụ dựng campus<em>${tools ? 'Đang bật' : ''}</em></button>
       ${this.dayNight ? `<button class="cf-row-btn" data-act="night-auto" aria-pressed="${this.dayNight.auto}" title="Ban đêm từ 18:00 đến 06:00 theo giờ máy">${icon('clock')}Ngày đêm theo giờ thật<em>${this.dayNight.auto ? 'Đang bật' : ''}</em></button>` : ''}
+      <div class="cf-gfx-slot" data-gfx-slot></div>
       <div class="cf-row-btn" data-tone="${s.tone}" title="${esc(s.title || s.chip.title)}"><i class="cf-dot"></i>${esc(s.label)}<em>${esc(s.when)}</em></div>`;
+    if (existingDock) {
+      const gfxSlot = this.slot.controls.querySelector('[data-gfx-slot]');
+      if (gfxSlot) gfxSlot.appendChild(existingDock);
+    }
   }
 
   /** Link to a Workspace dashboard page; greyed out and marked "Chưa kết nối" until a real workspace.baseUrl is set. */
@@ -1104,12 +1120,11 @@ export class CockpitFrame {
         <button class="cf-chip cf-btn" data-act="menu" aria-haspopup="true" title="Khu vực: toàn cảnh, quận, hạ tầng">${icon('cube', 20)}<span class="cf-lbl">${esc(this.inside ? this.label(this.inside) : 'Campus')}</span>${icon('up', 14)}</button>
         <div class="cf-chip cf-menu-list">
           <button data-act="overview">Toàn cảnh campus</button>
-          ${this.onViewpoint ? `<button data-act="viewpoint">Góc nhìn Hollywood<span>Đồi tiền cảnh</span></button>` : ''}
           ${districts.length ? `<small>Quận</small>${districts.map(d => `<button data-district="${esc(d.id)}">${esc(d.client.name)}<span>${esc(d.landscape || '')} · ${d.projects}/${d.lots} lô</span></button>`).join('')}` : ''}
           ${infra.length ? `<small>Hạ tầng</small>${infra.map(b => `<button data-enter="${esc(b.id)}">${esc(this.label(b))}<span>${esc(this.data.getBuildingSummary(b)?.status?.label || 'Chưa kết nối')}${badge(b.id)}</span></button>`).join('')}` : ''}
         </div>
       </div>
-      ${!this.inside && this.onViewpoint ? `<button class="cf-chip cf-btn" data-act="viewpoint" title="Đứng trên đỉnh núi phía Nam nhìn thẳng về HQ & HOLLYWOOD">${icon('eye', 18)}<span class="cf-lbl">Góc nhìn Hollywood</span></button>` : ''}
+      ${!this.inside && this.onExplorer ? `<button class="cf-chip cf-btn cf-explorer-btn" data-act="explorer" aria-pressed="${this.explorerActive}" title="Chọn nhân vật để dạo & khám phá AN PHIM World">${icon('explorer', 18)}<span class="cf-lbl">${this.explorerActive ? 'Thoát Explorer' : 'Explorer'}</span></button>` : ''}
       ${!this.inside && this.onPinView ? `<button class="cf-chip cf-btn" data-act="pinview" title="Đánh dấu & copy tọa độ góc nhìn hiện tại (phím P)">${icon('pin', 17)}</button>` : ''}
       ${this.inside ? `<button class="cf-chip cf-btn" data-act="overview" title="Esc">${icon('close', 13)} Thoát</button>` : ''}`;
 
@@ -1150,6 +1165,18 @@ export class CockpitFrame {
   }
 
   // ---- events -------------------------------------------------------------------
+
+  renderExplorerState(active) {
+    const next = !!active;
+    if (next === this.explorerActive) return;
+    this.explorerActive = next;
+    const btn = this.slot?.place?.querySelector('.cf-explorer-btn');
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(next));
+      const lbl = btn.querySelector('.cf-lbl');
+      if (lbl) lbl.textContent = next ? 'Thoát Explorer' : 'Explorer';
+    }
+  }
 
   closeMenus() {
     this.root.querySelectorAll('.cf-menu.cf-open').forEach(m => m.classList.remove('cf-open'));
@@ -1199,9 +1226,9 @@ export class CockpitFrame {
     if (act === 'overview') {
       this.closeMenus();
       this.onOverview();
-    } else if (act === 'viewpoint') {
+    } else if (act === 'explorer') {
       this.closeMenus();
-      this.onViewpoint?.();
+      this.onExplorer?.();
     } else if (act === 'pinview') {
       this.onPinView?.();
     } else if (act === 'missions') {

@@ -1937,13 +1937,6 @@ async function main() {
         center: [0, 14, 0],
         kind: 'hq',
         onClick: () => cockpitFrame?.onOverview?.()
-      },
-      {
-        id: 'marker:hollywood',
-        label: 'GÓC NHÌN HOLLYWOOD',
-        center: [42, (terrain?.height?.(42, 336) ?? 32) + 10, 336],
-        kind: 'hollywood',
-        onClick: () => cockpitFrame?.onViewpoint?.()
       }
     ]
   });
@@ -2256,12 +2249,16 @@ async function main() {
       if (cutawayAnimator.isInspecting) { campusAudio.playCutaway(false); exitInspect(); }
       else { campusAudio.playClick(); view('overview'); }
     },
-    onViewpoint: () => {
-      campusAudio.playChime();
+    onExplorer: () => {
+      campusAudio.playClick();
+      if (cameraModes?.isWalking?.()) cameraModes.setMode('orbit');
       if (cutawayAnimator.isInspecting) exitInspect();
-      overlookExplorer?.setVisible?.(true);
-      director.flyTo(overlookExplorer.viewpoint);
-      playerController?.showLobby?.();
+      if (playerController?.isPlaying?.()) {
+        playerController.exitPlayMode?.();
+        cockpitFrame?.renderExplorerState?.(false);
+      } else {
+        playerController?.showLobby?.();
+      }
     },
     onPinView: () => {
       campusAudio.playClick();

@@ -599,85 +599,66 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     const backendTag = renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL2';
     const dock = document.createElement('div');
     dock.id = 'game-shader-dock';
-    dock.style.cssText = `
-      position: fixed;
-      top: 68px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 40;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: center;
-      gap: 9px;
-      width: max-content;
-      max-width: calc(100% - 28px);
-      white-space: nowrap;
-      background: rgba(15, 23, 42, 0.92);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(56, 189, 248, 0.35);
-      border-radius: 30px;
-      padding: 6px 15px;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-      color: #f1f5f9;
-      font-size: 11px;
-      user-select: none;
-    `;
+    // Docked cleanly inside the Settings (⚙️) popover by cockpit-frame.js (hidden until mounted!)
+    dock.style.cssText = 'display:none;';
 
     dock.innerHTML = `
-      <div style="display:flex;align-items:center;gap:6px;font-weight:700;color:#38bdf8;padding-right:6px;border-right:1px solid rgba(255,255,255,0.15);">
+      <div class="ap-gfx-head">
         <span>⚡</span> <span>TSL v3 · ${backendTag}</span>
       </div>
-      <label style="display:flex;align-items:center;gap:4px;cursor:pointer;font-weight:600;color:#fde047;" title="Bật/tắt đổ bóng CSM 3 tầng">
-        <input type="checkbox" id="chk-shader-shadows" ${shadowsEnabled ? 'checked' : ''} style="accent-color:#f59e0b;cursor:pointer;">
-        ☀️ CSM
-      </label>
-      <label style="display:flex;align-items:center;gap:4px;cursor:pointer;font-weight:600;color:#a7f3d0;" title="Ground-Truth Ambient Occlusion (bóng tiếp xúc chân tường & nội thất)">
-        <input type="checkbox" id="chk-shader-gtao" ${gtaoEnabled ? 'checked' : ''} style="accent-color:#10b981;cursor:pointer;">
-        🧱 GTAO
-      </label>
-      <select id="sel-shader-aa" style="background:#1e293b;color:#e2e8f0;border:1px solid rgba(56,189,248,0.35);border-radius:8px;padding:1px 5px;font-size:10px;cursor:pointer;" title="Chế độ khử răng cưa (FXAA mượt nhất 60fps; SMAA/TRAA lọc nâng cao)">
-        <option value="fxaa" ${aaMode === 'fxaa' ? 'selected' : ''}>AA: FXAA</option>
-        <option value="smaa" ${aaMode === 'smaa' ? 'selected' : ''}>AA: SMAA</option>
-        <option value="traa" ${aaMode === 'traa' ? 'selected' : ''}>AA: TRAA</option>
-        <option value="msaa" ${aaMode === 'msaa' ? 'selected' : ''}>AA: MSAA</option>
-        <option value="off" ${aaMode === 'off' ? 'selected' : ''}>AA: Off</option>
-      </select>
-      <select id="sel-night-quality" style="background:#1e293b;color:#fde68a;border:1px solid rgba(250,204,21,0.35);border-radius:8px;padding:1px 5px;font-size:10px;cursor:pointer;" title="Chất lượng đèn đêm (High: Clustered PointLights thật trên WebGPU; Medium: nhẹ máy)">
-        <option value="high" ${nightQuality === 'high' ? 'selected' : ''}>🌙 Đêm: High</option>
-        <option value="medium" ${nightQuality === 'medium' ? 'selected' : ''}>🌙 Đêm: Med</option>
-      </select>
-      <label style="display:flex;align-items:center;gap:4px;cursor:pointer;font-weight:600;color:#7dd3fc;" title="Tự động xóa phông mượt các vùng cảnh ở xa camera">
-        <input type="checkbox" id="chk-shader-dof" ${distanceBlurEnabled ? 'checked' : ''} style="accent-color:#38bdf8;cursor:pointer;">
-        📷 Blur xa
-      </label>
-      <select id="sel-shader-dof" style="background:#1e293b;color:#e2e8f0;border:1px solid rgba(56,189,248,0.35);border-radius:8px;padding:1px 5px;font-size:10px;cursor:pointer;">
-        <option value="0.65">Nhẹ</option>
-        <option value="1.05" selected>Vừa</option>
-        <option value="1.55">Mạnh</option>
-      </select>
-      <span style="width:1px;height:14px;background:rgba(255,255,255,0.15);"></span>
-      <label style="display:flex;align-items:center;gap:4px;cursor:pointer;font-weight:600;color:#facc15;">
-        <input type="checkbox" id="chk-shader-master" style="accent-color:#eab308;cursor:pointer;">
-        Master FX
-      </label>
-      <label style="display:flex;align-items:center;gap:4px;cursor:pointer;color:#e2e8f0;">
-        <input type="checkbox" id="chk-shader-bloom" style="accent-color:#38bdf8;cursor:pointer;">
-        Bloom
-      </label>
-      <label style="display:flex;align-items:center;gap:4px;cursor:pointer;color:#e2e8f0;">
-        <input type="checkbox" id="chk-shader-tilt" style="accent-color:#38bdf8;cursor:pointer;">
-        Tilt-Shift
-      </label>
-      <label style="display:flex;align-items:center;gap:4px;cursor:pointer;color:#e2e8f0;">
-        <input type="checkbox" id="chk-shader-grade" style="accent-color:#38bdf8;cursor:pointer;">
-        Color+Vig
-      </label>
-      <div id="live-coord-badge" style="display:flex;align-items:center;gap:8px;padding:3px 8px;border:1px solid rgba(56,189,248,0.4);border-radius:10px;font-family:monospace;cursor:pointer;" title="Click để copy tọa độ này vào clipboard">
-        <span style="color:#38bdf8;">📍 Tọa độ:</span>
+      <div class="ap-gfx-grid">
+        <label class="ap-gfx-chk" style="color:#fde047;" title="Bật/tắt đổ bóng CSM 3 tầng">
+          <input type="checkbox" id="chk-shader-shadows" ${shadowsEnabled ? 'checked' : ''} style="accent-color:#f59e0b;">
+          ☀️ CSM
+        </label>
+        <label class="ap-gfx-chk" style="color:#a7f3d0;" title="Ground-Truth Ambient Occlusion (bóng tiếp xúc chân tường & nội thất)">
+          <input type="checkbox" id="chk-shader-gtao" ${gtaoEnabled ? 'checked' : ''} style="accent-color:#10b981;">
+          🧱 GTAO
+        </label>
+        <select id="sel-shader-aa" class="ap-gfx-sel" title="Chế độ khử răng cưa (FXAA mượt nhất 60fps; SMAA/TRAA lọc nâng cao)">
+          <option value="fxaa" ${aaMode === 'fxaa' ? 'selected' : ''}>AA: FXAA</option>
+          <option value="smaa" ${aaMode === 'smaa' ? 'selected' : ''}>AA: SMAA</option>
+          <option value="traa" ${aaMode === 'traa' ? 'selected' : ''}>AA: TRAA</option>
+          <option value="msaa" ${aaMode === 'msaa' ? 'selected' : ''}>AA: MSAA</option>
+          <option value="off" ${aaMode === 'off' ? 'selected' : ''}>AA: Off</option>
+        </select>
+        <select id="sel-night-quality" class="ap-gfx-sel" style="color:#fde68a;border-color:rgba(250,204,21,0.35);" title="Chất lượng đèn đêm (High: Clustered PointLights thật trên WebGPU; Medium: nhẹ máy)">
+          <option value="high" ${nightQuality === 'high' ? 'selected' : ''}>🌙 Đêm: High</option>
+          <option value="medium" ${nightQuality === 'medium' ? 'selected' : ''}>🌙 Đêm: Med</option>
+        </select>
+        <label class="ap-gfx-chk" style="color:#7dd3fc;" title="Tự động xóa phông mượt các vùng cảnh ở xa camera">
+          <input type="checkbox" id="chk-shader-dof" ${distanceBlurEnabled ? 'checked' : ''} style="accent-color:#38bdf8;">
+          📷 Blur xa
+        </label>
+        <select id="sel-shader-dof" class="ap-gfx-sel">
+          <option value="0.65">Nhẹ</option>
+          <option value="1.05" selected>Vừa</option>
+          <option value="1.55">Mạnh</option>
+        </select>
+      </div>
+      <div class="ap-gfx-sep"></div>
+      <div class="ap-gfx-grid">
+        <label class="ap-gfx-chk" style="color:#facc15;">
+          <input type="checkbox" id="chk-shader-master" style="accent-color:#eab308;">
+          Master FX
+        </label>
+        <label class="ap-gfx-chk" style="color:#e2e8f0;">
+          <input type="checkbox" id="chk-shader-bloom" style="accent-color:#38bdf8;">
+          Bloom
+        </label>
+        <label class="ap-gfx-chk" style="color:#e2e8f0;">
+          <input type="checkbox" id="chk-shader-tilt" style="accent-color:#38bdf8;">
+          Tilt-Shift
+        </label>
+        <label class="ap-gfx-chk" style="color:#e2e8f0;">
+          <input type="checkbox" id="chk-shader-grade" style="accent-color:#38bdf8;">
+          Color+Vig
+        </label>
+      </div>
+      <div id="live-coord-badge" style="display:none;align-items:center;gap:6px;margin-top:6px;padding:3px 7px;border:1px solid rgba(56,189,248,0.35);border-radius:8px;font-family:monospace;font-size:10px;cursor:pointer;" title="Click để copy tọa độ này vào clipboard">
+        <span style="color:#38bdf8;">📍</span>
         <b id="live-coord-text" style="color:#34d399;">X: 0.00 | Z: 0.00</b>
-        <span id="live-coord-tip" style="font-size:9px;color:#94a3b8;background:#1e293b;padding:2px 5px;border-radius:4px;">Click để Copy</span>
+        <span id="live-coord-tip" style="font-size:9px;color:#94a3b8;background:#1e293b;padding:1px 4px;border-radius:4px;">Copy</span>
       </div>
     `;
 
