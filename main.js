@@ -3369,7 +3369,6 @@ async function main() {
     worldBackdrop?.userData?.tick?.(now * 0.001, dayNight.amount);
     worldBackdrop?.userData?.updateCull?.(viewCam.position, scene.fog ? Math.max(1180, scene.fog.far + 80) : 1180);
     const skyMoving = dayNight.tick(now);
-    dayNight.cullLights?.(viewCam.position, now);
     if (bakedTreeShadowReady) {
       const bStr = (bakedTreeShadowsEnabled && cinematicShadowsOn && !cutawayAnimator?.isInspecting)
         ? Math.max(0, 1 - dayNight.amount * 1.4)

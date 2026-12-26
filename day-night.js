@@ -293,33 +293,6 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
 
   apply();
 
-  // Smart Night PointLight Distance Culling: keeps ALL emissive lamp bulbs/LEDs 100% visible everywhere
-  // while only evaluating real GPU PointLights within camera range (boosting Night FPS cleanly!).
-  const _cullPos = new T.Vector3();
-  let lastCullMs = -Infinity;
-  function cullLights(cameraPos, now = performance.now()) {
-    if (!cameraPos || !Array.isArray(studioLights) || !studioLights.length) return;
-    if (now - lastCullMs < 160) return;
-    lastCullMs = now;
-    const on = smooth(T.MathUtils.clamp((k - 0.45) / 0.55, 0, 1));
-    if (on <= 0.01) return;
-    const cx = cameraPos.x, cy = cameraPos.y, cz = cameraPos.z;
-    for (let i = 0; i < studioLights.length; i++) {
-      const m = studioLights[i];
-      const pl = m?.userData?.fixturePointLight;
-      if (!pl || m.visible === false) continue;
-      const cfg = m.userData.studioLight;
-      if (!cfg || (cfg.castRadius || 0) <= 0.1) continue;
-      m.getWorldPosition(_cullPos);
-      const dx = _cullPos.x - cx, dy = _cullPos.y - cy, dz = _cullPos.z - cz;
-      const distSq = dx * dx + dy * dy + dz * dz;
-      // Hero landmarks (HOLLYWOOD floodlights, Lookout beacons, large >= 18m pools) stay lit up to 520m!
-      const isHero = (cfg.castRadius >= 18) || /hollywood|lookout/i.test(m.name || '');
-      const maxD = isHero ? 520 : 125;
-      pl.visible = distSq <= (maxD * maxD);
-    }
-  }
-
   return {
     get mode() { return mode; },
     get auto() { return mode === 'auto'; },
@@ -332,7 +305,6 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
     setQualityMode: mode => { clusteredLights.setQualityMode(mode); apply(); },
     setWebGPUSupported: flag => { clusteredLights.setWebGPUSupported(flag); apply(); },
     get clusteredLightCount() { return clusteredLights.lightCount; },
-    cullLights,
     /** Call once per frame; true while the light is changing, so the frame must be drawn. */
     tick(now) {
       if (mode === 'auto' && now - lastAuto > AUTO_CHECK_MS) {
