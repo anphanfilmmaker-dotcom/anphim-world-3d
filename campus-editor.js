@@ -4631,6 +4631,7 @@ export async function createCampusEditor({
     if (savedState.assetsData) {
       clearAllCustomAssets();
       for (const a of savedState.assetsData) {
+        if (!a || !Array.isArray(a.position) || a.id === 'batched-static') continue;
         // AAA Urban Integrity: loại bỏ vĩnh viễn cây cối/asset xâm lấn đường U-turn hoặc miệng cầu thang/sảnh HQ
         if (Math.abs(a.position[0]) < 10.5 && a.position[2] > 14 && a.position[2] < 34) {
           console.warn('[Urban Planning] Pruned legacy asset violating arrival corridor:', a);

@@ -144,23 +144,23 @@ export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,lay
      }
    }
 
-   // 3. Symmetric architectural benches & park lamps from Xưởng Tiện Ích (`a_bench_park` & `a_lamp_park`)
+   // 3. Symmetric architectural benches & corner park lamps from Xưởng Tiện Ích (`a_bench_park` & `a_lamp_park`)
    // firmly seated on grounded HQ Forecourt wings so Studio edits apply 1:1!
    const plazaY = s.high + 0.050;
    for (const side of [-1, 1]) {
      const bench = cloneOutdoorAmenity('a_bench_park');
      bench.name = side < 0 ? 'hq-plaza-bench-west' : 'hq-plaza-bench-east';
-     bench.position.set(side * 5.05, plazaY, 8.48);
-     // Face inward toward the central HQ plaza axis (slight welcoming angle)
-     bench.rotation.y = side < 0 ? Math.PI - 0.18 : Math.PI + 0.18;
+     bench.position.set(side * 5.15, plazaY, 8.45);
+     // Face outward (+Z) overlooking the grand stairs & boulevard!
+     bench.rotation.y = side < 0 ? 0.14 : -0.14;
      bench.traverse(o => { o.userData.keepInArrivalZone = true; });
      hqArch.add(bench);
 
-     // 4. Symmetric pair of park lamps framing the upper-left & upper-right wings of HQ Forecourt
+     // 4. Symmetric pair of park lamps placed cleanly at the 2 outer corners of HQ Plaza (NOT inside the courtyard!)
      const lampG = cloneOutdoorAmenity('a_lamp_park', { castPointLight: true });
      lampG.name = side < 0 ? 'hq-plaza-lamp-west' : 'hq-plaza-lamp-east';
-     lampG.position.set(side * 5.95, plazaY, 3.65);
-     lampG.rotation.y = side < 0 ? Math.PI * 0.25 : -Math.PI * 0.25;
+     lampG.position.set(side * 8.65, plazaY, 8.95);
+     lampG.rotation.y = side < 0 ? Math.PI * 0.78 : -Math.PI * 0.78;
      lampG.traverse(o => { o.userData.keepInArrivalZone = true; });
      hqArch.add(lampG);
    }

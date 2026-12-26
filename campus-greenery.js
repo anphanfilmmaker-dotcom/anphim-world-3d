@@ -378,22 +378,89 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
   // (Removed overcrowded avenue/frontEdge/entrance/frontLawns walls & soldier-row shrubLines so Campus architecture & Schedule Dome breathe cleanly!)
   let shrubCount = 0;
 
-  // ---- 4. Đèn lối đi dọc đường đi bộ ------------------------------------------------------------
+  // ---- 4. Đèn lối đi dọc đường đi bộ (Tự động rà soát & né 100% mặt đường đi bộ, ngã ba, sân HQ & không chồng đèn!) ----
   let lampCount = 0;
-  for (const p of roads.paths) {
-    if (p.hidden || p.class !== 1 || !p.curve) continue;
-    const len = p.curve.getLength(), n = Math.floor(len / 7);
-    for (let i = 1; i <= n; i++) {
-      const t = (i - .5) / n, q = p.curve.getPointAt(t), tan = p.curve.getTangentAt(t), side = i % 2 ? 1 : -1;
-      const x = q.x - tan.z * side * ((p.width || 2) / 2 + .45), z = q.z + tan.x * side * ((p.width || 2) / 2 + .45);
-      let clear = !urban.isInsideUTurnCorridor(x, z, .6) && !urban.isInsideHQForecourt(x, z, .6);
-      for (const r of rects) { const dx = x - r.x, dz = z - r.z, lx = dx * r.cos - dz * r.sin, lz = dx * r.sin + dz * r.cos; if (Math.abs(lx) < r.hx && Math.abs(lz) < r.hz) { clear = false; break; } }
-      for (const d of disks) if (clear && d.walk && Math.hypot(x - d.x, z - d.z) < d.r - .35) clear = false;
-      if (!clear) continue;
-      put('lamp', x, ground(x, z), z, 1, 1, 1);
-      lampCount++;
+  const walkwayLampsGroup = new T.Group();
+  walkwayLampsGroup.name = 'greenery:lamp|true';
+  walkwayLampsGroup.userData.campusGreenery = true;
+  walkwayLampsGroup.userData.keepInArrivalZone = true;
+  root.add(walkwayLampsGroup);
+
+  function rebuildWalkwayLamps() {
+    if (circulation?.syncCampusWalks) circulation.syncCampusWalks();
+    // Dispose old batched walkway lamp meshes cleanly before rebuilding on latest walkways
+    while (walkwayLampsGroup.children.length) {
+      const ch = walkwayLampsGroup.children.pop();
+      walkwayLampsGroup.remove(ch);
+      ch.traverse?.(o => {
+        if (o.isMesh && o.geometry && !o.userData?.sharedProtoGeo) o.geometry.dispose?.();
+      });
     }
+
+    const placedLamps = [];
+    const MIN_LAMP_SPACING = 5.6;
+    const isLampSpotClear = (x, z) => {
+      // 1. NEVER on ANY stone walkway, door apron, T-junction, or asphalt road!
+      if (circulation && !circulation.clear(x, z, 0.45)) return false;
+      // 2. NEVER inside HQ Stone Plaza, HQ Grand Stairs, or Arrival U-turn corridor!
+      if (Math.abs(x) <= 9.8 && z >= -0.8 && z <= 14.2) return false;
+      if (urban.isInsideUTurnCorridor(x, z, 0.6) || urban.isInsideHQForecourt(x, z, 0.6)) return false;
+      // 3. NEVER inside buildings or courts!
+      for (const r of rects) {
+        const dx = x - r.x, dz = z - r.z;
+        const lx = dx * r.cos - dz * r.sin, lz = dx * r.sin + dz * r.cos;
+        if (Math.abs(lx) < r.hx + 0.35 && Math.abs(lz) < r.hz + 0.35) return false;
+      }
+      for (const d of disks) {
+        if (d.walk && Math.hypot(x - d.x, z - d.z) < d.r + 0.25) return false;
+      }
+      // 4. NEVER clump two lamps close together (even at intersecting walkways!)
+      for (const pl of placedLamps) {
+        if (Math.hypot(x - pl[0], z - pl[1]) < MIN_LAMP_SPACING) return false;
+      }
+      return true;
+    };
+
+    lampCount = 0;
+    for (const p of roads.paths) {
+      if (p.hidden || p.class !== 1 || !p.curve || String(p.id || '').startsWith('door:')) continue;
+      const len = p.curve.getLength();
+      const n = Math.floor(len / 8.0);
+      if (n < 1) continue;
+      const vergeOff = (p.width || 2) * 0.5 + 0.62; // 0.62m cleanly on grass verge outside stone curb!
+      for (let i = 1; i <= n; i++) {
+        const t = (i - 0.5) / n;
+        const q = p.curve.getPointAt(t);
+        const tan = p.curve.getTangentAt(t);
+        const preferredSide = i % 2 ? 1 : -1;
+        let chosen = null;
+        for (const side of [preferredSide, -preferredSide]) {
+          const cx = q.x - tan.z * side * vergeOff;
+          const cz = q.z + tan.x * side * vergeOff;
+          if (isLampSpotClear(cx, cz)) { chosen = [cx, cz]; break; }
+        }
+        if (!chosen) continue;
+        const [lx, lz] = chosen;
+        placedLamps.push([lx, lz]);
+        const inst = cloneOutdoorAmenity('a_lamp_bollard', { castPointLight: true });
+        inst.position.set(lx, ground(lx, lz), lz);
+        walkwayLampsGroup.add(inst);
+        lampCount++;
+      }
+    }
+
+    batchStaticGroup(walkwayLampsGroup);
+    walkwayLampsGroup.traverse(ch => {
+      if (ch.isMesh || ch.isLight) {
+        ch.userData.campusGreenery = true;
+        ch.userData.keepInArrivalZone = true;
+      }
+    });
+    if (report?.greenery) report.greenery.pathLamps = lampCount;
+    return lampCount;
   }
+
+  rebuildWalkwayLamps();
 
   // ---- 5. Cây cảnh sát chân tường và giữa các tòa nhà (ảnh tham chiếu dày chi tiết nhỏ quanh công trình) ----
   // Đặt sau cùng để vị trí các lớp cây phía trên (cùng chuỗi số ngẫu nhiên) không đổi.
@@ -621,5 +688,5 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
   }
 
   if (report) report.greenery = {parterres: parterres.length, roundTrees: roundCount + treeCounts.round, pines: treeCounts.pine, sakuras: treeCounts.sakura, autumns: autumnCount + treeCounts.autumn, rocks: 0, pathShrubs: shrubCount, pathLamps: lampCount, footingPlants: footingCount, infillProps: 0, gatePillars: gateCount, drawCalls: batches.size, zones, placement: 'layered inner belt, pocket groves and pedestrian avenues'};
-  return {root, parterres, free, tick, canopy: canopyGroup, shrubs: shrubGroup, assetSources, ezTreePlacements};
+  return {root, parterres, free, tick, rebuildWalkwayLamps, canopy: canopyGroup, shrubs: shrubGroup, assetSources, ezTreePlacements};
 }

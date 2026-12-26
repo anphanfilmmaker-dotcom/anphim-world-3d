@@ -1269,12 +1269,12 @@ function buildCampusWalkers(terrain, L, roads) {
     // Left & Right HQ Grand Stair cheek walls + top/bottom stone lantern piers (width 0.58m + 0.42m body margin = 0.72m radius!)
     { ax: stairCross - stairCheekX, az: stairZTop, bx: stairCross - stairCheekX, bz: stairZBot, r: 0.76 },
     { ax: stairCross + stairCheekX, az: stairZTop, bx: stairCross + stairCheekX, bz: stairZBot, r: 0.76 },
-    // Symmetric HQ Plaza benches ([-5.05, 8.48], [+5.05, 8.48])
-    { ax: -5.05 - 0.55, az: 8.48, bx: -5.05 + 0.55, bz: 8.48, r: 0.88 },
-    { ax:  5.05 - 0.55, az: 8.48, bx:  5.05 + 0.55, bz: 8.48, r: 0.88 },
-    // Symmetric HQ Plaza park lamps ([-5.95, 3.65], [+5.95, 3.65])
-    { ax: -5.95, az: 3.65, bx: -5.95, bz: 3.65, r: 0.68 },
-    { ax:  5.95, az: 3.65, bx:  5.95, bz: 3.65, r: 0.68 }
+    // Symmetric HQ Plaza benches ([-5.15, 8.45], [+5.15, 8.45])
+    { ax: -5.15 - 0.55, az: 8.45, bx: -5.15 + 0.55, bz: 8.45, r: 0.88 },
+    { ax:  5.15 - 0.55, az: 8.45, bx:  5.15 + 0.55, bz: 8.45, r: 0.88 },
+    // Symmetric HQ Plaza outer corner park lamps ([-8.65, 8.95], [+8.65, 8.95])
+    { ax: -8.65, az: 8.95, bx: -8.65, bz: 8.95, r: 0.68 },
+    { ax:  8.65, az: 8.95, bx:  8.65, bz: 8.95, r: 0.68 }
   ];
 
   const pushOutOfSolidObstacles = (x, z) => {
