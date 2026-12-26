@@ -2483,7 +2483,7 @@ async function main() {
     const hit = ray.intersectObjects(getFlatPickables(), false)[0];
     const carHit = campusLife?.pickCar?.(ray);
     const walkerHit = campusLife?.pickWalker?.(ray);
-    if (walkerHit && (!carHit || walkerHit.distance < carHit.distance) && (!hit || walkerHit.distance < hit.distance + 1.2)) {
+    if (walkerHit && (!carHit || walkerHit.distance < carHit.distance) && (!hit || walkerHit.distance < hit.distance + 2.4)) {
       campusLife.showWalkerSpeech(walkerHit.walker);
       return;
     }

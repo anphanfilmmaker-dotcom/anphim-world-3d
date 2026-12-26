@@ -21,7 +21,7 @@ import * as T from 'three';
 import {
   Fn, float, vec2, vec3, vec4, uniform, attribute,
   positionGeometry, positionLocal, uv, cameraViewMatrix, cameraProjectionMatrix, cameraPosition,
-  sin, cos, exp, abs, pow, cross, length, min, max, mix, normalize, smoothstep
+  sin, cos, exp, abs, pow, fract, cross, length, min, max, mix, normalize, smoothstep
 } from 'three/tsl';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { clone as cloneSkinned } from './vendor/SkeletonUtils.js';
@@ -2441,6 +2441,276 @@ export function createCampusLife(scene, terrain, L, roads = null) {
   const walkers = buildCampusWalkers(terrain, L, roads);
   root.add(walkers.group);
 
+  // --- 1f. INTERACTIVE 3D STAFF WORKFLOW ROUTE OVERLAY (Zero draw calls until clicked, zero shader recompiles!) ---
+  const routeOverlay = (() => {
+    const grp = new T.Group();
+    grp.name = 'staff-workflow-route-overlay';
+    grp.visible = false;
+    grp.userData.keepInArrivalZone = true;
+    grp.userData.notLamp = true;
+    root.add(grp);
+
+    const uFlowTime   = uniform(0);
+    const uAccentCol  = uniform(new T.Color(0x1f6e65));
+    const uFade       = uniform(0);
+
+    // 1. Subtle dashed full-loop ribbon showing ALL legs of the staff member's operational circuit
+    const loopMat = new T.MeshBasicNodeMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: T.DoubleSide,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -5,
+      polygonOffsetUnits: -5
+    });
+    loopMat.userData = { notLamp: true, noDedup: true, dynamicMaterial: true };
+    loopMat.colorNode = Fn(() => {
+      const u = uv();
+      const edge = smoothstep(0.0, 0.22, u.x).mul(smoothstep(1.0, 0.78, u.x));
+      return mix(uAccentCol, vec3(0.98, 0.96, 0.91), float(0.28).mul(edge));
+    })();
+    loopMat.opacityNode = Fn(() => {
+      const u = uv();
+      const edge = smoothstep(0.0, 0.24, u.x).mul(smoothstep(1.0, 0.76, u.x));
+      const dash = smoothstep(0.18, 0.30, fract(u.y.mul(0.85).sub(uFlowTime.mul(0.35))))
+        .mul(smoothstep(0.86, 0.74, fract(u.y.mul(0.85).sub(uFlowTime.mul(0.35)))));
+      return edge.mul(float(0.18).add(dash.mul(0.34))).mul(uFade);
+    })();
+
+    // 2. Bright animated flowing chevron ribbon on the staff member's CURRENT active leg (from -> to)
+    const activeMat = new T.MeshBasicNodeMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: T.DoubleSide,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -6,
+      polygonOffsetUnits: -6
+    });
+    activeMat.userData = { notLamp: true, noDedup: true, dynamicMaterial: true };
+    activeMat.colorNode = Fn(() => {
+      const u = uv();
+      const cx = abs(u.x.sub(0.5)).mul(2.0); // 0 at center, 1 at edge
+      // Forward-pointing chevron wave scrolling along +uv.y
+      const chevPhase = fract(u.y.mul(0.68).sub(uFlowTime.mul(1.45)).add(cx.mul(0.38)));
+      const chev = smoothstep(0.12, 0.28, chevPhase).mul(smoothstep(0.64, 0.44, chevPhase));
+      const cream = vec3(0.99, 0.97, 0.92);
+      return mix(uAccentCol.mul(1.18), cream, chev.mul(0.78));
+    })();
+    activeMat.opacityNode = Fn(() => {
+      const u = uv();
+      const edge = smoothstep(0.0, 0.16, u.x).mul(smoothstep(1.0, 0.84, u.x));
+      const cx = abs(u.x.sub(0.5)).mul(2.0);
+      const chevPhase = fract(u.y.mul(0.68).sub(uFlowTime.mul(1.45)).add(cx.mul(0.38)));
+      const chev = smoothstep(0.10, 0.26, chevPhase).mul(smoothstep(0.68, 0.46, chevPhase));
+      return edge.mul(float(0.46).add(chev.mul(0.46))).mul(uFade);
+    })();
+
+    // 3. Crisp ground waypoint rings at each department stop + tracking ring under the clicked staff member
+    const ringGeo = new T.RingGeometry(0.62, 0.92, 28);
+    ringGeo.rotateX(-Math.PI / 2);
+    const destRingGeo = new T.RingGeometry(0.74, 1.12, 32);
+    destRingGeo.rotateX(-Math.PI / 2);
+    const selfRingGeo = new T.RingGeometry(0.52, 0.76, 28);
+    selfRingGeo.rotateX(-Math.PI / 2);
+
+    const makeRingMat = (bright = false) => {
+      const m = new T.MeshBasicNodeMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: T.DoubleSide,
+        toneMapped: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -7,
+        polygonOffsetUnits: -7
+      });
+      m.userData = { notLamp: true, noDedup: true, dynamicMaterial: true };
+      m.colorNode = bright ? mix(uAccentCol.mul(1.25), vec3(0.99, 0.96, 0.88), float(0.42)) : uAccentCol;
+      m.opacityNode = float(bright ? 0.92 : 0.56).mul(uFade);
+      return m;
+    };
+    const stopRingMat = makeRingMat(false);
+    const destRingMat = makeRingMat(true);
+
+    const loopMesh = new T.Mesh(new T.BufferGeometry(), loopMat);
+    const activeMesh = new T.Mesh(new T.BufferGeometry(), activeMat);
+    const selfRing = new T.Mesh(selfRingGeo, destRingMat);
+    for (const m of [loopMesh, activeMesh, selfRing]) {
+      m.frustumCulled = false;
+      m.renderOrder = 14;
+      m.userData.keepInArrivalZone = true;
+      m.userData.notLamp = true;
+      grp.add(m);
+    }
+    activeMesh.renderOrder = 15;
+    selfRing.renderOrder = 16;
+
+    const MAX_STOP_RINGS = 10;
+    const stopRings = [];
+    for (let i = 0; i < MAX_STOP_RINGS; i++) {
+      const rm = new T.Mesh(ringGeo, stopRingMat);
+      rm.visible = false;
+      rm.frustumCulled = false;
+      rm.renderOrder = 15;
+      rm.userData.keepInArrivalZone = true;
+      rm.userData.notLamp = true;
+      grp.add(rm);
+      stopRings.push(rm);
+    }
+    const destRing = new T.Mesh(destRingGeo, destRingMat);
+    destRing.visible = false;
+    destRing.frustumCulled = false;
+    destRing.renderOrder = 16;
+    destRing.userData.keepInArrivalZone = true;
+    destRing.userData.notLamp = true;
+    grp.add(destRing);
+
+    const sampleY = (x, z, lift) => (terrain?.height ? terrain.height(x, z) : 0) + lift;
+
+    function buildRibbonGeometry(legList, halfW, yLift) {
+      const pos = [];
+      const uvs = [];
+      const idx = [];
+      let vBase = 0;
+      for (const leg of legList) {
+        const pts = leg?.pts;
+        if (!pts || pts.length < 2) continue;
+        // Resample densely every ~0.85m so ribbon hugs stairs & gentle slopes smoothly with zero clipping!
+        const dense = [];
+        const denseArc = [];
+        let acc = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          if (i === 0) {
+            dense.push(p); denseArc.push(0);
+          } else {
+            const prev = pts[i - 1];
+            const d = Math.hypot(p[0] - prev[0], p[1] - prev[1]);
+            const subs = Math.max(1, Math.ceil(d / 0.85));
+            for (let k = 1; k <= subs; k++) {
+              const t = k / subs;
+              dense.push([prev[0] + (p[0] - prev[0]) * t, prev[1] + (p[1] - prev[1]) * t]);
+              denseArc.push(acc + d * t);
+            }
+            acc += d;
+          }
+        }
+        for (let i = 0; i < dense.length; i++) {
+          const prev = dense[Math.max(0, i - 1)];
+          const next = dense[Math.min(dense.length - 1, i + 1)];
+          let tx = next[0] - prev[0], tz = next[1] - prev[1];
+          const m = Math.hypot(tx, tz) || 1;
+          tx /= m; tz /= m;
+          const rx = -tz, rz = tx;
+          const lx = dense[i][0] - rx * halfW, lz = dense[i][1] - rz * halfW;
+          const rxp = dense[i][0] + rx * halfW, rzp = dense[i][1] + rz * halfW;
+          const ly = sampleY(lx, lz, yLift);
+          const ry = sampleY(rxp, rzp, yLift);
+          pos.push(lx, ly, lz, rxp, ry, rzp);
+          uvs.push(0, denseArc[i], 1, denseArc[i]);
+          if (i > 0) {
+            const a = vBase + (i - 1) * 2;
+            const b = a + 1;
+            const c = a + 2;
+            const d = a + 3;
+            idx.push(a, c, b, b, c, d);
+          }
+        }
+        vBase += dense.length * 2;
+      }
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2));
+      g.setIndex(idx);
+      return g;
+    }
+
+    let currentWalker = null;
+    let currentLegIdx = -1;
+    let showUntil = 0;
+
+    function rebuildForWalker(w) {
+      if (!w || !w.legs?.length) return;
+      currentWalker = w;
+      currentLegIdx = w.legIdx;
+      uAccentCol.value.setHex(w.accent || 0x1f6e65);
+
+      const allLegs = w.legs.map(item => item.leg).filter(Boolean);
+      const curLeg = w.legs[w.legIdx]?.leg || allLegs[0];
+
+      loopMesh.geometry?.dispose?.();
+      loopMesh.geometry = buildRibbonGeometry(allLegs, 0.24, 0.11);
+
+      activeMesh.geometry?.dispose?.();
+      activeMesh.geometry = curLeg ? buildRibbonGeometry([curLeg], 0.36, 0.145) : new T.BufferGeometry();
+
+      // Position stop rings at every unique doorway/curb waypoint in the workflow circuit
+      for (const rm of stopRings) rm.visible = false;
+      destRing.visible = false;
+      let ringCursor = 0;
+      const seenPts = [];
+      for (let i = 0; i < w.legs.length; i++) {
+        const leg = w.legs[i]?.leg;
+        const endPt = leg?.pts?.[leg.pts.length - 1];
+        if (!endPt) continue;
+        if (i === w.legIdx) {
+          destRing.position.set(endPt[0], sampleY(endPt[0], endPt[1], 0.16), endPt[1]);
+          destRing.visible = true;
+          continue;
+        }
+        if (seenPts.some(p => Math.hypot(p[0] - endPt[0], p[1] - endPt[1]) < 1.0)) continue;
+        seenPts.push(endPt);
+        if (ringCursor < stopRings.length) {
+          const rm = stopRings[ringCursor++];
+          rm.position.set(endPt[0], sampleY(endPt[0], endPt[1], 0.15), endPt[1]);
+          rm.visible = true;
+        }
+      }
+      grp.visible = true;
+    }
+
+    function show(w, durationMs = 6200) {
+      showUntil = performance.now() + durationMs;
+      rebuildForWalker(w);
+      uFade.value = 1.0;
+    }
+
+    function hide() {
+      currentWalker = null;
+      currentLegIdx = -1;
+      showUntil = 0;
+      uFade.value = 0;
+      grp.visible = false;
+    }
+
+    function tick(elapsedSec) {
+      if (!currentWalker || !grp.visible) return;
+      const now = performance.now();
+      if (!currentWalker.root.visible || now > showUntil) {
+        hide();
+        return;
+      }
+      // If walker transitioned to next operational leg while highlighted, update active chevron leg seamlessly!
+      if (currentWalker.legIdx !== currentLegIdx) {
+        rebuildForWalker(currentWalker);
+      }
+      uFlowTime.value = elapsedSec;
+      const remMs = showUntil - now;
+      uFade.value = remMs < 550 ? Math.max(0, remMs / 550) : 1.0;
+
+      // Track glowing selection ring cleanly beneath the clicked walker + pulse destination ring
+      const wy = sampleY(currentWalker.wx, currentWalker.wz, 0.14);
+      selfRing.position.set(currentWalker.wx, wy, currentWalker.wz);
+      const pulse = 1.0 + Math.sin(elapsedSec * 4.8) * 0.10;
+      selfRing.scale.setScalar(pulse);
+      if (destRing.visible) destRing.scale.setScalar(1.0 + Math.sin(elapsedSec * 4.2 + 1.1) * 0.13);
+      window.requestRender?.();
+    }
+
+    return { show, hide, tick };
+  })();
+
   // --- 2. PROJECT-DRIVEN CAMPUS -> DISTRICT COMMUTER TRAFFIC ---
   const plan = districtPlan(L);
   const tpl = plan?.template || { width: 42, roadWidth: 7.2, lotSize: [14, 14] };
@@ -2929,6 +3199,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
     hqBeacon.setNight(nightAmount);
     const dt = Math.min(Math.max(dtSec || 0.016, 0), 0.05);
     walkers.tick(dt);
+    routeOverlay.tick(elapsedSec);
     if (!cars.length) return false;
     const nightOn = T.MathUtils.smoothstep(nightAmount, 0.35, 0.80);
 
@@ -3602,6 +3873,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
   let bubbleInner = null;
   let bubbleBadge = null;
   let bubbleText = null;
+  let bubbleRoute = null;
   let activeBubbleCar = null;
   let activeBubbleUntil = 0;
   let bubbleFadeTimer = null;
@@ -3738,6 +4010,33 @@ export function createCampusLife(scene, terrain, L, roads = null) {
           color: #C95516;
           font-weight: 800;
         }
+        #ap-car-speech-route {
+          display: none;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 3px 4px;
+          margin-top: 7px;
+          padding-top: 6px;
+          border-top: 1.5px dashed rgba(24, 34, 45, 0.22);
+          font-size: 10px;
+          font-weight: 700;
+          color: #475569;
+          line-height: 1.3;
+        }
+        #ap-car-speech-route .ap2d-stop {
+          padding: 1px 5px;
+          border-radius: 5px;
+          background: rgba(24, 34, 45, 0.07);
+          color: #334155;
+        }
+        #ap-car-speech-route .ap2d-stop.cur {
+          background: var(--ap2d-accent, #1F6E65);
+          color: #FAF6EE;
+        }
+        #ap-car-speech-route .ap2d-arr {
+          color: #94A3B8;
+          font-weight: 800;
+        }
       `;
       document.head.appendChild(st);
     }
@@ -3761,6 +4060,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         <div class="ap2d-body">
           <div id="ap-car-speech-badge"></div>
           <div id="ap-car-speech-text"></div>
+          <div id="ap-car-speech-route"></div>
         </div>
         <svg class="ap2d-tail" viewBox="0 0 32 20" fill="none">
           <path d="M9 3 L21 17 L27 3 Z" fill="var(--ap2d-accent, #1F6E65)" stroke="#18222D" stroke-width="2" stroke-linejoin="round"/>
@@ -3772,7 +4072,41 @@ export function createCampusLife(scene, terrain, L, roads = null) {
     bubbleInner = bubbleEl.querySelector('#ap-car-speech-card');
     bubbleBadge = bubbleEl.querySelector('#ap-car-speech-badge');
     bubbleText  = bubbleEl.querySelector('#ap-car-speech-text');
+    bubbleRoute = bubbleEl.querySelector('#ap-car-speech-route');
   }
+
+  // Multi-option Vietnamese agent speech templates for walking staff (same lively variety as cars!)
+  const WALKER_SPEECH_TEMPLATES = {
+    'staff-walk': [
+      (f, t, act) => `Dạ sếp, em vừa rời <strong>${f}</strong>, đang sang <strong>${t}</strong> để ${act} ạ!`,
+      (f, t, act) => `Em đang trên đường qua <strong>${t}</strong> ${act} đây sếp, xong bên <strong>${f}</strong> rồi ạ!`,
+      (f, t, act) => `Báo cáo sếp, em đang chạy luồng <strong>${f} → ${t}</strong> (${act}), đúng nhịp luôn ạ!`,
+      (f, t, act) => `Sếp cần em ưu tiên việc gì không ạ? Em đang ghé <strong>${t}</strong> để ${act}!`,
+      (f, t, act) => `Em tranh thủ qua <strong>${t}</strong> ${act} cho kịp tiến độ cả team sếp nhé!`,
+      (f, t, act) => `Dạ em đang di chuyển từ <strong>${f}</strong> tới <strong>${t}</strong> để ${act} ạ!`
+    ],
+    'staff-pause': [
+      (_f, t, act, nxt) => `Dạ sếp, em đang làm việc tại <strong>${t}</strong> (${act}), lát em qua <strong>${nxt}</strong> ạ!`,
+      (_f, t, act, nxt) => `Em đang bàn giao nhanh ở <strong>${t}</strong> (${act}), xong em sang <strong>${nxt}</strong> liền sếp ơi!`,
+      (_f, t, act, nxt) => `Đang khớp đầu việc tại <strong>${t}</strong> đây sếp — chặng kế tiếp của em là <strong>${nxt}</strong> ạ!`,
+      (_f, t, act, nxt) => `Sếp yên tâm nhé, em xử lý xong ${act} ở <strong>${t}</strong> rồi đi thẳng qua <strong>${nxt}</strong> ngay ạ!`,
+      (_f, t, act, nxt) => `Dạ em đang kiểm tra nhanh ở <strong>${t}</strong>, mấy giây nữa em sang <strong>${nxt}</strong> ạ!`
+    ],
+    'director-walk': [
+      (f, t, act) => `Đang đi từ <strong>${f}</strong> sang <strong>${t}</strong> để ${act}.`,
+      (_f, t, act) => `Ghé <strong>${t}</strong> ${act}, xem tình hình team sao rồi.`,
+      (f, t, act) => `Rời <strong>${f}</strong>, qua <strong>${t}</strong> kiểm tra nhanh (${act}).`,
+      (f, t) => `Đang đảo một vòng Campus từ <strong>${f}</strong> tới <strong>${t}</strong>.`,
+      (_f, t, act) => `Sang <strong>${t}</strong> ${act} rồi vòng về HQ.`
+    ],
+    'director-pause': [
+      (_f, t, act, nxt) => `Đang trao đổi tại <strong>${t}</strong> (${act}), lát nữa qua <strong>${nxt}</strong>.`,
+      (_f, t, _act, nxt) => `Đang rà soát ở <strong>${t}</strong>, xong sẽ sang <strong>${nxt}</strong>.`,
+      (_f, t, act, nxt) => `Ghé <strong>${t}</strong> ${act} — điểm tiếp theo là <strong>${nxt}</strong>.`,
+      (_f, t, _act, nxt) => `Đang check nhanh ở <strong>${t}</strong> trước khi qua <strong>${nxt}</strong>.`,
+      (_f, t, act, nxt) => `Đang xem tiến độ tại <strong>${t}</strong> (${act}), kế tiếp ghé <strong>${nxt}</strong>.`
+    ]
+  };
 
   let activeBubbleOffsetY = 2.35;
   const _walkerPickSphere = new T.Sphere(new T.Vector3(), 1.45);
@@ -3802,26 +4136,42 @@ export function createCampusLife(scene, terrain, L, roads = null) {
     if (!bubbleEl) return;
 
     const cur = w.legs[w.legIdx];
+    const nextLeg = w.legs[(w.legIdx + 1) % w.legs.length];
     const fromName = escHtml(BUILDING_LABELS_VI[cur?.fromStop?.bld] || 'Campus');
     const toName   = escHtml(BUILDING_LABELS_VI[cur?.toStop?.bld] || 'AN PHIM HQ');
+    const nextName = escHtml(BUILDING_LABELS_VI[nextLeg?.toStop?.bld] || 'AN PHIM HQ');
     const actText  = escHtml(cur?.toStop?.action || w.liveTask || 'xử lý công việc');
     const accentHex = '#' + (w.accent || 0x1f6e65).toString(16).padStart(6, '0');
 
+    const modeKey = (w.id === 'director' ? 'director-' : 'staff-') + (w.pauseTimer > 0 ? 'pause' : 'walk');
+    const pool = WALKER_SPEECH_TEMPLATES[modeKey] || WALKER_SPEECH_TEMPLATES['staff-walk'];
+    let idx = Math.floor(Math.random() * pool.length);
+    if (pool.length > 1 && w.lastSpeechKey === `${modeKey}:${idx}`) {
+      idx = (idx + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length;
+    }
+    w.lastSpeechKey = `${modeKey}:${idx}`;
+
     bubbleInner.style.setProperty('--ap2d-accent', accentHex);
     bubbleBadge.textContent = `${w.name} · ${w.role}`;
-    if (w.id === 'director') {
-      bubbleText.innerHTML = w.pauseTimer > 0
-        ? `Đang kiểm tra tại <strong>${toName}</strong> (${actText}).`
-        : `Từ <strong>${fromName}</strong> sang <strong>${toName}</strong> để ${actText}.`;
-    } else {
-      bubbleText.innerHTML = w.pauseTimer > 0
-        ? `Dạ sếp, em đang làm việc tại <strong>${toName}</strong> (${actText}) ạ!`
-        : `Dạ sếp, em rời <strong>${fromName}</strong> đang sang <strong>${toName}</strong> để ${actText} ạ!`;
+    bubbleText.innerHTML = pool[idx](fromName, toName, actText, nextName);
+
+    // Compact operational route strip inside the 2D card showing all stops & highlighting current destination
+    if (bubbleRoute && Array.isArray(w.stops) && w.stops.length) {
+      const curDestBld = cur?.toStop?.bld;
+      bubbleRoute.innerHTML = w.stops.map((st, i) => {
+        const lbl = escHtml((BUILDING_LABELS_VI[st.bld] || st.bld).replace(/^AN PHIM /, ''));
+        const isCur = st.bld === curDestBld;
+        return `<span class="ap2d-stop${isCur ? ' cur' : ''}">${lbl}</span>${i < w.stops.length - 1 ? '<span class="ap2d-arr">→</span>' : ''}`;
+      }).join('');
+      bubbleRoute.style.display = 'flex';
     }
 
+    // Light up the staff member's 3D operational workflow path + active flowing chevrons + waypoint rings!
+    routeOverlay.show(w, 6400);
+
     activeBubbleCar = w;
-    activeBubbleOffsetY = 2.15;
-    activeBubbleUntil = performance.now() + 4800;
+    activeBubbleOffsetY = 2.18;
+    activeBubbleUntil = performance.now() + 6200;
     if (bubbleFadeTimer) { clearTimeout(bubbleFadeTimer); bubbleFadeTimer = null; }
 
     bubbleEl.style.display = 'block';
@@ -3880,6 +4230,8 @@ export function createCampusLife(scene, terrain, L, roads = null) {
 
     bubbleBadge.textContent = phaseLabel;
     bubbleText.innerHTML = pool[idx](projSafe, clientSafe);
+    if (bubbleRoute) bubbleRoute.style.display = 'none';
+    routeOverlay.hide();
 
     activeBubbleCar = car;
     activeBubbleOffsetY = 2.35;
@@ -3940,6 +4292,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
     showCarSpeech,
     pickWalker,
     showWalkerSpeech,
+    hideWalkerRoute: routeOverlay.hide,
     updateSpeechBubble,
     getActiveVehicles: () => cars.map(c => ({
       projectId: c.projectId,
