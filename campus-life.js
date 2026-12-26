@@ -697,7 +697,7 @@ const ROLE_WORKFLOW_PRESETS = {
     name: 'Trâm Anh',
     role: 'PM Agent',
     accent: 0xe67e22,
-    speed: 1.38,
+    speed: 1.18,
     stops: [
       { bld: 'bld:facility:hq',        action: 'nhận chỉ đạo tổng từ sếp' },
       { bld: 'bld:facility:documents', action: 'rà soát hợp đồng & BBTL' },
@@ -709,7 +709,7 @@ const ROLE_WORKFLOW_PRESETS = {
     name: 'Minh Thư',
     role: 'Tài chính · Pháp lý',
     accent: 0x1f6e65,
-    speed: 1.26,
+    speed: 1.10,
     stops: [
       { bld: 'bld:facility:bank',      action: 'đối soát dòng tiền thu chi' },
       { bld: 'bld:facility:reserve',   action: 'kiểm kê quỹ dự trữ' },
@@ -722,7 +722,7 @@ const ROLE_WORKFLOW_PRESETS = {
     name: 'Minh Đan',
     role: 'CMO · Social Manager',
     accent: 0xd96b27,
-    speed: 1.32,
+    speed: 1.15,
     stops: [
       { bld: 'bld:facility:ai',        action: 'lên kế hoạch nội dung Fanpage' },
       { bld: 'bld:project:proj_24',    action: 'duyệt nội dung Website AN PHIM' },
@@ -735,7 +735,7 @@ const ROLE_WORKFLOW_PRESETS = {
     name: 'Chí Hải',
     role: 'Tech Agent',
     accent: 0x2c4b70,
-    speed: 1.30,
+    speed: 1.12,
     stops: [
       { bld: 'bld:facility:supabase',  action: 'kiểm tra Database & RLS' },
       { bld: 'bld:facility:oracle',    action: 'giám sát hạ tầng Oracle Cloud' },
@@ -748,7 +748,7 @@ const ROLE_WORKFLOW_PRESETS = {
     name: 'Quốc Bảo',
     role: 'AI Video · Motion',
     accent: 0x7c3aed,
-    speed: 1.34,
+    speed: 1.16,
     stops: [
       { bld: 'bld:facility:ai',        action: 'dựng AI Video & Motion' },
       { bld: 'bld:facility:drive',     action: 'tải & nộp footage master' },
@@ -761,7 +761,7 @@ const ROLE_WORKFLOW_PRESETS = {
     name: 'An Phan',
     role: 'Đạo diễn · Điều hành',
     accent: 0x9e1c24,
-    speed: 1.36,
+    speed: 1.14,
     stops: [
       { bld: 'bld:facility:hq',        action: 'điều hành tại trụ sở chính' },
       { bld: 'bld:facility:ai',        action: 'duyệt sáng tạo & sản xuất' },
@@ -902,41 +902,61 @@ function createDefaultStaffAvatar(accentHex = 0x1f6e65) {
   return { root, hips, torso, headGroup, leftArm, rightArm, leftLeg, rightLeg, walkPhase: 0, idleTime: 0, moveBlend: 1 };
 }
 
-function updateDefaultStaffPose(rig, dt, speed, isIdle) {
+function updateDefaultStaffPose(rig, dt, actualSpeed, isIdle) {
   if (!rig) return;
-  const targetBlend = isIdle ? 0 : 1;
-  rig.moveBlend += (targetBlend - rig.moveBlend) * (1 - Math.exp(-8.5 * dt));
+  const speedBlend = T.MathUtils.clamp((actualSpeed - 0.06) / 0.42, 0, 1);
+  const targetBlend = isIdle ? 0 : speedBlend;
+  rig.moveBlend += (targetBlend - rig.moveBlend) * (1 - Math.exp(-10.0 * dt));
   const mb = rig.moveBlend;
   rig.idleTime += dt;
-  if (!isIdle) rig.walkPhase += Math.max(0.6, speed) * dt * 2.55;
+
+  // Exact foot-lock stride rate: L_leg (0.72m) * legAmp (0.49 rad) = 0.353 m/rad -> 1 / 0.353 = 2.83 rad/m!
+  // Planted stance shoe moves backward at the EXACT speed the character translates forward -> ZERO foot-skating!
+  const legAmp = 0.49 * mb;
+  if (actualSpeed > 0.03) {
+    rig.walkPhase += actualSpeed * dt * 2.83;
+  } else if (mb < 0.05) {
+    // Gently settle legs to neutral standing stance when stopped
+    const nearestNeutral = Math.round(rig.walkPhase / Math.PI) * Math.PI;
+    rig.walkPhase += (nearestNeutral - rig.walkPhase) * (1 - Math.exp(-7.0 * dt));
+  }
 
   const s = Math.sin(rig.walkPhase);
   const c = Math.cos(rig.walkPhase);
-  const breathe = Math.sin(rig.idleTime * 2.1);
+  const breathe = Math.sin(rig.idleTime * 2.0);
 
-  // Hips bob & slight side sway while walking
-  rig.hips.position.y = 0.85 + mb * Math.abs(s) * 0.032 + (1 - mb) * breathe * 0.008;
-  rig.hips.rotation.y = mb * (-s * 0.08);
-  rig.torso.rotation.y = mb * (s * 0.11);
-  rig.torso.rotation.x = mb * 0.045 + (1 - mb) * (0.015 + breathe * 0.015);
-  rig.headGroup.rotation.y = (1 - mb) * Math.sin(rig.idleTime * 0.9) * 0.16;
-  rig.headGroup.rotation.x = (1 - mb) * Math.sin(rig.idleTime * 1.4) * 0.05;
+  // Biomechanically accurate double-bounce: LOWEST at wide stride (|s|=1), HIGHEST at upright mid-stance (s=0)!
+  const strideDip = Math.abs(s) * 0.030 * mb;
+  rig.hips.position.y = 0.855 - strideDip + (1 - mb) * breathe * 0.006;
+  rig.hips.rotation.y = mb * (-s * 0.075);
+  rig.hips.rotation.z = mb * (c * 0.028);
+  rig.torso.rotation.y = mb * (s * 0.105);
+  rig.torso.rotation.x = mb * 0.055 + (1 - mb) * (0.012 + breathe * 0.012);
+  rig.headGroup.rotation.y = (1 - mb) * Math.sin(rig.idleTime * 0.85) * 0.14;
+  rig.headGroup.rotation.x = (1 - mb) * Math.sin(rig.idleTime * 1.35) * 0.04;
 
-  // Natural 2-bone legs (thigh swings + knee bends on recovery phase)
-  const legAmp = 0.56 * mb;
+  // Biomechanically accurate 2-bone legs (character faces +Z: -X rot swings leg FORWARD, +X rot bends knee BACKWARD!):
+  // - Left leg: hipX = -s * legAmp -> derivative is -c:
+  //   c < 0 => sweeping BACKWARD (weight-bearing STANCE -> knee stays nearly straight on ground!)
+  //   c > 0 => sweeping FORWARD (lifted SWING -> knee bends cleanly BACKWARD +0.84 rad!)
+  const leftSwing = Math.max(0, c);
+  const rightSwing = Math.max(0, -c);
+  const leftStance = Math.max(0, -c);
+  const rightStance = Math.max(0, c);
+
   rig.leftLeg.hip.rotation.x  = -s * legAmp;
   rig.rightLeg.hip.rotation.x =  s * legAmp;
-  rig.leftLeg.knee.rotation.x  = Math.max(0, -c) * 0.62 * mb;
-  rig.rightLeg.knee.rotation.x = Math.max(0,  c) * 0.62 * mb;
+  rig.leftLeg.knee.rotation.x  = (Math.pow(leftSwing, 0.85) * 0.84 + leftStance * 0.06) * mb;
+  rig.rightLeg.knee.rotation.x = (Math.pow(rightSwing, 0.85) * 0.84 + rightStance * 0.06) * mb;
 
-  // Natural counter-swinging arms + slight relaxed elbow bend
-  const armAmp = 0.48 * mb;
+  // Natural counter-swinging arms (shoulder swings opposite to same-side leg, elbow bends gently on forward swing)
+  const armAmp = 0.42 * mb;
   rig.leftArm.shoulder.rotation.x  =  s * armAmp;
   rig.rightArm.shoulder.rotation.x = -s * armAmp;
-  rig.leftArm.shoulder.rotation.z  =  0.07;
-  rig.rightArm.shoulder.rotation.z = -0.07;
-  rig.leftArm.elbow.rotation.x  = -0.18 - Math.max(0, -s) * 0.32 * mb;
-  rig.rightArm.elbow.rotation.x = -0.18 - Math.max(0,  s) * 0.32 * mb;
+  rig.leftArm.shoulder.rotation.z  =  0.06;
+  rig.rightArm.shoulder.rotation.z = -0.06;
+  rig.leftArm.elbow.rotation.x  = -0.14 - Math.max(0, -s) * 0.34 * mb;
+  rig.rightArm.elbow.rotation.x = -0.14 - Math.max(0,  s) * 0.34 * mb;
 }
 
 /**
@@ -1168,6 +1188,14 @@ function buildCampusWalkwayGraph(L, roads) {
       legCum.push(legCum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
     }
     const legLen = legCum[legCum.length - 1] || 1;
+    // Smooth vertex tangents so heading & lateral normals NEVER snap at 1.0m polyline joints!
+    const vTan = pts.map((_, i) => {
+      const pPrev = pts[Math.max(0, i - 1)];
+      const pNext = pts[Math.min(pts.length - 1, i + 1)];
+      const dx = pNext[0] - pPrev[0], dz = pNext[1] - pPrev[1];
+      const m = Math.hypot(dx, dz) || 1;
+      return [dx / m, dz / m];
+    });
     const faceDx = toDoor.faceXZ[0] - pts[pts.length - 1][0];
     const faceDz = toDoor.faceXZ[1] - pts[pts.length - 1][1];
     const doorYaw = Math.hypot(faceDx, faceDz) > 0.15 ? Math.atan2(faceDx, faceDz) : null;
@@ -1193,9 +1221,10 @@ function buildCampusWalkwayGraph(L, roads) {
           0,
           pts[lo][1] + (pts[hi][1] - pts[lo][1]) * f
         );
-        const dx = pts[hi][0] - pts[lo][0], dz = pts[hi][1] - pts[lo][1];
-        const m = Math.hypot(dx, dz) || 1;
-        outFwd.set(dx / m, 0, dz / m);
+        const tx = vTan[lo][0] + (vTan[hi][0] - vTan[lo][0]) * f;
+        const tz = vTan[lo][1] + (vTan[hi][1] - vTan[lo][1]) * f;
+        const m = Math.hypot(tx, tz) || 1;
+        outFwd.set(tx / m, 0, tz / m);
       }
     };
     pathCache.set(key, leg);
@@ -1227,9 +1256,29 @@ function buildCampusWalkers(terrain, L, roads) {
   const claimedBespokeUrls = new Set(); // Guarantees ZERO bespoke character model is ever duplicated!
   let hiddenAgentId = null;
 
-  // Strict stone walkway lateral lane bounds (2.0m stone path -> half-width 1.0m -> ±0.62m keeps shoes 100% off grass!)
-  const BASE_RIGHT_LANE = 0.18;
-  const MAX_STONE_LAT = 0.62;
+  // Local usable stone half-width: regular stone paths (~0.76m safe), HQ front stairs (~2.15m wide!), HQ Stone Plaza (~3.4m wide!)
+  // Gives each walker natural lane spread across the FULL width of wide plazas/stairs & stone walkways (never single-file centerline!).
+  const hqStairDef = terrain?.stairDefs?.find(s => s.id === 'HQ arrival stair') || null;
+  const localStoneHalfWidth = (x, z) => {
+    // Wide HQ Stone Plaza (18.6m x 10.5m centered at [0, 4.75])
+    if (Math.abs(x) <= 8.2 && z >= 0.4 && z <= 9.6) return 3.2;
+    // Wide HQ Arrival Stairs (6m+ wide marble/stone steps leading up to HQ!)
+    if (hqStairDef) {
+      const zMin = Math.min(hqStairDef.start, hqStairDef.end) - 0.6;
+      const zMax = Math.max(hqStairDef.start, hqStairDef.end) + 0.8;
+      const halfStair = Math.max(1.6, (hqStairDef.width || 6.0) * 0.5 - 0.65);
+      if (Math.abs(x - (hqStairDef.cross || 0)) <= halfStair + 0.5 && z >= zMin && z <= zMax) return halfStair;
+    } else if (Math.abs(x) <= 3.0 && z >= 9.6 && z <= 15.2) {
+      return 2.15;
+    }
+    // Wide Central Commons Plaza south of stairs
+    if (Math.abs(x) <= 7.5 && z >= 13.0 && z <= 16.0) return 1.55;
+    // Standard 2.0m paved stone walkways (safe ±0.76m keeps shoes 100% inside stone curb, zero grass!)
+    return 0.76;
+  };
+
+  // Distinct natural personal lane preferences across [-0.62..+0.62] so staff spread organically instead of marching single-file!
+  const NATURAL_LANE_FRACS = [-0.56, 0.48, -0.22, 0.62, -0.44, 0.28];
 
   function buildStopsForAgent(agent) {
     const key = String(agent?.id || '').toLowerCase();
@@ -1309,6 +1358,8 @@ function buildCampusWalkers(terrain, L, roads) {
     const startLeg = legs[startLegIdx].leg;
     const startS = ((idx * 0.37 + 0.15) % 0.85) * startLeg.len;
 
+    const preferredLaneFrac = NATURAL_LANE_FRACS[idx % NATURAL_LANE_FRACS.length];
+
     const w = {
       id,
       name: agent.name || preset?.name || `Nhân sự ${idx + 1}`,
@@ -1323,14 +1374,18 @@ function buildCampusWalkers(terrain, L, roads) {
       legs,
       legIdx: startLegIdx,
       s: startS,
-      speed: preset?.speed ?? (1.26 + (idx % 3) * 0.06),
+      speed: preset?.speed ?? (1.16 + (idx % 3) * 0.05),
+      curSpeed: 0,
       pauseTimer: 0,
       yaw: 0,
       wx: 0,
       wz: 0,
+      wy: 0,
       fx: 0,
       fz: 1,
-      latOffset: BASE_RIGHT_LANE,
+      preferredLaneFrac,
+      latOffset: preferredLaneFrac * 0.72,
+      avoidNudge: 0,
       mixer: null,
       walkAct: null,
       idleAct: null,
@@ -1339,17 +1394,21 @@ function buildCampusWalkers(terrain, L, roads) {
       ready: false
     };
 
-    // Initial placement strictly on the paved stone walkway
+    // Initial placement strictly on the paved stone walkway (spread naturally across its width)
     const initP = new T.Vector3(), initF = new T.Vector3();
     startLeg.sample(w.s, initP, initF);
+    const initHalfW = localStoneHalfWidth(initP.x, initP.z);
     const initFade = Math.min(1, w.s / 1.8, (startLeg.len - w.s) / 1.8);
+    w.latOffset = T.MathUtils.clamp(w.preferredLaneFrac * Math.min(initHalfW, 1.85), -initHalfW, initHalfW);
     const initLat = w.latOffset * initFade;
     w.wx = initP.x + (-initF.z) * initLat;
     w.wz = initP.z + ( initF.x) * initLat;
+    w.wy = groundY(w.wx, w.wz);
     w.fx = initF.x;
     w.fz = initF.z;
     w.yaw = Math.atan2(initF.x, initF.z);
-    root.position.set(w.wx, groundY(w.wx, w.wz), w.wz);
+    w.curSpeed = w.speed * 0.85;
+    root.position.set(w.wx, w.wy, w.wz);
     root.rotation.y = w.yaw;
 
     if (bespokeUrl && typeof window !== 'undefined') {
@@ -1432,12 +1491,14 @@ function buildCampusWalkers(terrain, L, roads) {
       w.s = oldProgress * leg.len;
       leg.sample(w.s, tmpP, tmpF);
       const fade = Math.min(1, w.s / 1.8, (leg.len - w.s) / 1.8);
-      const lat = T.MathUtils.clamp(w.latOffset, -MAX_STONE_LAT, MAX_STONE_LAT) * fade;
+      const halfW = localStoneHalfWidth(tmpP.x, tmpP.z);
+      const lat = T.MathUtils.clamp(w.latOffset, -halfW, halfW) * fade;
       w.wx = tmpP.x + (-tmpF.z) * lat;
       w.wz = tmpP.z + ( tmpF.x) * lat;
+      w.wy = groundY(w.wx, w.wz);
       w.fx = tmpF.x;
       w.fz = tmpF.z;
-      w.root.position.set(w.wx, groundY(w.wx, w.wz), w.wz);
+      w.root.position.set(w.wx, w.wy, w.wz);
     }
   }
 
@@ -1495,84 +1556,84 @@ function buildCampusWalkers(terrain, L, roads) {
 
       if (w.pauseTimer > 0) {
         w.pauseTimer -= dt;
-        if (w.curMode !== 'idle') {
-          w.curMode = 'idle';
-          if (w.idleAct && w.walkAct) {
-            w.idleAct.reset().setEffectiveWeight(1).fadeIn(0.25);
-            w.walkAct.fadeOut(0.25);
-          }
+        w.curSpeed = Math.max(0, w.curSpeed - 4.5 * dt);
+        if (w.walkAct && w.idleAct) {
+          const ww = T.MathUtils.smoothstep(w.curSpeed, 0.06, 0.45);
+          w.walkAct.setEffectiveWeight(ww);
+          w.idleAct.setEffectiveWeight(1 - ww);
+          w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(w.curSpeed / 1.06, 0.45, 1.45));
         }
         // Smoothly turn to face the building doorway while stopping to hand off work
         if (leg.doorYaw != null) {
           let dy = leg.doorYaw - w.yaw;
           while (dy > Math.PI) dy -= Math.PI * 2;
           while (dy < -Math.PI) dy += Math.PI * 2;
-          w.yaw += dy * (1 - Math.exp(-6.5 * dt));
+          w.yaw += dy * (1 - Math.exp(-5.5 * dt));
           w.root.rotation.y = w.yaw;
         }
-        if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, dt, 0, true);
+        if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, dt, w.curSpeed, w.curSpeed < 0.08);
         if (w.pauseTimer <= 0) {
           w.legIdx = (w.legIdx + 1) % w.legs.length;
           w.s = 0;
-          w.latOffset = BASE_RIGHT_LANE;
+          w.curSpeed = 0;
+          w.avoidNudge = 0;
         }
         continue;
       }
 
-      if (w.curMode !== 'walk') {
-        w.curMode = 'walk';
-        if (w.walkAct && w.idleAct) {
-          w.walkAct.reset().setEffectiveWeight(1).fadeIn(0.25);
-          w.idleAct.fadeOut(0.25);
-        }
-      }
+      // Sample current centerline to know exact local usable stone width (regular 2m walk vs wide HQ stairs vs wide Plaza!)
+      leg.sample(w.s, _wp, _wf);
+      const localHalfW = localStoneHalfWidth(_wp.x, _wp.z);
+      // Natural personal lane spreads walkers across the full stone width (not single-file centerline!)
+      const naturalBaseLat = T.MathUtils.clamp(w.preferredLaneFrac * Math.min(localHalfW, 1.85), -localHalfW, localHalfW);
 
-      // Smooth non-stopping pedestrian avoidance & overtaking ("xích qua 1 bên vượt lên luôn", strictly inside stone edge ±0.62m!)
-      let targetLat = BASE_RIGHT_LANE;
+      // Minimal-intervention avoidance: ONLY sidestep when another walker is ACTUALLY within shoulder collision corridor (< 0.66m across)!
+      // On wide stairs/plazas or separate lanes, walkers keep walking straight with ZERO unnecessary dodging!
+      let desiredNudge = 0;
       let speedMul = 1.0;
-      let strongestWeight = 0;
+      let closestThreat = Infinity;
 
       for (const o of walkers) {
         if (o === w || !o.ready || !o.root.visible) continue;
         const dx = o.wx - w.wx, dz = o.wz - w.wz;
         const d2 = dx * dx + dz * dz;
-        if (d2 > 4.4 * 4.4 || d2 < 1e-5) continue;
+        if (d2 > 3.2 * 3.2 || d2 < 1e-5) continue;
 
         const along = dx * w.fx + dz * w.fz;
         const across = dx * (-w.fz) + dz * w.fx; // +right, -left relative to w's heading
-        if (along < -0.35 || along > 4.2 || Math.abs(across) > 1.35) continue;
+        // Already have >= 0.66m lateral clearance (comfortably wider than human shoulders ~0.42m!) -> ZERO need to dodge!
+        if (along < -0.25 || along > 3.0 || Math.abs(across) >= 0.66) continue;
 
-        const dirDot = w.fx * o.fx + w.fz * o.fz;
-        const proximity = 1.0 - Math.max(0, along) / 4.2;
-
-        if (dirDot < -0.25) {
-          // Oncoming walker -> smoothly shift right (+0.52m) to pass shoulder-to-shoulder without stopping!
-          if (Math.abs(across) < 1.1 && proximity > strongestWeight) {
-            strongestWeight = proximity;
-            targetLat = across >= 0.05 ? -0.46 : 0.52;
-          }
-        } else if (dirDot > 0.35) {
-          // Same-direction slower or paused walker -> NEVER stop! Shift cleanly to the open side & overtake (+14% stride)!
-          if (along > -0.1 && along < 3.8 && Math.abs(across) < 0.95 && proximity > strongestWeight) {
-            strongestWeight = proximity;
-            const passSide = across >= -0.05 ? -0.52 : 0.52;
-            targetLat = passSide;
-            speedMul = 1.14;
-          }
-        } else if (d2 < 2.2 * 2.2 && proximity > strongestWeight) {
-          // T-junction / perpendicular crossing -> gently step around opposite to their position without stopping!
-          strongestWeight = proximity;
-          targetLat = across >= 0 ? -0.48 : 0.48;
+        if (along < closestThreat) {
+          closestThreat = along;
+          const dirDot = w.fx * o.fx + w.fz * o.fz;
+          // Choose whichever side has more open stone width AND is away from the other walker
+          const needShift = 0.74 - Math.abs(across);
+          const roomRight = localHalfW - w.latOffset;
+          const roomLeft  = localHalfW + w.latOffset;
+          let dirSign = across >= 0 ? -1 : 1;
+          if (dirSign > 0 && roomRight < needShift && roomLeft > roomRight) dirSign = -1;
+          if (dirSign < 0 && roomLeft < needShift && roomRight > roomLeft) dirSign = 1;
+          desiredNudge = dirSign * Math.min(needShift + 0.12, 0.78);
+          // Same-direction overtaking: smoothly step around & slightly boost stride (+10%), NEVER stop!
+          if (dirDot > 0.35 && along > 0.0) speedMul = 1.10;
         }
       }
 
-      targetLat = T.MathUtils.clamp(targetLat, -MAX_STONE_LAT, MAX_STONE_LAT);
-      const latRate = strongestWeight > 0 ? 6.5 : 3.2;
-      const prevLat = w.latOffset;
-      w.latOffset += (targetLat - w.latOffset) * (1 - Math.exp(-latRate * dt));
-      w.latOffset = T.MathUtils.clamp(w.latOffset, -MAX_STONE_LAT, MAX_STONE_LAT);
+      const nudgeRate = closestThreat < Infinity ? 5.2 : 2.4;
+      w.avoidNudge += (desiredNudge - w.avoidNudge) * (1 - Math.exp(-nudgeRate * dt));
+      const targetLat = T.MathUtils.clamp(naturalBaseLat + w.avoidNudge, -localHalfW, localHalfW);
+      w.latOffset += (targetLat - w.latOffset) * (1 - Math.exp(-3.6 * dt));
+      w.latOffset = T.MathUtils.clamp(w.latOffset, -localHalfW, localHalfW);
 
-      const stepDist = w.speed * speedMul * dt;
+      // Smooth acceleration at departure & smooth anticipation deceleration approaching building door (ZERO sudden velocity snap!)
+      const remain = Math.max(0, leg.len - w.s);
+      const arriveSlow = remain < 1.35 ? Math.max(0.28, T.MathUtils.smoothstep(remain, 0.0, 1.35)) : 1.0;
+      const targetSpeed = w.speed * speedMul * arriveSlow;
+      const accelRate = targetSpeed > w.curSpeed ? 2.4 : 3.8;
+      w.curSpeed += (targetSpeed - w.curSpeed) * (1 - Math.exp(-accelRate * dt));
+
+      const stepDist = w.curSpeed * dt;
       w.s += stepDist;
 
       if (w.s >= leg.len) {
@@ -1580,38 +1641,53 @@ function buildCampusWalkers(terrain, L, roads) {
         leg.sample(w.s, _wp, _wf);
         w.wx = _wp.x;
         w.wz = _wp.z;
+        w.wy = groundY(w.wx, w.wz);
         w.fx = _wf.x;
         w.fz = _wf.z;
-        w.root.position.set(w.wx, groundY(w.wx, w.wz), w.wz);
+        w.root.position.set(w.wx, w.wy, w.wz);
         w.pauseTimer = 3.4 + ((w.legIdx * 0.9 + walkers.indexOf(w) * 0.45) % 1.8);
-        if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, dt, 0, true);
+        if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, dt, w.curSpeed, false);
         continue;
       }
 
       leg.sample(w.s, _wp, _wf);
-      // Taper lateral offset smoothly to 0 right at building doorway connectors so nobody clips porch edges
-      const doorFade = Math.min(1, w.s / 1.8, (leg.len - w.s) / 1.8);
+      // Taper lateral offset smoothly ONLY right at the final 1.4m doorway entry (keep full wide freedom on stairs & plaza!)
+      const doorFade = Math.min(1, w.s / 1.4, (leg.len - w.s) / 1.4);
       const effLat = w.latOffset * doorFade;
       const rx = -_wf.z, rz = _wf.x;
       const px = _wp.x + rx * effLat;
       const pz = _wp.z + rz * effLat;
       const moveDx = px - w.wx, moveDz = pz - w.wz;
+      const actualDist = Math.hypot(moveDx, moveDz);
+      const actualSpeed = dt > 1e-4 ? actualDist / dt : w.curSpeed;
+
       w.wx = px;
       w.wz = pz;
+      const targetY = groundY(px, pz);
+      w.wy = w.wy ? w.wy + (targetY - w.wy) * (1 - Math.exp(-18.0 * dt)) : targetY;
       w.fx = _wf.x;
       w.fz = _wf.z;
-      w.root.position.set(px, groundY(px, pz), pz);
+      w.root.position.set(px, w.wy, pz);
 
-      // Face actual ground velocity vector (includes subtle diagonal angle while sidestepping/overtaking!)
-      const moveLen = Math.hypot(moveDx, moveDz);
-      const targetYaw = moveLen > 0.002 ? Math.atan2(moveDx, moveDz) : Math.atan2(_wf.x, _wf.z);
+      // Smooth heading follows real ground displacement vector (natural diagonal yaw during gentle sidestep, zero jitter!)
+      const targetYaw = actualDist > 0.004 ? Math.atan2(moveDx, moveDz) : Math.atan2(_wf.x, _wf.z);
       let dy = targetYaw - w.yaw;
       while (dy > Math.PI) dy -= Math.PI * 2;
       while (dy < -Math.PI) dy += Math.PI * 2;
-      w.yaw += dy * (1 - Math.exp(-9.5 * dt));
+      w.yaw += dy * (1 - Math.exp(-7.5 * dt));
       w.root.rotation.y = w.yaw;
 
-      if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, dt, w.speed * speedMul, false);
+      // 100% Foot-Locked Animation Sync:
+      // - GLB Walk_Loop calibrated to exact 1.06 m/s stride speed (continuous blend from Idle_Loop -> Walk_Loop, ZERO foot-sliding!)
+      if (w.walkAct && w.idleAct) {
+        const ww = T.MathUtils.smoothstep(actualSpeed, 0.08, 0.48);
+        w.walkAct.setEffectiveWeight(ww);
+        w.idleAct.setEffectiveWeight(1 - ww);
+        w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(actualSpeed / 1.06, 0.45, 1.48));
+      } else if (w.walkAct) {
+        w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(actualSpeed / 1.06, 0.45, 1.48));
+      }
+      if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, dt, actualSpeed, false);
     }
   }
 
