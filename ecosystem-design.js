@@ -145,7 +145,12 @@ export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,lay
    }
 
    // 3. Symmetric architectural benches & corner park lamps from Xưởng Tiện Ích (`a_bench_park` & `a_lamp_park`)
-   // firmly seated on grounded HQ Forecourt wings so Studio edits apply 1:1!
+   // Kept in their own container (batched per-instance) so clicking ANY bench or lamp selects the ENTIRE object cleanly!
+   const hqFurniture = new T.Group();
+   hqFurniture.name = 'hq-plaza-furniture-container';
+   hqFurniture.userData.keepInArrivalZone = true;
+   scene.add(hqFurniture);
+
    const plazaY = s.high + 0.050;
    for (const side of [-1, 1]) {
      const bench = cloneOutdoorAmenity('a_bench_park');
@@ -153,16 +158,26 @@ export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,lay
      bench.position.set(side * 5.15, plazaY, 8.45);
      // Face outward (+Z) overlooking the grand stairs & boulevard!
      bench.rotation.y = side < 0 ? 0.14 : -0.14;
+     batchStaticGroup(bench);
+     bench.userData.selectableGroup = true;
+     bench.userData.amenityId = 'a_bench_park';
+     bench.userData.isProp = true;
+     bench.userData.assetType = 'a_bench_park';
      bench.traverse(o => { o.userData.keepInArrivalZone = true; });
-     hqArch.add(bench);
+     hqFurniture.add(bench);
 
      // 4. Symmetric pair of park lamps placed cleanly at the 2 outer corners of HQ Plaza (NOT inside the courtyard!)
      const lampG = cloneOutdoorAmenity('a_lamp_park', { castPointLight: true });
      lampG.name = side < 0 ? 'hq-plaza-lamp-west' : 'hq-plaza-lamp-east';
      lampG.position.set(side * 8.65, plazaY, 8.95);
      lampG.rotation.y = side < 0 ? Math.PI * 0.78 : -Math.PI * 0.78;
+     batchStaticGroup(lampG);
+     lampG.userData.selectableGroup = true;
+     lampG.userData.amenityId = 'a_lamp_park';
+     lampG.userData.isProp = true;
+     lampG.userData.assetType = 'a_lamp_park';
      lampG.traverse(o => { o.userData.keepInArrivalZone = true; });
-     hqArch.add(lampG);
+     hqFurniture.add(lampG);
    }
    batchStaticGroup(hqArch, { skip: o => o.material?.userData?.nightLamp || o.name === 'landing:' + s.id + ':sill' });
    hqArch.traverse(o => { if (o.isMesh) o.userData.keepInArrivalZone = true; });

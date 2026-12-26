@@ -459,6 +459,13 @@ export function getConfiguredOutdoorAmenity(id) {
 export function cloneOutdoorAmenity(id, { castPointLight = true } = {}) {
   const proto = getConfiguredOutdoorAmenity(id);
   const clone = proto.clone(true);
+  clone.userData = {
+    ...(clone.userData || {}),
+    selectableGroup: true,
+    amenityId: id,
+    isProp: true,
+    assetType: id
+  };
   const nf = _getNightFactor();
   // Preserve `userData.nightLamp`, `noBatch`, and properly rebind cloned `isStudioLight` PointLights & register with day-night!
   clone.traverse(c => {

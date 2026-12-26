@@ -4388,13 +4388,25 @@ export async function createCampusEditor({
       });
     }
 
-    const assetsData = customPlacedObjects.map(obj => ({
-      id: obj.name,
-      type: obj.userData?.assetType,
-      position: [Number(obj.position.x.toFixed(2)), Number(obj.position.y.toFixed(2)), Number(obj.position.z.toFixed(2))],
-      rotationY: Number(obj.rotation.y.toFixed(3)),
-      scale: obj.scale.toArray()
-    }));
+    const assetsData = customPlacedObjects
+      .filter(obj => !obj.userData?.isPromotedNative)
+      .map(obj => ({
+        id: obj.name,
+        type: obj.userData?.assetType,
+        position: [Number(obj.position.x.toFixed(2)), Number(obj.position.y.toFixed(2)), Number(obj.position.z.toFixed(2))],
+        rotationY: Number(obj.rotation.y.toFixed(3)),
+        scale: obj.scale.toArray()
+      }));
+
+    const nativeObjectTransforms = {};
+    for (const obj of customPlacedObjects) {
+      if (!obj.userData?.isPromotedNative || !obj.userData?.nativeName) continue;
+      nativeObjectTransforms[obj.userData.nativeName] = {
+        position: [Number(obj.position.x.toFixed(2)), Number(obj.position.y.toFixed(2)), Number(obj.position.z.toFixed(2))],
+        rotationY: Number(obj.rotation.y.toFixed(3)),
+        scale: obj.scale.toArray().map(v => Number(v.toFixed(3)))
+      };
+    }
 
     const buildingTransforms = {};
     for (const [id, fp] of [...buildingFootprints, ...Array.from(deletedBuildings, ([id, {fp}]) => [id, fp])]) {
@@ -4439,6 +4451,7 @@ export async function createCampusEditor({
       nativeWalksState,
       demolishedNativeItems,
       assetsData: assetsData.concat(unavailableCatalogAssets),
+      nativeObjectTransforms,
       deletedBuildingIds: [...deletedBuildings.keys()],
       buildingTransforms
     };
@@ -4681,6 +4694,20 @@ export async function createCampusEditor({
       if (!savedDeletedBuildings.has(id)) setBuildingDeleted(id, false);
     }
     for (const id of savedDeletedBuildings) setBuildingDeleted(id, true);
+
+    // 5b. Restore moved/rotated native whole-group props (gate pillars, lamps, benches, planters, mailbox)
+    if (savedState.nativeObjectTransforms && typeof savedState.nativeObjectTransforms === 'object') {
+      for (const [nativeName, t] of Object.entries(savedState.nativeObjectTransforms)) {
+        if (!t || !Array.isArray(t.position)) continue;
+        const found = scene.getObjectByName(nativeName);
+        if (found) {
+          found.position.set(t.position[0], t.position[1], t.position[2]);
+          if (typeof t.rotationY === 'number') found.rotation.y = t.rotationY;
+          if (Array.isArray(t.scale) && t.scale.length === 3) found.scale.set(t.scale[0], t.scale[1], t.scale[2]);
+          found.updateMatrixWorld(true);
+        }
+      }
+    }
 
     // 6. Restore demolished native Campus trees/bushes/objects
     if (savedState.demolishedNativeItems && Array.isArray(savedState.demolishedNativeItems)) {
@@ -6106,9 +6133,17 @@ export async function createCampusEditor({
       const center = box.getCenter(new T.Vector3());
       const worldObjPos = new T.Vector3();
       obj.getWorldPosition(worldObjPos);
-      // Wrap in a world-space pivot at bounding-box bottom-center using Object3D.attach() so world transform NEVER shifts by 1mm!
+      // If object is already a whole grouped amenity/prop sitting under an identity-matrix container, attach directly without wrapping!
+      let parentIsIdentity = !obj.parent || obj.parent === scene;
+      if (!parentIsIdentity && obj.parent) {
+        obj.parent.updateMatrixWorld(true);
+        const pm = obj.parent.matrixWorld.elements;
+        parentIsIdentity =
+          Math.abs(pm[12]) < 1e-4 && Math.abs(pm[13]) < 1e-4 && Math.abs(pm[14]) < 1e-4 &&
+          Math.abs(pm[0] - 1) < 1e-4 && Math.abs(pm[5] - 1) < 1e-4 && Math.abs(pm[10] - 1) < 1e-4;
+      }
       const pivotFarFromMesh = Math.hypot(worldObjPos.x - center.x, worldObjPos.z - center.z) > 1.2;
-      if (pivotFarFromMesh || (obj.parent && obj.parent !== scene)) {
+      if (pivotFarFromMesh || !parentIsIdentity) {
         const pivot = new T.Group();
         pivot.name = obj.name || `native_bush_${Date.now()}`;
         const pivotY = Number.isFinite(box.min.y) ? box.min.y : terrain.height(center.x, center.z);
@@ -6117,6 +6152,10 @@ export async function createCampusEditor({
         pivot.updateMatrixWorld(true);
         pivot.attach(obj);
         pivot.userData.isCustomAsset = true;
+        pivot.userData.selectableGroup = true;
+        pivot.userData.isPromotedNative = true;
+        pivot.userData.nativeName = obj.name || pivot.name;
+        if (obj.userData?.amenityId) pivot.userData.amenityId = obj.userData.amenityId;
         pivot.userData.isFoliage = !obj.userData?.isProp;
         pivot.userData.isProp = !!obj.userData?.isProp;
         pivot.userData.assetType = obj.userData?.assetType || (obj.userData?.isProp ? 'bench' : 'garden1');
@@ -6125,10 +6164,13 @@ export async function createCampusEditor({
         selectCustomObject(pivot);
         updatePropsListUI();
         updateFoliageListUI();
-        showToast('👆 Đã chọn đối tượng — Kéo mũi tên để di chuyển!', '#059669');
+        showToast('👆 Đã chọn trọn bộ vật thể — Kéo mũi tên để di chuyển!', '#059669');
         return pivot;
       } else {
         obj.userData.isCustomAsset = true;
+        obj.userData.selectableGroup = true;
+        obj.userData.isPromotedNative = true;
+        obj.userData.nativeName = obj.name || '';
         if (!obj.userData.isProp) obj.userData.isFoliage = true;
         if (!obj.userData.assetType) obj.userData.assetType = obj.userData.isProp ? 'bench' : 'garden1';
         if (!customPlacedObjects.includes(obj)) customPlacedObjects.push(obj);
@@ -6136,7 +6178,7 @@ export async function createCampusEditor({
         selectCustomObject(obj);
         updatePropsListUI();
         updateFoliageListUI();
-        showToast('👆 Đã chọn đối tượng — Kéo mũi tên để di chuyển!', '#059669');
+        showToast('👆 Đã chọn trọn bộ vật thể — Kéo mũi tên để di chuyển!', '#059669');
         return obj;
       }
     }
@@ -6378,14 +6420,71 @@ export async function createCampusEditor({
     });
   }
 
+  // Helper: detect road / walkway / curb / asphalt / court surfaces so Select [V] NEVER selects roads!
+  function isRoadOrSurfaceObject(obj) {
+    let cur = obj;
+    while (cur && cur !== scene) {
+      // Explicit whole grouped props (boulevard lamps, traffic lights, mailbox, gate pillars, benches) are NOT roads
+      if (cur.userData?.selectableGroup || cur.userData?.amenityId || cur.userData?.isCustomAsset) {
+        return false;
+      }
+      if (
+        cur === roadsGroup ||
+        cur.userData?.isGridRoadTile ||
+        cur.userData?.isNativeWalkMesh ||
+        cur.userData?.isCustomRoad ||
+        cur.userData?.isSmoothCourtMesh ||
+        cur.userData?.isCourtCurb ||
+        cur.userData?.studioPassThrough
+      ) {
+        return true;
+      }
+      const n = (cur.name || '').toLowerCase();
+      if (
+        n === 'road-network-dynamic' ||
+        n === 'native_campus_walkways_smooth' ||
+        n === 'client-district-access' ||
+        n === 'east-island-sunwind-trails' ||
+        n === 'road-cul-de-sac' ||
+        n === 'district-approach-surface' ||
+        n === 'road-and-curbs' ||
+        n.startsWith('ring-road-') ||
+        n.startsWith('ring-junction-') ||
+        n.startsWith('district-turnaround-') ||
+        n.startsWith('access-road-') ||
+        n.startsWith('road-markings') ||
+        n.startsWith('custom_road_') ||
+        n.startsWith('bridge:') ||
+        n.includes('asphalt') ||
+        n.includes('sidewalk') ||
+        n.includes('walkway') ||
+        n.includes('crosswalk') ||
+        n.includes('curb')
+      ) {
+        return true;
+      }
+      cur = cur.parent;
+    }
+    return false;
+  }
+
   // Helper: check if a group is a large container (island, courtyard, district) so we DO NOT climb into it
   function isBulldozeContainerGroup(group) {
     if (!group || group === scene || group === roadsGroup) return true;
+    // Grouped whole props (gate pillars, lamps, benches, planters, traffic lights, mailbox) MUST stay intact as ONE selectable group!
+    if (group.userData?.selectableGroup || group.userData?.amenityId || group.userData?.isCustomAsset) {
+      return false;
+    }
     const name = (group.name || '').toLowerCase();
     if (
-      name.includes('island') || name.includes('courtyard') || name.includes('plaza') || 
-      name.includes('gardens') || name.includes('polish') || name.includes('commons') || 
-      name.includes('step') || name.includes('district') || name.includes('greens') || 
+      name.startsWith('greenery:') ||
+      name === 'campus-glb-lamps-and-traffic-lights' ||
+      name === 'cozy-campus-koi-pond' ||
+      name === 'anphim-modular-road-network' ||
+      name === 'road-network-dynamic' ||
+      name.includes('island') || name.includes('courtyard') || name.includes('plaza') ||
+      name.includes('gardens') || name.includes('polish') || name.includes('commons') ||
+      name.includes('step') || name.includes('district') || name.includes('greens') ||
       name.includes('layer') || name.includes('smooth') || name.includes('container') ||
       name.includes('root') || name.includes('foliage') || name.includes('bays') ||
       name.includes('road-and-curbs')
@@ -6439,6 +6538,7 @@ export async function createCampusEditor({
       let anc = o;
       let hiddenAncestor = false;
       while (anc && anc !== scene) {
+        const isBatchedWholeGroup = anc.name === 'batched-static' && (anc.parent?.userData?.selectableGroup || anc.parent?.userData?.amenityId);
         if (
           !anc.visible ||
           anc === gridHelper ||
@@ -6446,7 +6546,7 @@ export async function createCampusEditor({
           anc === tileCursorGroup ||
           anc.name === 'anphim-campus-life' ||
           anc.name === 'hq-grand-stair-architecture' ||
-          anc.name === 'batched-static' ||
+          (anc.name === 'batched-static' && !isBatchedWholeGroup) ||
           anc.name === 'campus-wildflowers' ||
           anc.name?.startsWith('stair:') ||
           anc.name?.startsWith('landing:') ||
@@ -6564,18 +6664,30 @@ export async function createCampusEditor({
         };
       }
 
-      // Case C: Granular Existing Landscape Object (Tách từng CÂY ĐƠN LẺ, từng BỒN HOA, từng GHẾ ĐÁ, từng NỀN SÂN)
-      let targetObj = o;
-      let p = o.parent;
-      while (p && p !== scene && p !== roadsGroup) {
-        if (isBulldozeContainerGroup(p)) {
-          break; // Dừng lại ở cấp độ cây đơn lẻ / bồn hoa đơn lẻ, không leo lên cả cụm đảo hay cả sân!
+      // Case C: Granular Existing Landscape Object (Tách từng CÂY ĐƠN LẺ, từng BỒN HOA, từng GHẾ ĐÁ, từng CỘT ĐÁ / ĐÈN NGUYÊN CỤM)
+      // Priority: if any ancestor is an explicit grouped prop (gate pillar, lamp, bench, planter, traffic light, mailbox), select that ENTIRE group!
+      let groupedRoot = null;
+      let scan = o;
+      while (scan && scan !== scene && scan !== roadsGroup) {
+        if (scan.userData?.selectableGroup || scan.userData?.amenityId) {
+          groupedRoot = scan;
         }
-        targetObj = p;
-        p = p.parent;
+        scan = scan.parent;
       }
-      // Skip water/sky/labels
+      let targetObj = groupedRoot || o;
+      if (!groupedRoot) {
+        let p = o.parent;
+        while (p && p !== scene && p !== roadsGroup) {
+          if (isBulldozeContainerGroup(p)) {
+            break; // Dừng lại ở cấp độ cây đơn lẻ / bồn hoa đơn lẻ, không leo lên cả cụm đảo hay cả sân!
+          }
+          targetObj = p;
+          p = p.parent;
+        }
+      }
+      // Skip water/sky/labels/road surfaces
       if (targetObj.name?.includes('water') || targetObj.name?.includes('river') || targetObj.name?.includes('label')) continue;
+      if (!groupedRoot && isRoadOrSurfaceObject(targetObj)) continue;
       return {
         kind: 'sceneObject',
         object: targetObj,
@@ -7309,10 +7421,10 @@ export async function createCampusEditor({
     }
 
     // -------------------------------------------------------------------------
-    // UNIVERSAL HANDLE PICKING (Priority 1 whenever handles are visible!)
+    // UNIVERSAL HANDLE PICKING (ONLY inside Roads -> Native tab; NEVER in Select [V]!)
     // -------------------------------------------------------------------------
     const currentRoadMode = (activeTab === 'roads') ? (document.querySelector('input[name="road-draw-mode"]:checked')?.value || 'grid') : null;
-    const allowHandlePicking = (activeTab === 'select') || (activeTab === 'roads' && currentRoadMode === 'native');
+    const allowHandlePicking = (activeTab === 'roads' && currentRoadMode === 'native');
     if (allowHandlePicking && nativeHandlesGroup && nativeHandlesGroup.visible) {
       // 1. Direct 3D Raycasting against all handle group children
       const handleHits = raycaster.intersectObjects(nativeHandlesGroup.children, true);
@@ -7345,76 +7457,79 @@ export async function createCampusEditor({
 
     // -------------------------------------------------------------------------
     // TAB 0: UNIVERSAL SELECT & TRANSFORM TOOL [V]
+    // (Roads, walkways, curbs & courts are NEVER selectable here — only whole buildings,
+    //  grouped props like gate pillars / lamps / benches / planters, and trees / bushes!)
     // -------------------------------------------------------------------------
     if (activeTab === 'select') {
-      // 1. Check Native Handles (Yellow dots or Court handles)
-      const handleHits = raycaster.intersectObjects(nativeHandlesGroup.children, true);
-      if (handleHits.length > 0) {
-        let cur = handleHits[0].object;
-        while (cur && cur !== scene) {
-          if (cur.userData?.isNativeWalkHandle && cur.userData?.walkRef) {
-            selectNativeWalkPoint(cur.userData.walkRef, cur.userData.pointIndex);
-            return;
-          }
-          if (cur.userData?.isNativeCourtHandle && cur.userData?.courtRef) {
-            selectNativeCourt(cur.userData.courtRef);
-            return;
-          }
-          cur = cur.parent;
-        }
-      }
-
-      // 2. Check Custom Placed Props / Trees
+      // 1. Check Custom Placed Assets, Grouped Whole Props (gate pillars, lamps, benches, planters), and Buildings
       for (const h of allHits) {
-        let cur = h.object;
+        const hitObj = h.object;
+        if (
+          !hitObj || !hitObj.visible ||
+          hitObj === tMesh ||
+          hitObj.name === 'continuous-ground' ||
+          hitObj.name === 'river-only' ||
+          hitObj.name === 'grid-helper' ||
+          hitObj === brushMarker ||
+          isTransformGizmoObject(hitObj)
+        ) continue;
+
+        let cur = hitObj;
+        let matchedCustom = null;
+        let matchedGrouped = null;
+        let matchedBldId = null;
+        let skipHit = false;
         while (cur && cur !== scene) {
-          if (cur.userData?.isCustomAsset) {
-            selectCustomObject(cur);
-            return;
+          if (
+            !cur.visible ||
+            cur === nativeHandlesGroup ||
+            cur.name === 'anphim-campus-life' ||
+            cur.name === 'hq-grand-stair-architecture' ||
+            cur.name === 'campus-wildflowers' ||
+            cur.name?.startsWith('stair:') ||
+            cur.name?.startsWith('landing:') ||
+            cur.userData?.isTrafficVehicle
+          ) {
+            skipHit = true;
+            break;
           }
-          if (cur.userData?.buildingId && buildingFootprints.has(cur.userData.buildingId)) {
-            selectBuilding(cur.userData.buildingId);
-            return;
+          if (cur.userData?.isCustomAsset) matchedCustom = cur;
+          if (cur.userData?.selectableGroup || cur.userData?.amenityId) matchedGrouped = cur;
+          if (!matchedBldId && cur.userData?.buildingId && buildingFootprints.has(cur.userData.buildingId)) {
+            matchedBldId = cur.userData.buildingId;
           }
           cur = cur.parent;
         }
+        if (skipHit) continue;
+        if (matchedCustom) {
+          selectCustomObject(matchedCustom);
+          return;
+        }
+        if (matchedGrouped) {
+          promoteNativeTargetToEditable({ kind: 'sceneObject', object: matchedGrouped });
+          return;
+        }
+        if (matchedBldId) {
+          selectBuilding(matchedBldId);
+          return;
+        }
+        // Ignore road / walkway / curb / court hits completely so raycast passes through or stops cleanly
+        if (isRoadOrSurfaceObject(hitObj)) continue;
       }
 
-      // 3. Check Native Trees or Props (Promote to editable on click)
+      // 2. Check Native Trees / Bushes / Whole Props (Promote to editable on click; strictly reject all roads & courts)
       const nativeHit = findBulldozeTarget(raycaster, null);
-      if (nativeHit && (nativeHit.kind === 'instancedMesh' || nativeHit.kind === 'sceneObject')) {
+      if (
+        nativeHit &&
+        (nativeHit.kind === 'instancedMesh' || nativeHit.kind === 'sceneObject') &&
+        !isRoadOrSurfaceObject(nativeHit.object)
+      ) {
         promoteNativeTargetToEditable(nativeHit);
         return;
       }
 
-      // 4. Check Walkways and Courts
-      if (hp) {
-        let bestDist = 2.5;
-        let bestPt = null;
-        if (roads && roads.paths) {
-          for (const p of roads.paths) {
-            if (p.hidden || p.class !== 1 || !p.points) continue;
-            p.points.forEach((pt, idx) => {
-              const d = Math.hypot(pt[0] - hp.x, pt[1] - hp.z);
-              if (d < bestDist) {
-                bestDist = d;
-                bestPt = { path: p, pointIndex: idx };
-              }
-            });
-          }
-        }
-        if (bestPt) {
-          selectNativeWalkPoint(bestPt.path, bestPt.pointIndex);
-          return;
-        }
-
-        const surf = findNativeSurfaceAtPoint(hp.x, hp.z);
-        if (surf) {
-          if (surf.kind === 'walk') selectNativeWalkPoint(surf.path, surf.pointIndex);
-          else if (surf.kind === 'court') selectNativeCourt(surf.court);
-          return;
-        }
-      }
+      // Clicking bare ground or road in Select [V] never selects a road — cleanly clear active selection
+      deselect();
       return;
     }
 
@@ -7776,6 +7891,7 @@ export async function createCampusEditor({
       nativeHandlesGroup.visible = false;
       selectedNativeCourt = null;
       selectedNativeWalk = null;
+      if (typeof nativeProxyObj !== 'undefined' && selectedObject === nativeProxyObj && typeof deselect === 'function') deselect();
       controls.mouseButtons.LEFT = -1;
     }
     controls.mouseButtons.MIDDLE = T.MOUSE.ROTATE;
@@ -7932,7 +8048,7 @@ export async function createCampusEditor({
         nativeHandlesGroup.visible = false;
         selectedNativeCourt = null;
         selectedNativeWalk = null;
-        if (selectedObject === nativeProxyObj) deselect();
+        if (typeof nativeProxyObj !== 'undefined' && selectedObject === nativeProxyObj && typeof deselect === 'function') deselect();
         controls.mouseButtons.LEFT = -1;
       }
     });

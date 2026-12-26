@@ -160,12 +160,12 @@ export async function createModularRoadSystem(scene, terrain, roads) {
         group.add(mesh);
         return mesh;
       };
-      // Mặt nhựa vành đai không phải vật thể để chọn / ủi trong Studio (click xuyên xuống địa hình như trước)
+      // Mặt nhựa, bó vỉa và vỉa hè vành đai không phải vật thể để chọn / ủi trong Studio Select
       ribbon(roadVerts, roadIndices, asphaltMat, 'ring-road-smooth-asphalt').userData.studioPassThrough = true;
-      ribbon(innerCurbVerts, innerCurbIndices, curbMat, 'ring-road-inner-curb');
-      ribbon(outerCurbVerts, outerCurbIndices, curbMat, 'ring-road-outer-curb');
-      ribbon(innerWalkVerts, innerWalkIndices, sidewalkMat, 'ring-road-inner-walkway');
-      ribbon(outerWalkVerts, outerWalkIndices, sidewalkMat, 'ring-road-outer-walkway');
+      ribbon(innerCurbVerts, innerCurbIndices, curbMat, 'ring-road-inner-curb').userData.studioPassThrough = true;
+      ribbon(outerCurbVerts, outerCurbIndices, curbMat, 'ring-road-outer-curb').userData.studioPassThrough = true;
+      ribbon(innerWalkVerts, innerWalkIndices, sidewalkMat, 'ring-road-inner-walkway').userData.studioPassThrough = true;
+      ribbon(outerWalkVerts, outerWalkIndices, sidewalkMat, 'ring-road-outer-walkway').userData.studioPassThrough = true;
       const apron = [], apronIdx = [], curb = [], curbIdx = [], walk = [], walkIdx = [];
       const point = (vertices, p, lift) => {
         vertices.push(p.x, terrain.height(p.x, p.y) + lift, p.y);
@@ -259,6 +259,8 @@ export async function createModularRoadSystem(scene, terrain, roads) {
     model.position.set(x, y, z);
     model.rotation.y = rotY;
     model.userData.isRoadProp = true;
+    model.userData.isProp = true;
+    model.userData.selectableGroup = true;
     model.userData.assetType = id;
     roadRoot.add(model);
     return model;
@@ -268,6 +270,9 @@ export async function createModularRoadSystem(scene, terrain, roads) {
   {
     const mb = new T.Group();
     mb.name = 'campus-entrance-mailbox';
+    mb.userData.selectableGroup = true;
+    mb.userData.isProp = true;
+    mb.userData.assetType = 'mailbox';
     const arch = getArchPalette();
     const stoneMat  = arch?.travertine || sidewalkMat;
     const navyMat   = getSharedMat('prop:mailboxNavy', () => new T.MeshStandardNodeMaterial({ color: 0x1e3a5f, roughness: 0.45, metalness: 0.25 }));
@@ -423,9 +428,16 @@ export async function createModularRoadSystem(scene, terrain, roads) {
     for (let i = 0; i < lanternLampData.length; i++) {
       const l = lanternLampData[i];
       const isHQGate = Math.abs(l.x) < 15.0 && l.z > 18.0 && l.z < 33.0;
-      const lamp = cloneOutdoorAmenity(isHQGate ? 'a_lamp_park' : 'a_lamp_boulevard');
+      const amenityId = isHQGate ? 'a_lamp_park' : 'a_lamp_boulevard';
+      const lamp = cloneOutdoorAmenity(amenityId);
+      lamp.name = `${amenityId}_${i}`;
       lamp.position.set(l.x, l.y, l.z);
       lamp.rotation.y = l.rotY;
+      batchStaticGroup(lamp);
+      lamp.userData.selectableGroup = true;
+      lamp.userData.amenityId = amenityId;
+      lamp.userData.isProp = true;
+      lamp.userData.assetType = amenityId;
       unifiedStreetFurniture.add(lamp);
     }
 
@@ -436,16 +448,21 @@ export async function createModularRoadSystem(scene, terrain, roads) {
       { x: -47.0, z: 19.6, rotY: -Math.PI / 2 },
       { x: -47.0, z: 10.4, rotY: -Math.PI / 2 }
     ];
-    for (const tp of trafficPlacements) {
+    for (let ti = 0; ti < trafficPlacements.length; ti++) {
+      const tp = trafficPlacements[ti];
       const tl = cloneOutdoorAmenity('a_traffic_light');
+      tl.name = `a_traffic_light_${ti}`;
       tl.position.set(tp.x, terrain.height(tp.x, tp.z), tp.z);
       tl.rotation.y = tp.rotY;
+      batchStaticGroup(tl);
+      tl.userData.selectableGroup = true;
+      tl.userData.amenityId = 'a_traffic_light';
+      tl.userData.isProp = true;
+      tl.userData.assetType = 'a_traffic_light';
       unifiedStreetFurniture.add(tl);
     }
 
-    // Batch all static poles/housings by material (keeps every userData.nightLamp bulb individual for day-night.js!)
-    batchStaticGroup(unifiedStreetFurniture);
-    // Protect all boulevard lamps, HQ park lamps & traffic lights (both merged poles and bulbs) from arrival-zone purge
+    // Protect all boulevard lamps, HQ park lamps & traffic lights (both per-instance merged poles and bulbs) from arrival-zone purge
     unifiedStreetFurniture.userData.keepInArrivalZone = true;
     unifiedStreetFurniture.traverse(o => {
       if (o.isMesh || o.isLight) o.userData.keepInArrivalZone = true;

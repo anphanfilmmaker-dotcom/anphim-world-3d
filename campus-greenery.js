@@ -444,12 +444,17 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
         placedLamps.push([lx, lz]);
         const inst = cloneOutdoorAmenity('a_lamp_bollard', { castPointLight: true });
         inst.position.set(lx, ground(lx, lz), lz);
+        inst.name = `campus_walkway_lamp_${lampCount}`;
+        batchStaticGroup(inst);
+        inst.userData.selectableGroup = true;
+        inst.userData.amenityId = 'a_lamp_bollard';
+        inst.userData.isProp = true;
+        inst.userData.assetType = 'a_lamp_bollard';
         walkwayLampsGroup.add(inst);
         lampCount++;
       }
     }
 
-    batchStaticGroup(walkwayLampsGroup);
     walkwayLampsGroup.traverse(ch => {
       if (ch.isMesh || ch.isLight) {
         ch.userData.campusGreenery = true;
@@ -595,15 +600,21 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
       // Gate pillars sit at arrival entrance; lamp & planter placements are already cleared against urban corridors,
       // so tag the batched group so its merged bounding-box center can never be purged by urban-planning-engine!
       amenityGroup.userData.keepInArrivalZone = true;
+      let itemIdx = 0;
       for (const it of b.items) {
         const inst = cloneOutdoorAmenity(amenityId, { castPointLight: b.kind === 'gate' || b.kind === 'lamp' });
+        inst.name = `${amenityId}_${itemIdx++}`;
         inst.position.set(it.x, it.y, it.z);
         inst.rotation.y = it.yaw || 0;
         inst.scale.set(it.sx || 1, it.sy || 1, it.sz || 1);
+        // Batch static meshes PER-INSTANCE so each gate pillar / lamp / planter stays ONE whole selectable group!
+        batchStaticGroup(inst);
+        inst.userData.selectableGroup = true;
+        inst.userData.amenityId = amenityId;
+        inst.userData.isProp = true;
+        inst.userData.assetType = amenityId;
         amenityGroup.add(inst);
       }
-      // Batch static stone/metal geometry by material while keeping every Studio Light + PointLight intact!
-      batchStaticGroup(amenityGroup);
       amenityGroup.traverse(ch => {
         if (ch.isMesh || ch.isLight) {
           ch.userData.campusGreenery = true;
