@@ -295,13 +295,21 @@ export async function createCampusEditor({
           const worldStart = new T.Vector3();
           grp.getWorldPosition(worldStart);
           const isBld = buildingFootprints.get(selectedObject.id) === selectedObject;
-          const groundOffsetY = isBld ? 0 : (worldStart.y - terrain.height(worldStart.x, worldStart.z));
+          // Compute true local pivot-to-bottom height so dragging ALWAYS seats the object's base cleanly on terrain.height (never floating, never sinking!)
+          let pivotToBottom = 0;
+          if (!isBld) {
+            const box = new T.Box3().setFromObject(grp);
+            if (Number.isFinite(box.min.y)) {
+              const delta = worldStart.y - box.min.y;
+              if (delta > 0.02 && delta < 3.0) pivotToBottom = delta;
+            }
+          }
           objectDragStartSnapshot = {
             grp,
             pos: grp.position.clone(),
             rotY: grp.rotation.y,
             scale: grp.scale.clone(),
-            groundOffsetY: Number.isFinite(groundOffsetY) ? groundOffsetY : 0,
+            groundOffsetY: pivotToBottom,
             building: transformControls.mode === 'translate' && isBld
               ? selectedObject : null
           };
@@ -872,8 +880,8 @@ export async function createCampusEditor({
     }
     const grp = selectedObject.group || selectedObject;
 
-    // Ground-snap ONLY while actively translating (NEVER on mere click/select!), always in true WORLD space -> converted back to parent local space!
-    if (!preserveHeight && groundSnapEnabled && !transformControls.showY && transformControls.dragging && transformControls.mode === 'translate') {
+    // ALWAYS hug terrain surface while dragging any object horizontally (converted cleanly World -> Parent Local; NEVER mutates on pure click/select!)
+    if (!preserveHeight && transformControls.dragging && transformControls.mode === 'translate') {
       grp.updateMatrixWorld(true);
       const wp = new T.Vector3();
       grp.getWorldPosition(wp);
@@ -972,7 +980,7 @@ export async function createCampusEditor({
     } else {
       transformControls.showX = true;
       transformControls.showZ = true;
-      transformControls.showY = !groundSnapEnabled;
+      transformControls.showY = false; // Always hug terrain while dragging horizontally!
     }
 
     const styleBtn = (id, active) => {
@@ -1538,30 +1546,29 @@ export async function createCampusEditor({
   function setGridState({ visible = null, snap = null, step = null }) {
     if (step !== null && !isNaN(step) && step > 0) {
       gridStep = step;
-      if (gridVisible || gridHelper) rebuildTerrainGrid();
       transformControls.setTranslationSnap(gridSnapEnabled ? gridStep : null);
       const sel = document.querySelector('#sel-grid-step');
       if (sel) sel.value = String(step);
     }
+    // Coordinate grid & blue coordinate pills are permanently retired for a clean visual editor!
     if (visible !== null) {
-      gridVisible = visible;
-      if (visible && !gridHelper) rebuildTerrainGrid();
-      if (gridHelper) gridHelper.visible = visible;
-      gridLabelsGroup.visible = visible;
-      const hudBtn = document.querySelector('#btn-toggle-grid-hud');
-      if (hudBtn) {
-        hudBtn.style.background = visible ? '#0284c7' : '#1e293b';
-        hudBtn.style.color = visible ? '#ffffff' : '#94a3b8';
-        hudBtn.style.borderColor = visible ? '#38bdf8' : '#475569';
-      }
-      const chk = document.querySelector('#chk-show-grid');
-      if (chk) chk.checked = visible;
+      gridVisible = false;
+      if (gridHelper) gridHelper.visible = false;
+      gridLabelsGroup.visible = false;
     }
     if (snap !== null) {
-      gridSnapEnabled = snap;
+      gridSnapEnabled = !!snap;
       const chk = document.querySelector('#chk-grid-snap');
-      if (chk) chk.checked = snap;
+      if (chk) chk.checked = gridSnapEnabled;
+      const dockSnap = document.querySelector('#dock-btn-snap');
+      if (dockSnap) {
+        dockSnap.textContent = gridSnapEnabled ? '🧲 Snap: BẬT' : '🧲 Snap: TẮT';
+        dockSnap.style.background = gridSnapEnabled ? '#059669' : '#1e293b';
+        dockSnap.style.color = gridSnapEnabled ? '#ffffff' : '#94a3b8';
+        dockSnap.style.borderColor = gridSnapEnabled ? '#34d399' : '#475569';
+      }
       transformControls.setTranslationSnap(gridSnapEnabled ? gridStep : null);
+      transformControls.setRotationSnap(gridSnapEnabled ? Math.PI / 12 : null);
     }
   }
 
@@ -7861,8 +7868,8 @@ export async function createCampusEditor({
       // Lazy-build native handles & studio catalog on first entry into Edit Mode
       ensureStudioCatalogPopulated();
       rebuildNativeSurfaceHandles();
-      // Automatically turn on the 3D Terrain Grid when entering Edit Mode!
-      setGridState({ visible: true });
+      // Keep coordinate grid & floating coordinate labels OFF for a clean uncluttered editor!
+      setGridState({ visible: false, snap: gridSnapEnabled });
       switchTab(activeTab);
       updateBuildingsQuickList();
       updatePropsListUI();
@@ -7879,6 +7886,11 @@ export async function createCampusEditor({
   });
   document.querySelector('#chk-grid-snap')?.addEventListener('change', e => {
     setGridState({ snap: e.target.checked });
+    showToast(gridSnapEnabled ? `🧲 Đã BẬT Snap (${gridStep}m)` : '🧲 Đã TẮT Snap (kéo tự do mượt)', '#0284c7');
+  });
+  document.querySelector('#dock-btn-snap')?.addEventListener('click', () => {
+    setGridState({ snap: !gridSnapEnabled });
+    showToast(gridSnapEnabled ? `🧲 Đã BẬT Snap (${gridStep}m)` : '🧲 Đã TẮT Snap (kéo tự do mượt)', '#0284c7');
   });
   document.querySelector('#sel-grid-step')?.addEventListener('change', e => {
     setGridState({ step: parseFloat(e.target.value) });

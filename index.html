@@ -196,18 +196,15 @@ a{color:inherit}
         <button id="tab-btn-bulldoze" title="[B]: Bulldozer" style="padding:5px 1px;font-size:8px;font-weight:bold;background:#450a0a;color:#fca5a5;border:none;border-radius:4px;cursor:pointer;">🚜 Demolish</button>
       </div>
 
-      <!-- Grid Toolbar & Snap Controls -->
+      <!-- Snap Controls (Coordinate grid removed for clean view) -->
       <div style="display:flex;align-items:center;justify-content:space-between;background:#ecfdf5;border:1px solid #10b981;padding:5px 7px;border-radius:6px;margin-bottom:6px;font-size:10px;color:#065f46;">
         <label style="cursor:pointer;display:flex;align-items:center;gap:4px;font-weight:bold;">
-          <input type="checkbox" id="chk-show-grid"> 📐 Show Grid [G]
+          <input type="checkbox" id="chk-grid-snap" checked> 🧲 Snap lưới
         </label>
-        <label style="cursor:pointer;display:flex;align-items:center;gap:3px;">
-          <input type="checkbox" id="chk-grid-snap" checked> Snap to Grid
-        </label>
-        <select id="sel-grid-step" title="Kích thước mỗi ô lưới SimCity" style="font-size:9.5px;font-weight:bold;padding:2px 4px;border-radius:4px;border:1px solid #059669;background:#fff;color:#065f46;">
-          <option value="1" selected>1m Grid (Default)</option>
-          <option value="2">2m Grid</option>
-          <option value="4">4m Grid (Large)</option>
+        <select id="sel-grid-step" title="Bước nhảy Snap khi bật" style="font-size:9.5px;font-weight:bold;padding:2px 4px;border-radius:4px;border:1px solid #059669;background:#fff;color:#065f46;">
+          <option value="1" selected>1m (Mặc định)</option>
+          <option value="2">2m</option>
+          <option value="4">4m</option>
         </select>
       </div>
 
@@ -777,6 +774,7 @@ a{color:inherit}
     <span>🚜</span> <span>Bulldoze [B]</span>
   </button>
   <div style="border-left:1px solid #334155;padding-left:8px;display:flex;gap:4px;">
+    <button id="dock-btn-snap" title="Bật / Tắt chế độ hít lưới (Snap)" style="background:#059669;color:#fff;border:1px solid #34d399;border-radius:6px;padding:6px 8px;font-size:10px;font-weight:bold;cursor:pointer;">🧲 Snap: BẬT</button>
     <button id="dock-btn-rotate" title="Rotate selected object 90° [R]" style="background:#0284c7;color:#fff;border:none;border-radius:6px;padding:6px 8px;font-size:10px;font-weight:bold;cursor:pointer;">⟳ Rotate [R]</button>
     <button id="dock-btn-undo" title="Undo [Ctrl+Z]" style="background:#475569;color:#fff;border:none;border-radius:6px;padding:6px 8px;font-size:10px;cursor:pointer;">↩️</button>
     <button id="dock-btn-close-clean" title="Đóng công cụ sửa [Esc]" style="background:#dc2626;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-size:10px;font-weight:bold;cursor:pointer;">✕ Đóng [Esc]</button>
