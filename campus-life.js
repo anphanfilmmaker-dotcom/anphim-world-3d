@@ -395,7 +395,7 @@ function appendRingArc(dst, ring, sStart, sEnd, step = 1.6) {
  *   Campus Ring junction and uses ONLY the shortest side of Campus Ring (ZERO wasted laps around Campus!).
  * - Keeps the HQ Arrival horseshoe strictly one-way (Left Gate -> 2s stop at HQ steps -> Right Gate).
  */
-function buildCampusToDistrictLoop(campusNet, spineCenterPts, { laneOffset = 1.40, beachLoopPts = null } = {}) {
+function buildCampusToDistrictLoop(campusNet, spineCenterPts, { laneOffset = 1.40, beachLoopPts = null, projectStopXZ = null } = {}) {
   if (!campusNet?.ringCCW || !spineCenterPts || spineCenterPts.length < 2) {
     return campusNet?.ringFullWithHq || campusNet?.ringCCW;
   }
@@ -544,6 +544,12 @@ function buildCampusToDistrictLoop(campusNet, spineCenterPts, { laneOffset = 1.4
   sampler.outStartS = sampler.closestS(outPt[0], outPt[1]);
   sampler.farTurnS  = sampler.closestS(farPt[0], farPt[1]);
   sampler.shortestSide = useEast ? 'east' : 'west';
+  // Exact 5s project drop-off stop right in front of the project's lot (on the straight curb just before U-turn, or at lot on beach loop!)
+  if (projectStopXZ) {
+    sampler.projectStopS = sampler.closestS(projectStopXZ[0], projectStopXZ[1]);
+  } else {
+    sampler.projectStopS = ((sampler.farTurnS - 2.6) % sampler.len + sampler.len) % sampler.len;
+  }
   if (hqDropoffXZ) {
     const [hx, hz] = hqDropoffXZ;
     const sHq = sampler.closestS(hx, hz);
@@ -930,6 +936,7 @@ export function createCampusLife(scene, terrain, L) {
 
     const spinePts = buildAccessSpineToSlot(slot);
     let beachLoopPts = null;
+    let projectStopXZ = null;
 
     if (road && road.len > 4) {
       if (road.joins) {
@@ -943,12 +950,21 @@ export function createCampusLife(scene, terrain, L) {
         beachLoopPts = [];
         for (let d = stemEnd + 1.6; d <= road.len - 1.5; d += 1.8) {
           const [u, v, tu, tv] = road.at(d);
-          // Slight right-hand offset along the beach loop
           const w0 = frame.toWorld(u, v);
           const w1 = frame.toWorld(u + tu, v + tv);
           const fx = w1[0] - w0[0], fz = w1[1] - w0[1];
           const fl = Math.hypot(fx, fz) || 1;
           beachLoopPts.push([w0[0] + (-fz / fl) * 1.15, w0[1] + (fx / fl) * 1.15]);
+        }
+        if (lotNumber != null) {
+          const hit = slotLots(slot, tpl).find(l => l.n === lotNumber);
+          if (hit && Number.isFinite(hit.s)) {
+            const [lu, lv] = road.at(hit.s);
+            projectStopXZ = frame.toWorld(lu, lv);
+          }
+        }
+        if (!projectStopXZ && beachLoopPts.length) {
+          projectStopXZ = beachLoopPts[Math.floor(beachLoopPts.length * 0.5)];
         }
       } else {
         for (let d = 1.6; d <= targetS; d += 1.8) {
@@ -962,7 +978,8 @@ export function createCampusLife(scene, terrain, L) {
 
     const sampler = buildCampusToDistrictLoop(campusNet, spinePts, {
       laneOffset: 1.40,
-      beachLoopPts
+      beachLoopPts,
+      projectStopXZ
     });
     routeCache.set(routeKey, sampler);
     return { routeKey, sampler };
@@ -1064,10 +1081,12 @@ export function createCampusLife(scene, terrain, L) {
 
   function placeCarOnRoad(car) {
     car.sampler.sample(car.s, _pos, _fwd);
-    car.wx = _pos.x;
-    car.wz = _pos.z;
     car.fx = _fwd.x;
     car.fz = _fwd.z;
+    const lat = car.overtakeOffset || 0;
+    // Right-hand normal (-fz, fx): +lat tucks right toward curb; -lat shifts smoothly left to overtake!
+    car.wx = _pos.x + (-car.fz) * lat;
+    car.wz = _pos.z + ( car.fx) * lat;
 
     const axleHalf = 0.95;
     const yFront = roadYAt(car.wx + car.fx * axleHalf, car.wz + car.fz * axleHalf);
@@ -1076,7 +1095,7 @@ export function createCampusLife(scene, terrain, L) {
 
     car.root.position.set(car.wx, wy, car.wz);
     car.root.rotation.order = 'YXZ';
-    car.root.rotation.y = Math.atan2(car.fx, car.fz);
+    car.root.rotation.y = Math.atan2(car.fx, car.fz) + (car.overtakeYaw || 0);
     car.root.rotation.x = -Math.atan2(yFront - yRear, axleHalf * 2);
   }
 
@@ -1179,6 +1198,12 @@ export function createCampusLife(scene, terrain, L) {
           clearanceTimer: 0,
           hqStopTimer: 0,
           hqStoppedLap: false,
+          projectStopTimer: 0,
+          projectStoppedLap: false,
+          overtakeOffset: 0,
+          overtakeTarget: 0,
+          overtakeYaw: 0,
+          overtakingCarId: null,
           wheelAngle: 0,
           wx: 0,
           wz: 0,
@@ -1225,6 +1250,7 @@ export function createCampusLife(scene, terrain, L) {
   const MAX_ACCEL = 3.0;
   const MAX_BRAKE = 8.2;
   const HQ_STOP_SECONDS = 2.0;
+  const PROJECT_STOP_SECONDS = 5.0;
 
   function tick(elapsedSec, dtSec, nightAmount = 0, playerPos = null) {
     fireflies.setNight(nightAmount);
@@ -1263,14 +1289,30 @@ export function createCampusLife(scene, terrain, L) {
       if (c.phaseRecoverTimer > 0) c.phaseRecoverTimer = Math.max(0, c.phaseRecoverTimer - dt);
     }
 
+    // Helper: checks if the left passing lane is clear to overtake a same-direction car stopped at a project
+    const isPassingLaneClear = (car, parkedOther) => {
+      const crx = -car.fz, crz = car.fx;
+      for (const o of cars) {
+        if (o === car || o === parkedOther) continue;
+        const dx = o.wx - car.wx, dz = o.wz - car.wz;
+        if (dx * dx + dz * dz > 19.0 * 19.0) continue;
+        const along = dx * car.fx + dz * car.fz;
+        const signedLat = dx * crx + dz * crz; // negative = LEFT (passing lane!)
+        if (along > -3.5 && along < 17.5 && signedLat < -0.35 && signedLat > -4.1) {
+          return false;
+        }
+      }
+      return true;
+    };
+
     // Detect any nose-to-fender bump or tight junction lock (< 3.15m while both stopped/crawling)
     const bumpedNow = new Set();
     for (let i = 0; i < cars.length; i++) {
       const a = cars[i];
-      if (a.hqStopTimer > 0 || a.reverseTimer > 0 || a.goThroughTimer > 0 || a.speed > 0.55) continue;
+      if (a.hqStopTimer > 0 || a.projectStopTimer > 0 || a.reverseTimer > 0 || a.goThroughTimer > 0 || a.speed > 0.55) continue;
       for (let j = i + 1; j < cars.length; j++) {
         const b = cars[j];
-        if (b.hqStopTimer > 0 || b.reverseTimer > 0 || b.goThroughTimer > 0 || b.speed > 0.55) continue;
+        if (b.hqStopTimer > 0 || b.projectStopTimer > 0 || b.reverseTimer > 0 || b.goThroughTimer > 0 || b.speed > 0.55) continue;
         const dx = b.wx - a.wx, dz = b.wz - a.wz;
         const distSq = dx * dx + dz * dz;
         if (distSq > 3.15 * 3.15) continue;
@@ -1324,7 +1366,7 @@ export function createCampusLife(scene, terrain, L) {
         c.clearanceTimer = Math.max(0, c.clearanceTimer - dt);
         if (c.clearanceTimer > 0) anyActiveClearance = true;
       }
-      if (c.hqStopTimer <= 0 && !c.waitingForHqBox && c.waitTime > 4.5 && c.reverseTimer <= 0 && c.phaseRecoverTimer <= 0) {
+      if (c.hqStopTimer <= 0 && c.projectStopTimer <= 0 && !c.waitingForHqBox && c.waitTime > 4.5 && c.reverseTimer <= 0 && c.phaseRecoverTimer <= 0) {
         if (hasRearSpace(c)) {
           c.reverseTimer = 1.25;
           c.reverseHold = 0.55;
@@ -1338,7 +1380,7 @@ export function createCampusLife(scene, terrain, L) {
     if (!anyActiveClearance) {
       let bestStuck = null;
       for (const c of cars) {
-        if (c.hqStopTimer > 0 || c.waitingForHqBox || c.reverseTimer > 0 || c.clearanceCooldown > 0 || c.waitTime < 2.0) continue;
+        if (c.hqStopTimer > 0 || c.projectStopTimer > 0 || c.waitingForHqBox || c.reverseTimer > 0 || c.clearanceCooldown > 0 || c.waitTime < 2.0) continue;
         // Skip cars simply queued right behind another same-lane car ahead of them
         let sameLaneBlocked = false;
         const crx = -c.fz, crz = c.fx;
@@ -1406,6 +1448,53 @@ export function createCampusLife(scene, terrain, L) {
           } else if (distToHq < 11.5) {
             // Smooth cinematic braking into the HQ front steps!
             targetSpeed = Math.min(targetSpeed, Math.max(0.85, (distToHq - 0.25) * 0.62));
+          }
+        }
+      }
+
+      // A1. Active Project Drop-off Pause (pull slightly right toward the curb, stop 5.0s right in front of the active project's lot!)
+      const projStopS = car.sampler.projectStopS;
+      if (Number.isFinite(projStopS)) {
+        const distToProj = ((projStopS - car.s) % loopLen + loopLen) % loopLen;
+        const distPastProj = loopLen - distToProj;
+        if (car.projectStoppedLap && distPastProj > 22.0 && distToProj > 22.0) {
+          car.projectStoppedLap = false;
+        }
+        if (car.projectStopTimer > 0) {
+          car.projectStopTimer = Math.max(0, car.projectStopTimer - dt);
+          targetSpeed = 0;
+          car.speed = 0;
+          car.braking = 1.0;
+          blockedAhead = true;
+          car.overtakingCarId = null;
+        } else if (!car.projectStoppedLap) {
+          if (distToProj <= 0.45) {
+            car.projectStopTimer = PROJECT_STOP_SECONDS;
+            car.projectStoppedLap = true;
+            targetSpeed = 0;
+            car.speed = 0;
+            car.braking = 1.0;
+            blockedAhead = true;
+            car.overtakingCarId = null;
+          } else if (distToProj < 11.0) {
+            targetSpeed = Math.min(targetSpeed, Math.max(0.85, (distToProj - 0.25) * 0.62));
+          }
+        }
+      }
+
+      // A1b. Maintain / finish active overtaking maneuver around a car stopped 5s at a project
+      let overtakeTargetObj = null;
+      if (car.overtakingCarId != null) {
+        overtakeTargetObj = cars.find(o => o.id === car.overtakingCarId) || null;
+        if (!overtakeTargetObj) {
+          car.overtakingCarId = null;
+        } else {
+          const odx = overtakeTargetObj.wx - car.wx, odz = overtakeTargetObj.wz - car.wz;
+          const oAlong = odx * car.fx + odz * car.fz;
+          // Once cleanly 4.2m past the parked car (or it pulled away ahead), return smoothly to right lane!
+          if (oAlong < -4.2 || oAlong > 18.0 || (overtakeTargetObj.projectStopTimer <= 0 && oAlong > 2.0)) {
+            car.overtakingCarId = null;
+            overtakeTargetObj = null;
           }
         }
       }
@@ -1484,7 +1573,27 @@ export function createCampusLife(scene, terrain, L) {
             if (!hasCrossingPriority(car, other)) { targetSpeed = 0; blockedAhead = true; }
           }
         } else if (dirDot > 0.65) {
-          // Same-direction following (smooth convoy spacing with glowing brake lights!)
+          // Same-direction following — OR smooth LEFT overtake if the lead car is stopped 5s at its active project!
+          const isParkedAtProject = other.projectStopTimer > 0;
+          if (isParkedAtProject && car.projectStopTimer <= 0 && car.hqStopTimer <= 0 && along > -2.5 && along < 14.0 && across < 2.9) {
+            if (car.overtakingCarId === other.id) {
+              // Already overtaking this parked car: keep moving cleanly in the left passing lane!
+              if (car.overtakeOffset > -1.35 && along > 0.6 && along < 6.2) {
+                // Still swinging left out of its bumper shadow — ease speed until laterally clear!
+                targetSpeed = Math.min(targetSpeed, 2.2);
+              } else {
+                targetSpeed = Math.min(targetSpeed, Math.min(car.cruise, 4.9));
+              }
+              continue;
+            } else if (along > 0.8 && along < 13.5 && across < 2.25 && isPassingLaneClear(car, other)) {
+              // Initiate smooth left overtake around the car parked 5s at its project!
+              car.overtakingCarId = other.id;
+              overtakeTargetObj = other;
+              targetSpeed = Math.min(targetSpeed, 3.6);
+              continue;
+            }
+          }
+          // Normal same-direction convoy spacing
           if (along > 0.5 && along < 12.5 && across < 2.20) {
             const f = T.MathUtils.clamp((along - 5.6) / (12.5 - 5.6), 0, 1);
             targetSpeed = Math.min(targetSpeed, other.speed * f);
@@ -1533,7 +1642,21 @@ export function createCampusLife(scene, terrain, L) {
         car.speed = Math.min(targetSpeed, car.speed + MAX_ACCEL * dt);
         car.braking = Math.max(0, car.braking - dt * 3.5);
       }
-      car.waitTime = ((blockedAhead || car.stepBlocked) && car.hqStopTimer <= 0 && car.speed < 0.25) ? (car.waitTime + dt) : 0;
+      // Smooth lateral lane offset & realistic steering yaw (tucks +0.35m to curb when parked 5s; swings -2.15m left when overtaking!)
+      const desiredLat = car.overtakingCarId != null
+        ? -2.15
+        : (car.projectStopTimer > 0 ? 0.35 : 0.0);
+      const prevLat = car.overtakeOffset || 0;
+      const latRate = car.overtakingCarId != null ? 3.8 : 2.6;
+      const maxDelta = latRate * dt;
+      const deltaLat = T.MathUtils.clamp(desiredLat - prevLat, -maxDelta, maxDelta);
+      car.overtakeOffset = prevLat + deltaLat;
+      const latVel = dt > 1e-4 ? (deltaLat / dt) : 0;
+      // Moving LEFT (latVel < 0) steers nose positive (+yaw); moving RIGHT steers negative (-yaw)
+      const desiredYaw = car.speed > 0.3 ? T.MathUtils.clamp(-latVel * 0.075, -0.26, 0.26) : 0;
+      car.overtakeYaw = (car.overtakeYaw || 0) + (desiredYaw - (car.overtakeYaw || 0)) * Math.min(1, dt * 10);
+
+      car.waitTime = ((blockedAhead || car.stepBlocked) && car.hqStopTimer <= 0 && car.projectStopTimer <= 0 && car.speed < 0.25) ? (car.waitTime + dt) : 0;
     }
 
     // 2. Advance every active car (supports smooth REVERSE backing up + predictive bumper shield + HQ stop snap!)
@@ -1579,7 +1702,7 @@ export function createCampusLife(scene, terrain, L) {
         continue;
       }
 
-      let stepDist = car.hqStopTimer > 0 ? 0 : car.speed * dt;
+      let stepDist = (car.hqStopTimer > 0 || car.projectStopTimer > 0) ? 0 : car.speed * dt;
 
       // Never overshoot the exact HQ drop-off stop point in one frame
       const hqStopS = car.sampler.hqStopS;
@@ -1594,6 +1717,20 @@ export function createCampusLife(scene, terrain, L) {
         }
       }
 
+      // Never overshoot the exact 5s Project drop-off stop point in one frame
+      const projStopS = car.sampler.projectStopS;
+      if (stepDist > 0 && Number.isFinite(projStopS) && !car.projectStoppedLap) {
+        const distToProj = ((projStopS - car.s) % loopLen + loopLen) % loopLen;
+        if (distToProj > 0 && distToProj <= stepDist + 0.35) {
+          stepDist = distToProj;
+          car.projectStopTimer = PROJECT_STOP_SECONDS;
+          car.projectStoppedLap = true;
+          car.speed = 0;
+          car.braking = 1.0;
+          car.overtakingCarId = null;
+        }
+      }
+
       for (const other of cars) {
         if (other === car) continue;
         const dx = other.wx - car.wx, dz = other.wz - car.wz;
@@ -1603,6 +1740,8 @@ export function createCampusLife(scene, terrain, L) {
         const dirDot = car.fx * other.fx + car.fz * other.fz;
 
         if (dirDot > 0.65) {
+          // Skip rear-end lock against a parked project car we are actively steering left to overtake!
+          if (car.overtakingCarId === other.id && other.projectStopTimer > 0 && (car.overtakeOffset < -1.15 || across > 1.75)) continue;
           // Same-lane hard rear-end clamp (always active!)
           if (along > 0.55 && along < 4.9 && across < 2.05) {
             stepDist = 0;
@@ -1654,6 +1793,8 @@ export function createCampusLife(scene, terrain, L) {
           if (nextDistSq >= curDistSq) continue;
           const dirDot = car.fx * other.fx + car.fz * other.fz;
           const across = Math.abs(curDx * rx + curDz * rz);
+          // Smooth passing lane around a car stopped 5s at its project (2.5m lateral clearance)
+          if (car.overtakingCarId === other.id && other.projectStopTimer > 0 && across > 1.72) continue;
           // Opposite parallel lanes pass cleanly; clearance token only guards direct nose-on (< 1.50m lateral)!
           if (hasClearance && other.speed < 0.25 && across > 1.48) continue;
           const minBody = (dirDot < -0.78 && across > 1.80) ? 1.82 : (hasClearance && other.speed < 0.25 ? 1.68 : 2.42);
@@ -1715,6 +1856,13 @@ export function createCampusLife(scene, terrain, L) {
       (p, c) => `Em check-in sảnh HQ xong là phi thẳng qua <strong>${p}</strong> ngay sếp nha!`,
       (p, c) => `Em dừng 2 giây ở HQ lấy thêm đồ rồi chạy tiếp <strong>${p}</strong> liền ạ!`
     ],
+    'project-stop': [
+      (p, c) => `Em đang dừng 5 giây ở <strong>${p}</strong> giao file cho team <strong>${c}</strong> ạ!`,
+      (p, c) => `Em đang check tiến độ trực tiếp tại <strong>${p}</strong>, lát em về báo cáo sếp liền!`,
+      (p, c) => `Vừa ghé tới <strong>${p}</strong> (${c}) lấy feedback, 5 giây nữa em chạy về HQ ạ!`,
+      (p, c) => `Em dừng trước nhà <strong>${p}</strong> bàn giao bản dựng mới nhất nè sếp ơi!`,
+      (p, c) => `Đang ghé <strong>${p}</strong> đón ekip quay xong rồi em quay về HQ ngay ạ!`
+    ],
     'internal': [
       (p) => `Dạ sếp, em đang chạy dự án nội bộ <strong>${p}</strong> quanh Campus ạ!`,
       (p) => `Em đang vòng qua sảnh HQ cập nhật tiến độ <strong>${p}</strong> cho sếp nè!`,
@@ -1726,6 +1874,7 @@ export function createCampusLife(scene, terrain, L) {
 
   function getCarTripPhase(car) {
     if (car.hqStopTimer > 0) return 'hq-stop';
+    if (car.projectStopTimer > 0) return 'project-stop';
     if (!car.districtId || car.districtId === 'campus-ring') return 'internal';
     const sm = car.sampler;
     if (Number.isFinite(sm?.farTurnS) && Number.isFinite(sm?.hqStopS)) {
@@ -1952,12 +2101,14 @@ export function createCampusLife(scene, terrain, L) {
     const clientSafe = escHtml(clientRaw);
     const phaseLabel = phase === 'hq-stop'
       ? 'Dừng sảnh HQ · 2s'
-      : (phase === 'to-hq' ? 'Đang về HQ' : (phase === 'internal' ? 'Nội bộ Campus' : `Đang đi ${clientRaw}`));
+      : (phase === 'project-stop'
+        ? `Dừng tại ${clientRaw} · 5s`
+        : (phase === 'to-hq' ? 'Đang về HQ' : (phase === 'internal' ? 'Nội bộ Campus' : `Đang đi ${clientRaw}`)));
 
-    // AN PHIM 2D flat editorial accents by trip direction (Jade-Teal outbound, Burnt-Orange returning, Deep Navy at HQ)
+    // AN PHIM 2D flat editorial accents by trip direction (Jade-Teal outbound, Burnt-Orange returning, Deep Navy at HQ, Gold-Amber at Project)
     const accentColor = phase === 'hq-stop'
       ? '#25384B'
-      : (phase === 'to-hq' ? '#D96B27' : '#1F6E65');
+      : (phase === 'project-stop' ? '#B97814' : (phase === 'to-hq' ? '#D96B27' : '#1F6E65'));
     bubbleInner.style.setProperty('--ap2d-accent', accentColor);
 
     bubbleBadge.textContent = phaseLabel;
