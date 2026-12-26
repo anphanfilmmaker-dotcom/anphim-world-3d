@@ -1430,6 +1430,10 @@ export function createArchitecture(P) {
     const f1Glass = cloneArch(hqGlassBase, {hqFloor1Glass: true, hqInteriorParallax: true});
     const towerMaterial = source => cloneArch(source, {cutawayAboveSlab: true});
     const towerGlass = towerMaterial(hqGlassBase), towerMoss = towerMaterial(M.moss);
+    // Tháp kính nghiêng HQ là khối rỗng tự đứng (không có tường đặc sau lưng), đẩy nhẹ depth để nan khung kem luôn sắc nét khi zoom xa mà không làm lòi tường ở các tòa khác!
+    towerGlass.polygonOffset = true;
+    towerGlass.polygonOffsetFactor = 1.25;
+    towerGlass.polygonOffsetUnits = 1.25;
     const towerCream = towerMaterial(hqWall), towerOrange = towerMaterial(M.orange);
     // Single-shell Night Auto-Cutout materials (HQ's 11 exterior envelope blocks ONLY — zero effect on other buildings!)
     const hqCutoutWall = applyHqNightShellCutoutTSL(cloneArch(hqWall, { hqNightCutoutShell: true }));
