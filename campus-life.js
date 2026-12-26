@@ -276,7 +276,16 @@ function buildStylizedCarMesh(bodyHex, accentHex, sharedMats) {
     root.add(tl);
   }
 
-  // Single silky-soft dual-headlight road light pool (ZERO hard trapezoid edges, ZERO PointLight overhead!)
+  // Real attached SpotLight headlight (child of car.root -> moves 1:1 with car, castShadow = false -> ~0.3ms GPU!)
+  // Lights up wet asphalt, raised curbs, crosswalks, tree trunks & the rear bumper of any car ahead!
+  const spotLight = new T.SpotLight(0xfff1cf, 0, 16, 0.56, 0.78, 1.65);
+  spotLight.name = 'campus-ev-headlight-spot';
+  spotLight.castShadow = false;
+  spotLight.position.set(0, 0.72, 1.56);
+  spotLight.target.position.set(0, 0.05, 8.8);
+  root.add(spotLight, spotLight.target);
+
+  // Subtle dual-lamp atmospheric beam cone right out of the left & right lenses (complements the real SpotLight!)
   const beamsGroup = new T.Group();
   beamsGroup.visible = false;
   const beam = new T.Mesh(sharedMats.beamGeo, sharedMats.beamMat);
@@ -286,7 +295,7 @@ function buildStylizedCarMesh(bodyHex, accentHex, sharedMats) {
   beamsGroup.add(beam);
   root.add(beamsGroup);
 
-  return { root, wheels, headMat, tailMat, beamsGroup };
+  return { root, wheels, headMat, tailMat, beamsGroup, spotLight };
 }
 
 function makeCarShadowTexture() {
@@ -502,7 +511,7 @@ export function createCampusLife(scene, terrain, L) {
     if (!cars.length || !ringCurve || loopLen <= 0) return false;
     const dt = Math.min(Math.max(dtSec || 0.016, 0), 0.05);
     const nightOn = T.MathUtils.smoothstep(nightAmount, 0.35, 0.80);
-    if (beamMat) beamMat.opacity = nightOn * 0.68;
+    if (beamMat) beamMat.opacity = nightOn * 0.28;
 
     // 2. Same-lane longitudinal anti-collision physics (IDM spacing + hard min-gap clamp!)
     for (const laneCars of lanes) {
@@ -578,9 +587,10 @@ export function createCampusLife(scene, terrain, L) {
         car.wheelAngle += stepDist / 0.28;
         for (const wg of car.wheels) wg.rotation.x = car.wheelAngle;
 
-        // Update Headlights, Brake/Taillights & Night Road Beams
+        // Update Headlights, Real SpotLight, Brake/Taillights & Subtle Night Air Beams
         car.headMat.emissiveIntensity = 0.22 + nightOn * 3.2;
         car.tailMat.emissiveIntensity = 0.28 + nightOn * 1.65 + car.braking * 2.1;
+        if (car.spotLight) car.spotLight.intensity = nightOn * 14.0;
         car.beamsGroup.visible = nightOn > 0.08;
 
         placeCarOnRoad(car);
