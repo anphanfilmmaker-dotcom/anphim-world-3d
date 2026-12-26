@@ -1188,10 +1188,10 @@ function buildCampusWalkwayGraph(L, roads) {
       legCum.push(legCum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
     }
     const legLen = legCum[legCum.length - 1] || 1;
-    // Smooth vertex tangents so heading & lateral normals NEVER snap at 1.0m polyline joints!
+    // Smooth wide-window vertex tangents (averages ±2m neighborhood so heading NEVER twitches at polyline joints!)
     const vTan = pts.map((_, i) => {
-      const pPrev = pts[Math.max(0, i - 1)];
-      const pNext = pts[Math.min(pts.length - 1, i + 1)];
+      const pPrev = pts[Math.max(0, i - 2)];
+      const pNext = pts[Math.min(pts.length - 1, i + 2)];
       const dx = pNext[0] - pPrev[0], dz = pNext[1] - pPrev[1];
       const m = Math.hypot(dx, dz) || 1;
       return [dx / m, dz / m];
@@ -1256,29 +1256,84 @@ function buildCampusWalkers(terrain, L, roads) {
   const claimedBespokeUrls = new Set(); // Guarantees ZERO bespoke character model is ever duplicated!
   let hiddenAgentId = null;
 
-  // Local usable stone half-width: regular stone paths (~0.76m safe), HQ front stairs (~2.15m wide!), HQ Stone Plaza (~3.4m wide!)
-  // Gives each walker natural lane spread across the FULL width of wide plazas/stairs & stone walkways (never single-file centerline!).
+  // Physical architectural obstacles on HQ Forecourt & Grand Stairs (exact 1:1 coordinates from ecosystem-design.js!):
+  // Guarantees ZERO walker EVER clips through stair cheek walls, newel pillars, benches, or plaza lamps!
   const hqStairDef = terrain?.stairDefs?.find(s => s.id === 'HQ arrival stair') || null;
-  const localStoneHalfWidth = (x, z) => {
-    // Wide HQ Stone Plaza (18.6m x 10.5m centered at [0, 4.75])
-    if (Math.abs(x) <= 8.2 && z >= 0.4 && z <= 9.6) return 3.2;
-    // Wide HQ Arrival Stairs (6m+ wide marble/stone steps leading up to HQ!)
-    if (hqStairDef) {
-      const zMin = Math.min(hqStairDef.start, hqStairDef.end) - 0.6;
-      const zMax = Math.max(hqStairDef.start, hqStairDef.end) + 0.8;
-      const halfStair = Math.max(1.6, (hqStairDef.width || 6.0) * 0.5 - 0.65);
-      if (Math.abs(x - (hqStairDef.cross || 0)) <= halfStair + 0.5 && z >= zMin && z <= zMax) return halfStair;
-    } else if (Math.abs(x) <= 3.0 && z >= 9.6 && z <= 15.2) {
-      return 2.15;
+  const stairCross = hqStairDef?.cross ?? 0;
+  const stairHalfClear = Math.max(1.5, ((hqStairDef?.width ?? 5.0) * 0.5) - 0.65); // 5.0m stair -> ±1.85m inner clear (pillars at ±2.71m!)
+  const stairCheekX = ((hqStairDef?.width ?? 5.0) * 0.5) + 0.21; // exact 2.71m cheek wall & newel pier center
+  const stairZTop = (hqStairDef?.start ?? 10.0) - 0.10;
+  const stairZBot = (hqStairDef?.end ?? 13.5) + 0.08;
+
+  const SOLID_CAPSULES = [
+    // Left & Right HQ Grand Stair cheek walls + top/bottom stone lantern piers (width 0.58m + 0.42m body margin = 0.72m radius!)
+    { ax: stairCross - stairCheekX, az: stairZTop, bx: stairCross - stairCheekX, bz: stairZBot, r: 0.76 },
+    { ax: stairCross + stairCheekX, az: stairZTop, bx: stairCross + stairCheekX, bz: stairZBot, r: 0.76 },
+    // Symmetric HQ Plaza benches ([-5.05, 8.48], [+5.05, 8.48])
+    { ax: -5.05 - 0.55, az: 8.48, bx: -5.05 + 0.55, bz: 8.48, r: 0.88 },
+    { ax:  5.05 - 0.55, az: 8.48, bx:  5.05 + 0.55, bz: 8.48, r: 0.88 },
+    // Symmetric HQ Plaza park lamps ([-5.95, 3.65], [+5.95, 3.65])
+    { ax: -5.95, az: 3.65, bx: -5.95, bz: 3.65, r: 0.68 },
+    { ax:  5.95, az: 3.65, bx:  5.95, bz: 3.65, r: 0.68 }
+  ];
+
+  const pushOutOfSolidObstacles = (x, z) => {
+    let px = x, pz = z;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const c of SOLID_CAPSULES) {
+        const dx = c.bx - c.ax, dz = c.bz - c.az;
+        const l2 = dx * dx + dz * dz;
+        const t = l2 > 1e-6 ? T.MathUtils.clamp(((px - c.ax) * dx + (pz - c.az) * dz) / l2, 0, 1) : 0;
+        const qx = c.ax + t * dx, qz = c.az + t * dz;
+        const ox = px - qx, oz = pz - qz;
+        const d = Math.hypot(ox, oz);
+        if (d < c.r) {
+          // If inside stair pillar, always push cleanly inward toward the center of the open stairs!
+          if (d < 1e-4) {
+            px += (qx >= stairCross ? -1 : 1) * c.r;
+          } else {
+            const push = (c.r - d) + 0.02;
+            px += (ox / d) * push;
+            pz += (oz / d) * push;
+          }
+        }
+      }
     }
-    // Wide Central Commons Plaza south of stairs
-    if (Math.abs(x) <= 7.5 && z >= 13.0 && z <= 16.0) return 1.55;
-    // Standard 2.0m paved stone walkways (safe ±0.76m keeps shoes 100% inside stone curb, zero grass!)
-    return 0.76;
+    return [px, pz];
   };
 
-  // Distinct natural personal lane preferences across [-0.62..+0.62] so staff spread organically instead of marching single-file!
-  const NATURAL_LANE_FRACS = [-0.56, 0.48, -0.22, 0.62, -0.44, 0.28];
+  // Smooth C1 continuous usable stone half-width (ZERO step-function jumps that cause sudden sideways jerks!):
+  const smooth01 = t => { const c = T.MathUtils.clamp(t, 0, 1); return c * c * (3 - 2 * c); };
+  const localStoneHalfWidth = (x, z) => {
+    // HQ Stone Plaza (x in [-7.8..7.8], z in [1.4..8.4]) -> smoothly opens up to 2.1m!
+    const plazaX = 1.0 - smooth01((Math.abs(x) - 5.2) / 3.0);
+    const plazaZ = smooth01((z - 1.0) / 1.4) * (1.0 - smooth01((z - 7.8) / 1.8));
+    const plazaW = plazaX * plazaZ;
+
+    // HQ Grand Stairs corridor (x near 0, z in [8.8..14.4]) -> strictly inside ±1.75m clear of the ±2.71m cheek pillars!
+    const stairX = 1.0 - smooth01((Math.abs(x - stairCross) - 1.6) / 1.6);
+    const stairZ = smooth01((z - 8.4) / 1.4) * (1.0 - smooth01((z - 13.8) / 1.4));
+    const stairW = stairX * stairZ;
+
+    // Central Commons south of stairs (|x| < 6.5, z in [13.8..15.8]) -> smooth 1.15m
+    const commX = 1.0 - smooth01((Math.abs(x) - 5.0) / 2.2);
+    const commZ = smooth01((z - 13.6) / 0.8) * (1.0 - smooth01((z - 15.6) / 1.0));
+    const commW = commX * commZ;
+
+    // Combine smoothly (never jumps discontinuously!)
+    let hw = 0.74;
+    hw = Math.max(hw, T.MathUtils.lerp(0.74, 2.05, plazaW));
+    hw = Math.max(hw, T.MathUtils.lerp(0.74, Math.min(stairHalfClear, 1.72), stairW));
+    hw = Math.max(hw, T.MathUtils.lerp(0.74, 1.12, commW));
+    // Hard safety cap inside the stair cheek-wall zone so nobody ever reaches ±2.3m near the pillars!
+    if (z >= 9.0 && z <= 14.1 && Math.abs(x - stairCross) <= 3.6) {
+      hw = Math.min(hw, 1.72);
+    }
+    return hw;
+  };
+
+  // Distinct natural personal lane preferences across [-0.58..+0.58] so staff spread organically instead of marching single-file!
+  const NATURAL_LANE_FRACS = [-0.54, 0.46, -0.20, 0.58, -0.40, 0.26];
 
   function buildStopsForAgent(agent) {
     const key = String(agent?.id || '').toLowerCase();
@@ -1401,8 +1456,9 @@ function buildCampusWalkers(terrain, L, roads) {
     const initFade = Math.min(1, w.s / 1.8, (startLeg.len - w.s) / 1.8);
     w.latOffset = T.MathUtils.clamp(w.preferredLaneFrac * Math.min(initHalfW, 1.85), -initHalfW, initHalfW);
     const initLat = w.latOffset * initFade;
-    w.wx = initP.x + (-initF.z) * initLat;
-    w.wz = initP.z + ( initF.x) * initLat;
+    const [ix, iz] = pushOutOfSolidObstacles(initP.x + (-initF.z) * initLat, initP.z + ( initF.x) * initLat);
+    w.wx = ix;
+    w.wz = iz;
     w.wy = groundY(w.wx, w.wz);
     w.fx = initF.x;
     w.fz = initF.z;
@@ -1493,8 +1549,9 @@ function buildCampusWalkers(terrain, L, roads) {
       const fade = Math.min(1, w.s / 1.8, (leg.len - w.s) / 1.8);
       const halfW = localStoneHalfWidth(tmpP.x, tmpP.z);
       const lat = T.MathUtils.clamp(w.latOffset, -halfW, halfW) * fade;
-      w.wx = tmpP.x + (-tmpF.z) * lat;
-      w.wz = tmpP.z + ( tmpF.x) * lat;
+      const [rxp, rzp] = pushOutOfSolidObstacles(tmpP.x + (-tmpF.z) * lat, tmpP.z + ( tmpF.x) * lat);
+      w.wx = rxp;
+      w.wz = rzp;
       w.wy = groundY(w.wx, w.wz);
       w.fx = tmpF.x;
       w.fz = tmpF.z;
@@ -1529,6 +1586,8 @@ function buildCampusWalkers(terrain, L, roads) {
 
   const _wp = new T.Vector3();
   const _wf = new T.Vector3();
+  const _lookP = new T.Vector3();
+  const _lookF = new T.Vector3();
   const walkSignature = () => {
     const wp = Array.isArray(roads?.paths) ? roads.paths.filter(p => p && p.class === 1 && !p.hidden) : [];
     return wp.map(p => `${p.id}:${p.points?.length || 0}:${p.points?.[0]?.[0] ?? ''},${p.points?.[p.points.length - 1]?.[1] ?? ''}`).join('|');
@@ -1563,12 +1622,13 @@ function buildCampusWalkers(terrain, L, roads) {
           w.idleAct.setEffectiveWeight(1 - ww);
           w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(w.curSpeed / 1.06, 0.45, 1.45));
         }
-        // Smoothly turn to face the building doorway while stopping to hand off work
+        // Smoothly turn to face the building doorway while stopping to hand off work (rate-limited, never spins!)
         if (leg.doorYaw != null) {
           let dy = leg.doorYaw - w.yaw;
           while (dy > Math.PI) dy -= Math.PI * 2;
           while (dy < -Math.PI) dy += Math.PI * 2;
-          w.yaw += dy * (1 - Math.exp(-5.5 * dt));
+          const maxStep = 2.4 * dt;
+          w.yaw += T.MathUtils.clamp(dy * (1 - Math.exp(-4.5 * dt)), -maxStep, maxStep);
           w.root.rotation.y = w.yaw;
         }
         if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, dt, w.curSpeed, w.curSpeed < 0.08);
@@ -1577,18 +1637,21 @@ function buildCampusWalkers(terrain, L, roads) {
           w.s = 0;
           w.curSpeed = 0;
           w.avoidNudge = 0;
+          w.latOffset = 0; // Start cleanly centered at doorway, then glide gently into personal lane over first 2.4m!
         }
         continue;
       }
 
-      // Sample current centerline to know exact local usable stone width (regular 2m walk vs wide HQ stairs vs wide Plaza!)
+      // Sample current centerline & lookahead to compute smooth local width and corner curvature
       leg.sample(w.s, _wp, _wf);
+      leg.sample(Math.min(leg.len, w.s + 1.55), _lookP, _lookF);
       const localHalfW = localStoneHalfWidth(_wp.x, _wp.z);
-      // Natural personal lane spreads walkers across the full stone width (not single-file centerline!)
-      const naturalBaseLat = T.MathUtils.clamp(w.preferredLaneFrac * Math.min(localHalfW, 1.85), -localHalfW, localHalfW);
+      // Damp lateral lane slightly around sharp 90° T-junctions so inner-curve offset NEVER folds backward!
+      const curveStraightness = T.MathUtils.clamp((_wf.x * _lookF.x + _wf.z * _lookF.z - 0.25) / 0.70, 0.30, 1.0);
+      const safeHalfW = localHalfW * curveStraightness;
+      const naturalBaseLat = T.MathUtils.clamp(w.preferredLaneFrac * Math.min(safeHalfW, 1.65), -safeHalfW, safeHalfW);
 
       // Minimal-intervention avoidance: ONLY sidestep when another walker is ACTUALLY within shoulder collision corridor (< 0.66m across)!
-      // On wide stairs/plazas or separate lanes, walkers keep walking straight with ZERO unnecessary dodging!
       let desiredNudge = 0;
       let speedMul = 1.0;
       let closestThreat = Infinity;
@@ -1597,40 +1660,62 @@ function buildCampusWalkers(terrain, L, roads) {
         if (o === w || !o.ready || !o.root.visible) continue;
         const dx = o.wx - w.wx, dz = o.wz - w.wz;
         const d2 = dx * dx + dz * dz;
-        if (d2 > 3.2 * 3.2 || d2 < 1e-5) continue;
+        if (d2 > 3.0 * 3.0 || d2 < 1e-5) continue;
 
         const along = dx * w.fx + dz * w.fz;
-        const across = dx * (-w.fz) + dz * w.fx; // +right, -left relative to w's heading
-        // Already have >= 0.66m lateral clearance (comfortably wider than human shoulders ~0.42m!) -> ZERO need to dodge!
-        if (along < -0.25 || along > 3.0 || Math.abs(across) >= 0.66) continue;
+        const across = dx * (-w.fz) + dz * w.fx;
+        if (along < -0.20 || along > 2.8 || Math.abs(across) >= 0.66) continue;
 
         if (along < closestThreat) {
           closestThreat = along;
           const dirDot = w.fx * o.fx + w.fz * o.fz;
-          // Choose whichever side has more open stone width AND is away from the other walker
           const needShift = 0.74 - Math.abs(across);
-          const roomRight = localHalfW - w.latOffset;
-          const roomLeft  = localHalfW + w.latOffset;
+          const roomRight = safeHalfW - w.latOffset;
+          const roomLeft  = safeHalfW + w.latOffset;
           let dirSign = across >= 0 ? -1 : 1;
           if (dirSign > 0 && roomRight < needShift && roomLeft > roomRight) dirSign = -1;
           if (dirSign < 0 && roomLeft < needShift && roomRight > roomLeft) dirSign = 1;
-          desiredNudge = dirSign * Math.min(needShift + 0.12, 0.78);
-          // Same-direction overtaking: smoothly step around & slightly boost stride (+10%), NEVER stop!
+          desiredNudge = dirSign * Math.min(needShift + 0.10, 0.72);
           if (dirDot > 0.35 && along > 0.0) speedMul = 1.10;
         }
       }
 
-      const nudgeRate = closestThreat < Infinity ? 5.2 : 2.4;
+      const nudgeRate = closestThreat < Infinity ? 4.2 : 2.0;
       w.avoidNudge += (desiredNudge - w.avoidNudge) * (1 - Math.exp(-nudgeRate * dt));
-      const targetLat = T.MathUtils.clamp(naturalBaseLat + w.avoidNudge, -localHalfW, localHalfW);
-      w.latOffset += (targetLat - w.latOffset) * (1 - Math.exp(-3.6 * dt));
-      w.latOffset = T.MathUtils.clamp(w.latOffset, -localHalfW, localHalfW);
+      const targetLat = T.MathUtils.clamp(naturalBaseLat + w.avoidNudge, -safeHalfW, safeHalfW);
+      // Calm lateral transition rate (prevents abrupt sideways whip!)
+      w.latOffset += (targetLat - w.latOffset) * (1 - Math.exp(-2.6 * dt));
+      w.latOffset = T.MathUtils.clamp(w.latOffset, -safeHalfW, safeHalfW);
 
-      // Smooth acceleration at departure & smooth anticipation deceleration approaching building door (ZERO sudden velocity snap!)
+      // Compute smooth FORWARD lookahead heading FIRST (NEVER uses single-frame position delta -> ZERO 180° spinning!)
+      const curDoorFade = smooth01(w.s / 2.2) * smooth01((leg.len - w.s) / 2.0);
+      const lookS = Math.min(leg.len, w.s + 1.55);
+      const lookDoorFade = smooth01(lookS / 2.2) * smooth01((leg.len - lookS) / 2.0);
+      const lookHalfW = localStoneHalfWidth(_lookP.x, _lookP.z);
+      const lookLat = T.MathUtils.clamp(w.latOffset, -lookHalfW, lookHalfW) * lookDoorFade;
+      const [lookX, lookZ] = pushOutOfSolidObstacles(_lookP.x + (-_lookF.z) * lookLat, _lookP.z + (_lookF.x) * lookLat);
+      const ldx = lookX - w.wx, ldz = lookZ - w.wz;
+      const lookDot = ldx * _wf.x + ldz * _wf.z;
+      const targetYaw = (Math.hypot(ldx, ldz) > 0.35 && lookDot > 0.25)
+        ? Math.atan2(ldx, ldz)
+        : Math.atan2(_wf.x, _wf.z);
+
+      let yawErr = targetYaw - w.yaw;
+      while (yawErr > Math.PI) yawErr -= Math.PI * 2;
+      while (yawErr < -Math.PI) yawErr += Math.PI * 2;
+      // Smooth, rate-limited human turn (max ~155 deg/s -> calm, graceful corners, zero frantic spinning!)
+      const maxTurnStep = 2.7 * dt;
+      const smoothTurn = yawErr * (1 - Math.exp(-5.8 * dt));
+      w.yaw += T.MathUtils.clamp(smoothTurn, -maxTurnStep, maxTurnStep);
+      while (w.yaw > Math.PI) w.yaw -= Math.PI * 2;
+      while (w.yaw < -Math.PI) w.yaw += Math.PI * 2;
+
+      // Turn-aligned speed: when departing a door facing the opposite way, turn smoothly FIRST before accelerating forward!
+      const alignFactor = smooth01((Math.cos(yawErr) + 0.15) / 0.90);
       const remain = Math.max(0, leg.len - w.s);
-      const arriveSlow = remain < 1.35 ? Math.max(0.28, T.MathUtils.smoothstep(remain, 0.0, 1.35)) : 1.0;
-      const targetSpeed = w.speed * speedMul * arriveSlow;
-      const accelRate = targetSpeed > w.curSpeed ? 2.4 : 3.8;
+      const arriveSlow = remain < 1.35 ? Math.max(0.24, smooth01(remain / 1.35)) : 1.0;
+      const targetSpeed = w.speed * speedMul * arriveSlow * alignFactor;
+      const accelRate = targetSpeed > w.curSpeed ? 2.2 : 3.8;
       w.curSpeed += (targetSpeed - w.curSpeed) * (1 - Math.exp(-accelRate * dt));
 
       const stepDist = w.curSpeed * dt;
@@ -1639,53 +1724,43 @@ function buildCampusWalkers(terrain, L, roads) {
       if (w.s >= leg.len) {
         w.s = leg.len;
         leg.sample(w.s, _wp, _wf);
-        w.wx = _wp.x;
-        w.wz = _wp.z;
+        const [ex, ez] = pushOutOfSolidObstacles(_wp.x, _wp.z);
+        w.wx = ex;
+        w.wz = ez;
         w.wy = groundY(w.wx, w.wz);
         w.fx = _wf.x;
         w.fz = _wf.z;
         w.root.position.set(w.wx, w.wy, w.wz);
+        w.root.rotation.y = w.yaw;
         w.pauseTimer = 3.4 + ((w.legIdx * 0.9 + walkers.indexOf(w) * 0.45) % 1.8);
         if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, dt, w.curSpeed, false);
         continue;
       }
 
       leg.sample(w.s, _wp, _wf);
-      // Taper lateral offset smoothly ONLY right at the final 1.4m doorway entry (keep full wide freedom on stairs & plaza!)
-      const doorFade = Math.min(1, w.s / 1.4, (leg.len - w.s) / 1.4);
-      const effLat = w.latOffset * doorFade;
+      const effLat = w.latOffset * curDoorFade;
       const rx = -_wf.z, rz = _wf.x;
-      const px = _wp.x + rx * effLat;
-      const pz = _wp.z + rz * effLat;
-      const moveDx = px - w.wx, moveDz = pz - w.wz;
-      const actualDist = Math.hypot(moveDx, moveDz);
-      const actualSpeed = dt > 1e-4 ? actualDist / dt : w.curSpeed;
+      const [px, pz] = pushOutOfSolidObstacles(_wp.x + rx * effLat, _wp.z + rz * effLat);
+      const actualDist = Math.hypot(px - w.wx, pz - w.wz);
+      const actualSpeed = dt > 1e-4 ? Math.min(w.speed * 1.35, actualDist / dt) : w.curSpeed;
 
       w.wx = px;
       w.wz = pz;
       const targetY = groundY(px, pz);
-      w.wy = w.wy ? w.wy + (targetY - w.wy) * (1 - Math.exp(-18.0 * dt)) : targetY;
+      w.wy = w.wy ? w.wy + (targetY - w.wy) * (1 - Math.exp(-16.0 * dt)) : targetY;
       w.fx = _wf.x;
       w.fz = _wf.z;
       w.root.position.set(px, w.wy, pz);
-
-      // Smooth heading follows real ground displacement vector (natural diagonal yaw during gentle sidestep, zero jitter!)
-      const targetYaw = actualDist > 0.004 ? Math.atan2(moveDx, moveDz) : Math.atan2(_wf.x, _wf.z);
-      let dy = targetYaw - w.yaw;
-      while (dy > Math.PI) dy -= Math.PI * 2;
-      while (dy < -Math.PI) dy += Math.PI * 2;
-      w.yaw += dy * (1 - Math.exp(-7.5 * dt));
       w.root.rotation.y = w.yaw;
 
       // 100% Foot-Locked Animation Sync:
-      // - GLB Walk_Loop calibrated to exact 1.06 m/s stride speed (continuous blend from Idle_Loop -> Walk_Loop, ZERO foot-sliding!)
       if (w.walkAct && w.idleAct) {
         const ww = T.MathUtils.smoothstep(actualSpeed, 0.08, 0.48);
         w.walkAct.setEffectiveWeight(ww);
         w.idleAct.setEffectiveWeight(1 - ww);
-        w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(actualSpeed / 1.06, 0.45, 1.48));
+        w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(actualSpeed / 1.06, 0.45, 1.45));
       } else if (w.walkAct) {
-        w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(actualSpeed / 1.06, 0.45, 1.48));
+        w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(actualSpeed / 1.06, 0.45, 1.45));
       }
       if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, dt, actualSpeed, false);
     }
