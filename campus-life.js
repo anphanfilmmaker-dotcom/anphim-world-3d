@@ -1332,31 +1332,32 @@ export function createCampusLife(scene, terrain, L) {
 
   const SPEECH_TEMPLATES = {
     'to-project': [
-      (p, c) => `Tôi đang đến <strong>${p}</strong> (${c}) đây!`,
-      (p, c) => `Vừa nhận brief ở HQ, đang phi thẳng tới <strong>${p}</strong>!`,
-      (p, c) => `Chở ekip qua khu <strong>${c}</strong> chạy dự án <strong>${p}</strong> liền!`,
-      (p, c) => `Đang chạy tiến độ <strong>${p}</strong>, hẹn gặp ở <strong>${c}</strong> nha sếp!`,
-      (p, c) => `Tới ngay đây! Tôi đang thẳng tiến đến <strong>${p}</strong>!`
+      (p, c) => `Dạ sếp, em đang chạy qua <strong>${p}</strong> (${c}) ngay đây ạ!`,
+      (p, c) => `Em vừa nhận brief ở HQ xong, đang phi thẳng tới <strong>${p}</strong> ạ!`,
+      (p, c) => `Em đang chở ekip qua khu <strong>${c}</strong> làm dự án <strong>${p}</strong> liền sếp ơi!`,
+      (p, c) => `Em đang bám sát tiến độ <strong>${p}</strong>, hẹn sếp ở khu <strong>${c}</strong> nha!`,
+      (p, c) => `Báo cáo sếp, em đang tăng tốc đến điểm quay <strong>${p}</strong> đây ạ!`
     ],
     'to-hq': [
-      (p, c) => `Em từ <strong>${p}</strong> (${c}) về báo cáo HQ đây!`,
-      (p, c) => `Em vừa từ <strong>${c}</strong> về, mang file <strong>${p}</strong> qua HQ nè!`,
-      (p, c) => `Xong cảnh ở <strong>${p}</strong> rồi, em ghé AN PHIM HQ chút nhé!`,
-      (p, c) => `Em từ khu <strong>${c}</strong> đang chạy về HQ họp nhanh với team!`,
-      (p, c) => `Em từ <strong>${p}</strong> về sảnh HQ giao bản dựng cho sếp đây!`
+      (p, c) => `Em từ <strong>${p}</strong> (${c}) đang chạy về báo cáo sếp ở HQ đây ạ!`,
+      (p, c) => `Em vừa từ <strong>${c}</strong> về, mang file <strong>${p}</strong> qua HQ liền nè sếp!`,
+      (p, c) => `Xong shot ở <strong>${p}</strong> rồi sếp ơi, em ghé AN PHIM HQ 2 giây nhé!`,
+      (p, c) => `Em từ khu <strong>${c}</strong> đang tạt về HQ họp nhanh với team ạ!`,
+      (p, c) => `Em từ <strong>${p}</strong> về sảnh HQ giao bản dựng cho sếp đây ạ!`
     ],
     'hq-stop': [
-      (p, c) => `Em ghé sảnh HQ 2 giây lấy brief <strong>${p}</strong> rồi đi liền!`,
-      (p, c) => `Em từ <strong>${c}</strong> vừa tạt vào HQ giao file <strong>${p}</strong> nè sếp!`,
-      (p, c) => `Đang dừng trước nhà HQ đón ekip cho <strong>${p}</strong>, 2 giây thôi!`,
-      (p, c) => `Check-in sảnh HQ xong em phi thẳng qua <strong>${p}</strong> ngay!`,
-      (p, c) => `Em tạt HQ 2 giây nạp năng lượng rồi chạy tiếp <strong>${p}</strong>!`
+      (p, c) => `Em ghé sảnh HQ 2 giây nhận brief <strong>${p}</strong> rồi em đi liền sếp ơi!`,
+      (p, c) => `Em từ <strong>${c}</strong> vừa tạt cửa HQ gửi file <strong>${p}</strong> cho sếp nè!`,
+      (p, c) => `Em đang dừng trước nhà HQ đón ekip <strong>${p}</strong>, 2 giây thôi ạ!`,
+      (p, c) => `Em check-in sảnh HQ xong là phi thẳng qua <strong>${p}</strong> ngay sếp nha!`,
+      (p, c) => `Em dừng 2 giây ở HQ lấy thêm đồ rồi chạy tiếp <strong>${p}</strong> liền ạ!`
     ],
     'internal': [
-      (p) => `Tôi đang chạy dự án nội bộ <strong>${p}</strong> quanh Campus đây!`,
-      (p) => `Em đang vòng qua sảnh HQ cập nhật tiến độ <strong>${p}</strong>!`,
-      (p) => `Đang lo việc nhà <strong>${p}</strong> cho AN PHIM nè sếp!`,
-      (p) => `Vừa ghé HQ xong, em tiếp tục tour <strong>${p}</strong> ngay!`
+      (p) => `Dạ sếp, em đang chạy dự án nội bộ <strong>${p}</strong> quanh Campus ạ!`,
+      (p) => `Em đang vòng qua sảnh HQ cập nhật tiến độ <strong>${p}</strong> cho sếp nè!`,
+      (p) => `Em đang lo việc nhà <strong>${p}</strong> cho AN PHIM mình đây sếp ơi!`,
+      (p) => `Vừa ghé HQ xong, em tiếp tục vòng kiểm tra <strong>${p}</strong> ngay ạ!`,
+      (p) => `Báo cáo sếp, dự án nội bộ <strong>${p}</strong> vẫn đang chạy rất mượt ạ!`
     ]
   };
 
@@ -1392,14 +1393,15 @@ export function createCampusLife(scene, terrain, L) {
       const st = document.createElement('style');
       st.id = 'ap-car-bubble-style';
       st.textContent = `
-        @keyframes apCarBubblePop {
-          0%   { opacity: 0; transform: scale(0.55) translateY(10px); }
-          65%  { opacity: 1; transform: scale(1.05) translateY(-2px); }
-          100% { opacity: 1; transform: scale(1) translateY(0); }
+        @keyframes apCarBubblePop2D {
+          0%   { opacity: 0; transform: scale(0.42, 0.42) translateY(14px) rotate(-4deg); }
+          55%  { opacity: 1; transform: scale(1.06, 0.95) translateY(-3px) rotate(1.1deg); }
+          80%  { opacity: 1; transform: scale(0.98, 1.02) translateY(0px) rotate(-0.9deg); }
+          100% { opacity: 1; transform: scale(1, 1) translateY(0px) rotate(-0.7deg); }
         }
-        @keyframes apCarBubbleFloat {
-          0%, 100% { transform: translateY(0px); }
-          50%      { transform: translateY(-3px); }
+        @keyframes apCarBubbleBob2D {
+          0%, 100% { transform: translateY(0px) rotate(-0.7deg); }
+          50%      { transform: translateY(-3.5px) rotate(-0.3deg); }
         }
         #ap-car-speech-wrap {
           position: fixed;
@@ -1408,68 +1410,142 @@ export function createCampusLife(scene, terrain, L) {
           pointer-events: none;
           will-change: transform, opacity;
           display: none;
+          padding-bottom: 15px;
         }
         #ap-car-speech-card {
           position: relative;
-          max-width: 276px;
-          padding: 9px 13px 10px;
-          border-radius: 14px;
-          background: rgba(15, 22, 34, 0.90);
-          border: 1px solid rgba(251, 191, 36, 0.55);
-          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
-          backdrop-filter: blur(10px);
-          -webkit-backdrop-filter: blur(10px);
-          color: #f8fafc;
-          font-family: Inter, system-ui, -apple-system, sans-serif;
-          font-size: 12.5px;
-          line-height: 1.42;
+          min-width: 196px;
+          max-width: 282px;
           transform-origin: bottom center;
-          transition: opacity 260ms ease, transform 260ms ease;
+          transition: opacity 220ms ease, transform 220ms ease;
         }
         #ap-car-speech-card.pop {
-          animation: apCarBubblePop 340ms cubic-bezier(0.22, 1.35, 0.36, 1) both,
-                     apCarBubbleFloat 2.4s ease-in-out 360ms infinite;
+          animation: apCarBubblePop2D 340ms cubic-bezier(0.22, 1.38, 0.36, 1) both,
+                     apCarBubbleBob2D 2.4s ease-in-out 360ms infinite;
         }
         #ap-car-speech-card.closing {
           opacity: 0;
-          transform: scale(0.88) translateY(-6px);
+          transform: scale(0.84) translateY(-8px) rotate(-2deg);
           animation: none;
         }
-        #ap-car-speech-card::after {
-          content: '';
+        /* Crisp 2D solid offset shadow block (AN PHIM Jade-Teal, zero blur!) */
+        .ap2d-offset {
           position: absolute;
-          left: 50%; bottom: -7px;
-          width: 12px; height: 12px;
-          background: rgba(15, 22, 34, 0.92);
-          border-right: 1px solid rgba(251, 191, 36, 0.55);
-          border-bottom: 1px solid rgba(251, 191, 36, 0.55);
-          transform: translateX(-50%) rotate(45deg);
+          inset: 0;
+          transform: translate(5px, 5px);
+          border-radius: 15px;
+          background: var(--ap2d-accent, #1F6E65);
+          border: 2.2px solid #18222D;
+          z-index: 0;
+        }
+        /* Main 2D flat editorial cream paper card + crisp ink stroke */
+        .ap2d-body {
+          position: relative;
+          z-index: 1;
+          padding: 11px 15px 12px;
+          border-radius: 15px;
+          background: #FAF6EE;
+          border: 2.4px solid #18222D;
+          color: #18222D;
+          font-family: Inter, system-ui, -apple-system, sans-serif;
+          font-size: 12.5px;
+          font-weight: 600;
+          line-height: 1.44;
+        }
+        /* Outer 2D comic accent flicks (top-right & bottom-left) */
+        .ap2d-flick-tr {
+          position: absolute;
+          top: -6px; right: -10px;
+          width: 14px; height: 22px;
+          z-index: 2;
+          pointer-events: none;
+        }
+        .ap2d-flick-bl {
+          position: absolute;
+          bottom: -8px; left: -9px;
+          width: 24px; height: 18px;
+          z-index: 2;
+          pointer-events: none;
+        }
+        /* Bold 2D geometric quote marks straddling top-left & bottom-right borders */
+        .ap2d-quote-open {
+          position: absolute;
+          top: -11px; left: 12px;
+          width: 24px; height: 18px;
+          z-index: 3;
+          pointer-events: none;
+        }
+        .ap2d-quote-close {
+          position: absolute;
+          bottom: -10px; right: 14px;
+          width: 24px; height: 18px;
+          z-index: 3;
+          pointer-events: none;
+        }
+        /* Crisp 2D pointed speech tail with matching offset shadow & ink outline */
+        .ap2d-tail {
+          position: absolute;
+          left: 50%;
+          bottom: -15px;
+          transform: translateX(-50%);
+          width: 30px;
+          height: 18px;
+          z-index: 2;
+          pointer-events: none;
+          overflow: visible;
         }
         #ap-car-speech-badge {
           display: inline-flex;
           align-items: center;
-          gap: 5px;
-          margin-bottom: 4px;
-          padding: 1.5px 7px;
-          border-radius: 999px;
-          background: rgba(251, 191, 36, 0.16);
-          border: 1px solid rgba(251, 191, 36, 0.35);
-          color: #fcd34d;
-          font-size: 10.5px;
-          font-weight: 700;
-          letter-spacing: 0.03em;
+          gap: 4px;
+          margin-bottom: 5px;
+          padding: 2px 8px;
+          border-radius: 7px;
+          background: var(--ap2d-accent, #1F6E65);
+          color: #FAF6EE;
+          border: 1.6px solid #18222D;
+          font-size: 10px;
+          font-weight: 800;
+          letter-spacing: 0.04em;
           text-transform: uppercase;
         }
+        #ap-car-speech-text {
+          color: #18222D;
+        }
         #ap-car-speech-text strong {
-          color: #fde68a;
-          font-weight: 700;
+          color: #C95516;
+          font-weight: 800;
         }
       `;
       document.head.appendChild(st);
     }
     bubbleEl = document.createElement('div');
     bubbleEl.id = 'ap-car-speech-wrap';
-    bubbleEl.innerHTML = `<div id="ap-car-speech-card"><div id="ap-car-speech-badge"></div><div id="ap-car-speech-text"></div></div>`;
+    bubbleEl.innerHTML = `
+      <div id="ap-car-speech-card">
+        <div class="ap2d-offset"></div>
+        <svg class="ap2d-quote-open" viewBox="0 0 28 22" fill="none">
+          <path d="M2 20V10.5C2 5.2 5.4 2 11 2V6.8C8.6 6.8 7.5 8 7.5 10.2H11.5V20H2ZM16 20V10.5C16 5.2 19.4 2 25 2V6.8C22.6 6.8 21.5 8 21.5 10.2H25.5V20H16Z" fill="#18222D"/>
+        </svg>
+        <svg class="ap2d-quote-close" viewBox="0 0 28 22" fill="none">
+          <path d="M12 2V11.5C12 16.8 8.6 20 3 20V15.2C5.4 15.2 6.5 14 6.5 11.8H2.5V2H12ZM26 2V11.5C26 16.8 22.6 20 17 20V15.2C19.4 15.2 20.5 14 20.5 11.8H16.5V2H26Z" fill="#18222D"/>
+        </svg>
+        <svg class="ap2d-flick-tr" viewBox="0 0 16 24" fill="none">
+          <path d="M4 3C9 8 11 14 10 21" stroke="var(--ap2d-accent, #1F6E65)" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+        <svg class="ap2d-flick-bl" viewBox="0 0 26 20" fill="none">
+          <path d="M3 3C4 11 10 16 22 17" stroke="var(--ap2d-accent, #1F6E65)" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+        <div class="ap2d-body">
+          <div id="ap-car-speech-badge"></div>
+          <div id="ap-car-speech-text"></div>
+        </div>
+        <svg class="ap2d-tail" viewBox="0 0 32 20" fill="none">
+          <path d="M9 3 L21 17 L27 3 Z" fill="var(--ap2d-accent, #1F6E65)" stroke="#18222D" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M4 0 L15 14 L23 0 Z" fill="#FAF6EE"/>
+          <path d="M4 1 L15 14 L23 1" stroke="#18222D" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>`;
     document.body.appendChild(bubbleEl);
     bubbleInner = bubbleEl.querySelector('#ap-car-speech-card');
     bubbleBadge = bubbleEl.querySelector('#ap-car-speech-badge');
@@ -1512,10 +1588,16 @@ export function createCampusLife(scene, terrain, L) {
     const clientRaw = String(car.clientName || 'AN PHIM');
     const clientSafe = escHtml(clientRaw);
     const phaseLabel = phase === 'hq-stop'
-      ? 'Đang dừng sảnh HQ'
+      ? 'Dừng sảnh HQ · 2s'
       : (phase === 'to-hq' ? 'Đang về HQ' : (phase === 'internal' ? 'Nội bộ Campus' : `Đang đi ${clientRaw}`));
 
-    bubbleBadge.textContent = `🚗 ${phaseLabel}`;
+    // AN PHIM 2D flat editorial accents by trip direction (Jade-Teal outbound, Burnt-Orange returning, Deep Navy at HQ)
+    const accentColor = phase === 'hq-stop'
+      ? '#25384B'
+      : (phase === 'to-hq' ? '#D96B27' : '#1F6E65');
+    bubbleInner.style.setProperty('--ap2d-accent', accentColor);
+
+    bubbleBadge.textContent = phaseLabel;
     bubbleText.innerHTML = pool[idx](projSafe, clientSafe);
 
     activeBubbleCar = car;
