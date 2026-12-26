@@ -275,15 +275,14 @@ function buildStylizedCarMesh(bodyHex, accentHex, sharedMats) {
     root.add(tl);
   }
 
-  // Zero-PointLight additive soft road headlight beams (visible ONLY at Night -> 60 FPS!)
+  // Single silky-soft dual-headlight road light pool (ZERO hard trapezoid edges, ZERO PointLight overhead!)
   const beamsGroup = new T.Group();
   beamsGroup.visible = false;
-  for (const sx of [-0.44, 0.44]) {
-    const beam = new T.Mesh(sharedMats.beamGeo, sharedMats.beamMat);
-    beam.position.set(sx, 0.12, 3.85);
-    beam.rotation.x = -Math.PI / 2;
-    beamsGroup.add(beam);
-  }
+  const beam = new T.Mesh(sharedMats.beamGeo, sharedMats.beamMat);
+  beam.position.set(0, 0.08, 4.45);
+  beam.rotation.x = -Math.PI / 2;
+  beam.renderOrder = 3;
+  beamsGroup.add(beam);
   root.add(beamsGroup);
 
   return { root, wheels, headMat, tailMat, beamsGroup };
@@ -312,24 +311,43 @@ function makeCarShadowTexture() {
 
 function makeHeadlightBeamTexture() {
   if (typeof document === 'undefined') return null;
+  // On PlaneGeometry rotated -PI/2 around X: canvas y=0 is local -Z (RIGHT AT THE FRONT BUMPER),
+  // and canvas y=256 is local +Z (FAR AHEAD ON THE ROAD)!
+  const W = 256, H = 256;
   const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 128;
+  c.width = W;
+  c.height = H;
   const ctx = c.getContext('2d');
-  // Tapered soft road headlight cone (narrow near bumper y=128, fanning out forward y=0)
-  const g = ctx.createLinearGradient(0, 128, 0, 0);
-  g.addColorStop(0.00, 'rgba(255,244,210,0.65)');
-  g.addColorStop(0.35, 'rgba(255,238,192,0.32)');
-  g.addColorStop(0.80, 'rgba(255,232,175,0.08)');
-  g.addColorStop(1.00, 'rgba(255,230,170,0.00)');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.moveTo(24, 128);
-  ctx.lineTo(40, 128);
-  ctx.lineTo(62, 0);
-  ctx.lineTo(2, 0);
-  ctx.closePath();
-  ctx.fill();
+  ctx.clearRect(0, 0, W, H);
+
+  // Draw 2 overlapping silky-soft Gaussian headlight cones fanning forward from left & right lamps (y=0 -> y=256)
+  const img = ctx.createImageData(W, H);
+  const d = img.data;
+  const lamps = [-0.18, 0.18]; // normalized X offset of left/right headlights inside 2.8m-wide quad
+  for (let py = 0; py < H; py++) {
+    const v = py / (H - 1); // 0 = right at front bumper, 1 = 6m ahead
+    // Smooth entry right at bumper (avoids hard cut at v=0) & smooth exponential falloff hitting exact 0 at v=1
+    const entry = Math.min(1, v / 0.06);
+    const fadeLong = Math.pow(Math.max(0, 1 - v), 1.85) * Math.exp(-v * 1.45);
+    const coneHalfW = 0.095 + v * 0.29; // fans smoothly wider as beam travels forward
+    for (let px = 0; px < W; px++) {
+      const u = (px / (W - 1)) * 2 - 1; // -1 .. +1
+      // Guarantee exact 0 alpha well before left/right edges
+      const edgeX = Math.max(0, 1 - Math.pow(Math.abs(u), 3.0));
+      let val = 0;
+      for (const lx of lamps) {
+        const dx = (u - lx) / coneHalfW;
+        val += Math.exp(-0.5 * dx * dx * 2.2);
+      }
+      const alpha = Math.min(1, val * 0.72) * entry * fadeLong * edgeX;
+      const idx = (py * W + px) * 4;
+      d[idx]     = 255;
+      d[idx + 1] = 244;
+      d[idx + 2] = 212;
+      d[idx + 3] = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
   const tex = new T.CanvasTexture(c);
   tex.colorSpace = T.SRGBColorSpace;
   return tex;
@@ -390,7 +408,7 @@ export function createCampusLife(scene, terrain, L) {
       tireGeo: new T.CylinderGeometry(0.28, 0.28, 0.20, 14),
       hubGeo: new T.CylinderGeometry(0.15, 0.15, 0.215, 10),
       lampGeo: new T.BoxGeometry(0.24, 0.11, 0.06),
-      beamGeo: new T.PlaneGeometry(1.75, 4.9),
+      beamGeo: new T.PlaneGeometry(2.8, 6.0),
       shadowGeo: new T.PlaneGeometry(1.88, 3.45),
       shadowMat,
       beamMat
@@ -482,7 +500,7 @@ export function createCampusLife(scene, terrain, L) {
     if (!cars.length || !ringCurve || loopLen <= 0) return false;
     const dt = Math.min(Math.max(dtSec || 0.016, 0), 0.05);
     const nightOn = T.MathUtils.smoothstep(nightAmount, 0.35, 0.80);
-    if (beamMat) beamMat.opacity = nightOn * 0.52;
+    if (beamMat) beamMat.opacity = nightOn * 0.68;
 
     // 2. Same-lane longitudinal anti-collision physics (IDM spacing + hard min-gap clamp!)
     for (const laneCars of lanes) {
