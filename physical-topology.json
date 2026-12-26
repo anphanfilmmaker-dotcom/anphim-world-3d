@@ -1069,6 +1069,34 @@
           "clientId": null
         },
         {
+          "id": "district:E4",
+          "label": "E4",
+          "side": "N",
+          "gateXZ": [
+            -6,
+            -64
+          ],
+          "depth": 76,
+          "width": 34,
+          "groundY": 1.5,
+          "lots": 12,
+          "ringXZ": [
+            -6,
+            -56
+          ],
+          "landscape": null,
+          "clientId": null,
+          "road": {
+            "points": [
+              [0, 0],
+              [12, -1],
+              [28, -6.5],
+              [48, -7.5],
+              [68, -5]
+            ]
+          }
+        },
+        {
           "id": "district:E1",
           "label": "E1",
           "side": "W",

@@ -99,7 +99,7 @@ export function invalidateSlotFrame(slot) {
 export function slotFrame(slot, template) {
   if (frames.has(slot)) return frames.get(slot);
   const rotY = SIDE_ROTATION[slot.side] ?? 0, cos = Math.round(Math.cos(rotY)), sin = Math.round(Math.sin(rotY));
-  const [gx, gz] = slot.gateXZ, half = template.width / 2, road = buildRoad(slot), depth = road.len;
+  const [gx, gz] = slot.gateXZ, half = (slot.width ?? template.width) / 2, road = buildRoad(slot), depth = road.len;
   const toWorld = (u, v) => [gx + u * cos + v * sin, gz - u * sin + v * cos];
   const toLocal = (x, z) => [(x - gx) * cos - (z - gz) * sin, (x - gx) * sin + (z - gz) * cos];
   // The land: a straight slot is its rectangle; along a curved road it is everything within `half` of the road,

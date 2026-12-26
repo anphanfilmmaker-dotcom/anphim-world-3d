@@ -12,7 +12,7 @@
 
 const DB_NAME = 'anphim_campus_binary_cache_v1';
 const STORE_NAME = 'blobs';
-export const TERRAIN_CACHE_SCHEMA = 'v3.29-20261225-hollywood-mount-lee-bench';
+export const TERRAIN_CACHE_SCHEMA = 'v3.30-20261226-district-e4-slot';
 
 function fnv1a(str, seed) {
   let h = seed >>> 0;

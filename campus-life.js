@@ -24,6 +24,7 @@ import {
   sin, cos, exp, abs, pow, cross, length, min, max, mix, normalize, smoothstep
 } from 'three/tsl';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
+import { clone as cloneSkinned } from './vendor/SkeletonUtils.js';
 import { campusRingCurve } from './road-surfaces.js';
 import { accessRoadAlignment } from './access-roads.js';
 import { districtPlan, slotFrame, slotLots } from './district-layout.js';
@@ -47,7 +48,7 @@ function mulberry32(seed) {
 function buildFireflies(terrain) {
   const rng = mulberry32(9902026);
   const ZONES = [
-    { name: 'koi-pond',      cx:   0, cz: -38.5, rx: 16.5, rz: 10.5, count: 40, minH: 0.55, maxH: 2.7 },
+    { name: 'koi-pond',      cx:   0, cz: -38.5, rx: 16.5, rz: 10.5, count: 12, minH: 0.55, maxH: 2.5 },
     { name: 'flower-hill',   cx: 264, cz:  64.0, rx: 17.5, rz: 17.5, count: 40, minH: 0.65, maxH: 2.8, moundR: 14, moundH: 5.0 },
     { name: '9kolor-west',   cx: 168, cz:  46.0, rx: 16.0, rz: 13.0, count: 22, minH: 0.60, maxH: 2.6 },
     { name: '9kolor-center', cx: 198, cz:  58.0, rx: 17.0, rz: 14.0, count: 26, minH: 0.60, maxH: 2.8 },
@@ -502,34 +503,10 @@ function buildHqNightCenterpiece(scene, L) {
   group.add(plazaWash);
 
   // 2. Warm sky-tower crown uplight illuminating the iconic slanted glass crown & travertine fin
-  const crownWash = new T.PointLight(0xffb454, 0, 30, 1.55);
+  const crownWash = new T.PointLight(0xffb454, 0, 32, 1.55);
   crownWash.castShadow = false;
   crownWash.position.set(hx - 1.2, hy + 16.5, hz + 2.5);
   group.add(crownWash);
-
-  // 3. Crisp architectural warm-gold LED crown halo frame along HQ's top tower roofline
-  const crownMat = new T.MeshStandardNodeMaterial({
-    color: 0xffe4b0,
-    emissive: 0xffb347,
-    emissiveIntensity: 0,
-    roughness: 0.25,
-    metalness: 0.2
-  });
-  crownMat.userData = { notLamp: true, noDedup: true, dynamicMaterial: true };
-
-  const crownGroup = new T.Group();
-  crownGroup.name = 'hq-night-crown-led';
-  const barF = new T.Mesh(new T.BoxGeometry(6.8, 0.16, 0.18), crownMat);
-  const barB = new T.Mesh(new T.BoxGeometry(6.8, 0.16, 0.18), crownMat);
-  const barL = new T.Mesh(new T.BoxGeometry(0.18, 0.16, 9.2), crownMat);
-  const barR = new T.Mesh(new T.BoxGeometry(0.18, 0.16, 9.2), crownMat);
-  barF.position.set(0, 0, 4.55);
-  barB.position.set(0, 0, -4.55);
-  barL.position.set(-3.35, 0, 0);
-  barR.position.set(3.35, 0, 0);
-  crownGroup.add(barF, barB, barL, barR);
-  crownGroup.position.set(hx - 1.0, hy + 17.5, hz - 2.4);
-  group.add(crownGroup);
 
   group.traverse(o => {
     o.userData.keepInArrivalZone = true;
@@ -550,8 +527,7 @@ function buildHqNightCenterpiece(scene, L) {
     const cz = 0.5 * (box.min.z + box.max.z);
     const topY = box.max.y;
     plazaWash.position.set(cx, box.min.y + 5.2, box.max.z + 3.2);
-    crownWash.position.set(cx - 1.0, topY + 1.4, cz + 2.2);
-    crownGroup.position.set(cx - 0.8, topY - 0.25, cz - 1.2);
+    crownWash.position.set(cx - 1.0, topY + 1.2, cz + 2.4);
   }
 
   return {
@@ -562,14 +538,12 @@ function buildHqNightCenterpiece(scene, L) {
         group.visible = false;
         plazaWash.intensity = 0;
         crownWash.intensity = 0;
-        crownMat.emissiveIntensity = 0;
         return;
       }
       calibrateToHq();
       group.visible = true;
       plazaWash.intensity = a * 26.0;
-      crownWash.intensity = a * 18.0;
-      crownMat.emissiveIntensity = a * 3.4;
+      crownWash.intensity = a * 20.0;
     }
   };
 }
@@ -658,88 +632,153 @@ function buildCampusWildflowers(terrain, L) {
 }
 
 /**
- * 1e. Lightweight Stylized Strolling Campus Staff (6 pedestrians walking smoothly along Campus walkways & HQ plaza!)
- *     Zero heavy GLBs (~0.04 ms GPU cost), natural bobbing stride, gentle corner turns & occasional scenic pause.
+ * 1e. Real Rigged Character GLB Strolling Campus Staff (5 characters cloned via SkeletonUtils from Explorer
+ *     Character GLBs: tram_anh_ch03.glb & hiker_anphim_mocap.glb with real AnimationMixer Walk/Idle clips!).
+ *     Loaded asynchronously after Frame 1 -> 0 boot stall, true 1.68m human scale!
  */
+const _walkerCharCache = new Map();
+function loadWalkerCharProto(url) {
+  if (_walkerCharCache.has(url)) return _walkerCharCache.get(url);
+  const p = new Promise(resolve => {
+    _vehicleLoader.load(url, gltf => {
+      if (!gltf?.scene) { resolve(null); return; }
+      gltf.scene.updateMatrixWorld(true);
+      const box = new T.Box3().setFromObject(gltf.scene);
+      const size = box.getSize(new T.Vector3());
+      const center = box.getCenter(new T.Vector3());
+      const normScale = 1.68 / (size.y || 1.72);
+      const clips = (gltf.animations || []).filter(a => /idle|walk|jog|run/i.test(a.name));
+      const idleClip = clips.find(a => /^idle_loop$/i.test(a.name)) || clips.find(a => /idle/i.test(a.name)) || clips[0] || null;
+      const walkClip = clips.find(a => /^walk_loop$/i.test(a.name)) || clips.find(a => /walk/i.test(a.name)) || idleClip;
+      resolve({ scene: gltf.scene, normScale, minY: box.min.y, cx: center.x, cz: center.z, walkClip, idleClip });
+    }, undefined, () => resolve(null));
+  });
+  _walkerCharCache.set(url, p);
+  return p;
+}
+
 function buildCampusWalkers(terrain) {
   const group = new T.Group();
   group.name = 'campus-strolling-staff';
   group.userData.keepInArrivalZone = true;
   group.userData.notLamp = true;
 
-  const groundY = (x, z) => (terrain?.height ? terrain.height(x, z) : 0) + 0.03;
+  const groundY = (x, z) => (terrain?.height ? terrain.height(x, z) : 0) + 0.04;
 
   // 4 clean pedestrian paths along existing Campus plazas, sidewalks & Koi Pond promenade
   const PATHS = [
-    // 1. HQ Forecourt & Grand Plaza Promenade
     [[-10.5, 9.2], [-4.5, 9.2], [4.5, 9.2], [10.5, 9.2], [10.5, 5.5], [4.5, 5.5], [-4.5, 5.5], [-10.5, 5.5]],
-    // 2. South Campus Sidewalk Boulevard (north curb past HQ gates)
     [[-34, 30.8], [-15.5, 30.8], [-15.5, 16.5], [-21, 16.5], [-21, 30.8]],
-    // 3. East Tech Promenade (Database -> Oracle -> Google -> AI)
     [[16.2, 16.5], [16.2, -10.5], [29.5, -10.5], [29.5, 16.5]],
-    // 4. Koi Pond Scenic Walk (north of HQ)
     [[-12.5, -24.5], [0, -24.5], [12.5, -24.5], [12.5, -19.5], [0, -19.5], [-12.5, -19.5]]
   ];
 
-  const JACKET_COLORS = [0x1f6e65, 0xe8732a, 0x2c4b70, 0xd49a2a, 0xc85a4a, 0x3f7d58];
-  const skinMat = new T.MeshStandardNodeMaterial({ color: 0xf4cfa8, roughness: 0.72 });
-  const pantsMat = new T.MeshStandardNodeMaterial({ color: 0x263241, roughness: 0.84 });
-  const hairMat = new T.MeshStandardNodeMaterial({ color: 0x1e242b, roughness: 0.78 });
-  skinMat.userData = pantsMat.userData = hairMat.userData = { notLamp: true, noDedup: true };
+  // Use the real Explorer character GLBs (alternating Trâm Anh & AN PHIM Explorer with tasteful jacket accents)
+  const CHAR_SPECS = [
+    { url: './assets/tram_anh_ch03.glb?v=5',      tint: null },
+    { url: './assets/hiker_anphim_mocap.glb?v=3', tint: 0x1f6e65 },
+    { url: './assets/tram_anh_ch03.glb?v=5',      tint: null },
+    { url: './assets/hiker_anphim_mocap.glb?v=3', tint: 0xd96b27 },
+    { url: './assets/hiker_anphim_mocap.glb?v=3', tint: 0x2c4b70 }
+  ];
 
-  const headGeo = new T.SphereGeometry(0.18, 10, 8);
-  const hairGeo = new T.SphereGeometry(0.19, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.58);
-  const torsoGeo = new T.CapsuleGeometry(0.16, 0.34, 4, 8);
-  const limbGeo = new T.CapsuleGeometry(0.06, 0.28, 3, 6);
+  const shadowTex = makeCarShadowTexture();
+  const shadowMat = shadowTex ? new T.MeshBasicNodeMaterial({
+    map: shadowTex, transparent: true, opacity: 0.72, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
+  }) : null;
+  if (shadowMat) shadowMat.userData = { notLamp: true, noDedup: true };
+  const shadowGeo = new T.PlaneGeometry(0.95, 0.95);
 
   const walkers = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < CHAR_SPECS.length; i++) {
+    const spec = CHAR_SPECS[i];
     const pts = PATHS[i % PATHS.length];
     const sampler = createLoopSampler(pts);
-    const jacketMat = new T.MeshStandardNodeMaterial({ color: JACKET_COLORS[i], roughness: 0.68 });
-    jacketMat.userData = { notLamp: true, noDedup: true };
 
     const root = new T.Group();
     root.name = `campus-walker-${i}`;
     root.userData.keepInArrivalZone = true;
     root.userData.notLamp = true;
 
-    const body = new T.Group();
-    const torso = new T.Mesh(torsoGeo, jacketMat);
-    torso.position.y = 0.88;
-    const head = new T.Mesh(headGeo, skinMat);
-    head.position.y = 1.32;
-    const hair = new T.Mesh(hairGeo, hairMat);
-    hair.position.set(0, 1.34, -0.02);
-    body.add(torso, head, hair);
-
-    const legL = new T.Mesh(limbGeo, pantsMat);
-    legL.position.set(-0.09, 0.36, 0);
-    const legR = new T.Mesh(limbGeo, pantsMat);
-    legR.position.set( 0.09, 0.36, 0);
-    const armL = new T.Mesh(limbGeo, jacketMat);
-    armL.position.set(-0.24, 0.86, 0);
-    const armR = new T.Mesh(limbGeo, jacketMat);
-    armR.position.set( 0.24, 0.86, 0);
-    body.add(legL, legR, armL, armR);
-    root.add(body);
-
-    root.traverse(o => {
-      o.userData.keepInArrivalZone = true;
-      o.userData.notLamp = true;
-      if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; }
-    });
+    if (shadowMat) {
+      const sh = new T.Mesh(shadowGeo, shadowMat);
+      sh.rotation.x = -Math.PI / 2;
+      sh.position.y = 0.02;
+      sh.visible = false;
+      sh.userData.keepInArrivalZone = true;
+      sh.userData.notLamp = true;
+      root.add(sh);
+      root.userData.shadow = sh;
+    }
     group.add(root);
 
-    walkers.push({
-      root, body, legL, legR, armL, armR, sampler,
+    const w = {
+      root, sampler,
       s: ((i * 0.37) % 1) * sampler.len,
-      speed: 1.15 + (i % 3) * 0.22,
-      phase: i * 1.7,
+      speed: 1.25 + (i % 3) * 0.18,
       pauseTimer: 0,
-      nextPauseIn: 7 + i * 2.5,
-      yaw: 0
-    });
+      nextPauseIn: 8 + i * 2.5,
+      yaw: 0,
+      mixer: null,
+      walkAct: null,
+      idleAct: null,
+      curMode: 'walk',
+      ready: false
+    };
+    walkers.push(w);
+
+    // Async hydrate real skinned character GLB (zero Frame-1 boot impact!)
+    if (typeof window !== 'undefined') {
+      loadWalkerCharProto(spec.url).then(proto => {
+        if (!proto) return;
+        const clone = cloneSkinned(proto.scene);
+        clone.scale.setScalar(proto.normScale);
+        clone.position.set(-proto.cx * proto.normScale, -proto.minY * proto.normScale + 0.02, -proto.cz * proto.normScale);
+        clone.traverse(o => {
+          o.userData.keepInArrivalZone = true;
+          o.userData.notLamp = true;
+          o.userData.noDedup = true;
+          o.userData.dynamicMaterial = true;
+          if (!o.isMesh) return;
+          o.castShadow = false;
+          o.receiveShadow = true;
+          o.frustumCulled = false;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          const nextMats = mats.map(m => {
+            if (!m) return m;
+            const nm = spec.tint ? m.clone() : m;
+            nm.userData = { ...(nm.userData || {}), notLamp: true, noDedup: true, dynamicMaterial: true };
+            if (!nm.roughnessMap) {
+              nm.roughness = Math.max(nm.roughness ?? 0.85, 0.78);
+              nm.metalness = Math.min(nm.metalness ?? 0.0, 0.05);
+            }
+            if (spec.tint && nm.color && nm.color.r > 0.35 && nm.color.r > nm.color.g * 1.6 && nm.color.r > nm.color.b * 1.6) {
+              nm.color.setHex(spec.tint);
+            }
+            return nm;
+          });
+          o.material = Array.isArray(o.material) ? nextMats : nextMats[0];
+        });
+        root.add(clone);
+        if (root.userData.shadow) root.userData.shadow.visible = true;
+
+        if (proto.walkClip || proto.idleClip) {
+          w.mixer = new T.AnimationMixer(clone);
+          if (proto.walkClip) {
+            w.walkAct = w.mixer.clipAction(proto.walkClip);
+            w.walkAct.setEffectiveTimeScale(0.92);
+            w.walkAct.play();
+          }
+          if (proto.idleClip && proto.idleClip !== proto.walkClip) {
+            w.idleAct = w.mixer.clipAction(proto.idleClip);
+            w.idleAct.setEffectiveWeight(0);
+            w.idleAct.play();
+          }
+        }
+        w.ready = true;
+      });
+    }
   }
 
   const _wp = new T.Vector3();
@@ -747,21 +786,30 @@ function buildCampusWalkers(terrain) {
 
   function tick(dt) {
     for (const w of walkers) {
+      if (!w.ready) continue;
+      if (w.mixer) w.mixer.update(dt);
+
       if (w.pauseTimer > 0) {
         w.pauseTimer -= dt;
-        w.legL.rotation.x *= 0.85;
-        w.legR.rotation.x *= 0.85;
-        w.armL.rotation.x *= 0.85;
-        w.armR.rotation.x *= 0.85;
-        w.body.position.y *= 0.85;
+        if (w.curMode !== 'idle' && w.idleAct && w.walkAct) {
+          w.curMode = 'idle';
+          w.idleAct.reset().setEffectiveWeight(1).fadeIn(0.25);
+          w.walkAct.fadeOut(0.25);
+        }
         continue;
       }
       w.nextPauseIn -= dt;
       if (w.nextPauseIn <= 0) {
-        w.pauseTimer = 2.2;
-        w.nextPauseIn = 11.0 + (w.phase % 5);
+        w.pauseTimer = 2.4;
+        w.nextPauseIn = 12.0 + (w.s % 6);
         continue;
       }
+      if (w.curMode !== 'walk' && w.walkAct && w.idleAct) {
+        w.curMode = 'walk';
+        w.walkAct.reset().setEffectiveWeight(1).fadeIn(0.25);
+        w.idleAct.fadeOut(0.25);
+      }
+
       w.s = (w.s + w.speed * dt) % w.sampler.len;
       w.sampler.sample(w.s, _wp, _wf);
       const wy = groundY(_wp.x, _wp.z);
@@ -771,16 +819,8 @@ function buildCampusWalkers(terrain) {
       let dy = targetYaw - w.yaw;
       while (dy > Math.PI) dy -= Math.PI * 2;
       while (dy < -Math.PI) dy += Math.PI * 2;
-      w.yaw += dy * Math.min(1, dt * 8.0);
+      w.yaw += dy * (1 - Math.exp(-9.0 * dt));
       w.root.rotation.y = w.yaw;
-
-      w.phase += dt * w.speed * 5.2;
-      const swing = Math.sin(w.phase) * 0.55;
-      w.legL.rotation.x =  swing;
-      w.legR.rotation.x = -swing;
-      w.armL.rotation.x = -swing * 0.7;
-      w.armR.rotation.x =  swing * 0.7;
-      w.body.position.y = Math.abs(Math.sin(w.phase)) * 0.055;
     }
   }
 
@@ -1595,7 +1635,7 @@ export function createCampusLife(scene, terrain, L) {
     } else if (id === 'district:S3') {
       appendPolyline(pts, sampleCurvePts(southRivC, 1.8, [-82, 152.2]));
       appendPolyline(pts, sampleCurvePts(new T.LineCurve3(new T.Vector3(-82, 0, 152.2), new T.Vector3(gx, 0, gz)), 1.6));
-    } else if (id === 'district:E2') {
+    } else if (id === 'district:E2' || id === 'district:E4') {
       appendPolyline(pts, sampleCurvePts(new T.LineCurve3(new T.Vector3(gx, 0, -56), new T.Vector3(gx, 0, gz)), 1.6));
     } else if (ringCCW) {
       // Fallback: straight line from nearest Campus Ring edge to slot gate

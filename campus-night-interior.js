@@ -325,12 +325,21 @@ function buildThemedInteriorMesh(floorEnvelopes, themeKey) {
 
   for (let fi = 0; fi < floorEnvelopes.length; fi++) {
     const env = floorEnvelopes[fi];
-    const x0 = env.x0, x1 = env.x1, z0 = env.z0, z1 = env.z1;
+    const isRound = themeKey === 'hermes' || !!env.isRound;
+    const rawW = env.x1 - env.x0, rawD = env.z1 - env.z0;
     const y0 = env.y0, y1 = env.y1;
-    const W = x1 - x0, D = z1 - z0, H = y1 - y0;
-    if (W < 1.0 || D < 1.0 || H < 0.72) continue;
-    const cx = (x0 + x1) * 0.5;
-    const cz = (z0 + z1) * 0.5;
+    const H = y1 - y0;
+    if (rawW < 1.0 || rawD < 1.0 || H < 0.72) continue;
+    const cx = (env.x0 + env.x1) * 0.5;
+    const cz = (env.z0 + env.z1) * 0.5;
+    // For cylindrical buildings (Hermes Lab): build circular floor/ceiling discs & inscribe all interior props cleanly inside the cylinder!
+    const cylRad = isRound ? Math.max(0.65, Math.min(rawW, rawD) * 0.5 - 0.14) : 0;
+    const inHalf = isRound ? cylRad * 0.66 : 0;
+    const x0 = isRound ? cx - inHalf : env.x0;
+    const x1 = isRound ? cx + inHalf : env.x1;
+    const z0 = isRound ? cz - inHalf : env.z0;
+    const z1 = isRound ? cz + inHalf : env.z1;
+    const W = x1 - x0, D = z1 - z0;
 
     // Real 3D Architectural Lighting Plot per room (focused overhead pools + warm/cool screen bounce!)
     const nxL = W > 5.0 ? 3 : (W > 2.2 ? 2 : 1);
@@ -362,9 +371,14 @@ function buildThemedInteriorMesh(floorEnvelopes, themeKey) {
 
     const zone = { y0, y1, amb: theme.amb, lights };
 
-    // 1. Subdivided warm floor slab & luminous ceiling slab
-    b.box(theme.floor, W, 0.07, D, cx, y0 + 0.035, cz, zone);
-    b.box(ALBEDO.ceiling, W, 0.05, D, cx, y1 - 0.025, cz, zone);
+    // 1. Subdivided warm floor slab & luminous ceiling slab (circular disc for round Hermes cylinders!)
+    if (isRound) {
+      b.cyl(theme.floor, cylRad, cylRad, 0.07, cx, y0 + 0.035, cz, zone, 24);
+      b.cyl(ALBEDO.ceiling, cylRad * 0.96, cylRad * 0.96, 0.05, cx, y1 - 0.025, cz, zone, 24);
+    } else {
+      b.box(theme.floor, W, 0.07, D, cx, y0 + 0.035, cz, zone);
+      b.box(ALBEDO.ceiling, W, 0.05, D, cx, y1 - 0.025, cz, zone);
+    }
 
     // 2. Architectural timber ceiling slats + recessed backlit LED coves + hanging warm pendants
     const slatCount = Math.min(7, Math.max(2, Math.floor(W / 1.05)));
