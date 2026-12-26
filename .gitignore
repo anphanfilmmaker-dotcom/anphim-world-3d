@@ -22,8 +22,13 @@ live_campus_data.real.json
 __pycache__/
 *.pyc
 
-# Heavy Pack Archives & Temporary
+# Heavy Pack Archives, Unused Multi-MB Screenshots & Reference PNGs
 models/packs/
+references/
+CAMPUS_FRONT_HQ.png
+CAMPUS_HERO_HQ.png
+CAMPUS_SIDE_HQ.png
+CAMPUS_TOPVIEW.png
 *.zip
 *.tar.gz
 sync_tool.py

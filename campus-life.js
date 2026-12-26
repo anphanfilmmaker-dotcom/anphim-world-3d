@@ -479,6 +479,315 @@ function buildCarSmokeTrails() {
 }
 
 /**
+ * 1c. AN PHIM HQ Nighttime Hero Centerpiece Beacon (0 daytime GPU cost!):
+ *     Anchors warm architectural golden uplights + rooftop crown halo trim onto HQ's exact world Box3
+ *     so AN PHIM HQ stands out unmistakably as the warm focal heart of the Campus skyline at night.
+ */
+function buildHqNightCenterpiece(scene, L) {
+  const group = new T.Group();
+  group.name = 'hq-night-centerpiece-beacon';
+  group.userData.keepInArrivalZone = true;
+  group.userData.notLamp = true;
+  group.visible = false;
+
+  const hqSpec = (L?.buildings || []).find(b => b.id === 'bld:facility:hq');
+  const hx = hqSpec?.position?.[0] ?? 0;
+  const hy = hqSpec?.position?.[1] ?? 6.8;
+  const hz = hqSpec?.position?.[2] ?? -5;
+
+  // 1. Warm golden architectural facade & grand marble steps hero wash (no shadow map cost!)
+  const plazaWash = new T.PointLight(0xffc978, 0, 38, 1.5);
+  plazaWash.castShadow = false;
+  plazaWash.position.set(hx, hy + 4.8, hz + 11.5);
+  group.add(plazaWash);
+
+  // 2. Warm sky-tower crown uplight illuminating the iconic slanted glass crown & travertine fin
+  const crownWash = new T.PointLight(0xffb454, 0, 30, 1.55);
+  crownWash.castShadow = false;
+  crownWash.position.set(hx - 1.2, hy + 16.5, hz + 2.5);
+  group.add(crownWash);
+
+  // 3. Crisp architectural warm-gold LED crown halo frame along HQ's top tower roofline
+  const crownMat = new T.MeshStandardNodeMaterial({
+    color: 0xffe4b0,
+    emissive: 0xffb347,
+    emissiveIntensity: 0,
+    roughness: 0.25,
+    metalness: 0.2
+  });
+  crownMat.userData = { notLamp: true, noDedup: true, dynamicMaterial: true };
+
+  const crownGroup = new T.Group();
+  crownGroup.name = 'hq-night-crown-led';
+  const barF = new T.Mesh(new T.BoxGeometry(6.8, 0.16, 0.18), crownMat);
+  const barB = new T.Mesh(new T.BoxGeometry(6.8, 0.16, 0.18), crownMat);
+  const barL = new T.Mesh(new T.BoxGeometry(0.18, 0.16, 9.2), crownMat);
+  const barR = new T.Mesh(new T.BoxGeometry(0.18, 0.16, 9.2), crownMat);
+  barF.position.set(0, 0, 4.55);
+  barB.position.set(0, 0, -4.55);
+  barL.position.set(-3.35, 0, 0);
+  barR.position.set(3.35, 0, 0);
+  crownGroup.add(barF, barB, barL, barR);
+  crownGroup.position.set(hx - 1.0, hy + 17.5, hz - 2.4);
+  group.add(crownGroup);
+
+  group.traverse(o => {
+    o.userData.keepInArrivalZone = true;
+    o.userData.notLamp = true;
+    if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; }
+  });
+
+  let calibrated = false;
+  function calibrateToHq() {
+    if (calibrated) return;
+    const hqObj = scene.getObjectByName('bld:facility:hq') || scene.getObjectByName('HQ') || null;
+    if (!hqObj) return;
+    hqObj.updateMatrixWorld(true);
+    const box = new T.Box3().setFromObject(hqObj);
+    if (box.isEmpty()) return;
+    calibrated = true;
+    const cx = 0.5 * (box.min.x + box.max.x);
+    const cz = 0.5 * (box.min.z + box.max.z);
+    const topY = box.max.y;
+    plazaWash.position.set(cx, box.min.y + 5.2, box.max.z + 3.2);
+    crownWash.position.set(cx - 1.0, topY + 1.4, cz + 2.2);
+    crownGroup.position.set(cx - 0.8, topY - 0.25, cz - 1.2);
+  }
+
+  return {
+    group,
+    setNight(nightAmount) {
+      const a = T.MathUtils.smoothstep(nightAmount, 0.28, 0.82);
+      if (a <= 0.01) {
+        group.visible = false;
+        plazaWash.intensity = 0;
+        crownWash.intensity = 0;
+        crownMat.emissiveIntensity = 0;
+        return;
+      }
+      calibrateToHq();
+      group.visible = true;
+      plazaWash.intensity = a * 26.0;
+      crownWash.intensity = a * 18.0;
+      crownMat.emissiveIntensity = a * 3.4;
+    }
+  };
+}
+
+/**
+ * 1d. GPU-Instanced Painterly Campus Wildflower Meadow Pockets (1 SINGLE draw call, wind-swayed in TSL!)
+ *     Adds warm organic life & color accents across open Campus green lawns while strictly avoiding roads & pads.
+ */
+function buildCampusWildflowers(terrain, L) {
+  const rng = mulberry32(20261226);
+  const bldPads = (L?.buildings || []).map(b => {
+    const gr = L?.grades?.[b.grade] || [14, 8, 12];
+    return { x: b.position[0], z: b.position[2], hx: gr[0] * 0.5 + 3.4, hz: gr[2] * 0.5 + 3.4 };
+  });
+
+  // 16 curated meadow pockets on open green Campus lawns (away from roads, walkways, and HQ marble plaza)
+  const POCKETS = [
+    [-19,  14, 5.2, 26], [-16,  27, 4.4, 22], [ 17,  24, 5.0, 26], [ 20,  15, 4.2, 22],
+    [-41, -4,  5.5, 28], [-42,  16, 4.8, 24], [-38, -28, 5.0, 26], [-12, -31, 4.6, 24],
+    [ 11, -30, 4.6, 24], [ 30, -18, 4.2, 22], [ 46, -24, 5.0, 26], [ 47,  13, 4.4, 22],
+    [ 31,  24, 4.8, 24], [-22,  31, 4.0, 20], [ 14,  31, 4.0, 20], [-14,  -14, 3.8, 20]
+  ];
+
+  const PALETTE = [
+    new T.Color('#F7DC6F'), // warm buttercup yellow
+    new T.Color('#FFF7E6'), // sunlit cream daisy
+    new T.Color('#F4A6B8'), // soft cherry blossom pink
+    new T.Color('#F5A26B')  // warm apricot-coral accent
+  ];
+
+  const placements = [];
+  for (const [cx, cz, rad, count] of POCKETS) {
+    for (let i = 0; i < count; i++) {
+      const ang = rng() * Math.PI * 2;
+      const dist = Math.sqrt(rng()) * rad;
+      const x = cx + Math.cos(ang) * dist;
+      const z = cz + Math.sin(ang) * dist;
+      // Keep strictly clear of HQ arrival horseshoe & building pads
+      if (Math.abs(x) < 12.5 && z > 10.5 && z < 39.5) continue;
+      if (bldPads.some(p => Math.abs(x - p.x) < p.hx && Math.abs(z - p.z) < p.hz)) continue;
+      const y = terrain?.height ? terrain.height(x, z) : 0;
+      if (y < 0.35) continue;
+      placements.push({
+        x, y, z,
+        scale: 0.22 + rng() * 0.22,
+        rot: rng() * Math.PI * 2,
+        col: PALETTE[Math.floor(rng() * PALETTE.length)]
+      });
+    }
+  }
+
+  const total = Math.max(1, placements.length);
+  const geo = new T.DodecahedronGeometry(0.42, 0);
+  geo.scale(1.25, 0.58, 1.25);
+  geo.translate(0, 0.16, 0);
+
+  const mat = new T.MeshStandardNodeMaterial({
+    color: 0xffffff,
+    roughness: 0.78,
+    metalness: 0.0
+  });
+  mat.userData = { notLamp: true, noDedup: true };
+
+  const mesh = new T.InstancedMesh(geo, mat, total);
+  mesh.name = 'campus-lawn-wildflowers';
+  mesh.userData.keepInArrivalZone = true;
+  mesh.userData.notLamp = true;
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
+  mesh.raycast = () => {};
+
+  const dummy = new T.Object3D();
+  for (let i = 0; i < placements.length; i++) {
+    const p = placements[i];
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.rotation.set((rng() - 0.5) * 0.2, p.rot, (rng() - 0.5) * 0.2);
+    dummy.scale.setScalar(p.scale);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    mesh.setColorAt(i, p.col);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+
+  return { mesh, count: placements.length };
+}
+
+/**
+ * 1e. Lightweight Stylized Strolling Campus Staff (6 pedestrians walking smoothly along Campus walkways & HQ plaza!)
+ *     Zero heavy GLBs (~0.04 ms GPU cost), natural bobbing stride, gentle corner turns & occasional scenic pause.
+ */
+function buildCampusWalkers(terrain) {
+  const group = new T.Group();
+  group.name = 'campus-strolling-staff';
+  group.userData.keepInArrivalZone = true;
+  group.userData.notLamp = true;
+
+  const groundY = (x, z) => (terrain?.height ? terrain.height(x, z) : 0) + 0.03;
+
+  // 4 clean pedestrian paths along existing Campus plazas, sidewalks & Koi Pond promenade
+  const PATHS = [
+    // 1. HQ Forecourt & Grand Plaza Promenade
+    [[-10.5, 9.2], [-4.5, 9.2], [4.5, 9.2], [10.5, 9.2], [10.5, 5.5], [4.5, 5.5], [-4.5, 5.5], [-10.5, 5.5]],
+    // 2. South Campus Sidewalk Boulevard (north curb past HQ gates)
+    [[-34, 30.8], [-15.5, 30.8], [-15.5, 16.5], [-21, 16.5], [-21, 30.8]],
+    // 3. East Tech Promenade (Database -> Oracle -> Google -> AI)
+    [[16.2, 16.5], [16.2, -10.5], [29.5, -10.5], [29.5, 16.5]],
+    // 4. Koi Pond Scenic Walk (north of HQ)
+    [[-12.5, -24.5], [0, -24.5], [12.5, -24.5], [12.5, -19.5], [0, -19.5], [-12.5, -19.5]]
+  ];
+
+  const JACKET_COLORS = [0x1f6e65, 0xe8732a, 0x2c4b70, 0xd49a2a, 0xc85a4a, 0x3f7d58];
+  const skinMat = new T.MeshStandardNodeMaterial({ color: 0xf4cfa8, roughness: 0.72 });
+  const pantsMat = new T.MeshStandardNodeMaterial({ color: 0x263241, roughness: 0.84 });
+  const hairMat = new T.MeshStandardNodeMaterial({ color: 0x1e242b, roughness: 0.78 });
+  skinMat.userData = pantsMat.userData = hairMat.userData = { notLamp: true, noDedup: true };
+
+  const headGeo = new T.SphereGeometry(0.18, 10, 8);
+  const hairGeo = new T.SphereGeometry(0.19, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.58);
+  const torsoGeo = new T.CapsuleGeometry(0.16, 0.34, 4, 8);
+  const limbGeo = new T.CapsuleGeometry(0.06, 0.28, 3, 6);
+
+  const walkers = [];
+  for (let i = 0; i < 6; i++) {
+    const pts = PATHS[i % PATHS.length];
+    const sampler = createLoopSampler(pts);
+    const jacketMat = new T.MeshStandardNodeMaterial({ color: JACKET_COLORS[i], roughness: 0.68 });
+    jacketMat.userData = { notLamp: true, noDedup: true };
+
+    const root = new T.Group();
+    root.name = `campus-walker-${i}`;
+    root.userData.keepInArrivalZone = true;
+    root.userData.notLamp = true;
+
+    const body = new T.Group();
+    const torso = new T.Mesh(torsoGeo, jacketMat);
+    torso.position.y = 0.88;
+    const head = new T.Mesh(headGeo, skinMat);
+    head.position.y = 1.32;
+    const hair = new T.Mesh(hairGeo, hairMat);
+    hair.position.set(0, 1.34, -0.02);
+    body.add(torso, head, hair);
+
+    const legL = new T.Mesh(limbGeo, pantsMat);
+    legL.position.set(-0.09, 0.36, 0);
+    const legR = new T.Mesh(limbGeo, pantsMat);
+    legR.position.set( 0.09, 0.36, 0);
+    const armL = new T.Mesh(limbGeo, jacketMat);
+    armL.position.set(-0.24, 0.86, 0);
+    const armR = new T.Mesh(limbGeo, jacketMat);
+    armR.position.set( 0.24, 0.86, 0);
+    body.add(legL, legR, armL, armR);
+    root.add(body);
+
+    root.traverse(o => {
+      o.userData.keepInArrivalZone = true;
+      o.userData.notLamp = true;
+      if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; }
+    });
+    group.add(root);
+
+    walkers.push({
+      root, body, legL, legR, armL, armR, sampler,
+      s: ((i * 0.37) % 1) * sampler.len,
+      speed: 1.15 + (i % 3) * 0.22,
+      phase: i * 1.7,
+      pauseTimer: 0,
+      nextPauseIn: 7 + i * 2.5,
+      yaw: 0
+    });
+  }
+
+  const _wp = new T.Vector3();
+  const _wf = new T.Vector3();
+
+  function tick(dt) {
+    for (const w of walkers) {
+      if (w.pauseTimer > 0) {
+        w.pauseTimer -= dt;
+        w.legL.rotation.x *= 0.85;
+        w.legR.rotation.x *= 0.85;
+        w.armL.rotation.x *= 0.85;
+        w.armR.rotation.x *= 0.85;
+        w.body.position.y *= 0.85;
+        continue;
+      }
+      w.nextPauseIn -= dt;
+      if (w.nextPauseIn <= 0) {
+        w.pauseTimer = 2.2;
+        w.nextPauseIn = 11.0 + (w.phase % 5);
+        continue;
+      }
+      w.s = (w.s + w.speed * dt) % w.sampler.len;
+      w.sampler.sample(w.s, _wp, _wf);
+      const wy = groundY(_wp.x, _wp.z);
+      w.root.position.set(_wp.x, wy, _wp.z);
+
+      const targetYaw = Math.atan2(_wf.x, _wf.z);
+      let dy = targetYaw - w.yaw;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      w.yaw += dy * Math.min(1, dt * 8.0);
+      w.root.rotation.y = w.yaw;
+
+      w.phase += dt * w.speed * 5.2;
+      const swing = Math.sin(w.phase) * 0.55;
+      w.legL.rotation.x =  swing;
+      w.legR.rotation.x = -swing;
+      w.armL.rotation.x = -swing * 0.7;
+      w.armR.rotation.x =  swing * 0.7;
+      w.body.position.y = Math.abs(Math.sin(w.phase)) * 0.055;
+    }
+  }
+
+  return { group, tick };
+}
+
+/**
  * Dense closed-loop polyline sampler with localized corner-fillet smoothing + wheelbase chord tangents.
  * Guarantees silky C1-continuous steering through every 90° junction, curve & U-turn with ZERO heading snaps!
  */
@@ -1213,11 +1522,17 @@ export function createCampusLife(scene, terrain, L) {
     terrain?.world?.deck ? terrain.world.deck(x, z) : -Infinity
   ) + 0.075;
 
-  // --- 1. NIGHT FIREFLIES & CURVING SMOKE TRAILS ---
+  // --- 1. NIGHT FIREFLIES, TWIN REAR-WHEEL TRAILS, HQ NIGHT CENTERPIECE, WILDFLOWERS & WALKERS ---
   const fireflies = buildFireflies(terrain);
   root.add(fireflies.mesh);
   const smokeTrails = buildCarSmokeTrails();
   root.add(smokeTrails.mesh);
+  const hqBeacon = buildHqNightCenterpiece(scene, L);
+  root.add(hqBeacon.group);
+  const wildflowers = buildCampusWildflowers(terrain, L);
+  root.add(wildflowers.mesh);
+  const walkers = buildCampusWalkers(terrain);
+  root.add(walkers.group);
 
   // --- 2. PROJECT-DRIVEN CAMPUS -> DISTRICT COMMUTER TRAFFIC ---
   const plan = districtPlan(L);
@@ -1704,9 +2019,10 @@ export function createCampusLife(scene, terrain, L) {
 
   function tick(elapsedSec, dtSec, nightAmount = 0, playerPos = null) {
     fireflies.setNight(nightAmount);
-    if (!cars.length) return false;
-
+    hqBeacon.setNight(nightAmount);
     const dt = Math.min(Math.max(dtSec || 0.016, 0), 0.05);
+    walkers.tick(dt);
+    if (!cars.length) return false;
     const nightOn = T.MathUtils.smoothstep(nightAmount, 0.35, 0.80);
 
     // Helper: strict deterministic total-order priority at junctions (prevents mutual 2-car & N-car deadlocks!)

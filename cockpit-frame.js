@@ -388,6 +388,7 @@ button.cf-note:hover{background:var(--cf-bg2-hover)}
 .cf-modal-foot .cf-primary{background:linear-gradient(155deg,#ffae42 0%,#f08214 100%);color:#172125;border-color:rgba(255,255,255,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 18px rgba(247,148,29,.34);text-shadow:none}
 .cf-modal button:disabled{opacity:.6;cursor:wait}
 /* Clean Showcase Mode (toggled in Settings): hides technical Load, FPS & Walk-hint pills for clean demos/recordings */
+body.cf-clean-showcase #ap-debug-pill-dock,
 body.cf-clean-showcase #ap-load-timer-wrap,
 body.cf-clean-showcase #ap-perf-hud-wrap,
 body.cf-clean-showcase #ap-walk-hint{display:none!important}
@@ -820,6 +821,47 @@ export class CockpitFrame {
     this.closeNewProjectModal();
   }
 
+  openAuthModal() {
+    const bg = this.slot?.newModal;
+    if (!bg) return;
+    bg.innerHTML = `<div class="cf-modal" role="document">
+      <div class="cf-h"><span>🔐 Đăng nhập Supabase AN PHIM</span><button data-act="close-modal" aria-label="Đóng">${icon('close', 13)}</button></div>
+      <form class="cf-modal-body" data-auth-form>
+        <div class="cf-modal-sub">Đăng nhập tài khoản nội bộ để đọc/ghi dữ liệu thật qua Row Level Security (RLS).</div>
+        <div class="cf-field"><label for="cf-auth-email">Email</label><input id="cf-auth-email" name="email" type="email" required autocomplete="username" placeholder="ten@anphim.vn"></div>
+        <div class="cf-field"><label for="cf-auth-pass">Mật khẩu</label><input id="cf-auth-pass" name="password" type="password" required autocomplete="current-password" placeholder="••••••••"></div>
+        <div class="cf-form-err" data-auth-err style="display:none;color:#f87171;font-size:11.5px;font-weight:700;"></div>
+        <div class="cf-modal-actions">
+          <button type="button" class="cf-btn" data-act="close-modal">Hủy</button>
+          <button type="submit" class="cf-btn cf-primary" data-auth-submit>Đăng nhập</button>
+        </div>
+      </form>
+    </div>`;
+    bg.classList.add('cf-open');
+    const form = bg.querySelector('[data-auth-form]');
+    const errEl = bg.querySelector('[data-auth-err]');
+    const submitBtn = bg.querySelector('[data-auth-submit]');
+    bg.querySelector('#cf-auth-email')?.focus();
+    form.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const email = form.email.value.trim();
+      const password = form.password.value;
+      errEl.style.display = 'none';
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Đang xác thực…';
+      try {
+        await this.data.signInWithPassword(email, password);
+        this.closeNewProjectModal();
+        this.renderControls();
+      } catch (err) {
+        errEl.textContent = err?.message || 'Đăng nhập thất bại.';
+        errEl.style.display = 'block';
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Đăng nhập';
+      }
+    });
+  }
+
   closeNewProjectModal() {
     if (!this.slot?.newModal || this.savingNewRecord) return;
     this.slot.newModal.classList.remove('cf-open');
@@ -950,7 +992,11 @@ export class CockpitFrame {
     this.slot.resources.innerHTML = RESOURCES.map(r => {
       const raw = Number(kpi[r.key]);
       const full = r.text ? kpi[r.text] : kpi[r.key];
-      const shown = r.money && this.hideMoney ? '•••' : Number.isFinite(raw) && kpi[r.key] !== null && kpi[r.key] !== '' ? compact(raw) : (full ?? '—');
+      const shown = r.money && this.hideMoney
+        ? '•••'
+        : (Number.isFinite(raw) && kpi[r.key] !== null && kpi[r.key] !== ''
+          ? (r.money ? compact(raw) : raw.toLocaleString('vi-VN'))
+          : (full ?? '—'));
       const warn = r.warn && raw > 0;
       const b = this.byId.get(r.jump);
       const tip = `${r.label}: ${r.money ? this.money(full ?? '—') : (full ?? '—')}${b ? ' → ' + this.label(b) : ''}`;
@@ -1003,6 +1049,7 @@ export class CockpitFrame {
       <button class="cf-row-btn" data-act="tools" aria-pressed="${tools}" title="Góc máy, sửa cảnh">${icon('tools')}Công cụ dựng campus<em>${tools ? 'Đang bật' : ''}</em></button>
       ${this.dayNight ? `<button class="cf-row-btn" data-act="night-auto" aria-pressed="${this.dayNight.auto}" title="Ban đêm từ 18:00 đến 06:00 theo giờ máy">${icon('clock')}Ngày đêm theo giờ thật<em>${this.dayNight.auto ? 'Đang bật' : ''}</em></button>` : ''}
       <div class="cf-gfx-slot" data-gfx-slot></div>
+      ${this.data?.getAuthState?.()?.configured ? `<button class="cf-row-btn" data-act="supabase-auth" title="${this.data.getAuthState().signedIn ? 'Đang đăng nhập Supabase · Bấm để đăng xuất' : 'Đăng nhập tài khoản Supabase AN PHIM để kết nối dữ liệu bảo mật RLS'}">${icon(this.data.getAuthState().signedIn ? 'unlock' : 'lock')}${this.data.getAuthState().signedIn ? `Supabase: ${esc(this.data.getAuthState().email || 'Đã đăng nhập')}<em>Đăng xuất</em>` : 'Đăng nhập Supabase<em>RLS</em>'}</button>` : ''}
       <div class="cf-row-btn" data-tone="${s.tone}" title="${esc(s.title || s.chip.title)}"><i class="cf-dot"></i>${esc(s.label)}<em>${esc(s.when)}</em></div>`;
     if (existingDock) {
       const gfxSlot = this.slot.controls.querySelector('[data-gfx-slot]');
@@ -1245,6 +1292,17 @@ export class CockpitFrame {
       document.body.classList.toggle('cf-hide-money', this.hideMoney);
       this.render();
       this.onMoneyToggle?.();
+    } else if (act === 'supabase-auth') {
+      const st = this.data?.getAuthState?.();
+      if (!st?.configured) return;
+      if (st.signedIn) {
+        this.data.signOut().then(() => this.renderControls()).catch(() => {});
+      } else {
+        this.openAuthModal();
+      }
+      this.closeMenus();
+    } else if (act === 'close-modal') {
+      this.closeNewProjectModal();
     } else if (act === 'building-click') {
       const next = !(window.buildingClickEnabled !== false);
       if (window.setBuildingClickEnabled) window.setBuildingClickEnabled(next);

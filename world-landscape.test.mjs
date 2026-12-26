@@ -105,8 +105,12 @@ test('the sandy bank stays clear of forest canopies', () => {
 });
 
 test('the right bank turns into the sea without a pointed shoulder', () => {
+  // Widened sandy beach cove stays open water at x=58 for z=159..168, then curves smoothly out to sea without kinks
+  for (let z = 159; z <= 168; z++) {
+    assert.ok(terrain.height(58, z) < SEA_LEVEL, `expected open beach bay water at (58, ${z})`);
+  }
   let previous;
-  for (let z = 159; z <= 174; z++) {
+  for (let z = 170; z <= 174; z++) {
     let x = 58;
     assert.ok(terrain.height(x, z) > SEA_LEVEL, `missing bank at z=${z}`);
     while (x < 78 && terrain.height(x, z) > SEA_LEVEL) x += 0.25;

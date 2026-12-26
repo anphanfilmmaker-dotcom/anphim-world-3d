@@ -146,9 +146,17 @@ export function createPerfHud({
   const existing = document.getElementById('ap-perf-hud-wrap');
   if (existing) existing.remove();
 
+  let dock = document.getElementById('ap-debug-pill-dock');
+  if (!dock) {
+    dock = document.createElement('div');
+    dock.id = 'ap-debug-pill-dock';
+    dock.style.cssText = 'position:fixed;left:14px;bottom:70px;z-index:9998;display:flex;align-items:center;gap:8px;flex-wrap:nowrap;pointer-events:none;';
+    document.body.appendChild(dock);
+  }
+
   const wrap = document.createElement('div');
   wrap.id = 'ap-perf-hud-wrap';
-  wrap.style.cssText = 'position:fixed;left:162px;bottom:68px;z-index:9998;font-family:Inter,system-ui,-apple-system,sans-serif;';
+  wrap.style.cssText = 'position:relative;pointer-events:auto;font-family:Inter,system-ui,-apple-system,sans-serif;order:2;';
 
   const pill = document.createElement('button');
   pill.id = 'ap-perf-pill';
@@ -212,7 +220,7 @@ export function createPerfHud({
   `;
 
   wrap.append(panel, pill);
-  document.body.appendChild(wrap);
+  dock.appendChild(wrap);
 
   const dotEl = pill.querySelector('#ap-perf-dot');
   const fpsEl = pill.querySelector('#ap-perf-fps');

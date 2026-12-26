@@ -3362,7 +3362,7 @@
 
       // 3B. Gắn hệ kính xuyên thấu & nội thất 3D pre-baked cho các tòa Campus (Oracle, Documents, AI, Telegram, Hermes, Supabase, Drive, Google)
       currentCampusNightEntry = null;
-      if (CAMPUS_SHOWCASE_TYPES.has(currentBuildingType) && currentBuildingGroup) {
+      if (typeof CAMPUS_SHOWCASE_TYPES !== 'undefined' && typeof prepareCampusBuildingNightShowcase === 'function' && CAMPUS_SHOWCASE_TYPES.has(currentBuildingType) && currentBuildingGroup) {
         campusNightShellUniformsTSL.allocatedCount = 0;
         const cMeta = prepareCampusBuildingNightShowcase(currentBuildingGroup, currentBuildingType);
         if (cMeta) {

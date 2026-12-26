@@ -54,7 +54,7 @@ test('part-corner-round inherits chunkyBoxRadius and stays physically circular u
   assert.ok(chunkyMesh, 'HQ must expose chunkyBoxRadius metadata on chunkyBox bodies');
   const eff = getEffectiveCornerRadii(chunkyMesh);
   const expectedR = chunkyMesh.geometry.userData.chunkyBoxRadius;
-  assert.deepEqual(eff, { fl: expectedR, fr: expectedR, bl: expectedR, br: expectedR });
+  assert.deepEqual(eff, { fl: expectedR, fr: expectedR, bl: expectedR, br: expectedR, top: 0, bottom: 0 });
 
   // Verify scale compensation: 2m x 2m x 2m box scaled (2, 1, 0.5) => 4m x 2m x 1m in world space.
   // Rounding fl=0.4m must produce equal 0.4m X and Z corner setbacks in world meters, lean vertices, and smooth normals.
@@ -210,10 +210,10 @@ test('Building Studio exposes only building-native architectural materials (no l
   const dbKeys = getBuildingMaterialPresetKeys(A.databaseBuilding());
   const hermesKeys = getBuildingMaterialPresetKeys(A.hermesLab());
 
-  assert.deepEqual(hqKeys, ['travertine', 'glass', 'darkMetal', 'orange', 'wood', 'frostedGlass']);
+  assert.deepEqual(hqKeys, ['travertine', 'glass', 'darkMetal', 'orange', 'wood', 'frostedGlass', 'plaster', 'rock', 'burlap']);
   assert.ok(bankKeys.includes('terracotta') && bankKeys.includes('gold') && bankKeys.includes('umbrellaFabric'));
   assert.ok(dbKeys.includes('tealRoof') && dbKeys.includes('supabaseGreen'));
-  assert.deepEqual(hermesKeys, ['travertine', 'glass', 'darkMetal', 'orange']);
+  assert.deepEqual(hermesKeys, ['travertine', 'glass', 'darkMetal', 'orange', 'plaster', 'rock', 'burlap']);
 });
 
 test('Building Studio presets reuse exact shared Campus Master Materials with zero extra material spawns', () => {

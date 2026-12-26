@@ -11,8 +11,9 @@ import {validateCampusData} from './data-contract.js';
 
 import { createClient } from '@supabase/supabase-js';
 
-const SUPABASE_URL = import.meta.env?.VITE_SUPABASE_URL || 'https://oislnuutvszpziuzepuk.supabase.co';
-const SUPABASE_ANON_KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY || 'sb_publishable_fhAaFixsuEy6ZiEoHfW91w_woDAfyKu';
+const IS_NODE_TEST = typeof process !== 'undefined' && !!process.env?.NODE_TEST_CONTEXT;
+const SUPABASE_URL = import.meta.env?.VITE_SUPABASE_URL || (IS_NODE_TEST ? 'https://test.supabase.local' : '');
+const SUPABASE_ANON_KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY || (IS_NODE_TEST ? 'test-anon-key' : '');
 
 export const supabase = (SUPABASE_URL && SUPABASE_ANON_KEY)
   ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
@@ -128,6 +129,24 @@ export class DataConnector {
   constructor() {
     this.cache = null;
     this.lastFetched = null;
+    this.authUser = null;
+    this._authInitDone = false;
+    if (supabase?.auth && typeof window !== 'undefined' && typeof supabase.auth.onAuthStateChange === 'function') {
+      supabase.auth.getSession?.().then(({data}) => {
+        this.authUser = data?.session?.user || null;
+        this._authInitDone = true;
+        this._notify?.();
+      }).catch(() => {});
+      supabase.auth.onAuthStateChange((_event, session) => {
+        const nextUser = session?.user || null;
+        const changed = (nextUser?.id || null) !== (this.authUser?.id || null);
+        this.authUser = nextUser;
+        if (changed) {
+          this._notify?.();
+          this.load?.(true);
+        }
+      });
+    }
     this._loadGeneration = 0;
     this.ttl = 30000; // 30s cache TTL
     this.source = 'offline'; // 'snapshot' | 'api' | 'offline'
@@ -956,6 +975,35 @@ export class DataConnector {
     const clean = String(baseNotes || '').replaceAll(new RegExp(CAMPUS_META_TAG, 'g'), '').trim();
     const tag = `[campus:${JSON.stringify(meta)}]`;
     return clean ? `${clean} ${tag}` : tag;
+  }
+
+  getAuthState() {
+    return {
+      configured: !!supabase,
+      signedIn: !!this.authUser,
+      email: this.authUser?.email || null
+    };
+  }
+
+  async signInWithPassword(email, password) {
+    if (!supabase?.auth) throw new Error('Supabase chưa được cấu hình (.env.local)');
+    const {data, error} = await supabase.auth.signInWithPassword({
+      email: String(email || '').trim(),
+      password: String(password || '')
+    });
+    if (error) throw new Error(error.message);
+    this.authUser = data?.user || null;
+    this._notify?.();
+    await this.load(true);
+    return this.authUser;
+  }
+
+  async signOut() {
+    if (!supabase?.auth) return;
+    await supabase.auth.signOut();
+    this.authUser = null;
+    this._notify?.();
+    await this.load(true);
   }
 
   _fmtVnd(v) {

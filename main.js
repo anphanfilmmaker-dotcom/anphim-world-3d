@@ -126,9 +126,17 @@ function createBootLoader(tMainStart) {
     pillMounted = true;
     document.getElementById('ap-load-timer-wrap')?.remove();
 
+    let dock = document.getElementById('ap-debug-pill-dock');
+    if (!dock) {
+      dock = document.createElement('div');
+      dock.id = 'ap-debug-pill-dock';
+      dock.style.cssText = 'position:fixed;left:14px;bottom:70px;z-index:9998;display:flex;align-items:center;gap:8px;flex-wrap:nowrap;pointer-events:none;';
+      document.body.appendChild(dock);
+    }
+
     const wrap = document.createElement('div');
     wrap.id = 'ap-load-timer-wrap';
-    wrap.style.cssText = 'position:fixed;left:14px;bottom:70px;z-index:55;font-family:system-ui,-apple-system,sans-serif;user-select:none;';
+    wrap.style.cssText = 'position:relative;pointer-events:auto;font-family:system-ui,-apple-system,sans-serif;user-select:none;order:1;';
 
     const displayMs = profile.totalFromNavMs;
     const totalSec = (displayMs / 1000).toFixed(2);
@@ -188,7 +196,7 @@ function createBootLoader(tMainStart) {
     };
 
     wrap.append(panel, pill);
-    document.body.appendChild(wrap);
+    dock.appendChild(wrap);
   }
 
   return {
@@ -1925,11 +1933,52 @@ async function main() {
   bootLoader.mark('8. Núi biển xa & Chuẩn bị Quận (Stream)', 88, 'Đang tối ưu vật liệu, Pipeline & HUD...');
   markShadowsDirty();
   window.__clientDistricts = clientDistricts;
+  const CAMPUS_BLDG_BADGES = {
+    'bld:facility:hq':        { label: 'AN PHIM HQ', icon: '🏛️', accent: '#F59E0B', hero: true, yPad: 1.8 },
+    'bld:facility:bank':      { label: 'Ngân hàng',  icon: '🏦', accent: '#10B981', yPad: 1.4 },
+    'bld:facility:documents': { label: 'Giấy tờ',    icon: '📄', accent: '#3B82F6', yPad: 1.4 },
+    'bld:facility:drive':     { label: 'Kho Drive',  icon: '💾', accent: '#06B6D4', yPad: 1.3 },
+    'bld:facility:reserve':   { label: 'Kho quỹ',    icon: '🔐', accent: '#14B8A6', yPad: 1.3 },
+    'bld:facility:ai':        { label: 'AI Team',    icon: '🤖', accent: '#8B5CF6', yPad: 1.4 },
+    'bld:facility:hermes':    { label: 'Hermes Lab', icon: '⚡', accent: '#F97316', yPad: 1.4 },
+    'bld:facility:supabase':  { label: 'Database',   icon: '🗄️', accent: '#22C55E', yPad: 1.4 },
+    'bld:facility:oracle':    { label: 'Oracle',     icon: '☁️', accent: '#EF4444', yPad: 1.4 },
+    'bld:facility:google':    { label: 'Google',     icon: '🌐', accent: '#38BDF8', yPad: 1.3 },
+    'bld:facility:telegram':  { label: 'Telegram',   icon: '📡', accent: '#0EA5E9', yPad: 1.4 }
+  };
+  let _cachedCampusBadgeList = null;
+  const getCampusBuildingMarkers = () => {
+    if (_cachedCampusBadgeList) return _cachedCampusBadgeList;
+    const out = [];
+    const tmpBox = new T.Box3();
+    for (const b of L.buildings || []) {
+      const spec = CAMPUS_BLDG_BADGES[b.id];
+      if (!spec) continue;
+      const obj = buildingObjects.get(b.id);
+      let cx = b.position[0], cy = (b.position[1] || 4) + 8.5, cz = b.position[2];
+      if (obj) {
+        obj.updateMatrixWorld(true);
+        tmpBox.setFromObject(obj);
+        if (!tmpBox.isEmpty()) {
+          cx = 0.5 * (tmpBox.min.x + tmpBox.max.x);
+          cy = tmpBox.max.y + (spec.yPad || 1.4);
+          cz = 0.5 * (tmpBox.min.z + tmpBox.max.z);
+        }
+      }
+      out.push({ id: b.id, label: spec.label, icon: spec.icon, accent: spec.accent, hero: !!spec.hero, center: [cx, cy, cz], building: b });
+    }
+    _cachedCampusBadgeList = out;
+    return out;
+  };
   const clientMapLabels = createClientMapLabels({
     camera,
     canvas: renderer.domElement,
     getDistricts: () => clientDistricts.districts,
     onSelectDistrict: d => cockpitFrame?.onEnterDistrict?.(d),
+    getCampusBuildings: getCampusBuildingMarkers,
+    onSelectBuilding: item => {
+      if (item?.building) cockpitFrame?.onEnterBuilding?.(item.building);
+    },
     getExtraMarkers: () => [
       {
         id: 'marker:hq',
