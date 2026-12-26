@@ -632,9 +632,11 @@ function buildCampusWildflowers(terrain, L) {
 }
 
 /**
- * 1e. Real Rigged Character GLB Strolling Campus Staff (5 characters cloned via SkeletonUtils from Explorer
- *     Character GLBs: tram_anh_ch03.glb & hiker_anphim_mocap.glb with real AnimationMixer Walk/Idle clips!).
- *     Loaded asynchronously after Frame 1 -> 0 boot stall, true 1.68m human scale!
+ * 1e. Operational-Network Campus Staff Walkers
+ *     - Walks STRICTLY along the real Campus paved walkway graph (`roads.paths` class === 1 + `door:*` connectors)
+ *       using Dijkstra shortest-path routing between actual collaborating departments (NEVER random wandering!).
+ *     - Zero character duplication: bespoke GLB models (Trâm Anh, An Phan) are each used AT MOST ONCE for their
+ *       exact owner; every staff member without a bespoke GLB loads the clean articulated 1.66m Default Staff Model.
  */
 const _walkerCharCache = new Map();
 function loadWalkerCharProto(url) {
@@ -657,30 +659,534 @@ function loadWalkerCharProto(url) {
   return p;
 }
 
-function buildCampusWalkers(terrain) {
+const BUILDING_LABELS_VI = {
+  'bld:facility:hq': 'AN PHIM HQ',
+  'bld:facility:bank': 'Ngân hàng',
+  'bld:facility:reserve': 'Kho dự trữ',
+  'bld:facility:documents': 'Giấy tờ',
+  'bld:facility:drive': 'Kho Drive',
+  'bld:facility:ai': 'AI Team',
+  'bld:facility:marketing': 'AI Team · Marketing',
+  'bld:facility:hermes': 'Hermes Lab',
+  'bld:facility:supabase': 'Database',
+  'bld:facility:oracle': 'Oracle Cloud',
+  'bld:facility:google': 'Google Cloud',
+  'bld:facility:telegram': 'Telegram Tiếp Sóng',
+  'bld:project:proj_24': 'Website AN PHIM'
+};
+
+// Map logical building IDs to actual physical door connectors on the paved Campus walkway network
+const BUILDING_DOOR_ALIAS = {
+  'bld:facility:marketing': 'bld:facility:ai',
+  'bld:facility:schedule': 'bld:facility:supabase'
+};
+
+// Known bespoke GLB models (each model is bound strictly to ONE unique character — never duplicated!)
+function resolveBespokeStaffModelUrl(agent) {
+  if (agent?.modelUrl) return agent.modelUrl;
+  const key = String(agent?.id || agent?.name || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+  if (key.includes('tramanh') || key.includes('tram anh')) return './assets/tram_anh_ch03.glb?v=5';
+  if (key === 'director' || key.includes('an phan') || key.includes('anphan')) return './assets/hiker_anphim_mocap.glb?v=3';
+  return null; // No bespoke model yet -> cleanly uses Default Staff Model!
+}
+
+// Operational workflow networks per AN PHIM role (real department-to-department collaboration!)
+const ROLE_WORKFLOW_PRESETS = {
+  tramanh: {
+    name: 'Trâm Anh',
+    role: 'PM Agent',
+    accent: 0xe67e22,
+    speed: 1.38,
+    stops: [
+      { bld: 'bld:facility:hq',        action: 'nhận chỉ đạo tổng từ sếp' },
+      { bld: 'bld:facility:documents', action: 'rà soát hợp đồng & BBTL' },
+      { bld: 'bld:facility:ai',        action: 'phân bổ tiến độ cho AI Team' },
+      { bld: 'bld:facility:telegram',  action: 'gửi báo cáo tiến độ qua Telegram' }
+    ]
+  },
+  minhthu: {
+    name: 'Minh Thư',
+    role: 'Tài chính · Pháp lý',
+    accent: 0x1f6e65,
+    speed: 1.26,
+    stops: [
+      { bld: 'bld:facility:bank',      action: 'đối soát dòng tiền thu chi' },
+      { bld: 'bld:facility:reserve',   action: 'kiểm kê quỹ dự trữ' },
+      { bld: 'bld:facility:documents', action: 'lập báo giá, hợp đồng & xuất VAT' },
+      { bld: 'bld:facility:drive',     action: 'lưu trữ hồ sơ chứng từ' },
+      { bld: 'bld:facility:hq',        action: 'trình sếp duyệt thanh toán' }
+    ]
+  },
+  minhdan: {
+    name: 'Minh Đan',
+    role: 'CMO · Social Manager',
+    accent: 0xd96b27,
+    speed: 1.32,
+    stops: [
+      { bld: 'bld:facility:ai',        action: 'lên kế hoạch nội dung Fanpage' },
+      { bld: 'bld:project:proj_24',    action: 'duyệt nội dung Website AN PHIM' },
+      { bld: 'bld:facility:drive',     action: 'lấy tư liệu hình ảnh & video' },
+      { bld: 'bld:facility:hq',        action: 'họp chốt chiến dịch với sếp' },
+      { bld: 'bld:facility:telegram',  action: 'đẩy lịch phát sóng truyền thông' }
+    ]
+  },
+  chihai: {
+    name: 'Chí Hải',
+    role: 'Tech Agent',
+    accent: 0x2c4b70,
+    speed: 1.30,
+    stops: [
+      { bld: 'bld:facility:supabase',  action: 'kiểm tra Database & RLS' },
+      { bld: 'bld:facility:oracle',    action: 'giám sát hạ tầng Oracle Cloud' },
+      { bld: 'bld:facility:google',    action: 'đồng bộ API Google Cloud' },
+      { bld: 'bld:facility:hermes',    action: 'kiểm tra tự động hóa Hermes Lab' },
+      { bld: 'bld:facility:ai',        action: 'hỗ trợ kỹ thuật cho AI Team' }
+    ]
+  },
+  quocbao: {
+    name: 'Quốc Bảo',
+    role: 'AI Video · Motion',
+    accent: 0x7c3aed,
+    speed: 1.34,
+    stops: [
+      { bld: 'bld:facility:ai',        action: 'dựng AI Video & Motion' },
+      { bld: 'bld:facility:drive',     action: 'tải & nộp footage master' },
+      { bld: 'bld:facility:hermes',    action: 'chạy pipeline render Hermes' },
+      { bld: 'bld:project:proj_24',    action: 'cập nhật showreel lên Website' },
+      { bld: 'bld:facility:hq',        action: 'trình duyệt bản cut với sếp' }
+    ]
+  },
+  director: {
+    name: 'An Phan',
+    role: 'Đạo diễn · Điều hành',
+    accent: 0x9e1c24,
+    speed: 1.36,
+    stops: [
+      { bld: 'bld:facility:hq',        action: 'điều hành tại trụ sở chính' },
+      { bld: 'bld:facility:ai',        action: 'duyệt sáng tạo & sản xuất' },
+      { bld: 'bld:facility:supabase',  action: 'kiểm tra dữ liệu hệ thống' },
+      { bld: 'bld:facility:bank',      action: 'rà soát tình hình tài chính' }
+    ]
+  }
+};
+
+const DEFAULT_STAFF_ACCENTS = [0x1f6e65, 0xd96b27, 0x2c4b70, 0x7c3aed, 0x0891b2, 0xb45309];
+
+/**
+ * Clean, real-proportion 1.66m articulated Default Staff Model for agents without a custom GLB yet.
+ * Minimalist modern studio uniform (matte off-white top, slate trousers, neutral sculpted mannequin silhouette,
+ * subtle department lanyard & shoulder badge) — cohesive alongside Trâm Anh & An Phan with ZERO character duplication!
+ */
+function createDefaultStaffAvatar(accentHex = 0x1f6e65) {
+  const root = new T.Group();
+  root.name = 'default-staff-avatar';
+
+  const makeMat = (hex, roughness = 0.82, metalness = 0.04) => {
+    const m = new T.MeshStandardNodeMaterial({ color: hex, roughness, metalness });
+    m.userData = { notLamp: true, noDedup: true, dynamicMaterial: true };
+    return m;
+  };
+
+  const skinMat   = makeMat(0xe8d5c4, 0.78, 0.02);
+  const hairMat   = makeMat(0x2f3746, 0.86, 0.03);
+  const shirtMat  = makeMat(0xf4f1ea, 0.84, 0.02);
+  const accentMat = makeMat(accentHex, 0.68, 0.06);
+  const pantsMat  = makeMat(0x334155, 0.88, 0.03);
+  const shoeMat   = makeMat(0xe2e8f0, 0.80, 0.04);
+
+  const tagMesh = (mesh) => {
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    mesh.userData.keepInArrivalZone = true;
+    mesh.userData.notLamp = true;
+    return mesh;
+  };
+
+  // Pelvis / Hips root (standing hip height ~0.85m, total height ~1.66m)
+  const hips = new T.Group();
+  hips.position.set(0, 0.85, 0);
+  root.add(hips);
+
+  const pelvis = tagMesh(new T.Mesh(new T.CapsuleGeometry(0.115, 0.07, 5, 10), pantsMat));
+  pelvis.scale.set(1.12, 0.86, 0.82);
+  hips.add(pelvis);
+
+  // Torso (upper body)
+  const torso = new T.Group();
+  torso.position.set(0, 0.06, 0);
+  hips.add(torso);
+
+  const chest = tagMesh(new T.Mesh(new T.CapsuleGeometry(0.128, 0.24, 5, 12), shirtMat));
+  chest.scale.set(1.10, 1.0, 0.74);
+  chest.position.y = 0.21;
+  torso.add(chest);
+
+  // Subtle department collar & lanyard badge (minimalist corporate default cue)
+  const collar = tagMesh(new T.Mesh(new T.CylinderGeometry(0.088, 0.128, 0.065, 12), accentMat));
+  collar.scale.set(1.06, 1, 0.82);
+  collar.position.y = 0.375;
+  torso.add(collar);
+
+  const badge = tagMesh(new T.Mesh(new T.BoxGeometry(0.068, 0.09, 0.016), accentMat));
+  badge.position.set(0.045, 0.235, 0.102);
+  torso.add(badge);
+
+  // Head + minimalist hair cap
+  const headGroup = new T.Group();
+  headGroup.position.set(0, 0.43, 0.005);
+  torso.add(headGroup);
+
+  const neck = tagMesh(new T.Mesh(new T.CylinderGeometry(0.044, 0.052, 0.075, 10), skinMat));
+  neck.position.y = 0.025;
+  headGroup.add(neck);
+
+  const head = tagMesh(new T.Mesh(new T.SphereGeometry(0.098, 12, 10), skinMat));
+  head.scale.set(0.92, 1.06, 0.96);
+  head.position.y = 0.14;
+  headGroup.add(head);
+
+  const hair = tagMesh(new T.Mesh(new T.SphereGeometry(0.104, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat));
+  hair.scale.set(0.95, 1.04, 1.02);
+  hair.position.set(0, 0.15, -0.01);
+  headGroup.add(hair);
+
+  // Articulated 2-bone Arms
+  const makeArm = (side) => {
+    const shoulder = new T.Group();
+    shoulder.position.set(side * 0.175, 0.365, 0);
+    torso.add(shoulder);
+    const upper = tagMesh(new T.Mesh(new T.CapsuleGeometry(0.042, 0.16, 4, 8), shirtMat));
+    upper.position.y = -0.105;
+    shoulder.add(upper);
+    const elbow = new T.Group();
+    elbow.position.set(0, -0.23, 0);
+    shoulder.add(elbow);
+    const lower = tagMesh(new T.Mesh(new T.CapsuleGeometry(0.033, 0.155, 4, 8), skinMat));
+    lower.position.y = -0.095;
+    const hand = tagMesh(new T.Mesh(new T.SphereGeometry(0.034, 8, 8), skinMat));
+    hand.position.y = -0.205;
+    elbow.add(lower, hand);
+    return { shoulder, elbow };
+  };
+  const leftArm = makeArm(-1);
+  const rightArm = makeArm(1);
+
+  // Articulated 2-bone Legs
+  const makeLeg = (side) => {
+    const hip = new T.Group();
+    hip.position.set(side * 0.088, -0.04, 0);
+    hips.add(hip);
+    const thigh = tagMesh(new T.Mesh(new T.CapsuleGeometry(0.056, 0.27, 4, 8), pantsMat));
+    thigh.position.y = -0.175;
+    hip.add(thigh);
+    const knee = new T.Group();
+    knee.position.set(0, -0.37, 0);
+    hip.add(knee);
+    const shin = tagMesh(new T.Mesh(new T.CapsuleGeometry(0.044, 0.255, 4, 8), pantsMat));
+    shin.position.y = -0.16;
+    const shoe = tagMesh(new T.Mesh(new T.BoxGeometry(0.082, 0.085, 0.185), shoeMat));
+    shoe.position.set(0, -0.34, 0.032);
+    knee.add(shin, shoe);
+    return { hip, knee };
+  };
+  const leftLeg = makeLeg(-1);
+  const rightLeg = makeLeg(1);
+
+  root.traverse(o => {
+    o.userData.keepInArrivalZone = true;
+    o.userData.notLamp = true;
+  });
+
+  return { root, hips, torso, headGroup, leftArm, rightArm, leftLeg, rightLeg, walkPhase: 0, idleTime: 0, moveBlend: 1 };
+}
+
+function updateDefaultStaffPose(rig, dt, speed, isIdle) {
+  if (!rig) return;
+  const targetBlend = isIdle ? 0 : 1;
+  rig.moveBlend += (targetBlend - rig.moveBlend) * (1 - Math.exp(-8.5 * dt));
+  const mb = rig.moveBlend;
+  rig.idleTime += dt;
+  if (!isIdle) rig.walkPhase += Math.max(0.6, speed) * dt * 2.55;
+
+  const s = Math.sin(rig.walkPhase);
+  const c = Math.cos(rig.walkPhase);
+  const breathe = Math.sin(rig.idleTime * 2.1);
+
+  // Hips bob & slight side sway while walking
+  rig.hips.position.y = 0.85 + mb * Math.abs(s) * 0.032 + (1 - mb) * breathe * 0.008;
+  rig.hips.rotation.y = mb * (-s * 0.08);
+  rig.torso.rotation.y = mb * (s * 0.11);
+  rig.torso.rotation.x = mb * 0.045 + (1 - mb) * (0.015 + breathe * 0.015);
+  rig.headGroup.rotation.y = (1 - mb) * Math.sin(rig.idleTime * 0.9) * 0.16;
+  rig.headGroup.rotation.x = (1 - mb) * Math.sin(rig.idleTime * 1.4) * 0.05;
+
+  // Natural 2-bone legs (thigh swings + knee bends on recovery phase)
+  const legAmp = 0.56 * mb;
+  rig.leftLeg.hip.rotation.x  = -s * legAmp;
+  rig.rightLeg.hip.rotation.x =  s * legAmp;
+  rig.leftLeg.knee.rotation.x  = Math.max(0, -c) * 0.62 * mb;
+  rig.rightLeg.knee.rotation.x = Math.max(0,  c) * 0.62 * mb;
+
+  // Natural counter-swinging arms + slight relaxed elbow bend
+  const armAmp = 0.48 * mb;
+  rig.leftArm.shoulder.rotation.x  =  s * armAmp;
+  rig.rightArm.shoulder.rotation.x = -s * armAmp;
+  rig.leftArm.shoulder.rotation.z  =  0.07;
+  rig.rightArm.shoulder.rotation.z = -0.07;
+  rig.leftArm.elbow.rotation.x  = -0.18 - Math.max(0, -s) * 0.32 * mb;
+  rig.rightArm.elbow.rotation.x = -0.18 - Math.max(0,  s) * 0.32 * mb;
+}
+
+/**
+ * Builds an undirected weighted pedestrian graph from the LIVE Campus paved walkways (`roads.paths` class === 1)
+ * and `door:bld:*` connectors, auto-splitting T-junctions so every building door is 100% reachable via Dijkstra!
+ */
+function buildCampusWalkwayGraph(L, roads) {
+  const rawPolys = [];
+  const walkPaths = Array.isArray(roads?.paths)
+    ? roads.paths.filter(p => p && p.class === 1 && !p.hidden)
+    : [];
+
+  if (walkPaths.length) {
+    for (const p of walkPaths) {
+      let pts = null;
+      if (Array.isArray(p.points) && p.points.length >= 2) {
+        pts = p.points.map(pt => Array.isArray(pt) ? [Number(pt[0]), Number(pt[1])] : [Number(pt.x), Number(pt.z)]);
+      } else if (p.curve?.points?.length >= 2) {
+        pts = p.curve.points.map(pt => [Number(pt.x), Number(pt.z)]);
+      }
+      if (pts && pts.length >= 2) rawPolys.push({ id: p.id || '', pts });
+    }
+  } else {
+    for (const [id, pts] of L?.roadPlan?.walks || []) {
+      if (Array.isArray(pts) && pts.length >= 2) rawPolys.push({ id, pts: pts.map(pt => [Number(pt[0]), Number(pt[1])]) });
+    }
+    for (const dc of L?.doorConnectors || []) {
+      if (Array.isArray(dc.points) && dc.points.length >= 2) {
+        rawPolys.push({ id: dc.id, pts: dc.points.map(pt => [Number(pt[0]), Number(pt[1])]) });
+      }
+    }
+  }
+
+  const projSeg = (p, a, b) => {
+    const dx = b[0] - a[0], dz = b[1] - a[1];
+    const l2 = dx * dx + dz * dz;
+    if (l2 < 1e-6) return { t: 0, d: Math.hypot(p[0] - a[0], p[1] - a[1]) };
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
+    return { t, d: Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dz)) };
+  };
+
+  const rawSegs = [];
+  const allPts = [];
+  for (const poly of rawPolys) {
+    for (const pt of poly.pts) allPts.push(pt);
+    for (let i = 0; i < poly.pts.length - 1; i++) {
+      rawSegs.push({ a: poly.pts[i], b: poly.pts[i + 1] });
+    }
+  }
+
+  // Split segments at T-junctions where another walkway or door connector joins cleanly
+  const splitSegs = [];
+  for (const seg of rawSegs) {
+    const cuts = [0, 1];
+    for (const pt of allPts) {
+      const r = projSeg(pt, seg.a, seg.b);
+      if (r.t > 0.02 && r.t < 0.98 && r.d < 1.85) cuts.push(r.t);
+    }
+    cuts.sort((x, y) => x - y);
+    const uniq = [cuts[0]];
+    for (const c of cuts) if (c - uniq[uniq.length - 1] > 0.02) uniq.push(c);
+    for (let i = 0; i < uniq.length - 1; i++) {
+      const t0 = uniq[i], t1 = uniq[i + 1];
+      splitSegs.push([
+        [seg.a[0] + (seg.b[0] - seg.a[0]) * t0, seg.a[1] + (seg.b[1] - seg.a[1]) * t0],
+        [seg.a[0] + (seg.b[0] - seg.a[0]) * t1, seg.a[1] + (seg.b[1] - seg.a[1]) * t1]
+      ]);
+    }
+  }
+
+  const nodes = [];
+  const adj = [];
+  const getNode = (pt) => {
+    let best = -1, bestD = 1.85;
+    for (let i = 0; i < nodes.length; i++) {
+      const d = Math.hypot(nodes[i][0] - pt[0], nodes[i][1] - pt[1]);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    if (best >= 0) return best;
+    nodes.push([pt[0], pt[1]]);
+    adj.push([]);
+    return nodes.length - 1;
+  };
+
+  for (const [a, b] of splitSegs) {
+    const u = getNode(a), v = getNode(b);
+    if (u === v) continue;
+    const w = Math.hypot(nodes[u][0] - nodes[v][0], nodes[u][1] - nodes[v][1]);
+    if (!adj[u].some(e => e.to === v)) adj[u].push({ to: v, w });
+    if (!adj[v].some(e => e.to === u)) adj[v].push({ to: u, w });
+  }
+
+  // Map every building ID -> exact door node + building facing target XZ
+  const bldPosById = new Map();
+  for (const b of L?.buildings || []) {
+    if (b?.id && Array.isArray(b.position)) bldPosById.set(b.id, [Number(b.position[0]), Number(b.position[2])]);
+  }
+  const doorByBld = new Map();
+  for (const poly of rawPolys) {
+    if (!poly.id.startsWith('door:')) continue;
+    const bldId = poly.id.slice(5);
+    const doorPt = poly.pts[0];
+    const nodeId = getNode(doorPt);
+    const faceXZ = bldPosById.get(bldId) || doorPt;
+    doorByBld.set(bldId, { nodeId, doorPt, faceXZ });
+  }
+  // Fallback door registration from L.buildings.doorXZ if any building lacked a door:* polyline
+  for (const b of L?.buildings || []) {
+    if (!b?.id || doorByBld.has(b.id) || !Array.isArray(b.doorXZ)) continue;
+    const dp = [Number(b.doorXZ[0]), Number(b.doorXZ[1])];
+    let best = -1, bestD = Infinity;
+    for (let i = 0; i < nodes.length; i++) {
+      const d = Math.hypot(nodes[i][0] - dp[0], nodes[i][1] - dp[1]);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    if (best >= 0 && bestD < 8.5) {
+      doorByBld.set(b.id, { nodeId: best, doorPt: nodes[best], faceXZ: bldPosById.get(b.id) || dp });
+    }
+  }
+
+  const resolveDoor = (bldId) => {
+    const mapped = BUILDING_DOOR_ALIAS[bldId] || bldId;
+    return doorByBld.get(mapped) || doorByBld.get('bld:facility:hq') || null;
+  };
+
+  // Dijkstra shortest path between two building doors along paved walkways, with gentle corner fillets & right-side lane offset
+  const pathCache = new Map();
+  function shortestLeg(fromBldId, toBldId) {
+    const key = `${fromBldId}->${toBldId}`;
+    if (pathCache.has(key)) return pathCache.get(key);
+    const fromDoor = resolveDoor(fromBldId);
+    const toDoor = resolveDoor(toBldId);
+    if (!fromDoor || !toDoor || !nodes.length) return null;
+
+    const start = fromDoor.nodeId, goal = toDoor.nodeId;
+    const n = nodes.length;
+    const dist = new Float64Array(n).fill(Infinity);
+    const prev = new Int32Array(n).fill(-1);
+    const used = new Uint8Array(n);
+    dist[start] = 0;
+
+    for (let iter = 0; iter < n; iter++) {
+      let u = -1, best = Infinity;
+      for (let i = 0; i < n; i++) {
+        if (!used[i] && dist[i] < best) { best = dist[i]; u = i; }
+      }
+      if (u < 0 || u === goal) break;
+      used[u] = 1;
+      for (const e of adj[u]) {
+        const nd = dist[u] + e.w;
+        if (nd < dist[e.to]) { dist[e.to] = nd; prev[e.to] = u; }
+      }
+    }
+
+    if (!Number.isFinite(dist[goal])) return null;
+    const raw = [];
+    for (let cur = goal; cur !== -1; cur = prev[cur]) raw.push(nodes[cur]);
+    raw.reverse();
+    if (raw.length < 2) return null;
+
+    // Gentle 0.58m quadratic corner fillets (keeps feet 100% on the 2m stone path while eliminating jerky 90° pivots!)
+    const smooth = [raw[0]];
+    for (let i = 1; i < raw.length - 1; i++) {
+      const p0 = raw[i - 1], p1 = raw[i], p2 = raw[i + 1];
+      const d1 = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+      const d2 = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+      const r = Math.min(0.58, d1 * 0.32, d2 * 0.32);
+      if (r < 0.08) { smooth.push(p1); continue; }
+      const a = [p1[0] - (p1[0] - p0[0]) * (r / d1), p1[1] - (p1[1] - p0[1]) * (r / d1)];
+      const b = [p1[0] + (p2[0] - p1[0]) * (r / d2), p1[1] + (p2[1] - p1[1]) * (r / d2)];
+      smooth.push(a);
+      for (let k = 1; k <= 3; k++) {
+        const t = k / 4, it = 1 - t;
+        smooth.push([
+          it * it * a[0] + 2 * it * t * p1[0] + t * t * b[0],
+          it * it * a[1] + 2 * it * t * p1[1] + t * t * b[1]
+        ]);
+      }
+      smooth.push(b);
+    }
+    smooth.push(raw[raw.length - 1]);
+
+    // Apply subtle right-hand pedestrian passing offset (+0.32m), smoothly tapered to 0 at building doors
+    const cum = [0];
+    for (let i = 1; i < smooth.length; i++) {
+      cum.push(cum[i - 1] + Math.hypot(smooth[i][0] - smooth[i - 1][0], smooth[i][1] - smooth[i - 1][1]));
+    }
+    const totalLen = cum[cum.length - 1] || 1;
+    const pts = smooth.map((p, i) => {
+      const prevP = smooth[Math.max(0, i - 1)];
+      const nextP = smooth[Math.min(smooth.length - 1, i + 1)];
+      let tx = nextP[0] - prevP[0], tz = nextP[1] - prevP[1];
+      const m = Math.hypot(tx, tz) || 1;
+      tx /= m; tz /= m;
+      const rx = -tz, rz = tx; // right-hand normal
+      const edgeFade = Math.min(1, cum[i] / 2.0, (totalLen - cum[i]) / 2.0);
+      const off = 0.32 * edgeFade;
+      return [p[0] + rx * off, p[1] + rz * off];
+    });
+
+    const legCum = [0];
+    for (let i = 1; i < pts.length; i++) {
+      legCum.push(legCum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    }
+    const legLen = legCum[legCum.length - 1] || 1;
+    const faceDx = toDoor.faceXZ[0] - pts[pts.length - 1][0];
+    const faceDz = toDoor.faceXZ[1] - pts[pts.length - 1][1];
+    const doorYaw = Math.hypot(faceDx, faceDz) > 0.15 ? Math.atan2(faceDx, faceDz) : null;
+
+    const leg = {
+      pts,
+      cum: legCum,
+      len: legLen,
+      fromBldId,
+      toBldId,
+      doorYaw,
+      sample(distAlong, outPos, outFwd) {
+        const s = Math.max(0, Math.min(legLen, distAlong));
+        let lo = 0, hi = pts.length - 1;
+        while (lo + 1 < hi) {
+          const mid = (lo + hi) >> 1;
+          if (legCum[mid] <= s) lo = mid; else hi = mid;
+        }
+        const seg = (legCum[hi] - legCum[lo]) || 1;
+        const f = Math.max(0, Math.min(1, (s - legCum[lo]) / seg));
+        outPos.set(
+          pts[lo][0] + (pts[hi][0] - pts[lo][0]) * f,
+          0,
+          pts[lo][1] + (pts[hi][1] - pts[lo][1]) * f
+        );
+        const dx = pts[hi][0] - pts[lo][0], dz = pts[hi][1] - pts[lo][1];
+        const m = Math.hypot(dx, dz) || 1;
+        outFwd.set(dx / m, 0, dz / m);
+      }
+    };
+    pathCache.set(key, leg);
+    return leg;
+  }
+
+  return { nodes, doorByBld, shortestLeg };
+}
+
+function buildCampusWalkers(terrain, L, roads) {
   const group = new T.Group();
   group.name = 'campus-strolling-staff';
   group.userData.keepInArrivalZone = true;
   group.userData.notLamp = true;
 
   const groundY = (x, z) => (terrain?.height ? terrain.height(x, z) : 0) + 0.04;
-
-  // 4 clean pedestrian paths along existing Campus plazas, sidewalks & Koi Pond promenade
-  const PATHS = [
-    [[-10.5, 9.2], [-4.5, 9.2], [4.5, 9.2], [10.5, 9.2], [10.5, 5.5], [4.5, 5.5], [-4.5, 5.5], [-10.5, 5.5]],
-    [[-34, 30.8], [-15.5, 30.8], [-15.5, 16.5], [-21, 16.5], [-21, 30.8]],
-    [[16.2, 16.5], [16.2, -10.5], [29.5, -10.5], [29.5, 16.5]],
-    [[-12.5, -24.5], [0, -24.5], [12.5, -24.5], [12.5, -19.5], [0, -19.5], [-12.5, -19.5]]
-  ];
-
-  // Use the real Explorer character GLBs (alternating Trâm Anh & AN PHIM Explorer with tasteful jacket accents)
-  const CHAR_SPECS = [
-    { url: './assets/tram_anh_ch03.glb?v=5',      tint: null },
-    { url: './assets/hiker_anphim_mocap.glb?v=3', tint: 0x1f6e65 },
-    { url: './assets/tram_anh_ch03.glb?v=5',      tint: null },
-    { url: './assets/hiker_anphim_mocap.glb?v=3', tint: 0xd96b27 },
-    { url: './assets/hiker_anphim_mocap.glb?v=3', tint: 0x2c4b70 }
-  ];
+  const walkGraph = buildCampusWalkwayGraph(L, roads);
 
   const shadowTex = makeCarShadowTexture();
   const shadowMat = shadowTex ? new T.MeshBasicNodeMaterial({
@@ -688,24 +1194,74 @@ function buildCampusWalkers(terrain) {
     polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
   }) : null;
   if (shadowMat) shadowMat.userData = { notLamp: true, noDedup: true };
-  const shadowGeo = new T.PlaneGeometry(0.95, 0.95);
+  const shadowGeo = new T.PlaneGeometry(0.92, 0.92);
 
   const walkers = [];
-  for (let i = 0; i < CHAR_SPECS.length; i++) {
-    const spec = CHAR_SPECS[i];
-    const pts = PATHS[i % PATHS.length];
-    const sampler = createLoopSampler(pts);
+  const walkersById = new Map();
+  const claimedBespokeUrls = new Set(); // Guarantees ZERO bespoke character model is ever duplicated!
+  let hiddenAgentId = null;
 
+  function buildStopsForAgent(agent) {
+    const key = String(agent?.id || '').toLowerCase();
+    if (ROLE_WORKFLOW_PRESETS[key]?.stops?.length >= 2) {
+      return ROLE_WORKFLOW_PRESETS[key].stops;
+    }
+    const homeIds = (Array.isArray(agent?.buildingIds) && agent.buildingIds.length ? agent.buildingIds : [agent?.buildingId])
+      .filter(Boolean)
+      .map(id => BUILDING_DOOR_ALIAS[id] || id);
+    const seq = [];
+    for (const bld of homeIds) {
+      if (!seq.some(s => s.bld === bld)) seq.push({ bld, action: agent?.task || 'xử lý công việc chuyên môn' });
+    }
+    if (!seq.some(s => s.bld === 'bld:facility:hq')) {
+      seq.push({ bld: 'bld:facility:hq', action: 'báo cáo tiến độ tại HQ' });
+    }
+    if (seq.length < 2) {
+      seq.push({ bld: 'bld:facility:drive', action: 'đồng bộ tài liệu Kho Drive' });
+    }
+    return seq;
+  }
+
+  function addWalker(agent, idx) {
+    const id = String(agent.id || `staff_${idx}`).toLowerCase();
+    if (walkersById.has(id)) {
+      const existing = walkersById.get(id);
+      if (agent.name) existing.name = agent.name;
+      if (agent.role) existing.role = agent.role;
+      if (agent.task) existing.liveTask = agent.task;
+      if (agent.status) existing.status = agent.status;
+      return existing;
+    }
+
+    const preset = ROLE_WORKFLOW_PRESETS[id] || null;
+    const stops = buildStopsForAgent(agent);
+    const legs = [];
+    for (let i = 0; i < stops.length; i++) {
+      const a = stops[i];
+      const b = stops[(i + 1) % stops.length];
+      const leg = walkGraph.shortestLeg(a.bld, b.bld);
+      if (leg) legs.push({ leg, fromStop: a, toStop: b });
+    }
+    if (!legs.length) return null;
+
+    // Enforce unique bespoke GLB ownership: only 1 staff per custom model; everyone else gets Default Staff Model!
+    let bespokeUrl = resolveBespokeStaffModelUrl(agent);
+    if (bespokeUrl && claimedBespokeUrls.has(bespokeUrl)) {
+      bespokeUrl = null;
+    }
+    if (bespokeUrl) claimedBespokeUrls.add(bespokeUrl);
+
+    const accent = preset?.accent ?? DEFAULT_STAFF_ACCENTS[idx % DEFAULT_STAFF_ACCENTS.length];
     const root = new T.Group();
-    root.name = `campus-walker-${i}`;
+    root.name = `campus-walker-${id}`;
     root.userData.keepInArrivalZone = true;
     root.userData.notLamp = true;
+    root.userData.agentId = id;
 
     if (shadowMat) {
       const sh = new T.Mesh(shadowGeo, shadowMat);
       sh.rotation.x = -Math.PI / 2;
       sh.position.y = 0.02;
-      sh.visible = false;
       sh.userData.keepInArrivalZone = true;
       sh.userData.notLamp = true;
       root.add(sh);
@@ -713,25 +1269,63 @@ function buildCampusWalkers(terrain) {
     }
     group.add(root);
 
+    // Spread agents across different legs & initial progress so the campus immediately looks alive along the network!
+    const startLegIdx = idx % legs.length;
+    const startLeg = legs[startLegIdx].leg;
+    const startS = ((idx * 0.37 + 0.15) % 0.85) * startLeg.len;
+
     const w = {
-      root, sampler,
-      s: ((i * 0.37) % 1) * sampler.len,
-      speed: 1.25 + (i % 3) * 0.18,
+      id,
+      name: agent.name || preset?.name || `Nhân sự ${idx + 1}`,
+      role: agent.role || preset?.role || 'AN PHIM Team',
+      liveTask: agent.task || '',
+      status: agent.status || 'active',
+      accent,
+      isDefaultModel: !bespokeUrl,
+      modelUrl: bespokeUrl,
+      root,
+      legs,
+      legIdx: startLegIdx,
+      s: startS,
+      speed: preset?.speed ?? (1.26 + (idx % 3) * 0.06),
       pauseTimer: 0,
-      nextPauseIn: 8 + i * 2.5,
       yaw: 0,
+      wx: 0,
+      wz: 0,
+      fx: 0,
+      fz: 1,
+      sidestep: 0,
       mixer: null,
       walkAct: null,
       idleAct: null,
+      defaultRig: null,
       curMode: 'walk',
       ready: false
     };
-    walkers.push(w);
 
-    // Async hydrate real skinned character GLB (zero Frame-1 boot impact!)
-    if (typeof window !== 'undefined') {
-      loadWalkerCharProto(spec.url).then(proto => {
-        if (!proto) return;
+    // Initial placement on the exact paved walkway
+    const initP = new T.Vector3(), initF = new T.Vector3();
+    startLeg.sample(w.s, initP, initF);
+    w.wx = initP.x;
+    w.wz = initP.z;
+    w.fx = initF.x;
+    w.fz = initF.z;
+    w.yaw = Math.atan2(initF.x, initF.z);
+    root.position.set(w.wx, groundY(w.wx, w.wz), w.wz);
+    root.rotation.y = w.yaw;
+
+    if (bespokeUrl && typeof window !== 'undefined') {
+      if (root.userData.shadow) root.userData.shadow.visible = false;
+      loadWalkerCharProto(bespokeUrl).then(proto => {
+        if (!proto) {
+          // Graceful fallback to Default Staff Model if custom GLB fails
+          w.defaultRig = createDefaultStaffAvatar(accent);
+          w.isDefaultModel = true;
+          root.add(w.defaultRig.root);
+          if (root.userData.shadow) root.userData.shadow.visible = true;
+          w.ready = true;
+          return;
+        }
         const clone = cloneSkinned(proto.scene);
         clone.scale.setScalar(proto.normScale);
         clone.position.set(-proto.cx * proto.normScale, -proto.minY * proto.normScale + 0.02, -proto.cz * proto.normScale);
@@ -747,16 +1341,12 @@ function buildCampusWalkers(terrain) {
           const mats = Array.isArray(o.material) ? o.material : [o.material];
           const nextMats = mats.map(m => {
             if (!m) return m;
-            const nm = spec.tint ? m.clone() : m;
-            nm.userData = { ...(nm.userData || {}), notLamp: true, noDedup: true, dynamicMaterial: true };
-            if (!nm.roughnessMap) {
-              nm.roughness = Math.max(nm.roughness ?? 0.85, 0.78);
-              nm.metalness = Math.min(nm.metalness ?? 0.0, 0.05);
+            m.userData = { ...(m.userData || {}), notLamp: true, noDedup: true, dynamicMaterial: true };
+            if (!m.roughnessMap) {
+              m.roughness = Math.max(m.roughness ?? 0.85, 0.78);
+              m.metalness = Math.min(m.metalness ?? 0.0, 0.05);
             }
-            if (spec.tint && nm.color && nm.color.r > 0.35 && nm.color.r > nm.color.g * 1.6 && nm.color.r > nm.color.b * 1.6) {
-              nm.color.setHex(spec.tint);
-            }
-            return nm;
+            return m;
           });
           o.material = Array.isArray(o.material) ? nextMats : nextMats[0];
         });
@@ -767,7 +1357,7 @@ function buildCampusWalkers(terrain) {
           w.mixer = new T.AnimationMixer(clone);
           if (proto.walkClip) {
             w.walkAct = w.mixer.clipAction(proto.walkClip);
-            w.walkAct.setEffectiveTimeScale(0.92);
+            w.walkAct.setEffectiveTimeScale(0.95);
             w.walkAct.play();
           }
           if (proto.idleClip && proto.idleClip !== proto.walkClip) {
@@ -778,6 +1368,40 @@ function buildCampusWalkers(terrain) {
         }
         w.ready = true;
       });
+    } else {
+      // Staff without a custom GLB -> immediately instantiate clean 1.66m Default Staff Model!
+      w.defaultRig = createDefaultStaffAvatar(accent);
+      root.add(w.defaultRig.root);
+      w.ready = true;
+    }
+
+    walkers.push(w);
+    walkersById.set(id, w);
+    return w;
+  }
+
+  function syncAgents(agentList = []) {
+    const incoming = Array.isArray(agentList) ? agentList : [];
+    const roster = [
+      { id: 'director', name: 'An Phan', role: 'Đạo diễn · Điều hành', status: 'active' },
+      ...(incoming.length ? incoming : [
+        { id: 'tramanh', name: 'Trâm Anh', role: 'PM Agent', status: 'active', buildingIds: ['bld:facility:hq'] },
+        { id: 'minhthu', name: 'Minh Thư', role: 'Finance, Legal & Quotation', status: 'active', buildingIds: ['bld:facility:bank', 'bld:facility:documents'] },
+        { id: 'minhdan', name: 'Minh Đan', role: 'Social Manager', status: 'active', buildingIds: ['bld:facility:marketing'] },
+        { id: 'chihai',  name: 'Chí Hải',  role: 'Tech Agent', status: 'active', buildingIds: ['bld:facility:supabase'] },
+        { id: 'quocbao', name: 'Quốc Bảo', role: 'Marketing Lead & AI Video Editor', status: 'active', buildingIds: ['bld:facility:ai'] }
+      ])
+    ];
+    roster.forEach((a, idx) => addWalker(a, idx));
+  }
+
+  // Bootstrap default AN PHIM operational staff immediately (updated live once dataConnector syncs!)
+  syncAgents([]);
+
+  function setHiddenAgentId(agentId) {
+    hiddenAgentId = agentId ? String(agentId).toLowerCase() : null;
+    for (const w of walkers) {
+      w.root.visible = !hiddenAgentId || w.id !== hiddenAgentId;
     }
   }
 
@@ -786,45 +1410,106 @@ function buildCampusWalkers(terrain) {
 
   function tick(dt) {
     for (const w of walkers) {
-      if (!w.ready) continue;
+      if (!w.ready || !w.root.visible) continue;
       if (w.mixer) w.mixer.update(dt);
+
+      const cur = w.legs[w.legIdx];
+      if (!cur) continue;
+      const leg = cur.leg;
 
       if (w.pauseTimer > 0) {
         w.pauseTimer -= dt;
-        if (w.curMode !== 'idle' && w.idleAct && w.walkAct) {
+        if (w.curMode !== 'idle') {
           w.curMode = 'idle';
-          w.idleAct.reset().setEffectiveWeight(1).fadeIn(0.25);
-          w.walkAct.fadeOut(0.25);
+          if (w.idleAct && w.walkAct) {
+            w.idleAct.reset().setEffectiveWeight(1).fadeIn(0.25);
+            w.walkAct.fadeOut(0.25);
+          }
+        }
+        // Smoothly turn to face the building doorway while stopping to hand off work
+        if (leg.doorYaw != null) {
+          let dy = leg.doorYaw - w.yaw;
+          while (dy > Math.PI) dy -= Math.PI * 2;
+          while (dy < -Math.PI) dy += Math.PI * 2;
+          w.yaw += dy * (1 - Math.exp(-6.5 * dt));
+          w.root.rotation.y = w.yaw;
+        }
+        if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, dt, 0, true);
+        if (w.pauseTimer <= 0) {
+          // Advance to next operational leg in the agent's workflow loop
+          w.legIdx = (w.legIdx + 1) % w.legs.length;
+          w.s = 0;
         }
         continue;
       }
-      w.nextPauseIn -= dt;
-      if (w.nextPauseIn <= 0) {
-        w.pauseTimer = 2.4;
-        w.nextPauseIn = 12.0 + (w.s % 6);
-        continue;
-      }
-      if (w.curMode !== 'walk' && w.walkAct && w.idleAct) {
+
+      if (w.curMode !== 'walk') {
         w.curMode = 'walk';
-        w.walkAct.reset().setEffectiveWeight(1).fadeIn(0.25);
-        w.idleAct.fadeOut(0.25);
+        if (w.walkAct && w.idleAct) {
+          w.walkAct.reset().setEffectiveWeight(1).fadeIn(0.25);
+          w.idleAct.fadeOut(0.25);
+        }
       }
 
-      w.s = (w.s + w.speed * dt) % w.sampler.len;
-      w.sampler.sample(w.s, _wp, _wf);
-      const wy = groundY(_wp.x, _wp.z);
-      w.root.position.set(_wp.x, wy, _wp.z);
+      // Gentle personal-space courtesy if passing another employee closely on the same walkway
+      let desiredSide = 0;
+      let speedMul = 1.0;
+      for (const o of walkers) {
+        if (o === w || !o.ready || !o.root.visible) continue;
+        const dx = o.wx - w.wx, dz = o.wz - w.wz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > 2.0 * 2.0 || d2 < 1e-4) continue;
+        const along = dx * w.fx + dz * w.fz;
+        if (along > -0.2 && along < 1.8) {
+          const across = dx * (-w.fz) + dz * w.fx;
+          if (Math.abs(across) < 0.72) {
+            desiredSide = across >= 0 ? -0.34 : 0.34;
+            const sameDir = (w.fx * o.fx + w.fz * o.fz) > 0.4;
+            if (sameDir && along < 1.15 && o.pauseTimer <= 0) speedMul = 0.72;
+          }
+        }
+      }
+      w.sidestep += (desiredSide - w.sidestep) * (1 - Math.exp(-5.0 * dt));
+
+      const stepDist = w.speed * speedMul * dt;
+      w.s += stepDist;
+
+      if (w.s >= leg.len) {
+        w.s = leg.len;
+        leg.sample(w.s, _wp, _wf);
+        w.wx = _wp.x;
+        w.wz = _wp.z;
+        w.fx = _wf.x;
+        w.fz = _wf.z;
+        w.root.position.set(w.wx, groundY(w.wx, w.wz), w.wz);
+        // Pause 3.4 - 5.2s at the building entrance before heading to the next department
+        w.pauseTimer = 3.4 + ((w.legIdx * 0.9 + walkers.indexOf(w) * 0.45) % 1.8);
+        if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, dt, 0, true);
+        continue;
+      }
+
+      leg.sample(w.s, _wp, _wf);
+      const rx = -_wf.z, rz = _wf.x;
+      const px = _wp.x + rx * w.sidestep;
+      const pz = _wp.z + rz * w.sidestep;
+      w.wx = px;
+      w.wz = pz;
+      w.fx = _wf.x;
+      w.fz = _wf.z;
+      w.root.position.set(px, groundY(px, pz), pz);
 
       const targetYaw = Math.atan2(_wf.x, _wf.z);
       let dy = targetYaw - w.yaw;
       while (dy > Math.PI) dy -= Math.PI * 2;
       while (dy < -Math.PI) dy += Math.PI * 2;
-      w.yaw += dy * (1 - Math.exp(-9.0 * dt));
+      w.yaw += dy * (1 - Math.exp(-9.5 * dt));
       w.root.rotation.y = w.yaw;
+
+      if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, dt, w.speed * speedMul, false);
     }
   }
 
-  return { group, tick };
+  return { group, walkers, syncAgents, setHiddenAgentId, tick };
 }
 
 /**
@@ -1548,7 +2233,7 @@ function normClientKey(v) {
  *     - Each vehicle commutes seamlessly from AN PHIM Campus Ring out to its project's Client District & exact Lot, then back!
  *     - Global 3D anti-collision + anti-deadlock roundabout priority + pooled rigs (0 WebGPU shader recompiles!).
  */
-export function createCampusLife(scene, terrain, L) {
+export function createCampusLife(scene, terrain, L, roads = null) {
   const root = new T.Group();
   root.name = 'anphim-campus-life';
   root.userData.keepInArrivalZone = true;
@@ -1571,7 +2256,7 @@ export function createCampusLife(scene, terrain, L) {
   root.add(hqBeacon.group);
   const wildflowers = buildCampusWildflowers(terrain, L);
   root.add(wildflowers.mesh);
-  const walkers = buildCampusWalkers(terrain);
+  const walkers = buildCampusWalkers(terrain, L, roads);
   root.add(walkers.group);
 
   // --- 2. PROJECT-DRIVEN CAMPUS -> DISTRICT COMMUTER TRAFFIC ---
@@ -2907,6 +3592,63 @@ export function createCampusLife(scene, terrain, L) {
     bubbleText  = bubbleEl.querySelector('#ap-car-speech-text');
   }
 
+  let activeBubbleOffsetY = 2.35;
+  const _walkerPickSphere = new T.Sphere(new T.Vector3(), 1.45);
+
+  function pickWalker(raycaster) {
+    if (!raycaster || !walkers.walkers.length) return null;
+    let bestWalker = null;
+    let bestDist = Infinity;
+    const origin = raycaster.ray.origin;
+    for (const w of walkers.walkers) {
+      if (!w.ready || !w.root.visible) continue;
+      _walkerPickSphere.center.set(w.root.position.x, w.root.position.y + 0.92, w.root.position.z);
+      if (raycaster.ray.intersectSphere(_walkerPickSphere, _pickHitPt)) {
+        const d = origin.distanceTo(_pickHitPt);
+        if (d < bestDist) {
+          bestDist = d;
+          bestWalker = w;
+        }
+      }
+    }
+    return bestWalker ? { walker: bestWalker, distance: bestDist } : null;
+  }
+
+  function showWalkerSpeech(w) {
+    if (!w) return;
+    ensureBubbleDom();
+    if (!bubbleEl) return;
+
+    const cur = w.legs[w.legIdx];
+    const fromName = escHtml(BUILDING_LABELS_VI[cur?.fromStop?.bld] || 'Campus');
+    const toName   = escHtml(BUILDING_LABELS_VI[cur?.toStop?.bld] || 'AN PHIM HQ');
+    const actText  = escHtml(cur?.toStop?.action || w.liveTask || 'xử lý công việc');
+    const accentHex = '#' + (w.accent || 0x1f6e65).toString(16).padStart(6, '0');
+
+    bubbleInner.style.setProperty('--ap2d-accent', accentHex);
+    bubbleBadge.textContent = `${w.name} · ${w.role}`;
+    if (w.id === 'director') {
+      bubbleText.innerHTML = w.pauseTimer > 0
+        ? `Đang kiểm tra tại <strong>${toName}</strong> (${actText}).`
+        : `Từ <strong>${fromName}</strong> sang <strong>${toName}</strong> để ${actText}.`;
+    } else {
+      bubbleText.innerHTML = w.pauseTimer > 0
+        ? `Dạ sếp, em đang làm việc tại <strong>${toName}</strong> (${actText}) ạ!`
+        : `Dạ sếp, em rời <strong>${fromName}</strong> đang sang <strong>${toName}</strong> để ${actText} ạ!`;
+    }
+
+    activeBubbleCar = w;
+    activeBubbleOffsetY = 2.15;
+    activeBubbleUntil = performance.now() + 4800;
+    if (bubbleFadeTimer) { clearTimeout(bubbleFadeTimer); bubbleFadeTimer = null; }
+
+    bubbleEl.style.display = 'block';
+    bubbleInner.classList.remove('closing', 'pop');
+    void bubbleInner.offsetWidth;
+    bubbleInner.classList.add('pop');
+    window.requestRender?.();
+  }
+
   function pickCar(raycaster) {
     if (!raycaster || !cars.length) return null;
     let bestCar = null;
@@ -2958,6 +3700,7 @@ export function createCampusLife(scene, terrain, L) {
     bubbleText.innerHTML = pool[idx](projSafe, clientSafe);
 
     activeBubbleCar = car;
+    activeBubbleOffsetY = 2.35;
     activeBubbleUntil = performance.now() + 4600;
     if (bubbleFadeTimer) { clearTimeout(bubbleFadeTimer); bubbleFadeTimer = null; }
 
@@ -2985,7 +3728,7 @@ export function createCampusLife(scene, terrain, L) {
 
     _bubbleProj.set(
       activeBubbleCar.root.position.x,
-      activeBubbleCar.root.position.y + 2.35,
+      activeBubbleCar.root.position.y + activeBubbleOffsetY,
       activeBubbleCar.root.position.z
     );
     _bubbleProj.project(viewCam);
@@ -3006,9 +3749,14 @@ export function createCampusLife(scene, terrain, L) {
     root,
     fireflies,
     cars,
+    walkers: walkers.walkers,
     syncProjects,
+    syncAgents: walkers.syncAgents,
+    setHiddenAgentId: walkers.setHiddenAgentId,
     pickCar,
     showCarSpeech,
+    pickWalker,
+    showWalkerSpeech,
     updateSpeechBubble,
     getActiveVehicles: () => cars.map(c => ({
       projectId: c.projectId,
@@ -3016,6 +3764,16 @@ export function createCampusLife(scene, terrain, L) {
       clientName: c.clientName,
       districtId: c.districtId,
       modelKey: c.modelKey
+    })),
+    getActiveWalkers: () => walkers.walkers.map(w => ({
+      id: w.id,
+      name: w.name,
+      role: w.role,
+      isDefaultModel: w.isDefaultModel,
+      modelUrl: w.modelUrl,
+      from: w.legs[w.legIdx]?.fromStop?.bld || null,
+      to: w.legs[w.legIdx]?.toStop?.bld || null,
+      paused: w.pauseTimer > 0
     })),
     tick
   };

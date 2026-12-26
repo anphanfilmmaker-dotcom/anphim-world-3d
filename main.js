@@ -1786,7 +1786,7 @@ async function main() {
   bootLoader.mark('5. Cảnh quan & Sân vườn HQ', 60, 'Đang trồng cây xanh, hồ Koi & ez-tree...');
   console.log('[STEP 6] ecosystem, polish, HQ gardens & modular roads created in parallel');
   const cozyNature = createCozyNature(scene, terrain, L, circulation);
-  const campusLife = createCampusLife(scene, terrain, L);
+  const campusLife = createCampusLife(scene, terrain, L, roads);
   const campusGreenery = await createCampusGreenery(scene, L, terrain, roads, landscape, report, circulation, registry);
   const ezTreeGroves = createEzTreeHeroGroves(scene, terrain, L, roads, circulation, buildingObjects, [
     ...(cozyNature.ezTreePlacements || []),
@@ -2088,7 +2088,10 @@ async function main() {
     cutawayAnimator.buildInterior(view, view.selectedDay);
     if (buildingPanels) buildingPanels.render();
   }
-  const syncProjectTraffic = () => campusLife?.syncProjects?.(dataConnector.getRunningProjects(), clientDistricts);
+  const syncProjectTraffic = () => {
+    campusLife?.syncProjects?.(dataConnector.getRunningProjects(), clientDistricts);
+    campusLife?.syncAgents?.(dataConnector.getAgents());
+  };
   dataConnector.subscribe(() => { refreshInside(); syncProjectTraffic(); });
   window.__campusLife = campusLife;
 
@@ -2479,6 +2482,11 @@ async function main() {
     }
     const hit = ray.intersectObjects(getFlatPickables(), false)[0];
     const carHit = campusLife?.pickCar?.(ray);
+    const walkerHit = campusLife?.pickWalker?.(ray);
+    if (walkerHit && (!carHit || walkerHit.distance < carHit.distance) && (!hit || walkerHit.distance < hit.distance + 1.2)) {
+      campusLife.showWalkerSpeech(walkerHit.walker);
+      return;
+    }
     if (carHit && (!hit || carHit.distance < hit.distance + 1.2)) {
       campusLife.showCarSpeech(carHit.car);
       return;

@@ -1337,6 +1337,7 @@ export function createPlayerController({
     clearInputs();
     playHud.classList.add('active');
     whoEl.textContent = `● ${character.name}`;
+    window.__campusLife?.setHiddenAgentId?.(character?.id || null);
 
     // Spawn cleanly on HQ Forecourt plaza facing south down the sunny boulevard
     const sx = 0, sz = 16;
@@ -1509,6 +1510,7 @@ export function createPlayerController({
     nearestTarget = null;
     actionPill.classList.remove('show');
     playHud.classList.remove('active');
+    window.__campusLife?.setHiddenAgentId?.(null);
     if (playerRoot) {
       scene.remove(playerRoot);
       playerRoot = null;
