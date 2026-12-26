@@ -291,12 +291,18 @@ export async function createCampusEditor({
       } else if (selectedObject) {
         const grp = selectedObject.group || selectedObject;
         if (grp && grp.position) {
+          grp.updateMatrixWorld(true);
+          const worldStart = new T.Vector3();
+          grp.getWorldPosition(worldStart);
+          const isBld = buildingFootprints.get(selectedObject.id) === selectedObject;
+          const groundOffsetY = isBld ? 0 : (worldStart.y - terrain.height(worldStart.x, worldStart.z));
           objectDragStartSnapshot = {
             grp,
             pos: grp.position.clone(),
             rotY: grp.rotation.y,
             scale: grp.scale.clone(),
-            building: transformControls.mode === 'translate' && buildingFootprints.get(selectedObject.id) === selectedObject
+            groundOffsetY: Number.isFinite(groundOffsetY) ? groundOffsetY : 0,
+            building: transformControls.mode === 'translate' && isBld
               ? selectedObject : null
           };
         }
@@ -866,11 +872,26 @@ export async function createCampusEditor({
     }
     const grp = selectedObject.group || selectedObject;
 
+    // Ground-snap ONLY while actively translating (NEVER on mere click/select!), always in true WORLD space -> converted back to parent local space!
+    if (!preserveHeight && groundSnapEnabled && !transformControls.showY && transformControls.dragging && transformControls.mode === 'translate') {
+      grp.updateMatrixWorld(true);
+      const wp = new T.Vector3();
+      grp.getWorldPosition(wp);
+      const yOffset = (objectDragStartSnapshot?.grp === grp && Number.isFinite(objectDragStartSnapshot.groundOffsetY))
+        ? objectDragStartSnapshot.groundOffsetY
+        : 0;
+      const targetWorldY = terrain.height(wp.x, wp.z) + yOffset;
+      if (grp.parent && grp.parent !== scene) {
+        grp.parent.updateMatrixWorld(true);
+        const targetLocal = new T.Vector3(wp.x, targetWorldY, wp.z);
+        grp.parent.worldToLocal(targetLocal);
+        grp.position.y = targetLocal.y;
+      } else {
+        grp.position.y = targetWorldY;
+      }
+    }
     const x = grp.position.x;
     const z = grp.position.z;
-    if (!preserveHeight && groundSnapEnabled && !transformControls.showY) {
-      grp.position.y = terrain.height(x, z);
-    }
     const y = grp.position.y;
     const rotY = grp.rotation.y;
 
@@ -1054,7 +1075,7 @@ export async function createCampusEditor({
     const nameEl = document.querySelector('#edit-target-name');
     if (nameEl) nameEl.textContent = `Đang chọn: ${bld.name} (${bld.id})`;
 
-    onTransformChange();
+    onTransformChange({ preserveHeight: true });
     updateBuildingsQuickList();
     return bld;
   }
@@ -1077,7 +1098,7 @@ export async function createCampusEditor({
     else if (!isProp && foliageNameEl) foliageNameEl.textContent = title;
     if (genNameEl) genNameEl.textContent = title;
 
-    onTransformChange();
+    onTransformChange({ preserveHeight: true });
     updatePropsListUI();
     updateFoliageListUI();
     return obj;
@@ -6027,18 +6048,18 @@ export async function createCampusEditor({
       instMesh.setMatrixAt(instId, _zeroMat);
       instMesh.instanceMatrix.needsUpdate = true;
 
-      // Create an individual editable 3D Mesh at that exact world transform
+      // Create an individual editable 3D Mesh at that EXACT world transform (full matrixWorld * savedMat!)
+      instMesh.updateMatrixWorld(true);
+      const worldMat = instMesh.matrixWorld.clone().multiply(savedMat);
       const pos = new T.Vector3();
       const quat = new T.Quaternion();
       const scl = new T.Vector3();
-      savedMat.decompose(pos, quat, scl);
-      pos.applyMatrix4(instMesh.matrixWorld);
+      worldMat.decompose(pos, quat, scl);
 
       const group = new T.Group();
       group.name = `native_promoted_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
       group.position.copy(pos);
-      const euler = new T.Euler().setFromQuaternion(quat, 'YXZ');
-      group.rotation.y = euler.y;
+      group.quaternion.copy(quat);
       group.scale.copy(scl);
 
       group.add(createEditableInstance(instMesh));
@@ -6059,27 +6080,31 @@ export async function createCampusEditor({
 
     if (target.kind === 'sceneObject' && target.object) {
       const obj = target.object;
-      // If obj has position (0,0,0) with baked geometry, or is a positioned group:
+      obj.updateMatrixWorld(true);
       const box = new T.Box3().setFromObject(obj);
       const center = box.getCenter(new T.Vector3());
-      if (Math.hypot(obj.position.x, obj.position.z) < 0.01 && Math.hypot(center.x, center.z) > 0.5) {
-        // Wrap in a pivot group centered at bounding box bottom-center so Gizmo arrows appear right at the object!
+      const worldObjPos = new T.Vector3();
+      obj.getWorldPosition(worldObjPos);
+      // Wrap in a world-space pivot at bounding-box bottom-center using Object3D.attach() so world transform NEVER shifts by 1mm!
+      const pivotFarFromMesh = Math.hypot(worldObjPos.x - center.x, worldObjPos.z - center.z) > 1.2;
+      if (pivotFarFromMesh || (obj.parent && obj.parent !== scene)) {
         const pivot = new T.Group();
         pivot.name = obj.name || `native_bush_${Date.now()}`;
-        const groundY = terrain.height(center.x, center.z);
-        pivot.position.set(center.x, groundY, center.z);
-        const parent = obj.parent || scene;
-        parent.add(pivot);
-        obj.position.set(-center.x, -groundY, -center.z);
-        pivot.add(obj);
+        const pivotY = Number.isFinite(box.min.y) ? box.min.y : terrain.height(center.x, center.z);
+        pivot.position.set(center.x, pivotY, center.z);
+        scene.add(pivot);
+        pivot.updateMatrixWorld(true);
+        pivot.attach(obj);
         pivot.userData.isCustomAsset = true;
-        pivot.userData.isFoliage = true;
-        pivot.userData.assetType = 'garden1';
+        pivot.userData.isFoliage = !obj.userData?.isProp;
+        pivot.userData.isProp = !!obj.userData?.isProp;
+        pivot.userData.assetType = obj.userData?.assetType || (obj.userData?.isProp ? 'bench' : 'garden1');
         customPlacedObjects.push(pivot);
         clickable.push(pivot);
         selectCustomObject(pivot);
+        updatePropsListUI();
         updateFoliageListUI();
-        showToast('👆 Đã chọn cụm cây cảnh quan — Kéo mũi tên để di chuyển!', '#059669');
+        showToast('👆 Đã chọn đối tượng — Kéo mũi tên để di chuyển!', '#059669');
         return pivot;
       } else {
         obj.userData.isCustomAsset = true;
@@ -6393,7 +6418,19 @@ export async function createCampusEditor({
       let anc = o;
       let hiddenAncestor = false;
       while (anc && anc !== scene) {
-        if (!anc.visible || anc === gridHelper || anc === ghostGroup || anc === tileCursorGroup) {
+        if (
+          !anc.visible ||
+          anc === gridHelper ||
+          anc === ghostGroup ||
+          anc === tileCursorGroup ||
+          anc.name === 'anphim-campus-life' ||
+          anc.name === 'hq-grand-stair-architecture' ||
+          anc.name === 'batched-static' ||
+          anc.name === 'campus-wildflowers' ||
+          anc.name?.startsWith('stair:') ||
+          anc.name?.startsWith('landing:') ||
+          anc.userData?.isTrafficVehicle
+        ) {
           hiddenAncestor = true;
           break;
         }
