@@ -940,8 +940,9 @@ function updateDefaultStaffPose(rig, dt, speed, isIdle) {
 }
 
 /**
- * Builds an undirected weighted pedestrian graph from the LIVE Campus paved walkways (`roads.paths` class === 1)
- * and `door:bld:*` connectors, auto-splitting T-junctions so every building door is 100% reachable via Dijkstra!
+ * Builds an undirected weighted pedestrian graph from the LIVE rendered Campus paved walkways
+ * (`roads.paths` class === 1, sampling each CatmullRomCurve3 centerline every ~1.0m!) and `door:bld:*` connectors.
+ * Guarantees 100% paved-stone fidelity (ZERO chord-cutting across grass on curves or corners!).
  */
 function buildCampusWalkwayGraph(L, roads) {
   const rawPolys = [];
@@ -949,111 +950,158 @@ function buildCampusWalkwayGraph(L, roads) {
     ? roads.paths.filter(p => p && p.class === 1 && !p.hidden)
     : [];
 
+  const sampleCurvePts = (curve, fallbackPts) => {
+    if (curve && typeof curve.getLength === 'function' && typeof curve.getPointAt === 'function') {
+      const len = curve.getLength();
+      if (len > 0.05) {
+        const steps = Math.max(2, Math.ceil(len / 1.0));
+        const out = [];
+        for (let i = 0; i <= steps; i++) {
+          const v = curve.getPointAt(i / steps);
+          out.push([Number(v.x), Number(v.z)]);
+        }
+        return out;
+      }
+    }
+    if (Array.isArray(fallbackPts) && fallbackPts.length >= 2) {
+      const pts = fallbackPts.map(pt => Array.isArray(pt) ? [Number(pt[0]), Number(pt[1])] : [Number(pt.x), Number(pt.z)]);
+      if (pts.length >= 3) {
+        const cr = new T.CatmullRomCurve3(pts.map(p => new T.Vector3(p[0], 0, p[1])), false, 'centripetal');
+        return sampleCurvePts(cr, null);
+      }
+      return pts;
+    }
+    return null;
+  };
+
   if (walkPaths.length) {
     for (const p of walkPaths) {
-      let pts = null;
-      if (Array.isArray(p.points) && p.points.length >= 2) {
-        pts = p.points.map(pt => Array.isArray(pt) ? [Number(pt[0]), Number(pt[1])] : [Number(pt.x), Number(pt.z)]);
-      } else if (p.curve?.points?.length >= 2) {
-        pts = p.curve.points.map(pt => [Number(pt.x), Number(pt.z)]);
-      }
-      if (pts && pts.length >= 2) rawPolys.push({ id: p.id || '', pts });
+      const pts = sampleCurvePts(p.curve, p.points);
+      if (pts && pts.length >= 2) rawPolys.push({ id: p.id || '', isDoor: String(p.id || '').startsWith('door:'), width: p.width || 2.0, pts });
     }
   } else {
     for (const [id, pts] of L?.roadPlan?.walks || []) {
-      if (Array.isArray(pts) && pts.length >= 2) rawPolys.push({ id, pts: pts.map(pt => [Number(pt[0]), Number(pt[1])]) });
+      const sampled = sampleCurvePts(null, pts);
+      if (sampled && sampled.length >= 2) rawPolys.push({ id, isDoor: false, width: 2.0, pts: sampled });
     }
     for (const dc of L?.doorConnectors || []) {
-      if (Array.isArray(dc.points) && dc.points.length >= 2) {
-        rawPolys.push({ id: dc.id, pts: dc.points.map(pt => [Number(pt[0]), Number(pt[1])]) });
-      }
+      const sampled = sampleCurvePts(null, dc.points);
+      if (sampled && sampled.length >= 2) rawPolys.push({ id: dc.id, isDoor: true, width: 2.0, pts: sampled });
     }
   }
 
   const projSeg = (p, a, b) => {
     const dx = b[0] - a[0], dz = b[1] - a[1];
     const l2 = dx * dx + dz * dz;
-    if (l2 < 1e-6) return { t: 0, d: Math.hypot(p[0] - a[0], p[1] - a[1]) };
+    if (l2 < 1e-6) return { t: 0, d: Math.hypot(p[0] - a[0], p[1] - a[1]), q: a };
     const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
-    return { t, d: Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dz)) };
+    const qx = a[0] + t * dx, qz = a[1] + t * dz;
+    return { t, d: Math.hypot(p[0] - qx, p[1] - qz), q: [qx, qz] };
   };
 
-  const rawSegs = [];
-  const allPts = [];
-  for (const poly of rawPolys) {
-    for (const pt of poly.pts) allPts.push(pt);
-    for (let i = 0; i < poly.pts.length - 1; i++) {
-      rawSegs.push({ a: poly.pts[i], b: poly.pts[i + 1] });
-    }
-  }
-
-  // Split segments at T-junctions where another walkway or door connector joins cleanly
-  const splitSegs = [];
-  for (const seg of rawSegs) {
-    const cuts = [0, 1];
-    for (const pt of allPts) {
-      const r = projSeg(pt, seg.a, seg.b);
-      if (r.t > 0.02 && r.t < 0.98 && r.d < 1.85) cuts.push(r.t);
-    }
-    cuts.sort((x, y) => x - y);
-    const uniq = [cuts[0]];
-    for (const c of cuts) if (c - uniq[uniq.length - 1] > 0.02) uniq.push(c);
-    for (let i = 0; i < uniq.length - 1; i++) {
-      const t0 = uniq[i], t1 = uniq[i + 1];
-      splitSegs.push([
-        [seg.a[0] + (seg.b[0] - seg.a[0]) * t0, seg.a[1] + (seg.b[1] - seg.a[1]) * t0],
-        [seg.a[0] + (seg.b[0] - seg.a[0]) * t1, seg.a[1] + (seg.b[1] - seg.a[1]) * t1]
-      ]);
-    }
-  }
-
+  // Build graph nodes & edges strictly along sampled stone centerlines (tight 0.65m clustering -> ZERO grass shortcuts!)
   const nodes = [];
+  const nodeIsWalk = []; // true if node belongs to a main walkway (not isolated door tip)
   const adj = [];
-  const getNode = (pt) => {
-    let best = -1, bestD = 1.85;
+  const getNode = (pt, isMainWalk = false, mergeRadius = 0.65) => {
+    let best = -1, bestD = mergeRadius;
     for (let i = 0; i < nodes.length; i++) {
       const d = Math.hypot(nodes[i][0] - pt[0], nodes[i][1] - pt[1]);
       if (d < bestD) { bestD = d; best = i; }
     }
-    if (best >= 0) return best;
+    if (best >= 0) {
+      if (isMainWalk) nodeIsWalk[best] = true;
+      return best;
+    }
     nodes.push([pt[0], pt[1]]);
+    nodeIsWalk.push(isMainWalk);
     adj.push([]);
     return nodes.length - 1;
   };
-
-  for (const [a, b] of splitSegs) {
-    const u = getNode(a), v = getNode(b);
-    if (u === v) continue;
+  const addEdge = (u, v) => {
+    if (u === v) return;
     const w = Math.hypot(nodes[u][0] - nodes[v][0], nodes[u][1] - nodes[v][1]);
+    if (w < 1e-4) return;
     if (!adj[u].some(e => e.to === v)) adj[u].push({ to: v, w });
     if (!adj[v].some(e => e.to === u)) adj[v].push({ to: u, w });
+  };
+
+  // 1. Add all main walkway polylines first (exact Catmull-Rom centerline samples)
+  const mainPolys = rawPolys.filter(p => !p.isDoor);
+  const doorPolys = rawPolys.filter(p => p.isDoor);
+
+  const mainNodeChains = [];
+  for (const poly of mainPolys) {
+    const chain = [];
+    for (const pt of poly.pts) chain.push(getNode(pt, true, 0.62));
+    for (let i = 0; i < chain.length - 1; i++) addEdge(chain[i], chain[i + 1]);
+    mainNodeChains.push({ id: poly.id, chain });
   }
 
-  // Map every building ID -> exact door node + building facing target XZ
+  // 2. Stitch main walkway T-junctions & crossings (within 1.05m -> exact stone intersection, NEVER grass!)
+  for (let a = 0; a < mainNodeChains.length; a++) {
+    for (let b = a + 1; b < mainNodeChains.length; b++) {
+      const ca = mainNodeChains[a].chain;
+      const cb = mainNodeChains[b].chain;
+      for (const u of ca) {
+        let bestV = -1, bestD = 1.15;
+        for (const v of cb) {
+          if (u === v) { bestV = -1; break; }
+          const d = Math.hypot(nodes[u][0] - nodes[v][0], nodes[u][1] - nodes[v][1]);
+          if (d < bestD) { bestD = d; bestV = v; }
+        }
+        if (bestV >= 0) addEdge(u, bestV);
+      }
+    }
+  }
+
+  // 3. Add building door connectors ONLY when physically touching the main stone walkway (<= 0.90m -> ZERO grass bridges!).
+  //    If a building's door has a grass gap (e.g. shortened walk in masterplan.json), dock strictly on the nearest reachable stone walkway node!
   const bldPosById = new Map();
   for (const b of L?.buildings || []) {
     if (b?.id && Array.isArray(b.position)) bldPosById.set(b.id, [Number(b.position[0]), Number(b.position[2])]);
   }
   const doorByBld = new Map();
-  for (const poly of rawPolys) {
-    if (!poly.id.startsWith('door:')) continue;
+  const findNearestMainWalkNode = (pt) => {
+    let best = -1, bestD = Infinity;
+    for (let i = 0; i < nodes.length; i++) {
+      if (!nodeIsWalk[i]) continue;
+      const d = Math.hypot(nodes[i][0] - pt[0], nodes[i][1] - pt[1]);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return { nodeId: best, dist: bestD };
+  };
+
+  for (const poly of doorPolys) {
     const bldId = poly.id.slice(5);
     const doorPt = poly.pts[0];
-    const nodeId = getNode(doorPt);
+    const outerPt = poly.pts[poly.pts.length - 1];
     const faceXZ = bldPosById.get(bldId) || doorPt;
-    doorByBld.set(bldId, { nodeId, doorPt, faceXZ });
+
+    const nearOuter = findNearestMainWalkNode(outerPt);
+    const nearInner = findNearestMainWalkNode(doorPt);
+    const nearBest = nearOuter.dist <= nearInner.dist ? { ...nearOuter, endIdx: poly.pts.length - 1 } : { ...nearInner, endIdx: 0 };
+
+    if (nearBest.nodeId >= 0 && nearBest.dist <= 0.90) {
+      // Continuous stone apron -> walk right up to the paved doorway!
+      const chain = [];
+      for (const pt of poly.pts) chain.push(getNode(pt, false, 0.45));
+      for (let i = 0; i < chain.length - 1; i++) addEdge(chain[i], chain[i + 1]);
+      addEdge(chain[nearBest.endIdx], nearBest.nodeId);
+      doorByBld.set(bldId, { nodeId: chain[0], doorPt, faceXZ });
+    } else if (nearBest.nodeId >= 0) {
+      // Grass gap exists -> NEVER step onto grass! Stop strictly on the nearest paved stone walkway node facing the building!
+      doorByBld.set(bldId, { nodeId: nearBest.nodeId, doorPt: nodes[nearBest.nodeId], faceXZ });
+    }
   }
+
   // Fallback door registration from L.buildings.doorXZ if any building lacked a door:* polyline
   for (const b of L?.buildings || []) {
     if (!b?.id || doorByBld.has(b.id) || !Array.isArray(b.doorXZ)) continue;
     const dp = [Number(b.doorXZ[0]), Number(b.doorXZ[1])];
-    let best = -1, bestD = Infinity;
-    for (let i = 0; i < nodes.length; i++) {
-      const d = Math.hypot(nodes[i][0] - dp[0], nodes[i][1] - dp[1]);
-      if (d < bestD) { bestD = d; best = i; }
-    }
-    if (best >= 0 && bestD < 8.5) {
-      doorByBld.set(b.id, { nodeId: best, doorPt: nodes[best], faceXZ: bldPosById.get(b.id) || dp });
+    const near = findNearestMainWalkNode(dp);
+    if (near.nodeId >= 0) {
+      doorByBld.set(b.id, { nodeId: near.nodeId, doorPt: nodes[near.nodeId], faceXZ: bldPosById.get(b.id) || dp });
     }
   }
 
@@ -1062,7 +1110,7 @@ function buildCampusWalkwayGraph(L, roads) {
     return doorByBld.get(mapped) || doorByBld.get('bld:facility:hq') || null;
   };
 
-  // Dijkstra shortest path between two building doors along paved walkways, with gentle corner fillets & right-side lane offset
+  // Dijkstra shortest path strictly along paved stone walkway centerlines (ZERO grass cutting!)
   const pathCache = new Map();
   function shortestLeg(fromBldId, toBldId) {
     const key = `${fromBldId}->${toBldId}`;
@@ -1097,45 +1145,23 @@ function buildCampusWalkwayGraph(L, roads) {
     raw.reverse();
     if (raw.length < 2) return null;
 
-    // Gentle 0.58m quadratic corner fillets (keeps feet 100% on the 2m stone path while eliminating jerky 90° pivots!)
-    const smooth = [raw[0]];
+    // Tiny 0.22m corner polish ONLY at sharp T-junction pivots (keeps centerline 100% on stone paving!)
+    const pts = [raw[0]];
     for (let i = 1; i < raw.length - 1; i++) {
       const p0 = raw[i - 1], p1 = raw[i], p2 = raw[i + 1];
       const d1 = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
       const d2 = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
-      const r = Math.min(0.58, d1 * 0.32, d2 * 0.32);
-      if (r < 0.08) { smooth.push(p1); continue; }
+      if (d1 < 0.1 || d2 < 0.1) { pts.push(p1); continue; }
+      const dot = ((p1[0] - p0[0]) * (p2[0] - p1[0]) + (p1[1] - p0[1]) * (p2[1] - p1[1])) / (d1 * d2);
+      const r = dot < 0.72 ? Math.min(0.22, d1 * 0.28, d2 * 0.28) : 0;
+      if (r < 0.05) { pts.push(p1); continue; }
       const a = [p1[0] - (p1[0] - p0[0]) * (r / d1), p1[1] - (p1[1] - p0[1]) * (r / d1)];
       const b = [p1[0] + (p2[0] - p1[0]) * (r / d2), p1[1] + (p2[1] - p1[1]) * (r / d2)];
-      smooth.push(a);
-      for (let k = 1; k <= 3; k++) {
-        const t = k / 4, it = 1 - t;
-        smooth.push([
-          it * it * a[0] + 2 * it * t * p1[0] + t * t * b[0],
-          it * it * a[1] + 2 * it * t * p1[1] + t * t * b[1]
-        ]);
-      }
-      smooth.push(b);
+      pts.push(a);
+      pts.push([0.25 * a[0] + 0.5 * p1[0] + 0.25 * b[0], 0.25 * a[1] + 0.5 * p1[1] + 0.25 * b[1]]);
+      pts.push(b);
     }
-    smooth.push(raw[raw.length - 1]);
-
-    // Apply subtle right-hand pedestrian passing offset (+0.32m), smoothly tapered to 0 at building doors
-    const cum = [0];
-    for (let i = 1; i < smooth.length; i++) {
-      cum.push(cum[i - 1] + Math.hypot(smooth[i][0] - smooth[i - 1][0], smooth[i][1] - smooth[i - 1][1]));
-    }
-    const totalLen = cum[cum.length - 1] || 1;
-    const pts = smooth.map((p, i) => {
-      const prevP = smooth[Math.max(0, i - 1)];
-      const nextP = smooth[Math.min(smooth.length - 1, i + 1)];
-      let tx = nextP[0] - prevP[0], tz = nextP[1] - prevP[1];
-      const m = Math.hypot(tx, tz) || 1;
-      tx /= m; tz /= m;
-      const rx = -tz, rz = tx; // right-hand normal
-      const edgeFade = Math.min(1, cum[i] / 2.0, (totalLen - cum[i]) / 2.0);
-      const off = 0.32 * edgeFade;
-      return [p[0] + rx * off, p[1] + rz * off];
-    });
+    pts.push(raw[raw.length - 1]);
 
     const legCum = [0];
     for (let i = 1; i < pts.length; i++) {
@@ -1186,7 +1212,7 @@ function buildCampusWalkers(terrain, L, roads) {
   group.userData.notLamp = true;
 
   const groundY = (x, z) => (terrain?.height ? terrain.height(x, z) : 0) + 0.04;
-  const walkGraph = buildCampusWalkwayGraph(L, roads);
+  let walkGraph = buildCampusWalkwayGraph(L, roads);
 
   const shadowTex = makeCarShadowTexture();
   const shadowMat = shadowTex ? new T.MeshBasicNodeMaterial({
@@ -1200,6 +1226,10 @@ function buildCampusWalkers(terrain, L, roads) {
   const walkersById = new Map();
   const claimedBespokeUrls = new Set(); // Guarantees ZERO bespoke character model is ever duplicated!
   let hiddenAgentId = null;
+
+  // Strict stone walkway lateral lane bounds (2.0m stone path -> half-width 1.0m -> ±0.62m keeps shoes 100% off grass!)
+  const BASE_RIGHT_LANE = 0.18;
+  const MAX_STONE_LAT = 0.62;
 
   function buildStopsForAgent(agent) {
     const key = String(agent?.id || '').toLowerCase();
@@ -1222,6 +1252,17 @@ function buildCampusWalkers(terrain, L, roads) {
     return seq;
   }
 
+  function buildLegsFromStops(stops) {
+    const legs = [];
+    for (let i = 0; i < stops.length; i++) {
+      const a = stops[i];
+      const b = stops[(i + 1) % stops.length];
+      const leg = walkGraph.shortestLeg(a.bld, b.bld);
+      if (leg) legs.push({ leg, fromStop: a, toStop: b });
+    }
+    return legs;
+  }
+
   function addWalker(agent, idx) {
     const id = String(agent.id || `staff_${idx}`).toLowerCase();
     if (walkersById.has(id)) {
@@ -1235,13 +1276,7 @@ function buildCampusWalkers(terrain, L, roads) {
 
     const preset = ROLE_WORKFLOW_PRESETS[id] || null;
     const stops = buildStopsForAgent(agent);
-    const legs = [];
-    for (let i = 0; i < stops.length; i++) {
-      const a = stops[i];
-      const b = stops[(i + 1) % stops.length];
-      const leg = walkGraph.shortestLeg(a.bld, b.bld);
-      if (leg) legs.push({ leg, fromStop: a, toStop: b });
-    }
+    const legs = buildLegsFromStops(stops);
     if (!legs.length) return null;
 
     // Enforce unique bespoke GLB ownership: only 1 staff per custom model; everyone else gets Default Staff Model!
@@ -1284,6 +1319,7 @@ function buildCampusWalkers(terrain, L, roads) {
       isDefaultModel: !bespokeUrl,
       modelUrl: bespokeUrl,
       root,
+      stops,
       legs,
       legIdx: startLegIdx,
       s: startS,
@@ -1294,7 +1330,7 @@ function buildCampusWalkers(terrain, L, roads) {
       wz: 0,
       fx: 0,
       fz: 1,
-      sidestep: 0,
+      latOffset: BASE_RIGHT_LANE,
       mixer: null,
       walkAct: null,
       idleAct: null,
@@ -1303,11 +1339,13 @@ function buildCampusWalkers(terrain, L, roads) {
       ready: false
     };
 
-    // Initial placement on the exact paved walkway
+    // Initial placement strictly on the paved stone walkway
     const initP = new T.Vector3(), initF = new T.Vector3();
     startLeg.sample(w.s, initP, initF);
-    w.wx = initP.x;
-    w.wz = initP.z;
+    const initFade = Math.min(1, w.s / 1.8, (startLeg.len - w.s) / 1.8);
+    const initLat = w.latOffset * initFade;
+    w.wx = initP.x + (-initF.z) * initLat;
+    w.wz = initP.z + ( initF.x) * initLat;
     w.fx = initF.x;
     w.fz = initF.z;
     w.yaw = Math.atan2(initF.x, initF.z);
@@ -1380,6 +1418,29 @@ function buildCampusWalkers(terrain, L, roads) {
     return w;
   }
 
+  // Rebuilds walkway graph live whenever masterplan.json loads or Sếp edits stone walkways in Studio!
+  function rebuildWalkways() {
+    walkGraph = buildCampusWalkwayGraph(L, roads);
+    const tmpP = new T.Vector3(), tmpF = new T.Vector3();
+    for (const w of walkers) {
+      const newLegs = buildLegsFromStops(w.stops);
+      if (!newLegs.length) continue;
+      const oldProgress = w.legs[w.legIdx]?.leg?.len > 0 ? Math.min(0.99, w.s / w.legs[w.legIdx].leg.len) : 0;
+      w.legs = newLegs;
+      w.legIdx = w.legIdx % newLegs.length;
+      const leg = w.legs[w.legIdx].leg;
+      w.s = oldProgress * leg.len;
+      leg.sample(w.s, tmpP, tmpF);
+      const fade = Math.min(1, w.s / 1.8, (leg.len - w.s) / 1.8);
+      const lat = T.MathUtils.clamp(w.latOffset, -MAX_STONE_LAT, MAX_STONE_LAT) * fade;
+      w.wx = tmpP.x + (-tmpF.z) * lat;
+      w.wz = tmpP.z + ( tmpF.x) * lat;
+      w.fx = tmpF.x;
+      w.fz = tmpF.z;
+      w.root.position.set(w.wx, groundY(w.wx, w.wz), w.wz);
+    }
+  }
+
   function syncAgents(agentList = []) {
     const incoming = Array.isArray(agentList) ? agentList : [];
     const roster = [
@@ -1407,8 +1468,23 @@ function buildCampusWalkers(terrain, L, roads) {
 
   const _wp = new T.Vector3();
   const _wf = new T.Vector3();
+  const walkSignature = () => {
+    const wp = Array.isArray(roads?.paths) ? roads.paths.filter(p => p && p.class === 1 && !p.hidden) : [];
+    return wp.map(p => `${p.id}:${p.points?.length || 0}:${p.points?.[0]?.[0] ?? ''},${p.points?.[p.points.length - 1]?.[1] ?? ''}`).join('|');
+  };
+  let lastWalkSig = walkSignature();
+  let walkCheckAccum = 0;
 
   function tick(dt) {
+    walkCheckAccum += dt;
+    if (walkCheckAccum > 1.5) {
+      walkCheckAccum = 0;
+      const sig = walkSignature();
+      if (sig && sig !== lastWalkSig) {
+        lastWalkSig = sig;
+        rebuildWalkways();
+      }
+    }
     for (const w of walkers) {
       if (!w.ready || !w.root.visible) continue;
       if (w.mixer) w.mixer.update(dt);
@@ -1436,9 +1512,9 @@ function buildCampusWalkers(terrain, L, roads) {
         }
         if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, dt, 0, true);
         if (w.pauseTimer <= 0) {
-          // Advance to next operational leg in the agent's workflow loop
           w.legIdx = (w.legIdx + 1) % w.legs.length;
           w.s = 0;
+          w.latOffset = BASE_RIGHT_LANE;
         }
         continue;
       }
@@ -1451,25 +1527,50 @@ function buildCampusWalkers(terrain, L, roads) {
         }
       }
 
-      // Gentle personal-space courtesy if passing another employee closely on the same walkway
-      let desiredSide = 0;
+      // Smooth non-stopping pedestrian avoidance & overtaking ("xích qua 1 bên vượt lên luôn", strictly inside stone edge ±0.62m!)
+      let targetLat = BASE_RIGHT_LANE;
       let speedMul = 1.0;
+      let strongestWeight = 0;
+
       for (const o of walkers) {
         if (o === w || !o.ready || !o.root.visible) continue;
         const dx = o.wx - w.wx, dz = o.wz - w.wz;
         const d2 = dx * dx + dz * dz;
-        if (d2 > 2.0 * 2.0 || d2 < 1e-4) continue;
+        if (d2 > 4.4 * 4.4 || d2 < 1e-5) continue;
+
         const along = dx * w.fx + dz * w.fz;
-        if (along > -0.2 && along < 1.8) {
-          const across = dx * (-w.fz) + dz * w.fx;
-          if (Math.abs(across) < 0.72) {
-            desiredSide = across >= 0 ? -0.34 : 0.34;
-            const sameDir = (w.fx * o.fx + w.fz * o.fz) > 0.4;
-            if (sameDir && along < 1.15 && o.pauseTimer <= 0) speedMul = 0.72;
+        const across = dx * (-w.fz) + dz * w.fx; // +right, -left relative to w's heading
+        if (along < -0.35 || along > 4.2 || Math.abs(across) > 1.35) continue;
+
+        const dirDot = w.fx * o.fx + w.fz * o.fz;
+        const proximity = 1.0 - Math.max(0, along) / 4.2;
+
+        if (dirDot < -0.25) {
+          // Oncoming walker -> smoothly shift right (+0.52m) to pass shoulder-to-shoulder without stopping!
+          if (Math.abs(across) < 1.1 && proximity > strongestWeight) {
+            strongestWeight = proximity;
+            targetLat = across >= 0.05 ? -0.46 : 0.52;
           }
+        } else if (dirDot > 0.35) {
+          // Same-direction slower or paused walker -> NEVER stop! Shift cleanly to the open side & overtake (+14% stride)!
+          if (along > -0.1 && along < 3.8 && Math.abs(across) < 0.95 && proximity > strongestWeight) {
+            strongestWeight = proximity;
+            const passSide = across >= -0.05 ? -0.52 : 0.52;
+            targetLat = passSide;
+            speedMul = 1.14;
+          }
+        } else if (d2 < 2.2 * 2.2 && proximity > strongestWeight) {
+          // T-junction / perpendicular crossing -> gently step around opposite to their position without stopping!
+          strongestWeight = proximity;
+          targetLat = across >= 0 ? -0.48 : 0.48;
         }
       }
-      w.sidestep += (desiredSide - w.sidestep) * (1 - Math.exp(-5.0 * dt));
+
+      targetLat = T.MathUtils.clamp(targetLat, -MAX_STONE_LAT, MAX_STONE_LAT);
+      const latRate = strongestWeight > 0 ? 6.5 : 3.2;
+      const prevLat = w.latOffset;
+      w.latOffset += (targetLat - w.latOffset) * (1 - Math.exp(-latRate * dt));
+      w.latOffset = T.MathUtils.clamp(w.latOffset, -MAX_STONE_LAT, MAX_STONE_LAT);
 
       const stepDist = w.speed * speedMul * dt;
       w.s += stepDist;
@@ -1482,23 +1583,28 @@ function buildCampusWalkers(terrain, L, roads) {
         w.fx = _wf.x;
         w.fz = _wf.z;
         w.root.position.set(w.wx, groundY(w.wx, w.wz), w.wz);
-        // Pause 3.4 - 5.2s at the building entrance before heading to the next department
         w.pauseTimer = 3.4 + ((w.legIdx * 0.9 + walkers.indexOf(w) * 0.45) % 1.8);
         if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, dt, 0, true);
         continue;
       }
 
       leg.sample(w.s, _wp, _wf);
+      // Taper lateral offset smoothly to 0 right at building doorway connectors so nobody clips porch edges
+      const doorFade = Math.min(1, w.s / 1.8, (leg.len - w.s) / 1.8);
+      const effLat = w.latOffset * doorFade;
       const rx = -_wf.z, rz = _wf.x;
-      const px = _wp.x + rx * w.sidestep;
-      const pz = _wp.z + rz * w.sidestep;
+      const px = _wp.x + rx * effLat;
+      const pz = _wp.z + rz * effLat;
+      const moveDx = px - w.wx, moveDz = pz - w.wz;
       w.wx = px;
       w.wz = pz;
       w.fx = _wf.x;
       w.fz = _wf.z;
       w.root.position.set(px, groundY(px, pz), pz);
 
-      const targetYaw = Math.atan2(_wf.x, _wf.z);
+      // Face actual ground velocity vector (includes subtle diagonal angle while sidestepping/overtaking!)
+      const moveLen = Math.hypot(moveDx, moveDz);
+      const targetYaw = moveLen > 0.002 ? Math.atan2(moveDx, moveDz) : Math.atan2(_wf.x, _wf.z);
       let dy = targetYaw - w.yaw;
       while (dy > Math.PI) dy -= Math.PI * 2;
       while (dy < -Math.PI) dy += Math.PI * 2;
@@ -1509,7 +1615,7 @@ function buildCampusWalkers(terrain, L, roads) {
     }
   }
 
-  return { group, walkers, syncAgents, setHiddenAgentId, tick };
+  return { group, walkers, syncAgents, rebuildWalkways, setHiddenAgentId, tick };
 }
 
 /**
@@ -3752,6 +3858,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
     walkers: walkers.walkers,
     syncProjects,
     syncAgents: walkers.syncAgents,
+    rebuildWalkways: walkers.rebuildWalkways,
     setHiddenAgentId: walkers.setHiddenAgentId,
     pickCar,
     showCarSpeech,

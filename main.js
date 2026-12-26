@@ -1836,7 +1836,7 @@ async function main() {
     }
     return turfLoadPromise;
   };
-  const editorOpts = { scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: circulation.syncCampusWalks, nativeGreenerySources: campusGreenery.assetSources, cacheBundle: campusCache };
+  const editorOpts = { scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: () => { circulation.syncCampusWalks(); campusLife?.rebuildWalkways?.(); }, nativeGreenerySources: campusGreenery.assetSources, cacheBundle: campusCache };
   let realEditor = null;
   let editorLoadPromise = null;
   const lazyEditorAbort = new AbortController();
