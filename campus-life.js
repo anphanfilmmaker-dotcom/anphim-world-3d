@@ -23,6 +23,7 @@ import {
   positionGeometry, uv, cameraViewMatrix, cameraProjectionMatrix,
   sin, cos, exp, length, smoothstep
 } from 'three/tsl';
+import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { campusRingCurve } from './road-surfaces.js';
 import { accessRoadAlignment } from './access-roads.js';
 import { ghibliWindTSL } from './tsl-shaders/tsl-nature.js';
@@ -335,76 +336,107 @@ function makeCarShadowTexture() {
 }
 
 /**
- * 2. Stylized Compact Campus EV mesh factory with 2 REAL bright SpotLight headlights (`castShadow = false`)
- *    and ZERO fake ground decals! Every mesh tagged `keepInArrivalZone = true`.
+ * 2. Kenney Car Kit GLB Fleet (8 curated real 3D models, 1 shared colormap material, spinning wheels,
+ *    exact headlight/brake-light lenses, and 2 REAL SpotLight headlights with ZERO hood leak!)
  */
-function buildStylizedCarMesh(bodyHex, accentHex, sharedMats) {
+const _vehicleLoader = new GLTFLoader();
+const _vehicleProtoCache = new Map();
+let _sharedKenneyCarMat = null;
+
+// Exact front/rear bumper & headlight/taillight coordinates measured from Kenney GLB vertices (+Z forward, minY = 0)
+const VEHICLE_SPECS = {
+  'sedan':            { scale: 1.06, hl: [0.42, 0.64, 1.24], tl: [0.42, 0.60, -1.29], spotZ: 1.35, shadow: [1.92, 3.05] },
+  'sedan-sports':     { scale: 1.12, hl: [0.42, 0.58, 1.24], tl: [0.46, 0.55, -1.29], spotZ: 1.34, shadow: [1.84, 3.15] },
+  'suv':              { scale: 1.06, hl: [0.42, 0.64, 1.34], tl: [0.48, 0.60, -1.22], spotZ: 1.44, shadow: [1.94, 3.20] },
+  'suv-luxury':       { scale: 1.06, hl: [0.40, 0.50, 1.44], tl: [0.44, 0.74, -1.41], spotZ: 1.54, shadow: [1.94, 3.35] },
+  'hatchback-sports': { scale: 1.12, hl: [0.44, 0.54, 1.39], tl: [0.46, 0.78, -1.40], spotZ: 1.49, shadow: [1.84, 3.45] },
+  'taxi':             { scale: 1.06, hl: [0.42, 0.64, 1.34], tl: [0.42, 0.64, -1.40], spotZ: 1.44, shadow: [1.94, 3.25] },
+  'delivery':         { scale: 1.04, hl: [0.42, 0.64, 1.59], tl: [0.54, 0.45, -1.65], spotZ: 1.69, shadow: [1.96, 3.70] },
+  'van':              { scale: 1.06, hl: [0.44, 0.64, 1.34], tl: [0.42, 0.64, -1.40], spotZ: 1.44, shadow: [1.94, 3.25] }
+};
+
+const DRIVING_WHEEL_NAMES = new Set([
+  'wheel-front-left',
+  'wheel-front-right',
+  'wheel-back-left',
+  'wheel-back-right'
+]);
+
+function loadVehicleProto(modelKey) {
+  if (_vehicleProtoCache.has(modelKey)) return _vehicleProtoCache.get(modelKey);
+  const url = `./assets/models/vehicles/${modelKey}.glb`;
+  const p = new Promise(resolve => {
+    _vehicleLoader.load(url, gltf => {
+      const scene = gltf?.scene;
+      if (!scene) { resolve(null); return; }
+      scene.updateMatrixWorld(true);
+      // Share ONE WebGPU-ready PBR node material across all 8 Kenney vehicles (1 shader pipeline, 1 texture copy!)
+      const disposed = new Set();
+      scene.traverse(o => {
+        if (!o.isMesh) return;
+        o.castShadow = false;
+        o.receiveShadow = true;
+        const srcMat = Array.isArray(o.material) ? o.material[0] : o.material;
+        if (!_sharedKenneyCarMat) {
+          const map = srcMat?.map || null;
+          if (map) {
+            map.colorSpace = T.SRGBColorSpace;
+            map.needsUpdate = true;
+          }
+          _sharedKenneyCarMat = new T.MeshStandardNodeMaterial({
+            color: 0xffffff,
+            map,
+            roughness: 0.44,
+            metalness: 0.12,
+            side: T.DoubleSide
+          });
+          _sharedKenneyCarMat.userData = { notLamp: true };
+          if (srcMat && srcMat !== _sharedKenneyCarMat) disposed.add(srcMat);
+        } else if (srcMat && srcMat !== _sharedKenneyCarMat && !disposed.has(srcMat)) {
+          if (srcMat.map && srcMat.map !== _sharedKenneyCarMat.map) srcMat.map.dispose();
+          disposed.add(srcMat);
+        }
+        o.material = _sharedKenneyCarMat;
+      });
+      for (const m of disposed) m.dispose?.();
+      resolve(scene);
+    }, undefined, err => {
+      console.warn(`[campus-life] Failed to load vehicle GLB ${url}:`, err);
+      resolve(null);
+    });
+  });
+  _vehicleProtoCache.set(modelKey, p);
+  return p;
+}
+
+function buildTrafficVehicleRig(modelKey, sharedMats) {
+  const spec = VEHICLE_SPECS[modelKey] || VEHICLE_SPECS.sedan;
+  const s = spec.scale;
+
   const root = new T.Group();
-  root.name = 'campus-ev-car';
+  root.name = `campus-vehicle-${modelKey}`;
   root.userData.keepInArrivalZone = true;
+  root.userData.isTrafficVehicle = true;
   root.userData.notLamp = true;
 
-  const bodyMat = new T.MeshStandardNodeMaterial({ color: bodyHex, roughness: 0.34, metalness: 0.14 });
-  const trimMat = new T.MeshStandardNodeMaterial({ color: accentHex, roughness: 0.42, metalness: 0.20 });
+  // Slot that receives the cloned Kenney GLB once loaded (~15-30ms async, 0 Frame-1 stall!)
+  const modelSlot = new T.Group();
+  modelSlot.name = 'vehicle-glb-slot';
+  root.add(modelSlot);
 
-  // Sculpted lower body chassis (L = 3.05m, W = 1.42m, H = 0.48m)
-  const chassis = new T.Mesh(new T.BoxGeometry(1.42, 0.48, 3.02), bodyMat);
-  chassis.position.set(0, 0.50, 0);
-  chassis.receiveShadow = true;
-  root.add(chassis);
-
-  // Soft grounded contact shadow following the car at 60 FPS
+  // Soft grounded contact shadow sized to this vehicle's footprint
+  let shadowMesh = null;
   if (sharedMats.shadowMat) {
-    const sh = new T.Mesh(sharedMats.shadowGeo, sharedMats.shadowMat);
-    sh.position.set(0, 0.025, 0);
-    sh.rotation.x = -Math.PI / 2;
-    sh.renderOrder = 2;
-    root.add(sh);
+    shadowMesh = new T.Mesh(sharedMats.shadowGeo, sharedMats.shadowMat);
+    shadowMesh.scale.set(spec.shadow[0], spec.shadow[1], 1);
+    shadowMesh.position.set(0, 0.025, 0);
+    shadowMesh.rotation.x = -Math.PI / 2;
+    shadowMesh.renderOrder = 2;
+    shadowMesh.visible = false;
+    root.add(shadowMesh);
   }
 
-  // Front & rear bumpers
-  const bumperF = new T.Mesh(new T.BoxGeometry(1.46, 0.16, 0.14), sharedMats.bumper);
-  bumperF.position.set(0, 0.32, 1.50);
-  root.add(bumperF);
-  const bumperR = new T.Mesh(new T.BoxGeometry(1.46, 0.16, 0.14), sharedMats.bumper);
-  bumperR.position.set(0, 0.32, -1.50);
-  root.add(bumperR);
-
-  // Side accent trim stripe
-  const stripe = new T.Mesh(new T.BoxGeometry(1.45, 0.07, 2.55), trimMat);
-  stripe.position.set(0, 0.42, 0);
-  root.add(stripe);
-
-  // Cabin glasshouse + roof cap
-  const cabinGlass = new T.Mesh(new T.BoxGeometry(1.26, 0.50, 1.72), sharedMats.cabinGlass);
-  cabinGlass.position.set(0, 0.96, -0.08);
-  root.add(cabinGlass);
-
-  const roof = new T.Mesh(new T.BoxGeometry(1.22, 0.10, 1.58), bodyMat);
-  roof.position.set(0, 1.24, -0.10);
-  root.add(roof);
-
-  // 4 rotating wheels with alloy hubs
-  const wheels = [];
-  const wheelCoords = [
-    [-0.70, 0.28,  0.92],
-    [ 0.70, 0.28,  0.92],
-    [-0.70, 0.28, -0.92],
-    [ 0.70, 0.28, -0.92]
-  ];
-  for (const [wx, wy, wz] of wheelCoords) {
-    const wg = new T.Group();
-    wg.position.set(wx, wy, wz);
-    const tire = new T.Mesh(sharedMats.tireGeo, sharedMats.tire);
-    tire.rotation.z = Math.PI / 2;
-    const hub = new T.Mesh(sharedMats.hubGeo, sharedMats.hub);
-    hub.rotation.z = Math.PI / 2;
-    wg.add(tire, hub);
-    root.add(wg);
-    wheels.push(wg);
-  }
-
-  // Per-car LED Headlight & Taillight lenses (`notLamp: true` keeps day-night static scanner away!)
+  // Per-car LED Headlight & Brake/Taillight lenses (`notLamp: true` keeps day-night static scanner away!)
   const headMat = new T.MeshStandardNodeMaterial({
     color: 0xffffff,
     emissive: 0xfff5d8,
@@ -421,37 +453,83 @@ function buildStylizedCarMesh(bodyHex, accentHex, sharedMats) {
   });
   tailMat.userData = { noDedup: true, dynamicMaterial: true, notLamp: true };
 
-  // 2 REAL bright SpotLight headlights recessed slightly behind the lenses (z=1.05, y=0.78, angle=42°)
-  // so the twin light cones hit the asphalt right at the front bumper (z=1.65m -> ZERO dark gap!) and reach 24m ahead!
+  const [hlX, hlY, hlZ] = spec.hl;
+  const [tlX, tlY, tlZ] = spec.tl;
+  const lensMeshes = [];
   const spotLights = [];
-  for (const sx of [-0.46, 0.46]) {
+
+  for (const sign of [-1, 1]) {
     const hl = new T.Mesh(sharedMats.lampGeo, headMat);
-    hl.position.set(sx, 0.56, 1.52);
+    hl.position.set(sign * hlX * s, hlY * s, hlZ * s + 0.015);
+    hl.visible = false;
     root.add(hl);
+    lensMeshes.push(hl);
 
     const tl = new T.Mesh(sharedMats.lampGeo, tailMat);
-    tl.position.set(sx, 0.58, -1.52);
+    tl.position.set(sign * tlX * s, tlY * s, tlZ * s - 0.015);
+    tl.visible = false;
     root.add(tl);
+    lensMeshes.push(tl);
 
-    // Mount SpotLight strictly IN FRONT of the headlight lens (z=1.56 > bumper 1.51, y=0.56)
+    // Mount SpotLight strictly IN FRONT of the front bumper (spec.spotZ * s)
     // so light projects cleanly FORWARD onto the asphalt (ZERO light leaking onto hood, windshield, or underbody!)
+    const sx = sign * hlX * s;
+    const sz = spec.spotZ * s;
     const spot = new T.SpotLight(0xfff4d6, 0, 22, 0.68, 0.76, 1.45);
-    spot.name = sx < 0 ? 'campus-ev-spot-left' : 'campus-ev-spot-right';
+    spot.name = sign < 0 ? 'campus-ev-spot-left' : 'campus-ev-spot-right';
     spot.castShadow = false;
-    spot.position.set(sx, 0.56, 1.56);
-    spot.target.position.set(sx * 1.15, -0.55, 7.2);
+    spot.position.set(sx, hlY * s, sz);
+    spot.target.position.set(sx * 1.15, -0.55, sz + 5.8);
     root.add(spot, spot.target);
     spotLights.push(spot);
   }
 
-  // Protect EVERY descendant mesh/group from BOTH urban arrival-zone & district road-clearance passes!
+  const rig = {
+    root,
+    wheels: [],
+    wheelScale: s,
+    ready: false,
+    headMat,
+    tailMat,
+    spotLights
+  };
+
+  // Protect initial rig nodes
   root.traverse(o => {
     o.userData.keepInArrivalZone = true;
     o.userData.isTrafficVehicle = true;
     o.userData.notLamp = true;
   });
 
-  return { root, wheels, headMat, tailMat, spotLights };
+  // Async GLB hydrate
+  loadVehicleProto(modelKey).then(proto => {
+    if (!proto) return;
+    const clone = proto.clone(true);
+    clone.scale.setScalar(s);
+    clone.updateMatrixWorld(true);
+    const box = new T.Box3().setFromObject(clone);
+    if (!box.isEmpty()) clone.position.y -= box.min.y;
+
+    clone.traverse(o => {
+      o.userData.keepInArrivalZone = true;
+      o.userData.isTrafficVehicle = true;
+      o.userData.notLamp = true;
+      if (o.isMesh) {
+        o.castShadow = false;
+        o.receiveShadow = true;
+      }
+      if (DRIVING_WHEEL_NAMES.has(o.name)) {
+        rig.wheels.push(o);
+      }
+    });
+
+    modelSlot.add(clone);
+    if (shadowMesh) shadowMesh.visible = true;
+    for (const lm of lensMeshes) lm.visible = true;
+    rig.ready = true;
+  });
+
+  return rig;
 }
 
 /**
@@ -526,36 +604,31 @@ export function createCampusLife(scene, terrain, L) {
   }) : null;
 
   const sharedMats = {
-    bumper: new T.MeshStandardNodeMaterial({ color: 0x262d36, roughness: 0.62, metalness: 0.25 }),
-    cabinGlass: new T.MeshStandardNodeMaterial({ color: 0x1b3440, roughness: 0.14, metalness: 0.35 }),
-    tire: new T.MeshStandardNodeMaterial({ color: 0x1d2228, roughness: 0.86, metalness: 0.05 }),
-    hub: new T.MeshStandardNodeMaterial({ color: 0xd4dce4, roughness: 0.32, metalness: 0.70 }),
-    tireGeo: new T.CylinderGeometry(0.28, 0.28, 0.20, 14),
-    hubGeo: new T.CylinderGeometry(0.15, 0.15, 0.215, 10),
-    lampGeo: new T.BoxGeometry(0.24, 0.11, 0.06),
-    shadowGeo: new T.PlaneGeometry(1.88, 3.45),
+    lampGeo: new T.BoxGeometry(0.24, 0.11, 0.05),
+    shadowGeo: new T.PlaneGeometry(1.0, 1.0),
     shadowMat
   };
 
-  // 10 stylized EVs covering the ENTIRE AN PHIM World (Campus + Hollywood + Snow Mountain + Red Canyon + East Bridge/VistaX/9KOLOR + South River)!
+  // 10 real Kenney Car Kit GLB vehicles covering the ENTIRE AN PHIM World (zero identical twins on the same route!)
   const FLEET = [
     // Campus Ring Boulevard (4 cars: 2 inner lane, 2 outer lane)
-    { route: 'campus-in',       sFrac: 0.14, cruise: 5.4, body: 0xf4efe4, accent: 0xed8038 }, // Ivory + AN PHIM Orange
-    { route: 'campus-in',       sFrac: 0.64, cruise: 6.0, body: 0x2f7d73, accent: 0xf2e8d5 }, // Jade Teal + Cream
-    { route: 'campus-out',      sFrac: 0.26, cruise: 5.6, body: 0x3b5875, accent: 0xe6ecf2 }, // Coastal Slate Blue
-    { route: 'campus-out',      sFrac: 0.76, cruise: 5.0, body: 0xed8038, accent: 0x24303c }, // AN PHIM Orange + Slate
+    { route: 'campus-in',       sFrac: 0.14, cruise: 5.6, model: 'sedan-sports' },     // Sporty Coupe w/ Spoiler
+    { route: 'campus-in',       sFrac: 0.64, cruise: 5.8, model: 'suv-luxury' },       // Amber Luxury SUV
+    { route: 'campus-out',      sFrac: 0.26, cruise: 5.6, model: 'hatchback-sports' }, // Mint Sporty Hatchback
+    { route: 'campus-out',      sFrac: 0.76, cruise: 5.2, model: 'taxi' },             // Golden Studio Taxi
     // Inter-District World Highways (6 touring cars across all outer biomes!)
-    { route: 'hwy-hollywood',   sFrac: 0.15, cruise: 6.8, body: 0xd97d54, accent: 0xf6f1e6 }, // Terracotta -> Film Studio / HOLLYWOOD
-    { route: 'hwy-k87k',        sFrac: 0.22, cruise: 6.2, body: 0xe8eef4, accent: 0x2f6fb5 }, // Alpine White -> K87K Snow Mountain
-    { route: 'hwy-f35',         sFrac: 0.30, cruise: 6.6, body: 0x5c8a5e, accent: 0xf3ead8 }, // Sage Green -> F35STORY Red Canyon
-    { route: 'hwy-east-vistax', sFrac: 0.08, cruise: 6.4, body: 0xf4efe4, accent: 0x2f7d73 }, // Cream Shuttle -> East Bridge & VistaX
-    { route: 'hwy-east-9kolor', sFrac: 0.56, cruise: 6.0, body: 0xe89ab4, accent: 0xfaf6f0 }, // Blossom Rose -> East Bridge & 9KOLOR
-    { route: 'hwy-south-river', sFrac: 0.18, cruise: 6.8, body: 0x4b6b8a, accent: 0xf2c258 }  // River Navy -> CleverGroup Beach
+    { route: 'hwy-hollywood',   sFrac: 0.15, cruise: 6.4, model: 'delivery' },         // Studio Gear Delivery Truck -> Film Studio / HOLLYWOOD
+    { route: 'hwy-k87k',        sFrac: 0.22, cruise: 6.2, model: 'suv' },              // Emerald 4x4 SUV -> K87K Snow Mountain
+    { route: 'hwy-f35',         sFrac: 0.30, cruise: 6.6, model: 'sedan' },            // Terracotta Sedan -> F35STORY Red Canyon
+    { route: 'hwy-east-vistax', sFrac: 0.08, cruise: 6.4, model: 'van' },              // Cobalt Crew Van -> East Bridge & VistaX
+    { route: 'hwy-east-9kolor', sFrac: 0.56, cruise: 6.0, model: 'sedan-sports' },     // Sporty Coupe -> 9KOLOR Countryside Avenue
+    { route: 'hwy-south-river', sFrac: 0.18, cruise: 6.8, model: 'hatchback-sports' }  // Coastal Hatchback -> CleverGroup Beach
   ];
 
   const carsGroup = new T.Group();
   carsGroup.name = 'campus-ev-traffic';
   carsGroup.userData.keepInArrivalZone = true;
+  carsGroup.userData.isTrafficVehicle = true;
   carsGroup.userData.notLamp = true;
   root.add(carsGroup);
 
@@ -563,7 +636,7 @@ export function createCampusLife(scene, terrain, L) {
     const spec = FLEET[i];
     const sampler = routes.get(spec.route);
     if (!sampler || sampler.len < 8) continue;
-    const built = buildStylizedCarMesh(spec.body, spec.accent, sharedMats);
+    const built = buildTrafficVehicleRig(spec.model, sharedMats);
     carsGroup.add(built.root);
     cars.push({
       id: i,
@@ -731,13 +804,14 @@ export function createCampusLife(scene, terrain, L) {
       }
 
       car.s = ((car.s + stepDist) % loopLen + loopLen) % loopLen;
-      car.wheelAngle += stepDist / 0.28;
+      car.wheelAngle += stepDist / (0.30 * (car.wheelScale || 1));
       for (const wg of car.wheels) wg.rotation.x = car.wheelAngle;
 
-      // Crisp balanced dual SpotLight headlights (bright road wash without blowing out asphalt to flat white!)
-      car.headMat.emissiveIntensity = 0.28 + nightOn * 4.2;
-      car.tailMat.emissiveIntensity = 0.30 + nightOn * 1.85 + car.braking * 2.4;
-      const spotPower = nightOn * 26.0;
+      // Crisp balanced dual SpotLight headlights (activated cleanly as soon as GLB resolves)
+      const activeNight = car.ready ? nightOn : 0;
+      car.headMat.emissiveIntensity = 0.28 + activeNight * 4.2;
+      car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + car.braking * 2.4;
+      const spotPower = activeNight * 26.0;
       for (const sp of car.spotLights) sp.intensity = spotPower;
 
       placeCarOnRoad(car);
