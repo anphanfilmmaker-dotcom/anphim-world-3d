@@ -3208,7 +3208,7 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const taken = (x, z, wet = false, placed = false) => zones.some(inside => inside(x, z)) || (!placed && signs.some(inside => inside(x, z))) || (!placed && !wet && circulation?.clearOfBuildings && !circulation.clearOfBuildings(x, z, 3.6)) || onRoad(x, z) || onCulDeSac(x, z) || (!wet && terrain.world?.isSea(x, z) && terrain.height(x, z) < 0.6);
     const m = new T.Matrix4(), w = new T.Matrix4(), p = new T.Vector3(), gone = new T.Matrix4().makeScale(0, 0, 0);
     const mine = o => {
-      for (let q = o; q; q = q.parent) if (q === root || q.name === 'state-visuals' || q.userData.binding) return true;
+      for (let q = o; q; q = q.parent) if (q === root || q.name === 'state-visuals' || q.name === 'anphim-campus-life' || q.userData.binding || q.userData.isTrafficVehicle) return true;
       return false;
     };
     const placed = o => {

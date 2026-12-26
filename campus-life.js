@@ -421,7 +421,8 @@ function buildStylizedCarMesh(bodyHex, accentHex, sharedMats) {
   });
   tailMat.userData = { noDedup: true, dynamicMaterial: true, notLamp: true };
 
-  // 2 REAL bright SpotLight headlights mounted right on the left & right lamps (castShadow = false, 0 fake decals!)
+  // 2 REAL bright SpotLight headlights recessed slightly behind the lenses (z=1.05, y=0.78, angle=42°)
+  // so the twin light cones hit the asphalt right at the front bumper (z=1.65m -> ZERO dark gap!) and reach 24m ahead!
   const spotLights = [];
   for (const sx of [-0.46, 0.46]) {
     const hl = new T.Mesh(sharedMats.lampGeo, headMat);
@@ -432,18 +433,19 @@ function buildStylizedCarMesh(bodyHex, accentHex, sharedMats) {
     tl.position.set(sx, 0.58, -1.52);
     root.add(tl);
 
-    const spot = new T.SpotLight(0xfff4d6, 0, 24, 0.50, 0.72, 1.40);
+    const spot = new T.SpotLight(0xfff4d6, 0, 24, 0.74, 0.78, 1.35);
     spot.name = sx < 0 ? 'campus-ev-spot-left' : 'campus-ev-spot-right';
     spot.castShadow = false;
-    spot.position.set(sx, 0.62, 1.56);
-    spot.target.position.set(sx * 1.15, 0.0, 11.8);
+    spot.position.set(sx, 0.78, 1.05);
+    spot.target.position.set(sx * 1.15, -0.35, 7.6);
     root.add(spot, spot.target);
     spotLights.push(spot);
   }
 
-  // Protect EVERY descendant mesh/group from urban arrival-zone spatial clearance!
+  // Protect EVERY descendant mesh/group from BOTH urban arrival-zone & district road-clearance passes!
   root.traverse(o => {
     o.userData.keepInArrivalZone = true;
+    o.userData.isTrafficVehicle = true;
     o.userData.notLamp = true;
   });
 
@@ -457,6 +459,7 @@ export function createCampusLife(scene, terrain, L) {
   const root = new T.Group();
   root.name = 'anphim-campus-life';
   root.userData.keepInArrivalZone = true;
+  root.userData.isTrafficVehicle = true;
   root.userData.notLamp = true;
   scene.add(root);
 
@@ -730,9 +733,9 @@ export function createCampusLife(scene, terrain, L) {
       for (const wg of car.wheels) wg.rotation.x = car.wheelAngle;
 
       // Bright crisp dual SpotLight headlights + glowing lenses + dynamic brake lights
-      car.headMat.emissiveIntensity = 0.28 + nightOn * 4.5;
+      car.headMat.emissiveIntensity = 0.28 + nightOn * 4.8;
       car.tailMat.emissiveIntensity = 0.30 + nightOn * 1.85 + car.braking * 2.4;
-      const spotPower = nightOn * 36.0;
+      const spotPower = nightOn * 42.0;
       for (const sp of car.spotLights) sp.intensity = spotPower;
 
       placeCarOnRoad(car);
