@@ -272,11 +272,11 @@ export function createArchitecture(P) {
       pane.userData.noBatch = true;
     }
     if (alongX) {
-      for (let i = 0; i <= cols; i++) box(g, 0.07, h + 0.1, d + 0.04, x - w / 2 + i * w / cols, y - 0.04, z, M.cream);
-      for (let i = 1; i < rows; i++) box(g, w + 0.06, 0.065, d + 0.05, x, y + i * h / rows, z, M.cream);
+      for (let i = 0; i <= cols; i++) box(g, 0.12, h + 0.1, d + 0.09, x - w / 2 + i * w / cols, y - 0.04, z, M.cream);
+      for (let i = 1; i < rows; i++) box(g, w + 0.06, 0.115, d + 0.10, x, y + i * h / rows, z, M.cream);
     } else {
-      for (let i = 0; i <= cols; i++) box(g, w + 0.04, h + 0.1, 0.07, x, y - 0.04, z - d / 2 + i * d / cols, M.cream);
-      for (let i = 1; i < rows; i++) box(g, w + 0.05, 0.065, d + 0.06, x, y + i * h / rows, z, M.cream);
+      for (let i = 0; i <= cols; i++) box(g, w + 0.09, h + 0.1, 0.12, x, y - 0.04, z - d / 2 + i * d / cols, M.cream);
+      for (let i = 1; i < rows; i++) box(g, w + 0.10, 0.115, d + 0.06, x, y + i * h / rows, z, M.cream);
     }
     return pane;
   }
@@ -381,12 +381,12 @@ export function createArchitecture(P) {
       // 1. Tấm kính teal thanh mảnh phẳng chuẩn ở cao độ từ bottomY tới topY
       box(g, w, h, 0.06, x, bottomY, z, glassMat).userData.windowPane = {alongX:true, rows, cols};
 
-      // 2. Nan chia ô cửa sổ (mullions) viền nổi chia khung thanh thoát
+      // 2. Nan chia ô cửa sổ (mullions) viền nổi sắc nét kể cả khi zoom xa toàn khu
       for (let c = 1; c < cols; c++) {
-        box(g, 0.08, h, 0.08, x - w / 2 + c * (w / cols), bottomY, z, mullionMat);
+        box(g, 0.125, h, 0.14, x - w / 2 + c * (w / cols), bottomY, z, mullionMat);
       }
       for (let r = 1; r < rows; r++) {
-        box(g, w, 0.08, 0.08, x, bottomY + r * (h / rows) - 0.04, z, mullionMat);
+        box(g, w, 0.125, 0.14, x, bottomY + r * (h / rows) - 0.0625, z, mullionMat);
       }
 
       // 3. Gờ bậu cửa đá (sill) và nẹp trên (lintel) ôm khít chuẩn xác
@@ -399,10 +399,10 @@ export function createArchitecture(P) {
 
       // 2. Nan chia ô cửa sổ
       for (let c = 1; c < cols; c++) {
-        box(g, 0.08, h, 0.08, x, bottomY, z - w / 2 + c * (w / cols), mullionMat);
+        box(g, 0.14, h, 0.125, x, bottomY, z - w / 2 + c * (w / cols), mullionMat);
       }
       for (let r = 1; r < rows; r++) {
-        box(g, 0.08, 0.08, w, x, bottomY + r * (h / rows) - 0.04, z, mullionMat);
+        box(g, 0.14, 0.125, w, x, bottomY + r * (h / rows) - 0.0625, z, mullionMat);
       }
 
       // 3. Gờ bậu cửa đá (sill) và nẹp trên (lintel)
@@ -1523,37 +1523,37 @@ export function createArchitecture(P) {
     box(g, 0.65, 20.1, 0.45, 2.85, 5.55, 2.3, towerCream);
     box(g, 0.65, 13.1, 0.45, 2.85, 12.55, -10.05, hqWall);
 
-    // Horizontal window mullions (đồng bộ 100% khung màu kem sáng towerCream như tầng dưới, áp phẳng khít mặt kính!)
+    // Horizontal window mullions (đồng bộ 100% khung màu kem sáng towerCream, đủ dày 13cm nổi 8cm nên không bao giờ rụng pixel khi zoom xa!)
     for (let i = 1; i < 9; i++) {
       const y = 5.55 + i * 2.2, left = -9.3 + (y - 5.55) * 3.7 / 19.95;
       // Front face (z = +2.20): né hoàn toàn khối vai tầng 2 (y < 12.65 && x > -4.15) và nằm gọn trong khung cột!
       const fLeft = left + 0.38;
       const fRight = y < 12.65 ? -4.15 : 2.58;
       if (fRight - fLeft > 0.25) {
-        box(g, fRight - fLeft, 0.08, 0.06, (fLeft + fRight) / 2, y, 2.21, towerCream);
+        box(g, fRight - fLeft, 0.13, 0.11, (fLeft + fRight) / 2, y, 2.225, towerCream);
       }
-      // Rear face (z = -10.10): đồng phẳng z = -10.11, tách gọn 2 bên lõi thang máy
+      // Rear face (z = -10.10): đồng phẳng z = -10.125, tách gọn 2 bên lõi thang máy
       if (liftL - fLeft > 0.25) {
-        box(g, liftL - fLeft, 0.08, 0.06, (fLeft + liftL) / 2, y, -10.11, towerCream);
+        box(g, liftL - fLeft, 0.13, 0.11, (fLeft + liftL) / 2, y, -10.125, towerCream);
       }
       if (y > 12.65 && 2.58 - liftR > 0.25) {
-        box(g, 2.58 - liftR, 0.08, 0.06, (liftR + 2.58) / 2, y, -10.11, towerCream);
+        box(g, 2.58 - liftR, 0.13, 0.11, (liftR + 2.58) / 2, y, -10.125, towerCream);
       }
     }
-    // Vertical window mullions front & back (đồng phẳng tuyệt đối với thanh ngang, không thò không lồi!)
+    // Vertical window mullions front & back (đồng phẳng tuyệt đối với thanh ngang, giữ nét liên tục khi zoom xa!)
     for (let i = 1; i < 7; i++) {
       const x = -9.3 + i * 1.7;
       const topLimit = Math.min(25.12, x < -5.6 ? 5.55 + (x + 9.3) * 19.95 / 3.7 - 0.15 : 25.12);
       // Front face: cột bên phải bắt đầu trên mái vai tầng 2 (12.55) để không đâm vào tường vai
       const frontBase = x > -4.15 ? 12.55 : 5.55;
       if (topLimit - frontBase > 0.4) {
-        box(g, 0.08, topLimit - frontBase, 0.06, x, frontBase, 2.21, towerCream);
+        box(g, 0.13, topLimit - frontBase, 0.11, x, frontBase, 2.225, towerCream);
       }
-      // Rear face: đồng phẳng z = -10.11, né trục lõi thang máy
+      // Rear face: đồng phẳng z = -10.125, né trục lõi thang máy
       if (x < liftL - 0.12 && topLimit - 5.55 > 0.4) {
-        box(g, 0.08, topLimit - 5.55, 0.06, x, 5.55, -10.11, towerCream);
+        box(g, 0.13, topLimit - 5.55, 0.11, x, 5.55, -10.125, towerCream);
       } else if (x > liftR + 0.12 && topLimit - 12.55 > 0.4) {
-        box(g, 0.08, topLimit - 12.55, 0.06, x, 12.55, -10.11, towerCream);
+        box(g, 0.13, topLimit - 12.55, 0.11, x, 12.55, -10.125, towerCream);
       }
     }
 
@@ -1563,12 +1563,12 @@ export function createArchitecture(P) {
     const zMinIn = -9.80, zMaxIn = 2.02, zSpanIn = zMaxIn - zMinIn, zMidIn = (zMinIn + zMaxIn) * 0.5;
     for (let i = 1; i < 7; i++) {
       const z = zMinIn + i * (zSpanIn / 7);
-      beam(g, [xWestAt(5.55) - 0.025, 5.55, z], [xWestAt(25.15) - 0.025, 25.15, z], 0.075, 0.08, towerCream);
+      beam(g, [xWestAt(5.55) - 0.045, 5.55, z], [xWestAt(25.15) - 0.045, 25.15, z], 0.125, 0.13, towerCream);
     }
     for (let i = 1; i < 8; i++) {
       const y = 5.55 + i * 2.5, x = xWestAt(y);
-      const bar = new T.Mesh(new T.BoxGeometry(0.075, 0.08, zSpanIn), towerCream);
-      bar.position.set(x - 0.025, y, zMidIn);
+      const bar = new T.Mesh(new T.BoxGeometry(0.125, 0.13, zSpanIn), towerCream);
+      bar.position.set(x - 0.045, y, zMidIn);
       bar.rotation.z = westSlopeAngle;
       bar.castShadow = bar.receiveShadow = true;
       g.add(bar);
@@ -2280,16 +2280,16 @@ export function createArchitecture(P) {
     archGlassMesh.receiveShadow = true;
     portalG.add(archGlassMesh);
 
-    // Hệ nan đứng + nan ngang sắt đen mảnh chia ô kính vòm sắc sảo
+    // Hệ nan đứng + nan ngang sắt đen mảnh chia ô kính vòm sắc sảo (đủ dày chống rụng pixel khi zoom xa)
     for (const mx of [-1.75, -0.88, 0, 0.88, 1.75]) {
       const mh = Math.max(0.2, archY(mx, archHalfW, archPeakH) - 0.04);
-      box(portalG, 0.055, mh, 0.14, mx, 0.24, frontZ + 0.07, M.dark);
+      box(portalG, 0.105, mh, 0.16, mx, 0.24, frontZ + 0.08, M.dark);
     }
     for (const my of [1.45, 2.55, 3.50]) {
       const ratio = 1 - my / archPeakH;
       if (ratio <= 0.04) continue;
       const spanW = 2 * archHalfW * Math.sqrt(ratio) - 0.06;
-      box(portalG, spanW, 0.055, 0.14, 0, 0.24 + my, frontZ + 0.07, M.dark);
+      box(portalG, spanW, 0.105, 0.16, 0, 0.24 + my, frontZ + 0.08, M.dark);
     }
 
     // Cửa kính đôi sảnh đón + bậc thềm đá trước vòm
@@ -2837,13 +2837,13 @@ export function createArchitecture(P) {
     box(ribbonWindowsG, 9.2, 0.65, 0.30, 0, 2.30, 3.44, M.cream); // Tường đai tầng 2
     box(ribbonWindowsG, 9.0, 1.05, 0.12, 0, 2.95, 3.42, M.glass); // Dải kính băng ngang tầng 2
     for (let x = -4.2; x <= 4.2; x += 0.75) {
-      box(ribbonWindowsG, 0.05, 1.05, 0.16, x, 2.95, 3.44, M.dark); // Nan kính chia ô nhỏ
+      box(ribbonWindowsG, 0.095, 1.05, 0.18, x, 2.95, 3.45, M.dark); // Nan kính chia ô nhỏ
     }
     // TẦNG 3:
     box(ribbonWindowsG, 9.2, 0.65, 0.30, 0, 4.00, 3.44, M.cream); // Tường đai tầng 3
     box(ribbonWindowsG, 9.0, 1.05, 0.12, 0, 4.65, 3.42, M.glass); // Dải kính băng ngang tầng 3
     for (let x = -4.2; x <= 4.2; x += 0.75) {
-      box(ribbonWindowsG, 0.05, 1.05, 0.16, x, 4.65, 3.44, M.dark);
+      box(ribbonWindowsG, 0.095, 1.05, 0.18, x, 4.65, 3.45, M.dark);
     }
     g.add(ribbonWindowsG);
 
@@ -2980,13 +2980,13 @@ export function createArchitecture(P) {
     // Tấm kính bên hông trái
     box(curtainG, 0.08, 7.5, 7.2, -4.8, 0.35, -0.4, M.glass);
 
-    // Lưới nan nhôm đứng (Vertical Mullions) màu kim loại sẫm sắc sảo
+    // Lưới nan nhôm đứng (Vertical Mullions) màu kim loại sẫm sắc sảo (đủ dày chống rụng pixel khi zoom xa)
     for (let x = -4.8; x <= 0.65; x += 0.9) {
-      box(curtainG, 0.06, 7.5, 0.12, x, 0.35, 3.24, M.dark);
+      box(curtainG, 0.105, 7.5, 0.15, x, 0.35, 3.255, M.dark);
     }
     // Nan nhôm bên hông trái
     for (let z = -3.8; z <= 3.0; z += 1.1) {
-      box(curtainG, 0.12, 7.5, 0.06, -4.82, 0.35, z, M.dark);
+      box(curtainG, 0.15, 7.5, 0.105, -4.835, 0.35, z, M.dark);
     }
 
     // Dầm sàn ngang chia 4 tầng (Floor Transoms & Slabs) lộ sau lớp kính

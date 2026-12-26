@@ -632,6 +632,10 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
       return baseCol.mul(float(1.0).add(panelTone.add(grain).sub(seam.mul(0.22)).mul(fade)));
     })());
   } else if (kind === 'glass' || kind === 'glass-hq' || kind === 'glass-bank' || kind === 'glass-campus') {
+    // Hardware depth bias pushes architectural glass slightly behind mullions so thin window frames never lose depth tests when zoomed far out!
+    mat.polygonOffset = true;
+    mat.polygonOffsetFactor = 1.5;
+    mat.polygonOffsetUnits = 1.5;
     const isHqParallax = kind === 'glass-hq' || !!mat.userData?.hqInteriorParallax;
     const isBankParallax = kind === 'glass-bank' || !!mat.userData?.bankInteriorParallax;
     const isCampusParallax = kind === 'glass-campus' || !!mat.userData?.campusInteriorParallax;
