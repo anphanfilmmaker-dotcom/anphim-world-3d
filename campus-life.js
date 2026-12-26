@@ -28,6 +28,7 @@ import { campusRingCurve } from './road-surfaces.js';
 import { accessRoadAlignment } from './access-roads.js';
 import { districtPlan, slotFrame, slotLots } from './district-layout.js';
 import { ghibliWindTSL } from './tsl-shaders/tsl-nature.js';
+import { tslNoise2, tslFbm3 } from './tsl-shaders/tsl-utils.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -181,26 +182,30 @@ function buildFireflies(terrain) {
 }
 
 /**
- * 1b. GPU Camera-Facing Curving Car Smoke Trails — 1 SINGLE draw call for the entire fleet!
- *     Streams a silky, organically-waving, feathery exhaust smoke ribbon behind each moving car
- *     that traces its exact turning arc around corners & smoothly evaporates when stopped.
+ * 1b. GPU Twin Rear-Wheel Painterly Smoke/Dust Trails — 1 SINGLE draw call for the entire fleet!
+ *     Inspired by painterly car-game wheel wakes: twin ground-hugging streams emit right under each
+ *     car's LEFT and RIGHT rear tires, billowing outward on turns & dissolving into hand-painted flecks!
  */
 function buildCarSmokeTrails() {
   const MAX_CARS = 28;
-  const SEGMENTS = 16;
-  const VERTS_PER_CAR = SEGMENTS * 2;
-  const TOTAL_VERTS = MAX_CARS * VERTS_PER_CAR;
-  const QUADS_PER_CAR = SEGMENTS - 1;
-  const TOTAL_INDICES = MAX_CARS * QUADS_PER_CAR * 6;
+  const WHEELS_PER_CAR = 2; // 0 = Rear-Left, 1 = Rear-Right
+  const MAX_RIBBONS = MAX_CARS * WHEELS_PER_CAR;
+  const SEGMENTS = 22;
+  const VERTS_PER_RIBBON = SEGMENTS * 2;
+  const TOTAL_VERTS = MAX_RIBBONS * VERTS_PER_RIBBON;
+  const QUADS_PER_RIBBON = SEGMENTS - 1;
+  const TOTAL_INDICES = MAX_RIBBONS * QUADS_PER_RIBBON * 6;
 
   const posArr  = new Float32Array(TOTAL_VERTS * 3);
   const tanArr  = new Float32Array(TOTAL_VERTS * 3);
   const metaArr = new Float32Array(TOTAL_VERTS * 4); // (side -1/+1, u 0..1, halfWidth, alpha)
+  const flowArr = new Float32Array(TOTAL_VERTS * 2); // (worldArcDist, wheelSeed) -> stationary painterly grain!
   const idxArr  = new Uint16Array(TOTAL_INDICES);
 
   let ptr = 0;
-  for (let c = 0; c < MAX_CARS; c++) {
-    const base = c * VERTS_PER_CAR;
+  for (let r = 0; r < MAX_RIBBONS; r++) {
+    const base = r * VERTS_PER_RIBBON;
+    const seed = ((r * 0.6180339887) % 1.0);
     for (let k = 0; k < SEGMENTS - 1; k++) {
       const v0 = base + k * 2;
       const v1 = v0 + 1;
@@ -220,6 +225,8 @@ function buildCarSmokeTrails() {
       metaArr[vi1 * 4] =  1;
       metaArr[vi0 * 4 + 1] = k / (SEGMENTS - 1);
       metaArr[vi1 * 4 + 1] = k / (SEGMENTS - 1);
+      flowArr[vi0 * 2 + 1] = seed;
+      flowArr[vi1 * 2 + 1] = seed;
     }
   }
 
@@ -227,16 +234,18 @@ function buildCarSmokeTrails() {
   const posAttr  = new T.BufferAttribute(posArr, 3);
   const tanAttr  = new T.BufferAttribute(tanArr, 3);
   const metaAttr = new T.BufferAttribute(metaArr, 4);
+  const flowAttr = new T.BufferAttribute(flowArr, 2);
   posAttr.setUsage(T.DynamicDrawUsage);
   tanAttr.setUsage(T.DynamicDrawUsage);
   metaAttr.setUsage(T.DynamicDrawUsage);
+  flowAttr.setUsage(T.DynamicDrawUsage);
   geo.setAttribute('position', posAttr);
   geo.setAttribute('aTrailTan', tanAttr);
   geo.setAttribute('aTrailMeta', metaAttr);
+  geo.setAttribute('aTrailFlow', flowAttr);
   geo.setIndex(new T.BufferAttribute(idxArr, 1));
 
   const uNightDim = uniform(0.0);
-  const uTime = ghibliWindTSL.uTime;
 
   const mat = new T.MeshBasicNodeMaterial({
     transparent: true,
@@ -244,46 +253,62 @@ function buildCarSmokeTrails() {
     side: T.DoubleSide,
     blending: T.NormalBlending,
     fog: false,
-    toneMapped: true
+    toneMapped: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
   });
   mat.userData = { notLamp: true, noDedup: true, dynamicMaterial: true };
 
-  // Camera-facing ribbon expansion: always readable from top-down Diorama AND eye-level Explorer views!
+  // Ground-hugging tire-wake ribbon (72% flat on asphalt + 28% camera tilt so it stays readable at eye-level too!)
   mat.positionNode = Fn(() => {
     const lp   = positionLocal;
     const tan  = attribute('aTrailTan', 'vec3');
     const meta = attribute('aTrailMeta', 'vec4'); // (side, u, halfW, alpha)
+    const horizRaw = cross(vec3(0.0, 1.0, 0.0), tan);
+    const horizDir = horizRaw.div(max(length(horizRaw), 0.0001));
     const toCam = normalize(cameraPosition.sub(lp));
-    const sideRaw = cross(toCam, tan);
-    const sideLen = max(length(sideRaw), 0.0001);
-    const sideDir = sideRaw.div(sideLen);
+    const camRaw = cross(toCam, tan);
+    const camDir = camRaw.div(max(length(camRaw), 0.0001));
+    const blended = mix(horizDir, camDir, 0.28);
+    const sideDir = blended.div(max(length(blended), 0.0001));
     return lp.add(sideDir.mul(meta.x.mul(meta.z)));
   })();
 
-  // Silky undulating smoke-trail shading (airy cream-white core, soft misty edges, animated wisps!)
+  // Painterly dappled brush-stroke & dry-dust dissolve shader anchored in stationary world arc-length!
   const _trailOut = Fn(() => {
-    const meta = attribute('aTrailMeta', 'vec4'); // (side -1..+1 interpolated, u 0..1, halfW, alpha)
-    const v = meta.x;
-    const u = meta.y;
+    const meta = attribute('aTrailMeta', 'vec4'); // (side -1..+1, u 0..1, halfW, alpha)
+    const flow = attribute('aTrailFlow', 'vec2'); // (worldArcDist, wheelSeed)
+    const v    = meta.x;
+    const u    = meta.y;
+    const arc  = flow.x;
+    const seed = flow.y;
 
-    const wisp1 = sin(u.mul(13.0).sub(uTime.mul(5.4)).add(v.mul(2.1)));
-    const wisp2 = sin(u.mul(22.0).sub(uTime.mul(8.2)).sub(v.mul(3.0)));
-    const sway  = wisp1.mul(0.60).add(wisp2.mul(0.40)).mul(0.18).mul(smoothstep(0.05, 0.50, u));
+    const macroCloud   = tslFbm3(vec2(arc.mul(0.82).add(seed.mul(17.3)), v.mul(1.65).add(seed.mul(9.1))));
+    const brushSpeckle = tslNoise2(vec2(arc.mul(2.90).add(seed.mul(6.7)), v.mul(4.40).sub(u.mul(1.1))));
+    const painterly    = macroCloud.mul(0.60).add(brushSpeckle.mul(0.40));
 
-    const edgeDist = abs(v.add(sway));
-    const crossFade = float(1.0).sub(smoothstep(0.16, 0.92, edgeDist));
-    const puffRipple = float(0.76).add(sin(u.mul(17.0).sub(uTime.mul(6.8))).mul(0.24));
-    const headFade = smoothstep(0.0, 0.08, u);
-    const tailFade = pow(float(1.0).sub(smoothstep(0.15, 1.0, u)), 1.45);
+    // Organic painterly edge wobble + feathered cross-width profile
+    const wobble   = macroCloud.sub(0.5).mul(0.58).mul(smoothstep(0.04, 0.42, u));
+    const edgeDist = abs(v.add(wobble));
+    const radial   = float(1.0).sub(smoothstep(0.16, 0.96, edgeDist));
 
-    const coreMask = float(1.0).sub(smoothstep(0.0, 0.65, edgeDist));
-    const coreCol  = vec3(0.99, 0.985, 0.965);
-    const edgeCol  = vec3(0.80, 0.86, 0.91);
-    const dayCol   = mix(edgeCol, coreCol, coreMask);
-    const nightCol = dayCol.mul(vec3(0.56, 0.64, 0.76));
+    // Dry-brush stipple erosion: dense behind tire contact -> breaks into hand-painted dust flecks toward tail!
+    const erodeThresh = mix(float(0.15), float(0.75), pow(u, 0.80));
+    const stippleMask = smoothstep(erodeThresh, erodeThresh.add(0.24), painterly.mul(radial.add(0.24)));
+
+    const headFade = smoothstep(0.0, 0.055, u);
+    const tailFade = float(1.0).sub(smoothstep(0.66, 1.0, u));
+
+    // Warm sunlit cream-dust highlights + soft stone-mist midtones (harmonizes cleanly on dark asphalt)
+    const crestMix = smoothstep(0.36, 0.72, painterly);
+    const midCol   = vec3(0.82, 0.80, 0.75);
+    const litCol   = vec3(0.98, 0.95, 0.89);
+    const dayCol   = mix(midCol, litCol, crestMix);
+    const nightCol = dayCol.mul(vec3(0.50, 0.56, 0.68));
     const col      = mix(dayCol, nightCol, uNightDim);
 
-    const alpha = crossFade.mul(puffRipple).mul(headFade).mul(tailFade).mul(meta.w).mul(0.62);
+    const alpha = stippleMask.mul(radial).mul(headFade).mul(tailFade).mul(meta.w).mul(0.76);
     return vec4(col, alpha);
   })();
 
@@ -297,18 +322,18 @@ function buildCarSmokeTrails() {
   mesh.userData.notLamp = true;
   mesh.frustumCulled = false;
   mesh.raycast = () => {};
-  mesh.renderOrder = 6;
+  mesh.renderOrder = 5;
 
-  function makeTrailState() {
+  function makeWheelTrack() {
     return {
       initialized: false,
-      nodes: Array.from({ length: SEGMENTS }, () => ({ x: 0, y: -200, z: 0, age: 99, strength: 0 })),
-      phase: 0
+      arcDist: 0,
+      nodes: Array.from({ length: SEGMENTS }, () => ({ x: 0, y: -200, z: 0, age: 99, strength: 0, flare: 0, arc: 0 }))
     };
   }
 
-  function clearSlot(slotIdx) {
-    const base = slotIdx * VERTS_PER_CAR;
+  function clearRibbon(ribbonIdx) {
+    const base = ribbonIdx * VERTS_PER_RIBBON;
     for (let k = 0; k < SEGMENTS; k++) {
       const vi0 = base + k * 2;
       const vi1 = vi0 + 1;
@@ -322,126 +347,132 @@ function buildCarSmokeTrails() {
   function update(carsList, isReadyFn, dt, nightAmount = 0) {
     uNightDim.value = T.MathUtils.smoothstep(nightAmount, 0.28, 0.80);
     const count = Math.min(carsList.length, MAX_CARS);
-    const stepSpacing = 0.34; // 15 segments * 0.34m ≈ 5.1m smooth curving trail!
-    const maxAge = 1.05;      // cleanly evaporates ~1s after stopping!
+    const stepSpacing = 0.42; // 21 segments * 0.42m ≈ 8.8m (~3 car lengths) painterly tire wake!
+    const maxAge = 1.40;      // gently dissolves over ~1.4s after stopping or coasting!
 
     for (let c = 0; c < count; c++) {
       const car = carsList[c];
+      const baseRibbon = c * WHEELS_PER_CAR;
       if (!isReadyFn(car) || !car.root.visible) {
-        if (car.trail) car.trail.initialized = false;
-        clearSlot(c);
+        if (car.wheelTrails) {
+          car.wheelTrails[0].initialized = false;
+          car.wheelTrails[1].initialized = false;
+        }
+        clearRibbon(baseRibbon);
+        clearRibbon(baseRibbon + 1);
         continue;
       }
 
-      if (!car.trail) car.trail = makeTrailState();
-      const tr = car.trail;
-      const nodes = tr.nodes;
-
-      const [ex, ey, ez] = car.exhaustLocal || [0.34, 0.28, -1.50];
+      if (!car.wheelTrails) car.wheelTrails = [makeWheelTrack(), makeWheelTrack()];
+      const [rwX, rwZ] = car.rearWheelLocal || [0.46, -0.72];
       const yaw = car.visualYaw ?? Math.atan2(car.fx, car.fz);
       const sY = Math.sin(yaw), cY = Math.cos(yaw);
-      const tx = car.root.position.x + ex * cY + ez * sY;
-      const ty = car.root.position.y + ey;
-      const tz = car.root.position.z - ex * sY + ez * cY;
+      const moving = car.speed > 0.35 && car.reverseTimer <= 0;
+      const speedNorm = T.MathUtils.clamp((car.speed - 0.30) / 5.4, 0, 1);
+      // Cornering / turning boost: flares wider & denser around turns & launches (like Mosstower painterly drift!)
+      const turnBoost = T.MathUtils.clamp(Math.abs(car.visualYawRate || 0) * 1.25, 0, 1);
+      const launchBoost = (car.speed > 0.4 && car.speed < 3.4 && car.braking < 0.2) ? 0.32 : 0;
+      const rawStrength = moving
+        ? T.MathUtils.clamp(0.32 + speedNorm * 0.36 + turnBoost * 0.42 + launchBoost, 0, 1.0)
+        : 0;
 
-      const moving = car.speed > 0.30 && car.reverseTimer <= 0;
-      const speedNorm = T.MathUtils.clamp((car.speed - 0.25) / 5.2, 0, 1);
-      const accelBoost = (car.speed > 0.35 && car.speed < 3.6 && car.braking < 0.25) ? 1.25 : 1.0;
+      for (let wIdx = 0; wIdx < 2; wIdx++) {
+        const sign = wIdx === 0 ? -1 : 1; // Left & Right rear tires!
+        const lx = sign * rwX;
+        const ly = 0.085;                 // Ground-hugging tire contact patch!
+        const lz = rwZ - 0.16;            // Starts right behind rear tire contact edge!
+        const wx = car.root.position.x + lx * cY + lz * sY;
+        const wy = car.root.position.y + ly;
+        const wz = car.root.position.z - lx * sY + lz * cY;
 
-      // Reset on first frame or teleport (> 4.5m jump) so ribbon never stretches across map
-      const jumpDist = tr.initialized ? Math.hypot(tx - nodes[0].x, tz - nodes[0].z) : 999;
-      if (!tr.initialized || jumpDist > 4.5) {
+        const tr = car.wheelTrails[wIdx];
+        const nodes = tr.nodes;
+        const jumpDist = tr.initialized ? Math.hypot(wx - nodes[0].x, wz - nodes[0].z) : 999;
+
+        if (!tr.initialized || jumpDist > 4.5) {
+          for (let k = 0; k < SEGMENTS; k++) {
+            nodes[k].x = wx; nodes[k].y = wy; nodes[k].z = wz;
+            nodes[k].age = maxAge; nodes[k].strength = 0; nodes[k].flare = 0; nodes[k].arc = tr.arcDist;
+          }
+          tr.initialized = true;
+        }
+
+        // Age existing trail nodes with ultra-gentle ground-hugging rise (+0.11 m/s) so wake hugs the asphalt!
+        for (let k = 1; k < SEGMENTS; k++) {
+          const nd = nodes[k];
+          nd.age += dt;
+          nd.y += (0.09 + (k / SEGMENTS) * 0.08) * dt;
+        }
+
+        const headGap = Math.hypot(wx - nodes[1].x, wz - nodes[1].z);
+        if (moving && headGap >= stepSpacing) {
+          tr.arcDist += headGap;
+          for (let k = SEGMENTS - 1; k >= 2; k--) {
+            const dst = nodes[k], src = nodes[k - 1];
+            dst.x = src.x; dst.y = src.y; dst.z = src.z;
+            dst.age = src.age; dst.strength = src.strength; dst.flare = src.flare; dst.arc = src.arc;
+          }
+          nodes[1].x = nodes[0].x;
+          nodes[1].y = nodes[0].y;
+          nodes[1].z = nodes[0].z;
+          nodes[1].age = 0;
+          nodes[1].strength = rawStrength;
+          nodes[1].flare = turnBoost;
+          nodes[1].arc = tr.arcDist - headGap;
+        }
+
+        nodes[0].x = wx; nodes[0].y = wy; nodes[0].z = wz;
+        nodes[0].age = moving ? 0 : (nodes[0].age + dt);
+        nodes[0].strength = moving ? rawStrength : Math.max(0, nodes[0].strength - dt * 2.2);
+        nodes[0].flare = turnBoost;
+        nodes[0].arc = tr.arcDist + headGap;
+
+        const base = (baseRibbon + wIdx) * VERTS_PER_RIBBON;
         for (let k = 0; k < SEGMENTS; k++) {
-          nodes[k].x = tx;
-          nodes[k].y = ty;
-          nodes[k].z = tz;
-          nodes[k].age = maxAge;
-          nodes[k].strength = 0;
+          const nd = nodes[k];
+          const u = k / (SEGMENTS - 1);
+          const life = T.MathUtils.clamp(1 - nd.age / maxAge, 0, 1);
+          const alpha = nd.strength * life;
+          // Tight at tire tread (0.17m) -> blooms wider behind car (0.44m straight, up to 0.68m on turns so twin trails weave!)
+          const bloom = 0.17 + Math.pow(u, 0.72) * (0.30 + nd.flare * 0.24);
+          const halfW = alpha > 0.005 ? bloom : 0;
+
+          let dtx, dty, dtz;
+          if (k === 0) {
+            dtx = nodes[0].x - nodes[1].x; dty = nodes[0].y - nodes[1].y; dtz = nodes[0].z - nodes[1].z;
+          } else if (k === SEGMENTS - 1) {
+            dtx = nodes[k - 1].x - nodes[k].x; dty = nodes[k - 1].y - nodes[k].y; dtz = nodes[k - 1].z - nodes[k].z;
+          } else {
+            dtx = nodes[k - 1].x - nodes[k + 1].x; dty = nodes[k - 1].y - nodes[k + 1].y; dtz = nodes[k - 1].z - nodes[k + 1].z;
+          }
+          const tl = Math.hypot(dtx, dty, dtz);
+          if (tl > 1e-4) { dtx /= tl; dty /= tl; dtz /= tl; }
+          else { dtx = sY; dty = 0; dtz = cY; }
+
+          const vi0 = base + k * 2;
+          const vi1 = vi0 + 1;
+          const p0 = vi0 * 3, p1 = vi1 * 3;
+          posArr[p0] = nd.x; posArr[p0 + 1] = nd.y; posArr[p0 + 2] = nd.z;
+          posArr[p1] = nd.x; posArr[p1 + 1] = nd.y; posArr[p1 + 2] = nd.z;
+
+          tanArr[p0] = dtx; tanArr[p0 + 1] = dty; tanArr[p0 + 2] = dtz;
+          tanArr[p1] = dtx; tanArr[p1 + 1] = dty; tanArr[p1 + 2] = dtz;
+
+          const m0 = vi0 * 4, m1 = vi1 * 4;
+          metaArr[m0 + 2] = halfW; metaArr[m0 + 3] = alpha;
+          metaArr[m1 + 2] = halfW; metaArr[m1 + 3] = alpha;
+
+          flowArr[vi0 * 2] = nd.arc;
+          flowArr[vi1 * 2] = nd.arc;
         }
-        tr.initialized = true;
-      }
-
-      // Age & softly float older trail nodes upward into the breeze
-      tr.phase += dt * 4.2;
-      for (let k = 1; k < SEGMENTS; k++) {
-        const nd = nodes[k];
-        nd.age += dt;
-        nd.y += (0.24 + (k / SEGMENTS) * 0.14) * dt;
-      }
-
-      // Advance ring buffer when tailpipe moves >= stepSpacing so curves stay silky smooth
-      const headGap = Math.hypot(tx - nodes[1].x, tz - nodes[1].z);
-      if (moving && headGap >= stepSpacing) {
-        for (let k = SEGMENTS - 1; k >= 2; k--) {
-          const dst = nodes[k], src = nodes[k - 1];
-          dst.x = src.x; dst.y = src.y; dst.z = src.z;
-          dst.age = src.age; dst.strength = src.strength;
-        }
-        nodes[1].x = nodes[0].x;
-        nodes[1].y = nodes[0].y;
-        nodes[1].z = nodes[0].z;
-        nodes[1].age = 0;
-        nodes[1].strength = Math.min(1.0, (0.35 + speedNorm * 0.65) * accelBoost);
-      }
-
-      // Node 0 stays seamlessly anchored to live tailpipe every single frame
-      nodes[0].x = tx;
-      nodes[0].y = ty;
-      nodes[0].z = tz;
-      nodes[0].age = moving ? 0 : (nodes[0].age + dt);
-      nodes[0].strength = moving ? Math.min(1.0, (0.35 + speedNorm * 0.65) * accelBoost) : Math.max(0, nodes[0].strength - dt * 2.4);
-
-      // Write vertex buffers for this car's ribbon
-      const base = c * VERTS_PER_CAR;
-      for (let k = 0; k < SEGMENTS; k++) {
-        const nd = nodes[k];
-        const u = k / (SEGMENTS - 1);
-        const life = T.MathUtils.clamp(1 - nd.age / maxAge, 0, 1);
-        const alpha = nd.strength * life;
-        // Narrow nozzle (0.09m) blooming gracefully into airy smoke ribbon (0.32m) toward tail
-        const halfW = alpha > 0.005 ? (0.09 + Math.pow(u, 0.72) * 0.25) * (0.78 + 0.22 * nd.strength) : 0;
-
-        // Smooth tangent along spine (falls back to car heading when collapsed)
-        let dtx, dty, dtz;
-        if (k === 0) {
-          dtx = nodes[0].x - nodes[1].x;
-          dty = nodes[0].y - nodes[1].y;
-          dtz = nodes[0].z - nodes[1].z;
-        } else if (k === SEGMENTS - 1) {
-          dtx = nodes[k - 1].x - nodes[k].x;
-          dty = nodes[k - 1].y - nodes[k].y;
-          dtz = nodes[k - 1].z - nodes[k].z;
-        } else {
-          dtx = nodes[k - 1].x - nodes[k + 1].x;
-          dty = nodes[k - 1].y - nodes[k + 1].y;
-          dtz = nodes[k - 1].z - nodes[k + 1].z;
-        }
-        const tl = Math.hypot(dtx, dty, dtz);
-        if (tl > 1e-4) {
-          dtx /= tl; dty /= tl; dtz /= tl;
-        } else {
-          dtx = sY; dty = 0; dtz = cY;
-        }
-
-        const vi0 = base + k * 2;
-        const vi1 = vi0 + 1;
-        const p0 = vi0 * 3, p1 = vi1 * 3;
-        posArr[p0] = nd.x; posArr[p0 + 1] = nd.y; posArr[p0 + 2] = nd.z;
-        posArr[p1] = nd.x; posArr[p1 + 1] = nd.y; posArr[p1 + 2] = nd.z;
-
-        tanArr[p0] = dtx; tanArr[p0 + 1] = dty; tanArr[p0 + 2] = dtz;
-        tanArr[p1] = dtx; tanArr[p1 + 1] = dty; tanArr[p1 + 2] = dtz;
-
-        const m0 = vi0 * 4, m1 = vi1 * 4;
-        metaArr[m0 + 2] = halfW; metaArr[m0 + 3] = alpha;
-        metaArr[m1 + 2] = halfW; metaArr[m1 + 3] = alpha;
       }
     }
 
-    for (let c = count; c < MAX_CARS; c++) clearSlot(c);
+    for (let r = count * WHEELS_PER_CAR; r < MAX_RIBBONS; r++) clearRibbon(r);
     posAttr.needsUpdate = true;
     tanAttr.needsUpdate = true;
     metaAttr.needsUpdate = true;
+    flowAttr.needsUpdate = true;
   }
 
   return { mesh, update };
@@ -925,16 +956,16 @@ const _vehicleLoader = new GLTFLoader();
 const _vehicleProtoCache = new Map();
 let _sharedKenneyCarMat = null;
 
-// Exact front/rear bumper & headlight/taillight coordinates measured from Kenney GLB vertices (+Z forward, minY = 0)
+// Exact front/rear bumper, rear wheel contact, and headlight/taillight coordinates measured from Kenney GLB vertices (+Z forward, minY = 0)
 const VEHICLE_SPECS = {
-  'sedan':            { scale: 1.06, hl: [0.42, 0.64, 1.24], tl: [0.42, 0.60, -1.29], spotZ: 1.35, shadow: [1.92, 3.05] },
-  'sedan-sports':     { scale: 1.12, hl: [0.42, 0.58, 1.24], tl: [0.46, 0.55, -1.29], spotZ: 1.34, shadow: [1.84, 3.15] },
-  'suv':              { scale: 1.06, hl: [0.42, 0.64, 1.34], tl: [0.48, 0.60, -1.22], spotZ: 1.44, shadow: [1.94, 3.20] },
-  'suv-luxury':       { scale: 1.06, hl: [0.40, 0.50, 1.44], tl: [0.44, 0.74, -1.41], spotZ: 1.54, shadow: [1.94, 3.35] },
-  'hatchback-sports': { scale: 1.12, hl: [0.44, 0.54, 1.39], tl: [0.46, 0.78, -1.40], spotZ: 1.49, shadow: [1.84, 3.45] },
-  'taxi':             { scale: 1.06, hl: [0.42, 0.64, 1.34], tl: [0.42, 0.64, -1.40], spotZ: 1.44, shadow: [1.94, 3.25] },
-  'delivery':         { scale: 1.04, hl: [0.42, 0.64, 1.59], tl: [0.54, 0.45, -1.65], spotZ: 1.69, shadow: [1.96, 3.70] },
-  'van':              { scale: 1.06, hl: [0.44, 0.64, 1.34], tl: [0.42, 0.64, -1.40], spotZ: 1.44, shadow: [1.94, 3.25] }
+  'sedan':            { scale: 1.06, hl: [0.42, 0.64, 1.24], tl: [0.42, 0.60, -1.29], rw: [0.46, -0.66], spotZ: 1.35, shadow: [1.92, 3.05] },
+  'sedan-sports':     { scale: 1.12, hl: [0.42, 0.58, 1.24], tl: [0.46, 0.55, -1.29], rw: [0.46, -0.66], spotZ: 1.34, shadow: [1.84, 3.15] },
+  'suv':              { scale: 1.06, hl: [0.42, 0.64, 1.34], tl: [0.48, 0.60, -1.22], rw: [0.46, -0.56], spotZ: 1.44, shadow: [1.94, 3.20] },
+  'suv-luxury':       { scale: 1.06, hl: [0.40, 0.50, 1.44], tl: [0.44, 0.74, -1.41], rw: [0.46, -0.71], spotZ: 1.54, shadow: [1.94, 3.35] },
+  'hatchback-sports': { scale: 1.12, hl: [0.44, 0.54, 1.39], tl: [0.46, 0.78, -1.40], rw: [0.46, -0.81], spotZ: 1.49, shadow: [1.84, 3.45] },
+  'taxi':             { scale: 1.06, hl: [0.42, 0.64, 1.34], tl: [0.42, 0.64, -1.40], rw: [0.46, -0.76], spotZ: 1.44, shadow: [1.94, 3.25] },
+  'delivery':         { scale: 1.04, hl: [0.42, 0.64, 1.59], tl: [0.54, 0.45, -1.65], rw: [0.46, -0.61], spotZ: 1.69, shadow: [1.96, 3.70] },
+  'van':              { scale: 1.06, hl: [0.44, 0.64, 1.34], tl: [0.42, 0.64, -1.40], rw: [0.46, -0.76], spotZ: 1.44, shadow: [1.94, 3.25] }
 };
 
 const DRIVING_WHEEL_NAMES = new Set([
@@ -1075,7 +1106,7 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
     wheels: [],
     frontWheels: [],
     wheelScale: s,
-    exhaustLocal: [0.34 * s, 0.28 * s, tlZ * s - 0.14],
+    rearWheelLocal: [(spec.rw?.[0] ?? 0.46) * s, (spec.rw?.[1] ?? -0.70) * s],
     ready: false,
     headMat,
     tailMat,
@@ -1422,7 +1453,7 @@ export function createCampusLife(scene, terrain, L) {
       wheels: car.wheels,
       frontWheels: car.frontWheels,
       wheelScale: car.wheelScale,
-      exhaustLocal: car.exhaustLocal,
+      rearWheelLocal: car.rearWheelLocal,
       ready: !!(car.rig?.ready || car.ready || car.root?.userData?.glbReady),
       headMat: car.headMat,
       tailMat: car.tailMat,
@@ -1477,6 +1508,7 @@ export function createCampusLife(scene, terrain, L) {
 
       // Front-wheel Ackermann visual steering + gentle suspension body roll & accel/brake pitch!
       const yawRate = stepYaw / Math.max(dt, 1e-4);
+      car.visualYawRate = (car.visualYawRate || 0) + (yawRate - (car.visualYawRate || 0)) * (1 - Math.exp(-8.0 * dt));
       const desiredSteer = isMoving ? T.MathUtils.clamp(dyaw * 2.1, -0.38, 0.38) : 0;
       car.steerAngle += (desiredSteer - car.steerAngle) * (1 - Math.exp(-12.0 * dt));
 
