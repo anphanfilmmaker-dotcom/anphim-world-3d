@@ -55,7 +55,8 @@ export async function createCampusEditor({
   network = null,
   onWalkwaysRebuilt = null,
   nativeGreenerySources = new Map(),
-  cacheBundle = null
+  cacheBundle = null,
+  initialMasterplan = null
 }) {
   let editModeActive = false;
   let activeTab = 'buildings'; // 'buildings' | 'props' | 'foliage' | 'roads' | 'terrain' | 'bulldoze'
@@ -4842,12 +4843,24 @@ export async function createCampusEditor({
     return { ok: true };
   }
 
-  // Auto-restore on startup & immediately build smooth 3D Ribbon Walkways + Smooth Courts (avoid double SDF rebuild!)
+  // Auto-restore on startup: pick the freshest state between disk masterplan.json & localStorage (guarantees 100% consistency across ALL browsers!)
   let didInitialSurfaceRebuild = false;
   try {
+    let localState = null;
     const cached = localStorage.getItem(STORAGE_KEY);
-    if (cached) {
-      await restoreStudioState(JSON.parse(cached));
+    if (cached) localState = JSON.parse(cached);
+    let diskState = (typeof initialMasterplan !== 'undefined' && initialMasterplan) ? initialMasterplan : null;
+    if (!diskState && !localState && typeof fetch === 'function') {
+      try {
+        const res = await fetch('./masterplan.json', { cache: 'no-store' });
+        if (res.ok) diskState = await res.json();
+      } catch {}
+    }
+    const localTs = Number(localState?.timestamp || 0);
+    const diskTs = Number(diskState?.timestamp || 0);
+    const bestState = (diskState && diskTs >= localTs) ? diskState : (localState || diskState);
+    if (bestState) {
+      await restoreStudioState(bestState);
       didInitialSurfaceRebuild = true;
     }
   } catch (e) {

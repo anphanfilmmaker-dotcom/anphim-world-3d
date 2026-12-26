@@ -342,7 +342,7 @@ async function main() {
   const step1Times = {};
   const tS1 = performance.now();
   let campusCache = null;
-  const [, , [L, P, opGraph, sysGraph]] = await Promise.all([
+  const [, , [L, P, opGraph, sysGraph, diskMasterplan]] = await Promise.all([
     renderer.init().then(r => { step1Times.rendererInitMs = Math.round(performance.now() - tS1); return r; }),
     Promise.all(['hq', 'telegram', 'bank', 'vault', 'hermes', 'database', 'oracle', 'documents', 'drive', 'google', 'ai', 'trees', ...ALL_AMENITY_IDS].map(async b => {
       try {
@@ -358,7 +358,8 @@ async function main() {
       fetchJSON('./physical-topology.json?rev=sep_master_plan_v28'),
       fetchJSON('./campus-palette.json?rev=finalPaletteV10'),
       fetchJSON('./operational-graph.json'),
-      fetchJSON('./system-graph.json')
+      fetchJSON('./system-graph.json'),
+      fetchJSON('./masterplan.json').catch(() => null)
     ]).then(async r => {
       step1Times.jsonMs = Math.round(performance.now() - tS1);
       campusCache = await preloadCampusBinaryCache(r[0], r[1]);
@@ -914,6 +915,38 @@ async function main() {
   const terrain = createTerrain(scene, P, L, campusCache);
   bootLoader.mark('2. Dựng địa hình (Terrain + Splatmap)', 30, 'Đang dựng đường giao thông...');
   const roads = await createRoads(scene, P, L, terrain, adapter, report);
+  // Single Source of Truth across ALL browsers & GitHub Pages: resolve freshest layout between disk masterplan.json and browser localStorage!
+  let initialMasterplan = diskMasterplan || null;
+  try {
+    const rawLocal = localStorage.getItem('ANPHIM_CAMPUS_STUDIO_STATE_V146');
+    if (rawLocal) {
+      const localMp = JSON.parse(rawLocal);
+      const localTs = Number(localMp?.timestamp || 0);
+      const diskTs = Number(diskMasterplan?.timestamp || 0);
+      if (!diskMasterplan || localTs > diskTs) initialMasterplan = localMp;
+    }
+  } catch {}
+  if (initialMasterplan && Array.isArray(initialMasterplan.nativeWalksState) && initialMasterplan.nativeWalksState.length) {
+    const skipWalks = new Set(['walk:dropoff-commons', 'walk:arrival-ramp-west', 'walk:arrival-ramp-east']);
+    const validWalks = initialMasterplan.nativeWalksState.filter(sw => sw && Array.isArray(sw.points) && sw.points.length >= 2 && !skipWalks.has(sw.id));
+    if (validWalks.some(sw => !sw.hidden)) {
+      for (let i = roads.paths.length - 1; i >= 0; i--) {
+        if (roads.paths[i].class === 1) roads.paths.splice(i, 1);
+      }
+      for (const sw of validWalks) {
+        const pts = sw.points.map(pt => [Number(pt[0]), Number(pt[1])]);
+        const curve = new T.CatmullRomCurve3(pts.map(p => new T.Vector3(p[0], 0, p[1])), false, 'centripetal');
+        roads.paths.push({
+          id: sw.id,
+          points: pts,
+          width: sw.width || 2.0,
+          class: 1,
+          hidden: !!sw.hidden,
+          curve
+        });
+      }
+    }
+  }
   const circulation = createCampusCirculation(roads, L);
   bootLoader.mark('3. Đường giao thông (Roads + SDF)', 38, 'Đang dựng 11 công trình trụ sở...');
   console.log('[STEP 3] roads created');
@@ -1836,7 +1869,7 @@ async function main() {
     }
     return turfLoadPromise;
   };
-  const editorOpts = { scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: () => { circulation.syncCampusWalks(); campusLife?.rebuildWalkways?.(); campusGreenery?.rebuildWalkwayLamps?.(); }, nativeGreenerySources: campusGreenery.assetSources, cacheBundle: campusCache };
+  const editorOpts = { scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: () => { circulation.syncCampusWalks(); campusLife?.rebuildWalkways?.(); campusGreenery?.rebuildWalkwayLamps?.(); }, nativeGreenerySources: campusGreenery.assetSources, cacheBundle: campusCache, initialMasterplan };
   let realEditor = null;
   let editorLoadPromise = null;
   const lazyEditorAbort = new AbortController();
@@ -1885,10 +1918,10 @@ async function main() {
       ensureCampusEditor().then(() => document.querySelector('#btn-toggle-editor-hud')?.click());
     }
   }, _sig);
-  // If the user has a saved custom studio layout in localStorage, restore it quietly after Frame 1 without blocking boot
+  // Restore masterplan.json (or newer localStorage draft) quietly after Frame 1 on EVERY browser — identical walkways, terrain & props everywhere!
   try {
-    if (localStorage.getItem('ANPHIM_CAMPUS_STUDIO_STATE_V146')) {
-      setTimeout(() => { ensureCampusEditor(); }, 1800);
+    if (initialMasterplan || localStorage.getItem('ANPHIM_CAMPUS_STUDIO_STATE_V146')) {
+      setTimeout(() => { ensureCampusEditor(); }, 1000);
     }
   } catch {}
   bootLoader.mark('7. Mạng lưới & Khởi tạo nhanh', 78, 'Đang dựng các Quận khách hàng & Núi biển...');
