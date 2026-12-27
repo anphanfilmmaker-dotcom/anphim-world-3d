@@ -3953,14 +3953,51 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         continue;
       }
 
-      // A. AN PHIM HQ Drop-off Pause (pull into HQ horseshoe, stop 2.0s right in front of HQ stairs, then depart!)
-      const hqStopS = car.sampler.hqStopS;
-      if (Number.isFinite(hqStopS)) {
-        const distToHq = ((hqStopS - car.s) % loopLen + loopLen) % loopLen;
-        const distPastHq = loopLen - distToHq;
-        if (car.hqStoppedLap && distPastHq > 22.0 && distToHq > 22.0) {
+      // A. AN PHIM HQ Drop-off Pause — 3 synchronized drop-off bays along the HQ horseshoe (+6.1m East, 0.0m Center, -6.1m West)!
+      // Solo car pulls right to the Center HQ Stairs bay; multiple cars fill FIFO (East -> Center -> West) so up to 3 cars stop cleanly simultaneously!
+      const baseHqStopS = car.sampler.hqStopS;
+      if (Number.isFinite(baseHqStopS)) {
+        const distToBaseHq = ((baseHqStopS - car.s) % loopLen + loopLen) % loopLen;
+        const distPastBaseHq = loopLen - distToBaseHq;
+        if (car.hqStoppedLap && distPastBaseHq > 26.0 && distToBaseHq > 26.0) {
           car.hqStoppedLap = false;
+          car.hqBayOffset = null;
         }
+        // Assign an unoccupied HQ bay once the car approaches the HQ horseshoe entrance (within 24m)
+        if (!car.hqStoppedLap && car.hqBayOffset == null && distToBaseHq < 24.0) {
+          const isBayTaken = off => cars.some(o => {
+            if (o === car || !isCarReady(o)) return false;
+            const oOff = o.hqBayOffset ?? 0;
+            if (Math.abs(oOff - off) > 1.5) return false;
+            if (o.hqStopTimer > 0) return true;
+            if (!o.hqStoppedLap && Number.isFinite(o.sampler?.hqStopS)) {
+              const oLen = o.sampler.len;
+              const oTarget = ((o.sampler.hqStopS + oOff) % oLen + oLen) % oLen;
+              const oDist = ((oTarget - o.s) % oLen + oLen) % oLen;
+              return oDist < 22.0;
+            }
+            return false;
+          });
+          // Check if another car is close behind heading into HQ too -> if so, pull forward to East bay (+6.1) to keep FIFO flow open!
+          const anotherApproachingBehind = cars.some(o => {
+            if (o === car || !isCarReady(o) || o.hqStoppedLap || !Number.isFinite(o.sampler?.hqStopS)) return false;
+            const oLen = o.sampler.len;
+            const oDist = ((o.sampler.hqStopS - o.s) % oLen + oLen) % oLen;
+            return oDist > distToBaseHq + 1.0 && oDist < distToBaseHq + 22.0;
+          });
+          const bayOrder = anotherApproachingBehind ? [6.1, 0.0, -6.1] : [0.0, 6.1, -6.1];
+          let chosen = null;
+          for (const off of bayOrder) {
+            // Never pick a bay that we've already driven past (or that sits behind a stopped car ahead in an earlier bay!)
+            const candS = ((baseHqStopS + off) % loopLen + loopLen) % loopLen;
+            const candDist = ((candS - car.s) % loopLen + loopLen) % loopLen;
+            if (candDist > 26.0) continue;
+            if (!isBayTaken(off)) { chosen = off; break; }
+          }
+          car.hqBayOffset = chosen != null ? chosen : 0.0;
+        }
+        const hqStopS = ((baseHqStopS + (car.hqBayOffset ?? 0)) % loopLen + loopLen) % loopLen;
+        const distToHq = ((hqStopS - car.s) % loopLen + loopLen) % loopLen;
         if (car.hqStopTimer > 0) {
           car.hqStopTimer = Math.max(0, car.hqStopTimer - dt);
           targetSpeed = 0;
@@ -3976,7 +4013,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
             car.braking = 1.0;
             blockedAhead = true;
           } else if (distToHq < 16.0) {
-            // Smooth cinematic braking into the HQ front steps!
+            // Smooth cinematic braking into the assigned HQ drop-off bay!
             targetSpeed = Math.min(targetSpeed, Math.max(0.85, (distToHq - 0.25) * 0.72));
           }
         }
@@ -4254,9 +4291,10 @@ export function createCampusLife(scene, terrain, L, roads = null) {
 
       let stepDist = (car.hqStopTimer > 0 || car.projectStopTimer > 0) ? 0 : car.speed * dt;
 
-      // Never overshoot the exact HQ drop-off stop point in one frame
-      const hqStopS = car.sampler.hqStopS;
-      if (stepDist > 0 && Number.isFinite(hqStopS) && !car.hqStoppedLap) {
+      // Never overshoot the exact assigned HQ drop-off bay in one frame
+      const baseHqStopS = car.sampler.hqStopS;
+      if (stepDist > 0 && Number.isFinite(baseHqStopS) && !car.hqStoppedLap) {
+        const hqStopS = ((baseHqStopS + (car.hqBayOffset ?? 0)) % loopLen + loopLen) % loopLen;
         const distToHq = ((hqStopS - car.s) % loopLen + loopLen) % loopLen;
         if (distToHq > 0 && distToHq <= stepDist + 0.35) {
           stepDist = distToHq;

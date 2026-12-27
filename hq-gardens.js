@@ -152,14 +152,70 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
     createRibbonMesh(outerWalkVerts, outerWalkIndices, stoneWalkMat, 'smooth-outer-walkway');
     createRibbonMesh(outerCurbVerts, outerCurbIndices, curbBevelMat, 'smooth-outer-curb');
     createRibbonMesh(innerCurbVerts, innerCurbIndices, curbBevelMat, 'smooth-inner-curb');
-    // Delineate the curbside loading edge at the foot of the HQ stair.
-    const [dropX, dropZ] = L.roadPlan.arrival.dropoffXZ;
-    for (let i = -2; i <= 2; i++) {
-      const x = dropX + i * .7;
-      const z = dropZ - L.roadPlan.arrival.width / 2 + .38;
-      const vertices = [[x-.23,z-.06],[x-.23,z+.06],[x+.23,z-.06],[x+.23,z+.06]]
-        .flatMap(([px,pz]) => [px,terrain.height(px,pz)+.09,pz]);
-      createRibbonMesh(vertices,[0,1,2,2,1,3],roadStripeMat,'hq-loading-edge');
+    // 3 ô dừng xe đón/trả khách uốn theo đúng cung đường vòng sảnh HQ (Tây sảnh, Chính giữa cầu thang HQ, Đông sảnh)
+    const curveLen = curve.getLength();
+    const sMid = curveLen * 0.5;
+    const bayCenters = [sMid - 6.1, sMid, sMid + 6.1];
+    const bayLen = 4.4;
+    const latOuter = -1.56; // Sát mép ngoài về phía sảnh HQ (-n = outward)
+    const latInner =  1.16; // Mép trong đủ rộng 2.72m để xe đậu gọn trong ô (+n = inward)
+    const stripeLift = 0.092;
+
+    const addCurveStripe = (s0, s1, lat, halfThick = 0.06, name = 'hq-loading-edge') => {
+      const u0 = T.MathUtils.clamp(s0 / curveLen, 0.001, 0.999);
+      const u1 = T.MathUtils.clamp(s1 / curveLen, 0.001, 0.999);
+      const p0 = curve.getPointAt(u0), d0 = curve.getTangentAt(u0);
+      const p1 = curve.getPointAt(u1), d1 = curve.getTangentAt(u1);
+      const n0x = -d0.z, n0z = d0.x;
+      const n1x = -d1.z, n1z = d1.x;
+      const pts = [
+        [p0.x + n0x * (lat - halfThick), p0.z + n0z * (lat - halfThick)],
+        [p0.x + n0x * (lat + halfThick), p0.z + n0z * (lat + halfThick)],
+        [p1.x + n1x * (lat - halfThick), p1.z + n1z * (lat - halfThick)],
+        [p1.x + n1x * (lat + halfThick), p1.z + n1z * (lat + halfThick)]
+      ];
+      const vertices = pts.flatMap(([px, pz]) => [px, terrain.height(px, pz) + stripeLift, pz]);
+      createRibbonMesh(vertices, [0, 1, 2, 2, 1, 3], roadStripeMat, name);
+    };
+
+    const addCrossTick = (sPos, latA, latB, halfAlong = 0.065, name = 'hq-loading-edge') => {
+      const u = T.MathUtils.clamp(sPos / curveLen, 0.001, 0.999);
+      const p = curve.getPointAt(u), d = curve.getTangentAt(u);
+      const l = Math.hypot(d.x, d.z) || 1;
+      const tx = d.x / l, tz = d.z / l;
+      const nx = -tz, nz = tx;
+      const pts = [
+        [p.x + nx * latA - tx * halfAlong, p.z + nz * latA - tz * halfAlong],
+        [p.x + nx * latB - tx * halfAlong, p.z + nz * latB - tz * halfAlong],
+        [p.x + nx * latA + tx * halfAlong, p.z + nz * latA + tz * halfAlong],
+        [p.x + nx * latB + tx * halfAlong, p.z + nz * latB + tz * halfAlong]
+      ];
+      const vertices = pts.flatMap(([px, pz]) => [px, terrain.height(px, pz) + stripeLift, pz]);
+      createRibbonMesh(vertices, [0, 1, 2, 2, 1, 3], roadStripeMat, name);
+    };
+
+    for (const sc of bayCenters) {
+      const sStart = sc - bayLen * 0.5;
+      const sEnd = sc + bayLen * 0.5;
+      // 5 nét đứt dọc mép ngoài (phía sảnh HQ)
+      const outerN = 5;
+      for (let i = 0; i < outerN; i++) {
+        const a = sStart + (i / outerN) * bayLen + 0.14;
+        const b = sStart + ((i + 1) / outerN) * bayLen - 0.14;
+        addCurveStripe(a, b, latOuter, 0.06, 'hq-loading-edge');
+      }
+      // 4 nét đứt mảnh dọc mép trong
+      const innerN = 4;
+      for (let i = 0; i < innerN; i++) {
+        const a = sStart + (i / innerN) * bayLen + 0.22;
+        const b = sStart + ((i + 1) / innerN) * bayLen - 0.22;
+        addCurveStripe(a, b, latInner, 0.055, 'hq-loading-edge');
+      }
+      // 4 góc chữ L chặn đầu/cuối từng ô dừng rõ ràng
+      addCrossTick(sStart, latOuter - 0.06, latOuter + 0.56, 0.065, 'hq-loading-edge');
+      addCrossTick(sEnd,   latOuter - 0.06, latOuter + 0.56, 0.065, 'hq-loading-edge');
+      addCrossTick(sStart, latInner - 0.50, latInner + 0.055, 0.06, 'hq-loading-edge');
+      addCrossTick(sEnd,   latInner - 0.50, latInner + 0.055, 0.06, 'hq-loading-edge');
     }
 
     terrain.onHeightSync(() => {
