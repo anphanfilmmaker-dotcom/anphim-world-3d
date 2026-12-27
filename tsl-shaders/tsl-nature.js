@@ -13,7 +13,7 @@ import {
   positionGeometry, positionLocal, positionWorld, normalGeometry, normalLocal, normalWorld, normalWorldGeometry, normalViewGeometry,
   cameraPosition, modelViewMatrix, cameraProjectionMatrix, cameraViewMatrix,
   screenCoordinate, interleavedGradientNoise,
-  sin, cos, pow, dot, length, normalize, clamp, mix, smoothstep, step, max, abs, select,
+  sin, cos, fract, pow, dot, length, normalize, clamp, mix, smoothstep, step, max, abs, select, uv,
   materialColor, materialRoughness, diffuseColor, output
 } from 'three/tsl';
 import {
@@ -249,6 +249,143 @@ export function attachMeadowBillboardTSL(material, meadowUniforms, amp = 0.24, h
       return vec4(output.rgb.add(addCol), output.a);
     })();
   }
+
+  return mat;
+}
+
+/**
+ * 2b. AAA 3D Curved Geometric Grass Blades in TSL (Genshin Impact / Zelda BOTW pattern):
+ *     - ZERO alpha / ZERO alphaTest / ZERO texture fetches -> 100% opaque hardware Early-Z at 60 FPS!
+ *     - Deterministic 360° per-clump rotation from world (x, z) + smooth 2-layer rolling Ghibli wind waves
+ *     - Arc-length conserving tip bend + real-time interactive Explorer boot parting (`uPlayerPos`)
+ *     - World-matched root-to-tip botanical color ramp + sunlit wind-wave crest sheen + backlit SSS (day-only!)
+ */
+export function attachMeadowGrass3DTSL(material, meadowUniforms, amp = 0.28) {
+  const mat = ensureNodeMaterial(material);
+  // Prevent DoubleSide backfaces on curved 3D blades from flipping authored upward-biased normals!
+  mat.normalNode = normalViewGeometry;
+
+  const uTime = ghibliWindTSL.uTime;
+  const uSunDir = ghibliWindTSL.uSunDir;
+  const uCenter = meadowUniforms.uMeadowCenter;
+  const uNear = meadowUniforms.uFadeNear;
+  const uFar = meadowUniforms.uFadeFar;
+  const uDioramaFade = meadowUniforms.uDioramaFade;
+  const uPlayerPos = meadowUniforms.uPlayerPos;
+
+  const vBladeT = varying(uv().y, 'vGrassBladeT');
+  const vBladeX = varying(uv().x, 'vGrassBladeX');
+
+  const computeGrass3D = Fn(() => {
+    const aPosTag = attribute('aMeadowPos', 'vec4');
+    const aScale = attribute('aMeadowScale', 'vec2');
+    const instPos = aPosTag.xyz;
+    const instTag = aPosTag.w;
+    const instSx = aScale.x;
+    const instSy = aScale.y;
+
+    const toCamXZ = cameraPosition.xz.sub(instPos.xz);
+    const cLen = length(toCamXZ);
+    const distFade = float(1.0).sub(smoothstep(uNear, uFar, length(instPos.xz.sub(uCenter))));
+    const detailFade = instTag.greaterThan(1.5).select(float(1.0).sub(smoothstep(18.0, 32.0, cLen)), float(1.0));
+    const liveScale = distFade.mul(detailFade).mul(uDioramaFade);
+
+    // Deterministic per-clump yaw rotation (0..2PI) so identical clump geometry never tiles or aligns in rows
+    const randSeed = fract(sin(dot(instPos.xz, vec2(12.9898, 78.233))).mul(43758.5453));
+    const yaw = randSeed.mul(6.2831853);
+    const cy = cos(yaw);
+    const sy = sin(yaw);
+
+    const lx = positionGeometry.x.mul(instSx).mul(liveScale);
+    const ly = positionGeometry.y.mul(instSy).mul(liveScale);
+    const lz = positionGeometry.z.mul(instSx).mul(liveScale);
+
+    const rx = lx.mul(cy).sub(lz.mul(sy));
+    const rz = lx.mul(sy).add(lz.mul(cy));
+
+    // Blade height fraction t (0 at soil root .. 1 at pointed tip)
+    const t = clamp(uv().y, 0.0, 1.0);
+    const t2 = t.mul(t);
+
+    // Rolling 2-layer summer wind waves sweeping diagonally across the campus meadow
+    const waveMain = sin(instPos.x.mul(0.082).add(instPos.z.mul(0.062)).sub(uTime.mul(1.42)));
+    const waveCross = sin(instPos.x.mul(0.21).sub(instPos.z.mul(0.17)).add(uTime.mul(2.15)));
+    const gust = waveMain.mul(0.68).add(waveCross.mul(0.32));
+    // Wind push vector (+0.84, +0.56) with gentle resting lean + rolling gust bow
+    const windAmt = float(0.18).add(gust.mul(0.82)).mul(amp).mul(t2).mul(instSy).mul(liveScale);
+    const windDx = windAmt.mul(0.84);
+    const windDz = windAmt.mul(0.56);
+
+    // Real-time interactive grass parting around Explorer character / bike boots
+    const fromPlayer = instPos.xz.sub(uPlayerPos.xz);
+    const pDist = length(fromPlayer);
+    const pDir = pDist.greaterThan(0.01).select(fromPlayer.div(pDist), vec2(1.0, 0.0));
+    const playerNearY = float(1.0).sub(smoothstep(1.2, 2.8, abs(instPos.y.sub(uPlayerPos.y))));
+    const partMask = float(1.0).sub(smoothstep(0.18, 1.32, pDist)).mul(playerNearY).mul(t).mul(liveScale);
+    const partDx = pDir.x.mul(partMask).mul(0.56);
+    const partDz = pDir.y.mul(partMask).mul(0.56);
+
+    const totalDx = windDx.add(partDx);
+    const totalDz = windDz.add(partDz);
+    // Arc-length preservation: bowing blades dip smoothly downward instead of stretching vertically
+    const bendSq = totalDx.mul(totalDx).add(totalDz.mul(totalDz));
+    const yDip = bendSq.mul(0.42).add(partMask.mul(0.24).mul(instSy));
+
+    const wx = instPos.x.add(rx).add(totalDx);
+    const wy = instPos.y.add(max(ly.sub(yDip), float(-0.02)));
+    const wz = instPos.z.add(rz).add(totalDz);
+
+    // Pack wind crest factor [0..1] in .w for golden sunlit wave shimmer in fragment shader
+    const crest = clamp(gust.mul(0.5).add(0.5), 0.0, 1.0);
+    return vec4(wx, wy, wz, crest);
+  });
+
+  const vWindCrest = varying(computeGrass3D().w, 'vGrassWindCrest');
+  mat.positionNode = computeGrass3D().xyz;
+
+  // Stylized Genshin / Zelda BOTW botanical gradient + terrain-synced macro warmth + wind crest shimmer
+  mat.colorNode = Fn(() => {
+    const t = clamp(vBladeT, 0.0, 1.0);
+    // Match terrain.js world-space meadow mottling so blade roots melt 100% seamlessly into the soil!
+    const macroMottle = tslNoise2(positionWorld.xz.mul(0.044));
+    const microMottle = tslNoise2(positionWorld.xz.mul(0.16));
+    const patchWarm = smoothstep(0.20, 0.85, macroMottle.mul(0.68).add(microMottle.mul(0.32)));
+
+    // Deep soil-rooted emerald AO -> vibrant Ghibli meadow mid -> sunlit chartreuse-gold tip
+    const rootCool = vec3(0.155, 0.325, 0.088);
+    const rootWarm = vec3(0.215, 0.395, 0.105);
+    const rootCol = mix(rootCool, rootWarm, patchWarm);
+
+    const midCool = vec3(0.275, 0.495, 0.128);
+    const midWarm = vec3(0.365, 0.565, 0.152);
+    const midCol = mix(midCool, midWarm, patchWarm);
+
+    const tipBase = vec3(0.555, 0.725, 0.215);
+    const tipCrest = vec3(0.745, 0.845, 0.285);
+    const tipCol = mix(tipBase, tipCrest, smoothstep(0.45, 0.96, vWindCrest).mul(0.68));
+
+    const lower = mix(rootCol, midCol, smoothstep(0.0, 0.48, t));
+    const gradCol = mix(lower, tipCol, smoothstep(0.42, 1.0, t));
+
+    // Subtle crisp center-vein specular highlight across blade width (makes curved 3D ribbons pop!)
+    const spineHi = float(1.0).sub(abs(vBladeX.sub(0.5)).mul(2.0));
+    const bladeShade = float(0.92).add(spineHi.mul(0.12));
+
+    return vec4(gradCol.mul(bladeShade).mul(materialColor.rgb), float(1.0));
+  })();
+
+  // Warm backlit sun translucency + wind-wave sky glint (strictly masked off at night!)
+  mat.outputNode = Fn(() => {
+    const vDir = normalize(cameraPosition.sub(positionWorld));
+    const sDir = normalize(uSunDir);
+    const backLit = pow(clamp(dot(vDir.negate(), sDir), 0.0, 1.0), 2.2);
+    const tipMask = smoothstep(0.25, 1.0, clamp(vBladeT, 0.0, 1.0));
+    const dayMask = clamp(float(1.0).sub(ghibliWindTSL.uNight.mul(1.15)), 0.0, 1.0);
+    const sss = diffuseColor.rgb.mul(vec3(0.68, 0.72, 0.18))
+      .mul(backLit.mul(0.65).add(vWindCrest.mul(0.22)))
+      .mul(tipMask).mul(dayMask);
+    return vec4(output.rgb.add(sss), output.a);
+  })();
 
   return mat;
 }

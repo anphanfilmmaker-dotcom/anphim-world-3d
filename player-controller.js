@@ -565,7 +565,7 @@ export function createPlayerController({
   function resolveCharacterModelUrl(name) {
     const norm = String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     if (norm.includes('tram anh')) return './assets/tram_anh_ch03.glb?v=5';
-    if (norm.includes('quoc bao') || norm.includes('quocbao')) return './assets/quoc_bao_robot.glb?v=1';
+    if (norm.includes('quoc bao') || norm.includes('quocbao')) return './assets/quoc_bao_robot.glb?v=2';
     return './assets/hiker_anphim_mocap.glb?v=3';
   }
 

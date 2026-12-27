@@ -3361,7 +3361,8 @@ async function main() {
     });
     // Walk-Mode ONLY HQ Floor-1 Smooth Proximity Fade-In/Fade-Out (within 4.8m of HQ sảnh/glass!)
     const hqPeekMoving = updateHqWalkPeek(walking, chaseCam, inEdit, viewCam, dtFrame, now * 0.001);
-    ghibliMeadow?.tick(now * 0.001, viewCam, !!(walking || chaseCam), !!cutawayAnimator?.isInspecting, _pointerDragging || cameraMoving);
+    const activePlayerPos = chaseCam && playerController?.getPosition?.() ? playerController.getPosition() : null;
+    ghibliMeadow?.tick(now * 0.001, viewCam, !!(walking || chaseCam), !!cutawayAnimator?.isInspecting, _pointerDragging || cameraMoving, activePlayerPos);
     if (scene.fog) {
       let targetNear, targetFar;
       if (walking || chaseCam) {
