@@ -2348,6 +2348,25 @@ function createLoopSampler(ptsXZ) {
         }
       }
       return bestS;
+    },
+    closestSAligned(x, z, prefFx, prefFz) {
+      let bestDistSq = Infinity;
+      let bestS = -1;
+      for (let i = 0; i < n; i++) {
+        const a = clean[i], b = clean[(i + 1) % n];
+        const dx = b[0] - a[0], dz = b[1] - a[1];
+        const l2 = dx * dx + dz * dz || 1e-8;
+        const l = Math.sqrt(l2);
+        if ((dx / l) * prefFx + (dz / l) * prefFz < 0.35) continue;
+        const t = T.MathUtils.clamp(((x - a[0]) * dx + (z - a[1]) * dz) / l2, 0, 1);
+        const px = a[0] + dx * t, pz = a[1] + dz * t;
+        const d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+        if (d2 < bestDistSq) {
+          bestDistSq = d2;
+          bestS = cum[i] + t * (cum[i + 1] - cum[i]);
+        }
+      }
+      return bestS >= 0 ? bestS : this.closestS(x, z);
     }
   };
 }
@@ -2504,7 +2523,7 @@ function appendRingArc(dst, ring, sStart, sEnd, step = 1.6) {
  *   Campus Ring junction and uses ONLY the shortest side of Campus Ring (ZERO wasted laps around Campus!).
  * - Keeps the HQ Arrival horseshoe strictly one-way (Left Gate -> 2s stop at HQ steps -> Right Gate).
  */
-function buildCampusToDistrictLoop(campusNet, spineCenterPts, { laneOffset = 1.40, beachLoopPts = null, projectStopXZ = null } = {}) {
+function buildCampusToDistrictLoop(campusNet, spineCenterPts, { laneOffset = 1.40, beachLoopPts = null, projectStopXZ = null, projectStopDir = null } = {}) {
   if (!campusNet?.ringCCW || !spineCenterPts || spineCenterPts.length < 2) {
     return campusNet?.ringFullWithHq || campusNet?.ringCCW;
   }
@@ -2653,9 +2672,11 @@ function buildCampusToDistrictLoop(campusNet, spineCenterPts, { laneOffset = 1.4
   sampler.outStartS = sampler.closestS(outPt[0], outPt[1]);
   sampler.farTurnS  = sampler.closestS(farPt[0], farPt[1]);
   sampler.shortestSide = useEast ? 'east' : 'west';
-  // Exact 5s project drop-off stop right in front of the project's lot (on the straight curb just before U-turn, or at lot on beach loop!)
+  // Exact 5s project drop-off stop right in front of the project's exact lot (lane- & direction-aligned!)
   if (projectStopXZ) {
-    sampler.projectStopS = sampler.closestS(projectStopXZ[0], projectStopXZ[1]);
+    sampler.projectStopS = projectStopDir
+      ? sampler.closestSAligned(projectStopXZ[0], projectStopXZ[1], projectStopDir[0], projectStopDir[1])
+      : sampler.closestS(projectStopXZ[0], projectStopXZ[1]);
   } else {
     sampler.projectStopS = ((sampler.farTurnS - 2.6) % sampler.len + sampler.len) % sampler.len;
   }
@@ -3324,22 +3345,23 @@ export function createCampusLife(scene, terrain, L, roads = null) {
     const frame = slotFrame(slot, tpl);
     const road = frame?.road;
 
-    // Resolve exact lot distance along the district's internal road (so the car drives right to that project's lot!)
+    // Resolve exact lot position & side along the district's internal road so EVERY project car stops right in front of its OWN lot!
+    const lotHit = (road && lotNumber != null)
+      ? (slotLots(slot, tpl).find(l => l.n === lotNumber) || null)
+      : null;
     let targetS = road ? Math.max(22, road.len - 8) : 24;
-    if (road && !road.joins && lotNumber != null) {
-      const lots = slotLots(slot, tpl);
-      const hit = lots.find(l => l.n === lotNumber);
-      if (hit && Number.isFinite(hit.s)) {
-        targetS = T.MathUtils.clamp(hit.s + 4, 20, Math.max(22, road.len - 5));
-      }
+    if (road && !road.joins && lotHit && Number.isFinite(lotHit.s)) {
+      // Drive cleanly past the lot (+6.5m) before U-turning so BOTH right-side (outbound) and left-side (return) stops sit on straight curb!
+      targetS = T.MathUtils.clamp(lotHit.s + 6.5, 22, Math.max(24, road.len - 4));
     }
-    const bucketS = road?.joins ? 'loop' : String(Math.round(targetS / 4) * 4);
-    const routeKey = `commute:${slotId}:${bucketS}`;
+    const lotKey = lotNumber != null ? `lot${lotNumber}` : (road?.joins ? 'loop' : String(Math.round(targetS / 4) * 4));
+    const routeKey = `commute:${slotId}:${lotKey}`;
     if (routeCache.has(routeKey)) return { routeKey, sampler: routeCache.get(routeKey) };
 
     const spinePts = buildAccessSpineToSlot(slot);
     let beachLoopPts = null;
     let projectStopXZ = null;
+    let projectStopDir = null;
 
     if (road && road.len > 4) {
       if (road.joins) {
@@ -3359,12 +3381,14 @@ export function createCampusLife(scene, terrain, L, roads = null) {
           const fl = Math.hypot(fx, fz) || 1;
           beachLoopPts.push([w0[0] + (-fz / fl) * 1.15, w0[1] + (fx / fl) * 1.15]);
         }
-        if (lotNumber != null) {
-          const hit = slotLots(slot, tpl).find(l => l.n === lotNumber);
-          if (hit && Number.isFinite(hit.s)) {
-            const [lu, lv] = road.at(hit.s);
-            projectStopXZ = frame.toWorld(lu, lv);
-          }
+        if (lotHit && Number.isFinite(lotHit.s)) {
+          const [lu, lv, ltu, ltv] = road.at(lotHit.s);
+          const w0 = frame.toWorld(lu, lv);
+          const w1 = frame.toWorld(lu + ltu, lv + ltv);
+          const fx = w1[0] - w0[0], fz = w1[1] - w0[1];
+          const fl = Math.hypot(fx, fz) || 1;
+          projectStopXZ = [w0[0] + (-fz / fl) * 1.15, w0[1] + (fx / fl) * 1.15];
+          projectStopDir = [fx / fl, fz / fl];
         }
         if (!projectStopXZ && beachLoopPts.length) {
           projectStopXZ = beachLoopPts[Math.floor(beachLoopPts.length * 0.5)];
@@ -3376,13 +3400,31 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         }
         const [eu, ev] = road.at(targetS);
         appendPolyline(spinePts, [frame.toWorld(eu, ev)]);
+        if (lotHit && Number.isFinite(lotHit.s)) {
+          const [lu, lv, ltu, ltv] = road.at(lotHit.s);
+          const w0 = frame.toWorld(lu, lv);
+          const w1 = frame.toWorld(lu + ltu, lv + ltv);
+          const fx = w1[0] - w0[0], fz = w1[1] - w0[1];
+          const fl = Math.hypot(fx, fz) || 1;
+          const ufx = fx / fl, ufz = fz / fl;
+          const rx = -ufz, rz = ufx;
+          // Right-side lots (side >= 0) stop curbside on outbound lane; left-side lots (side < 0) stop curbside on return lane after U-turn!
+          if ((lotHit.side ?? 1) >= 0) {
+            projectStopXZ = [w0[0] + rx * 1.40, w0[1] + rz * 1.40];
+            projectStopDir = [ufx, ufz];
+          } else {
+            projectStopXZ = [w0[0] - rx * 1.40, w0[1] - rz * 1.40];
+            projectStopDir = [-ufx, -ufz];
+          }
+        }
       }
     }
 
     const sampler = buildCampusToDistrictLoop(campusNet, spinePts, {
       laneOffset: 1.40,
       beachLoopPts,
-      projectStopXZ
+      projectStopXZ,
+      projectStopDir
     });
     routeCache.set(routeKey, sampler);
     return { routeKey, sampler };
@@ -3768,10 +3810,10 @@ export function createCampusLife(scene, terrain, L, roads = null) {
       for (const o of cars) {
         if (o === car || o === parkedOther) continue;
         const dx = o.wx - car.wx, dz = o.wz - car.wz;
-        if (dx * dx + dz * dz > 19.0 * 19.0) continue;
+        if (dx * dx + dz * dz > 24.0 * 24.0) continue;
         const along = dx * car.fx + dz * car.fz;
         const signedLat = dx * crx + dz * crz; // negative = LEFT (passing lane!)
-        if (along > -3.5 && along < 17.5 && signedLat < -0.35 && signedLat > -4.1) {
+        if (along > -3.5 && along < 22.0 && signedLat < -0.35 && signedLat > -4.1) {
           return false;
         }
       }
@@ -3934,8 +3976,9 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         }
       }
 
-      // A1. Active Project Drop-off Pause (pull slightly right toward the curb, stop 5.0s right in front of the active project's lot!)
+      // A1. Active Project Drop-off Pause (smoothly pull right toward curb while approaching, then stop 5.0s with ZERO sideways slip!)
       const projStopS = car.sampler.projectStopS;
+      car.approachingProjStop = false;
       if (Number.isFinite(projStopS)) {
         const distToProj = ((projStopS - car.s) % loopLen + loopLen) % loopLen;
         const distPastProj = loopLen - distToProj;
@@ -3959,6 +4002,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
             blockedAhead = true;
             car.overtakingCarId = null;
           } else if (distToProj < 16.0) {
+            if (distToProj < 14.0) car.approachingProjStop = true;
             targetSpeed = Math.min(targetSpeed, Math.max(0.85, (distToProj - 0.25) * 0.72));
           }
         }
@@ -4057,21 +4101,21 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         } else if (dirDot > 0.65) {
           // Same-direction following — OR smooth LEFT overtake if the lead car is stopped 5s at its active project!
           const isParkedAtProject = other.projectStopTimer > 0;
-          if (isParkedAtProject && car.projectStopTimer <= 0 && car.hqStopTimer <= 0 && along > -2.5 && along < 14.0 && across < 2.9) {
+          if (isParkedAtProject && car.projectStopTimer <= 0 && car.hqStopTimer <= 0 && along > -2.5 && along < 18.5 && across < 2.9) {
             if (car.overtakingCarId === other.id) {
               // Already overtaking this parked car: keep moving cleanly in the left passing lane!
               if (car.overtakeOffset > -1.35 && along > 0.6 && along < 6.2) {
                 // Still swinging left out of its bumper shadow — ease speed until laterally clear!
-                targetSpeed = Math.min(targetSpeed, 2.5);
+                targetSpeed = Math.min(targetSpeed, 2.8);
               } else {
                 targetSpeed = Math.min(targetSpeed, Math.min(car.cruise, 6.5));
               }
               continue;
-            } else if (along > 0.8 && along < 14.5 && across < 2.25 && isPassingLaneClear(car, other)) {
-              // Initiate smooth left overtake around the car parked 5s at its project!
+            } else if (along > 0.8 && along < 18.0 && across < 2.25 && isPassingLaneClear(car, other)) {
+              // Initiate smooth early left overtake (18m runway -> gentle ~14° non-holonomic S-curve, ZERO crabbing!)
               car.overtakingCarId = other.id;
               overtakeTargetObj = other;
-              targetSpeed = Math.min(targetSpeed, 4.4);
+              targetSpeed = Math.min(targetSpeed, 5.2);
               continue;
             }
           }
@@ -4124,19 +4168,11 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         car.speed = Math.min(targetSpeed, car.speed + MAX_ACCEL * dt);
         car.braking = Math.max(0, car.braking - dt * 3.5);
       }
-      // Smooth lateral lane offset & realistic steering yaw (tucks +0.35m to curb when parked 5s; swings -2.15m left when overtaking!)
-      const desiredLat = car.overtakingCarId != null
+      // Desired lateral target (+0.35m curb tuck begins WHILE approaching project stop; -2.15m left lane when overtaking).
+      // Actual lateral motion is strictly applied in Phase 2 proportional to real forward travel `stepDist` -> ZERO sideways sliding!
+      car.desiredLat = car.overtakingCarId != null
         ? -2.15
-        : (car.projectStopTimer > 0 ? 0.35 : 0.0);
-      const prevLat = car.overtakeOffset || 0;
-      const latRate = car.overtakingCarId != null ? 3.8 : 2.6;
-      const maxDelta = latRate * dt;
-      const deltaLat = T.MathUtils.clamp(desiredLat - prevLat, -maxDelta, maxDelta);
-      car.overtakeOffset = prevLat + deltaLat;
-      const latVel = dt > 1e-4 ? (deltaLat / dt) : 0;
-      // Moving LEFT (latVel < 0) steers nose positive (+yaw); moving RIGHT steers negative (-yaw)
-      const desiredYaw = car.speed > 0.3 ? T.MathUtils.clamp(-latVel * 0.075, -0.26, 0.26) : 0;
-      car.overtakeYaw = (car.overtakeYaw || 0) + (desiredYaw - (car.overtakeYaw || 0)) * Math.min(1, dt * 10);
+        : ((car.projectStopTimer > 0 || car.approachingProjStop) ? 0.35 : 0.0);
 
       car.waitTime = ((blockedAhead || car.stepBlocked) && car.hqStopTimer <= 0 && car.projectStopTimer <= 0 && car.speed < 0.25) ? (car.waitTime + dt) : 0;
     }
@@ -4294,8 +4330,29 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         }
       }
 
+      // Non-holonomic Ackermann lane-change kinematics:
+      // Lateral offset ONLY changes when the car is ACTUALLY rolling forward (`stepDist > 0`),
+      // and the car's nose points along its exact 3D travel vector `atan2(-deltaLat, stepDist)` -> ZERO sideways slip!
+      let deltaLat = 0;
+      const prevLat = car.overtakeOffset || 0;
+      const desiredLat = car.desiredLat ?? 0;
+      if (stepDist > 1e-4) {
+        const latErr = desiredLat - prevLat;
+        const isPullingOut = car.overtakingCarId != null && latErr < -0.05;
+        const maxSlope = isPullingOut ? 0.34 : 0.22; // ~18.8° max pull-out, ~12.4° gentle curb/return S-curve
+        const maxStep = stepDist * maxSlope;
+        const smoothMag = Math.min(Math.abs(latErr), maxStep, Math.abs(latErr) * 0.45 + stepDist * 0.05);
+        deltaLat = Math.sign(latErr) * smoothMag;
+        car.overtakeOffset = prevLat + deltaLat;
+        const exactHeading = Math.atan2(-deltaLat, stepDist);
+        car.overtakeYaw = (car.overtakeYaw || 0) + (exactHeading - (car.overtakeYaw || 0)) * (1 - Math.exp(-14.0 * dt));
+      } else {
+        // Stationary (5s stop or blocked): ZERO lateral shift, hold parked alignment smoothly without jerking!
+        car.overtakeYaw = (car.overtakeYaw || 0) * Math.exp(-8.0 * dt);
+      }
+
       car.s = ((car.s + stepDist) % loopLen + loopLen) % loopLen;
-      car.wheelAngle += stepDist / (0.30 * (car.wheelScale || 1));
+      car.wheelAngle += Math.hypot(stepDist, deltaLat) / (0.30 * (car.wheelScale || 1));
       for (const wg of car.wheels) wg.rotation.x = car.wheelAngle;
 
       // Crisp balanced dual SpotLight headlights (activated cleanly as soon as GLB resolves)
