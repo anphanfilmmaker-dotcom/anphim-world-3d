@@ -5070,6 +5070,19 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         continue;
       }
       const { car, mode, timer, flash, total, flashMax } = item;
+      // Auto-hide cleanly when zoomed out far (both Perspective & Orthographic cameras) so overview stays uncluttered!
+      let zoomVis = 1.0;
+      if (viewCam.isOrthographicCamera) {
+        const orthoSpan = Math.abs((viewCam.top - viewCam.bottom) / Math.max(0.01, viewCam.zoom || 1));
+        zoomVis = 1.0 - T.MathUtils.smoothstep(orthoSpan, 56.0, 82.0);
+      } else {
+        const camDist = viewCam.position.distanceTo(car.root.position);
+        zoomVis = 1.0 - T.MathUtils.smoothstep(camDist, 62.0, 86.0);
+      }
+      if (zoomVis <= 0.02) {
+        slot.el.style.display = 'none';
+        continue;
+      }
       _ringProj.set(car.root.position.x, car.root.position.y + 2.45, car.root.position.z);
       _ringProj.project(viewCam);
       if (_ringProj.z < -1 || _ringProj.z > 1) {
@@ -5080,8 +5093,9 @@ export function createCampusLife(scene, terrain, L, roads = null) {
       const sy = rect.top  + (-_ringProj.y * 0.5 + 0.5) * rect.height;
       const isDone = timer <= 0 && flash > 0;
       const prog = isDone ? 1.0 : T.MathUtils.clamp(1.0 - timer / total, 0, 1);
-      const scale = isDone ? (1.0 + 0.16 * Math.sin((flash / flashMax) * Math.PI)) : (0.84 + 0.16 * Math.min(1, prog * 5));
-      const opacity = isDone ? T.MathUtils.clamp(flash / (flashMax * 0.8), 0, 1) : 1.0;
+      const baseScale = isDone ? (1.0 + 0.16 * Math.sin((flash / flashMax) * Math.PI)) : (0.84 + 0.16 * Math.min(1, prog * 5));
+      const scale = baseScale * (0.72 + 0.28 * zoomVis);
+      const opacity = (isDone ? T.MathUtils.clamp(flash / (flashMax * 0.8), 0, 1) : 1.0) * zoomVis;
 
       slot.el.classList.toggle('project', mode === 'project');
       slot.el.classList.toggle('done', isDone);
