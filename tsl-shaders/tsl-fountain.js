@@ -84,40 +84,69 @@ export function createFountainWaterTSL(
     const lp = positionLocal;
     const wp = positionWorld;
 
+    // Exact analytic 3-lobe inner-wall SDF for crisp Genshin/Wind-Waker shoreline edge foam!
+    const smin = (a, b, k) => {
+      const h = max(float(k).sub(abs(a.sub(b))), float(0.0)).div(k);
+      return min(a, b).sub(h.mul(h).mul(k * 0.25));
+    };
+    const dL0 = length(lp.xz.sub(vec2(0.0, -1.78))).sub(1.56);
+    const dL1 = length(lp.xz.sub(vec2(-1.64, 0.86))).sub(1.66);
+    const dL2 = length(lp.xz.sub(vec2(1.64, 0.86))).sub(1.66);
+    const sdfWall = smin(smin(dL0, dL1, 0.92), dL2, 0.92);
+    const distFromWall = max(float(0.0), float(-0.02).sub(sdfWall));
+
     let rippleSum = float(0.0);
-    let foamSum = float(0.0);
+    let graphicFoamSum = float(0.0);
+    let softAerationSum = float(0.0);
     let glowSum = float(0.0);
     let poolBounce = float(0.0);
-    const nFoam = tslNoise2(lp.xz.mul(3.8).add(vec2(uTime.mul(0.45), uTime.mul(-0.38))));
-    const nFine = tslNoise2(lp.xz.mul(9.0).sub(vec2(uTime.mul(0.85), uTime.mul(0.62))));
+
+    const nOrganic = tslNoise2(lp.xz.mul(2.8).add(vec2(uTime.mul(0.32), uTime.mul(-0.26))));
+    const nFine = tslNoise2(lp.xz.mul(7.5).sub(vec2(uTime.mul(0.65), uTime.mul(0.52))));
 
     for (const j of FOUNTAIN_JETS) {
-      const d = length(lp.xz.sub(vec2(j.x, j.z)));
-      const wWave = sin(d.mul(18.5).sub(uTime.mul(8.8)).add(j.phase).add(nFoam.mul(1.5)))
-        .mul(exp(d.mul(-1.25)));
+      const delta = lp.xz.sub(vec2(j.x, j.z));
+      const d = length(delta);
+      const dir = delta.div(max(d, float(0.001)));
+
+      // Smooth concentric water wave ripples
+      const wWave = sin(d.mul(17.0).sub(uTime.mul(7.6)).add(j.phase).add(nOrganic.mul(1.2)))
+        .mul(exp(d.mul(-1.20)));
       rippleSum = rippleSum.add(wWave.mul(j.strength));
 
-      // Crisp lacy splash collar + aerated cellular foam ripples around EACH jet (blends seamlessly with 2D foam webs!)
-      const coreR = j.r * 1.52;
-      const webNoise = tslWaterCaustic(lp.xz.mul(3.4).add(vec2(uTime.mul(0.35), uTime.mul(-0.28))), uTime.mul(1.8));
-      const coreFoam = smoothstep(coreR + 0.28, coreR * 0.22, d.add(nFoam.sub(0.5).mul(0.28)))
-        .mul(float(0.52).add(webNoise.mul(0.48)))
-        .mul(0.74 * j.strength);
-      const splashRing = smoothstep(0.38, 0.94, sin(d.mul(12.5).sub(uTime.mul(5.6)).add(j.phase)))
-        .mul(exp(d.mul(-1.75)))
-        .mul(smoothstep(0.10, 0.42, d))
-        .mul(0.42 * j.strength)
-        .mul(float(0.45).add(webNoise.mul(0.65)));
-      foamSum = foamSum.add(coreFoam).add(splashRing);
+      // Seamless radial-advected noise (ZERO atan branch-cut seam!) for breaking expanding rings into clean arcs
+      const radialBreak = tslNoise2(dir.mul(2.8).add(vec2(d.mul(1.6).sub(uTime.mul(1.2)), j.phase * 3.1)));
 
-      // Tight jewel-like underwater LED halo per jet (decay -2.85 keeps dark turquoise troughs between the 3 center jets!)
+      // 1) Tight aerated bright base halo directly beneath the 3D boiling foam collar
+      const collarR = j.r * 1.42;
+      const basePool = smoothstep(collarR + 0.38, collarR * 0.45, d.add(radialBreak.sub(0.5).mul(0.28)))
+        .mul(0.62 * j.strength);
+      softAerationSum = softAerationSum.add(basePool);
+
+      // 2) Crisp Genshin/Wind-Waker expanding stylized foam rings radiating cleanly 0.3m -> 1.9m across the pool!
+      const ringPhase = d.mul(8.8).sub(uTime.mul(4.6)).add(j.phase).add(nOrganic.mul(0.85));
+      const ringCrest = smoothstep(0.58, 0.96, sin(ringPhase));
+      const ringFalloff = exp(d.mul(-0.92)).mul(smoothstep(j.r * 0.55, j.r * 1.15, d));
+      // Break outer rings gracefully into curved Wind-Waker white foam crescents (continuous near core -> clean arcs further out!)
+      const arcCut = smoothstep(0.28, 0.56, radialBreak.add(smoothstep(j.r * 3.8, j.r * 1.1, d).mul(0.42)));
+      const crispArc = ringCrest.mul(arcCut).mul(ringFalloff).mul(0.88 * j.strength);
+      graphicFoamSum = graphicFoamSum.add(crispArc);
+
+      // Tight jewel-like underwater LED halo per jet (keeps rich turquoise troughs between center jets!)
       glowSum = glowSum.add(exp(d.mul(-2.85)).mul(j.strength));
-      // Broad soft cyan underwater bounce reaching into all 3 outer lobes
       poolBounce = poolBounce.add(exp(d.mul(-0.78)).mul(j.strength));
     }
 
-    // Soft Reinhard compression prevents overlapping center foam/glow from clipping to a flat bright blob!
-    const foam = foamSum.div(foamSum.add(0.62));
+    // 3) Delicate lapping stylized shoreline foam ribbon hugging the 3-lobe travertine basin wall!
+    const shoreWave = sin(uTime.mul(2.4).add(nOrganic.mul(4.2))).mul(0.022);
+    const shoreWidth = float(0.068).add(shoreWave).add(nFine.sub(0.5).mul(0.025));
+    const shoreLine = smoothstep(shoreWidth, shoreWidth.sub(0.022), distFromWall).mul(0.62);
+    const shoreRipple = smoothstep(0.72, 0.88, sin(distFromWall.mul(26.0).sub(uTime.mul(3.2)).add(nOrganic.mul(2.0))))
+      .mul(smoothstep(0.28, 0.05, distFromWall))
+      .mul(0.28);
+
+    const graphicFoam = clamp(graphicFoamSum.add(shoreLine).add(shoreRipple), 0.0, 1.0);
+    const softFoam = softAerationSum.div(softAerationSum.add(0.85));
     const nightCore = glowSum.div(glowSum.add(0.88));
     const nightBounce = clamp(poolBounce.mul(0.32), 0.0, 0.85);
 
@@ -127,34 +156,38 @@ export function createFountainWaterTSL(
       tslWaterCaustic(lp.xz.mul(1.42).add(vec2(uTime.mul(0.18), uTime.mul(-0.14))), uTime.mul(1.65))
     );
 
-    // Crystal cerulean-turquoise day palette; deep rich lagoon teal at night so LEDs & caustics pop!
-    const dayDeep = vec3(0.085, 0.325, 0.445);
-    const dayShallow = vec3(0.245, 0.565, 0.685);
+    // Crystal cerulean-turquoise day palette; deep rich lagoon teal at night!
+    const dayDeep = vec3(0.085, 0.345, 0.475);
+    const dayShallow = vec3(0.235, 0.585, 0.715);
     const nightDeep = vec3(0.018, 0.095, 0.145);
     const nightShallow = vec3(0.038, 0.165, 0.225);
-    const distCenter = length(lp.xz.mul(vec2(0.28, 0.34)));
-    const dayBase = mix(dayDeep, dayShallow, smoothstep(0.25, 1.0, distCenter));
-    const nightBase = mix(nightDeep, nightShallow, smoothstep(0.20, 0.95, distCenter));
+    const wallShallow = smoothstep(0.55, 0.02, distFromWall);
+    const dayBase = mix(dayDeep, dayShallow, wallShallow.mul(0.55).add(0.25));
+    const nightBase = mix(nightDeep, nightShallow, wallShallow.mul(0.45).add(0.15));
     let col = mix(dayBase, nightBase, uNight).toVar();
 
-    // Sunlit daytime caustics + luminous underwater LED aqua-gold caustics at night across ALL 3 lobes!
-    const dayCaustCol = vec3(0.38, 0.70, 0.82).mul(caustic).mul(0.28).mul(float(1.0).sub(uNight));
+    // Sunlit daytime caustics + luminous underwater LED aqua-gold caustics at night
+    const dayCaustCol = vec3(0.38, 0.72, 0.84).mul(caustic).mul(0.26).mul(float(1.0).sub(uNight));
     const nightCaustCol = mix(vec3(0.14, 0.62, 0.76), vec3(0.85, 0.72, 0.42), nightCore)
       .mul(caustic)
       .mul(float(0.18).add(nightBounce.mul(0.36)))
       .mul(uNight);
     col.addAssign(dayCaustCol.add(nightCaustCol));
 
-    // Crisp ripple crest highlights (visible both day and night!)
-    const rippleCol = mix(vec3(0.55, 0.84, 0.94), vec3(0.24, 0.72, 0.84), uNight);
-    col.addAssign(rippleCol.mul(max(float(0.0), rippleSum)).mul(mix(float(0.15), float(0.22), uNight)));
+    // Subtle aerated turquoise-white subsurface glow beneath the 3D boiling foam collars
+    const aerCol = mix(vec3(0.62, 0.90, 0.96), vec3(0.35, 0.74, 0.82), uNight);
+    col.assign(mix(col, aerCol, softFoam.mul(0.52)));
+
+    // Crisp ripple crest highlights
+    const rippleCol = mix(vec3(0.55, 0.86, 0.96), vec3(0.24, 0.72, 0.84), uNight);
+    col.addAssign(rippleCol.mul(max(float(0.0), rippleSum)).mul(mix(float(0.16), float(0.22), uNight)));
 
     // View-dependent Fresnel sky reflection
     const vDir = normalize(cameraPosition.sub(wp));
     const pertN = normalize(vec3(
-      rippleSum.mul(0.09).add(nFine.sub(0.5).mul(0.055)),
+      rippleSum.mul(0.09).add(nFine.sub(0.5).mul(0.045)),
       1.0,
-      rippleSum.mul(-0.08).add(nFoam.sub(0.5).mul(0.055))
+      rippleSum.mul(-0.08).add(nOrganic.sub(0.5).mul(0.045))
     ));
     const fres = pow(max(0.0001, float(1.0).sub(clamp(dot(pertN, vDir), 0.0, 1.0))), 2.8);
     const rDir = reflect(vDir.negate(), pertN);
@@ -163,25 +196,24 @@ export function createFountainWaterTSL(
       vec3(0.04, 0.10, 0.17),
       uNight
     );
-    col.assign(mix(col, skyRefl, fres.mul(mix(float(0.45), float(0.30), uNight))));
+    col.assign(mix(col, skyRefl, fres.mul(mix(float(0.42), float(0.28), uNight))));
 
-    // Daytime sun sparkle pinpoints across active ripples
+    // Daytime sun sparkle pinpoints
     const sunDir = normalize(vec3(-0.476, 0.774, 0.417));
     const halfV = normalize(sunDir.add(vDir));
-    const spec = pow(max(dot(pertN, halfV), 0.0), 96.0).mul(1.30).mul(float(1.0).sub(uNight));
+    const spec = pow(max(dot(pertN, halfV), 0.0), 96.0).mul(1.25).mul(float(1.0).sub(uNight));
     col.addAssign(vec3(1.0, 0.99, 0.95).mul(spec));
 
-    // Jewel-like per-jet underwater LED uplight (crisp turquoise outer halo -> warm champagne core, zero overexposure!)
+    // Jewel-like per-jet underwater LED uplight
     const underwaterLed = mix(vec3(0.14, 0.74, 0.86), vec3(1.00, 0.80, 0.44), smoothstep(0.22, 0.76, nightCore));
-    col.addAssign(underwaterLed.mul(nightCore).mul(0.62).mul(uNight));
+    col.addAssign(underwaterLed.mul(nightCore).mul(0.58).mul(uNight));
 
-    // Aerated splash foam rings (frothy white by day; delicately lit champagne-aqua at night preserving ring detail!)
-    const foamNightCol = mix(vec3(0.52, 0.86, 0.94), vec3(0.96, 0.86, 0.64), smoothstep(0.15, 0.68, nightCore));
-    const foamColor = mix(vec3(0.95, 0.985, 1.0), foamNightCol, uNight);
-    col.assign(mix(col, foamColor, foam.mul(mix(float(0.90), float(0.74), uNight))));
+    // Crisp Wind-Waker / Genshin graphic white foam arcs & shoreline ribbon!
+    const foamNightCol = mix(vec3(0.56, 0.88, 0.96), vec3(0.98, 0.88, 0.66), smoothstep(0.15, 0.70, nightCore));
+    const foamColor = mix(vec3(0.97, 0.995, 1.0), foamNightCol, uNight);
+    col.assign(mix(col, foamColor, graphicFoam.mul(mix(float(0.94), float(0.84), uNight))));
 
-    // Crystal translucent water so the submerged ceramic mosaic tiles & floor caustics show through clearly!
-    const alpha = clamp(float(0.58).add(foam.mul(0.34)).add(fres.mul(0.18)), 0.56, 0.94);
+    const alpha = clamp(float(0.56).add(softFoam.mul(0.22)).add(graphicFoam.mul(0.38)).add(fres.mul(0.16)), 0.54, 0.96);
     return vec4(col, alpha);
   })();
 
@@ -413,11 +445,12 @@ export function createFountainSprayTSL(
 }
 
 /**
- * 3B. Organic Lacy Cellular 2D Water Foam (`InstancedMesh`, 0ms CPU!)
- * Replaces uniform circular dots with domain-warped organic multi-bubble froth patches that
- * erode through Voronoi/cellular lace perforations into delicate bubble webs as they drift outward!
+ * 3B. Sculpted 3D Stylized Boiling Splash-Foam Collar (RiME / Genshin Impact / Overwatch Technique!)
+ * Replaces scattered flat 2D quads with a plump, undulating 3D toroidal boiling foam crown right
+ * around the base impact ring of all 5 jets, featuring crisp stylized two-tone cel/PBR shading,
+ * upward churning froth displacement, and scalloped alpha edges!
  */
-export function createFountainFoam2DTSL(
+export function createFountainFoamCollarTSL(
   uTime = uniform(0.0).setGroup(renderGroup),
   uNight = uniform(0.0).setGroup(renderGroup)
 ) {
@@ -425,10 +458,7 @@ export function createFountainFoam2DTSL(
     color: 0xffffff,
     transparent: true,
     depthWrite: false,
-    side: T.DoubleSide,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2
+    side: T.DoubleSide
   });
   mat.userData = {
     noDedup: true,
@@ -438,75 +468,49 @@ export function createFountainFoam2DTSL(
     uNight
   };
 
-  // aFoamOrigin: (ox, oy, oz, maxRadius)
-  // aFoamDrift:  (dx, dz, cycleSec, phase0)
-  const aFoamOrigin = attribute('aFoamOrigin', 'vec4');
-  const aFoamDrift = attribute('aFoamDrift', 'vec4');
+  const aPhase = attribute('aCollarPhase', 'float');
 
+  // Living 3D boiling splash-crown displacement: sculpted undulating waves breaking any donut silhouette!
   mat.positionNode = Fn(() => {
-    const life = fract(uTime.div(max(float(0.45), aFoamDrift.z)).add(aFoamDrift.w));
-    const driftEase = float(1.0).sub(pow(float(1.0).sub(life), 2.1));
-    const cx = aFoamOrigin.x.add(aFoamDrift.x.mul(driftEase));
-    const cy = aFoamOrigin.y;
-    const cz = aFoamOrigin.z.add(aFoamDrift.y.mul(driftEase));
-
-    // Expands smoothly as splash spreads outward, staying wide while cellular lace dissolves it
-    const grow = smoothstep(0.0, 0.22, life);
-    const rad = aFoamOrigin.w.mul(float(0.48).add(grow.mul(0.68)).add(life.mul(0.18)));
-
-    // Unique per-instance rotation so no two foam clusters ever look alike!
-    const ang = aFoamDrift.w.mul(6.2831853);
-    const ca = cos(ang);
-    const sa = sin(ang);
-    const lx = positionLocal.x.mul(20.0);
-    const lz = positionLocal.z.mul(20.0);
-    const rx = lx.mul(ca).sub(lz.mul(sa));
-    const rz = lx.mul(sa).add(lz.mul(ca));
-
-    return vec3(cx.add(rx.mul(rad)), cy, cz.add(rz.mul(rad)));
+    const p = positionLocal.toVar();
+    const u = uv();
+    const n1 = tslNoise2(vec2(u.x.mul(8.5).add(aPhase), u.y.mul(4.0).sub(uTime.mul(3.4))));
+    const n2 = sin(u.x.mul(43.982).add(uTime.mul(6.0)).add(aPhase)).mul(0.5).add(0.5);
+    const wave = n1.mul(0.085).add(n2.mul(0.045));
+    // Sculpt lively vertical splash peaks & bumpy outer edge so it reads as boiling frothy crown, NEVER a smooth torus!
+    p.x.addAssign(normalLocal.x.mul(wave));
+    p.y.addAssign(max(float(-0.015), normalLocal.y.mul(wave.mul(1.9))));
+    p.z.addAssign(normalLocal.z.mul(wave));
+    return p;
   })();
 
-  const foam2D = Fn(() => {
-    const phase0 = aFoamDrift.w;
-    const life = fract(uTime.div(max(float(0.45), aFoamDrift.z)).add(phase0));
-    const p = uv().sub(vec2(0.5, 0.5)).mul(2.0);
-    const seedOff = vec2(phase0.mul(37.3), fract(phase0.mul(19.7)).mul(41.1));
+  const collarShade = Fn(() => {
+    const u = uv();
+    const nW = normalize(normalWorld);
+    const vDir = normalize(cameraPosition.sub(positionWorld));
 
-    // Domain-warped organic scalloped foam silhouette (NEVER a rigid polka-dot circle!)
-    const warp = tslNoise2(p.mul(2.3).add(seedOff));
-    const d = length(p).add(warp.sub(0.5).mul(0.58));
-    const outerMask = smoothstep(0.94, 0.36, d);
+    // Cellular froth + vertical splash-notch cutout so the collar breaks up organically into frothy aerated foam!
+    const frothA = tslNoise2(vec2(u.x.mul(11.0).add(aPhase), u.y.mul(5.0).sub(uTime.mul(3.6))));
+    const frothB = tslWaterCaustic(vec2(u.x.mul(6.5).sub(aPhase), u.y.mul(3.5).sub(uTime.mul(2.4))), uTime.mul(1.8));
+    const froth = frothA.mul(0.55).add(frothB.mul(0.52));
 
-    // Cellular Voronoi lace + fine micro-bubble texture inside each patch
-    const laceWeb = tslWaterCaustic(p.mul(2.45).add(seedOff), uTime.mul(0.65).add(phase0.mul(6.0)));
-    const microFroth = tslNoise2(p.mul(6.2).sub(seedOff));
-    const pattern = clamp(laceWeb.mul(0.74).add(microFroth.mul(0.42)), 0.0, 1.0);
+    const topWeight = smoothstep(-0.15, 0.85, nW.y);
+    const fres = pow(clamp(abs(dot(nW, vDir)), 0.0, 1.0), 0.55);
+    // Crisp scalloped cutout carves organic bubbly perforations along the outer skirt!
+    const scallop = smoothstep(0.38, 0.58, froth.add(topWeight.mul(0.28)));
+    const alpha = clamp(scallop.mul(fres).mul(0.84), 0.0, 0.88);
 
-    // Erode cleanly from dense aerated splash froth (`life ~ 0.1`) -> delicate lacy bubble web (`life ~ 0.7`) -> vanish!
-    const erodeThresh = mix(float(0.24), float(0.76), smoothstep(0.18, 0.96, life));
-    const laceMask = smoothstep(erodeThresh, erodeThresh.add(0.16), pattern);
-
-    const fadeIn = smoothstep(0.0, 0.12, life);
-    const fadeOut = float(1.0).sub(smoothstep(0.72, 1.0, life));
-    const env = fadeIn.mul(fadeOut);
-
-    // Two-tier realism: soft submerged aqua-white froth halo + crisp bright surface foam lace!
-    const subHalo = smoothstep(0.96, 0.25, d).mul(0.22).mul(env).mul(float(1.0).sub(life.mul(0.65)));
-    const laceAlpha = outerMask.mul(laceMask).mul(0.76).mul(env);
-    const alpha = clamp(subHalo.add(laceAlpha), 0.0, 0.84);
-
-    // Blend smoothly with pool water: bright snowy-white on lace crests, icy-aqua on submerged froth skirt;
-    // at night catches warm champagne near the jet and cools to translucent lagoon cyan as it drifts outward!
-    const crestWeight = smoothstep(0.12, 0.55, laceAlpha);
-    const dayCol = mix(vec3(0.68, 0.92, 0.98), vec3(1.0, 1.0, 1.0), crestWeight);
-    const nightCrest = mix(vec3(0.98, 0.90, 0.70), vec3(0.64, 0.92, 0.98), smoothstep(0.12, 0.68, life));
-    const nightCol = mix(vec3(0.18, 0.58, 0.68), nightCrest, crestWeight);
+    // Stylized 2-tone foam: luminous white crest + airy turquoise-aqua shaded troughs
+    const sunLit = smoothstep(0.25, 0.82, nW.y.mul(0.68).add(froth.mul(0.38)));
+    const dayCol = mix(vec3(0.58, 0.88, 0.96), vec3(1.0, 1.0, 1.0), sunLit);
+    const nightCol = mix(vec3(1.00, 0.82, 0.48), vec3(0.76, 0.96, 1.00), smoothstep(0.22, 0.82, topWeight));
     const col = mix(dayCol, nightCol, uNight);
+
     return vec4(col, alpha);
   })();
 
-  mat.colorNode = foam2D.rgb;
-  mat.opacityNode = foam2D.a;
+  mat.colorNode = collarShade.rgb;
+  mat.opacityNode = collarShade.a;
   return mat;
 }
 

@@ -20,7 +20,7 @@ import {
   createFountainWaterTSL,
   createFountainPlumeTSL,
   createFountainSprayTSL,
-  createFountainFoam2DTSL,
+  createFountainFoamCollarTSL,
   createFountainPoolFloorTSL,
   applyFountainWetStoneTSL,
   createBollardLightPoolTSL
@@ -302,14 +302,14 @@ function buildSinglePlumeGeometry(jet) {
 }
 
 /**
- * Builds 1,800 fine sparkling GPU falling water droplets & splash beads (`InstancedMesh`, 1 draw call, 0ms CPU!):
+ * Builds 1,280 fine sparkling GPU falling water droplets & splash beads (`InstancedMesh`, 1 draw call, 0ms CPU!):
  *  - 75% arch outward from the rounded top apex (`0.76..1.00 * h`) and FALL ALL THE WAY DOWN into the pool!
- *  - 25% fine splash droplets bounce upward off the water surface around the impact ring where falling water hits!
+ *  - 25% fine splash droplets bounce upward cleanly off the 3D boiling foam collar!
  */
 function buildFountainSprayMesh(sprayMat, waterY) {
   const baseGeo = new T.PlaneGeometry(0.1, 0.1);
   baseGeo.translate(0, 0.05, 0);
-  const counts = [580, 350, 350, 260, 260];
+  const counts = [420, 250, 250, 180, 180];
   const total = counts.reduce((a, b) => a + b, 0);
 
   const originArr = new Float32Array(total * 4);
@@ -388,66 +388,34 @@ function buildFountainSprayMesh(sprayMat, waterY) {
 }
 
 /**
- * Builds 520 organic lacy cellular 2D water-foam clusters (`InstancedMesh`, 1 draw call, 0ms CPU!)
- * — each patch is domain-warped and carved internally into delicate micro-bubble lace webs that
- * erode organically as they drift outward across the turquoise water!
+ * Builds the 5 sculpted 3D boiling splash-foam collars (RiME / Genshin / Overwatch technique!)
+ * merged into a single crisp mesh (1 draw call!) right at the base impact ring of all 5 jets.
  */
-function buildFountainFoam2DMesh(foam2DMat, waterY) {
-  const baseGeo = new T.PlaneGeometry(0.1, 0.1);
-  baseGeo.rotateX(-Math.PI / 2);
-  baseGeo.translate(0, 0.05, 0);
+function buildFountainFoamCollarsMesh(collarMat, waterY) {
+  const parts = [];
+  for (const j of FOUNTAIN_JETS) {
+    // Tight sculpted 3D boiling splash-foam crown hugging the jet impact base (NOT a wide flat white disc!)
+    const majorR = j.r * 0.76;
+    const tubeR = 0.068 + j.strength * 0.055;
+    const g1 = new T.TorusGeometry(majorR, tubeR, 12, 32);
+    g1.rotateX(Math.PI / 2);
+    g1.scale(1.0, 0.88, 1.0);
+    g1.translate(j.x, waterY + tubeR * 0.25, j.z);
 
-  const counts = [170, 105, 105, 70, 70];
-  const total = counts.reduce((a, b) => a + b, 0);
-  const originArr = new Float32Array(total * 4);
-  const driftArr = new Float32Array(total * 4);
-
-  let seed = 0x7f3a91c5;
-  const rng = () => {
-    seed = (seed + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-
-  let idx = 0;
-  for (let ji = 0; ji < FOUNTAIN_JETS.length; ji++) {
-    const j = FOUNTAIN_JETS[ji];
-    const n = counts[ji];
-    for (let k = 0; k < n; k++) {
-      const ang = rng() * Math.PI * 2;
-      const startR = j.r * (0.28 + rng() * 0.92);
-      const driftDist = (0.26 + rng() * 0.62) * (0.65 + j.strength * 0.45);
-      // Organic lace cluster patch radius (5.5-13cm); internal Voronoi lace carves micro-bubbles ~1-2.5cm!
-      const maxRad = (0.055 + rng() * 0.075) * (0.76 + j.strength * 0.28);
-      const cycleSec = 0.85 + rng() * 0.95;
-      const phase0 = rng();
-
-      originArr[idx * 4]     = j.x + Math.cos(ang) * startR;
-      originArr[idx * 4 + 1] = waterY + 0.016 + (k % 3) * 0.002;
-      originArr[idx * 4 + 2] = j.z + Math.sin(ang) * startR;
-      originArr[idx * 4 + 3] = maxRad;
-
-      driftArr[idx * 4]     = Math.cos(ang) * driftDist;
-      driftArr[idx * 4 + 1] = Math.sin(ang) * driftDist;
-      driftArr[idx * 4 + 2] = cycleSec;
-      driftArr[idx * 4 + 3] = phase0;
-      idx++;
-    }
+    const ni = g1.index ? g1.toNonIndexed() : g1;
+    if (ni !== g1) g1.dispose();
+    const vCount = ni.attributes.position.count;
+    ni.setAttribute('aCollarPhase', new T.BufferAttribute(new Float32Array(vCount).fill(j.phase), 1));
+    parts.push(ni);
   }
 
-  baseGeo.setAttribute('aFoamOrigin', new T.InstancedBufferAttribute(originArr, 4));
-  baseGeo.setAttribute('aFoamDrift', new T.InstancedBufferAttribute(driftArr, 4));
-
-  const mesh = new T.InstancedMesh(baseGeo, foam2DMat, total);
-  mesh.name = 'Bọt nước 2D mặt hồ';
-  mesh.frustumCulled = false;
+  const merged = mergeGeometries(parts, false);
+  parts.forEach(p => p.dispose());
+  const mesh = new T.Mesh(merged, collarMat);
+  mesh.name = 'Vòng bọt sủi 3D chân vòi';
+  mesh.renderOrder = 4;
   mesh.castShadow = false;
   mesh.receiveShadow = false;
-  mesh.renderOrder = 4;
-  const dummy = new T.Matrix4();
-  for (let i = 0; i < total; i++) mesh.setMatrixAt(i, dummy);
-  mesh.instanceMatrix.needsUpdate = true;
   mesh.userData.keepInArrivalZone = true;
   mesh.userData.hqNightShowcase = true;
   mesh.userData.notLamp = true;
@@ -655,14 +623,14 @@ export function createHqFountain(scene, terrain = null, { editable = false, nigh
     group.add(pMesh);
   }
 
-  // --- 7. 900 Crisp GPU Falling Water Droplets & Splash Beads (ZERO smoke!) + 320 2D Stylized Water Foam Bubbles ---
+  // --- 7. 1,280 Fine GPU Falling Water Droplets + Sculpted 3D Boiling Splash-Foam Collars (RiME/Genshin style!) ---
   const sprayMat = createFountainSprayTSL(uTime, uNight, WATER_Y);
   const sprayMesh = buildFountainSprayMesh(sprayMat, WATER_Y);
   group.add(sprayMesh);
 
-  const foam2DMat = createFountainFoam2DTSL(uTime, uNight);
-  const foam2DMesh = buildFountainFoam2DMesh(foam2DMat, WATER_Y);
-  group.add(foam2DMesh);
+  const foamCollarMat = createFountainFoamCollarTSL(uTime, uNight);
+  const foamCollarsMesh = buildFountainFoamCollarsMesh(foamCollarMat, WATER_Y);
+  group.add(foamCollarsMesh);
 
   // --- 8. 4 Warm Bronze Garden Bollard Lamps + Zero-Cost Radial Night Ground Light Pools ---
   const bollardSpots = [
