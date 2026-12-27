@@ -30,6 +30,7 @@ import { accessRoadAlignment } from './access-roads.js';
 import { districtPlan, slotFrame, slotLots } from './district-layout.js';
 import { ghibliWindTSL } from './tsl-shaders/tsl-nature.js';
 import { tslNoise2, tslFbm3 } from './tsl-shaders/tsl-utils.js';
+import { amplifyWalkClipStride } from './auto-rig-character.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -704,10 +705,15 @@ function loadWalkerCharProto(url) {
       const normScale = 1.68 / (size.y || 1.72);
       const clips = (gltf.animations || []).filter(a => /idle|walk|jog|run/i.test(a.name));
       const idleClip = clips.find(a => /^idle_loop$/i.test(a.name)) || clips.find(a => /idle/i.test(a.name)) || clips[0] || null;
-      const walkClip = clips.find(a => /^walk_loop$/i.test(a.name)) || clips.find(a => /walk/i.test(a.name)) || idleClip;
+      let walkClip = clips.find(a => /^walk_loop$/i.test(a.name)) || clips.find(a => /walk/i.test(a.name)) || idleClip;
       // Measure EXACT planted-foot backward velocity directly from the GLB skeleton (ZERO guessed constants, ZERO skating!)
-      // Measured values: tram_anh_ch03.glb = 1.17 m/s, hiker_anphim_mocap.glb = 0.64 m/s!
-      const walkNativeSpeed = measureClipPlantedFootSpeed(gltf.scene, walkClip, normScale);
+      let walkNativeSpeed = measureClipPlantedFootSpeed(gltf.scene, walkClip, normScale);
+      // If a mocap walk clip has a cramped baby-step stride (< 0.95 m/s, e.g. hiker_anphim_mocap.glb = 0.65 m/s),
+      // amplify leg/arm swing cleanly into a confident adult stride (~0.72m / ~1.22 m/s) so cadence stays calm & unhurried!
+      if (walkClip && walkClip !== idleClip && walkNativeSpeed < 0.95) {
+        walkClip = amplifyWalkClipStride(walkClip, { thighGain: 1.70, calfGain: 1.24, armGain: 1.38, pelvisGain: 1.18 });
+        walkNativeSpeed = measureClipPlantedFootSpeed(gltf.scene, walkClip, normScale);
+      }
       resolve({ scene: gltf.scene, normScale, minY: box.min.y, cx: center.x, cz: center.z, walkClip, idleClip, walkNativeSpeed });
     }, undefined, () => resolve(null));
   });
@@ -817,7 +823,7 @@ const ROLE_WORKFLOW_PRESETS = {
     name: 'An Phan',
     role: 'Đạo diễn · Điều hành',
     accent: 0x9e1c24,
-    speed: 1.44,
+    speed: 1.30,
     stops: [
       { bld: 'bld:facility:hq',        action: 'điều hành tại trụ sở chính' },
       { bld: 'bld:facility:ai',        action: 'duyệt sáng tạo & sản xuất' },

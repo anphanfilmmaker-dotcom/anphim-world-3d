@@ -669,3 +669,68 @@ export function poseCharacterSwimming(rig, { swimPhase = 0, swimTime = 0, moveBl
   setBoneCharRot(bones.ThighR, rHipX, 0, -spread);
   setBoneCharRot(bones.ShinR, rKnee, 0, 0.04);
 }
+
+/**
+ * Amplifies the physical leg/arm stride swing of a short-stepped mocap walk clip (e.g. `hiker_anphim_mocap.glb`
+ * whose native `Walk_Loop` foot span is only ~0.45m / 0.65 m/s) by scaling each bone's quaternion oscillation
+ * cleanly around its cycle-mean orientation. Keeps feet grounded & preserves natural mocap rhythm while turning
+ * hurried tiny baby-steps into a calm, confident full-length adult stride (~0.72m span / ~1.22 m/s).
+ */
+export function amplifyWalkClipStride(
+  walkClip,
+  { thighGain = 1.70, calfGain = 1.24, armGain = 1.38, pelvisGain = 1.18 } = {}
+) {
+  if (!walkClip?.tracks?.length) return walkClip;
+  const cloned = walkClip.clone();
+  const q0 = new T.Quaternion();
+  const qMean = new T.Quaternion();
+  const qMeanInv = new T.Quaternion();
+  const qDelta = new T.Quaternion();
+  const qOut = new T.Quaternion();
+  const axis = new T.Vector3();
+
+  for (const track of cloned.tracks) {
+    if (!track.name.endsWith('.quaternion')) continue;
+    const bone = track.name.replace(/\.quaternion$/, '').toLowerCase();
+    let gain = 1.0;
+    if (/thigh|upleg/.test(bone)) gain = thighGain;
+    else if (/calf|shin|lowerleg|(?:^|[._])leg(?:[._]|$)/.test(bone)) gain = calfGain;
+    else if (/upperarm|shoulder|arm/.test(bone) && !/forearm|lowerarm/.test(bone)) gain = armGain;
+    else if (/pelvis|hips/.test(bone)) gain = pelvisGain;
+    if (gain === 1.0) continue;
+
+    const vals = track.values;
+    const nKeys = vals.length / 4;
+    if (nKeys < 2) continue;
+
+    // Hemisphere-aligned cycle mean orientation
+    let sx = 0, sy = 0, sz = 0, sw = 0;
+    const r0x = vals[0], r0y = vals[1], r0z = vals[2], r0w = vals[3];
+    for (let k = 0; k < nKeys; k++) {
+      let x = vals[k * 4], y = vals[k * 4 + 1], z = vals[k * 4 + 2], w = vals[k * 4 + 3];
+      if (x * r0x + y * r0y + z * r0z + w * r0w < 0) { x = -x; y = -y; z = -z; w = -w; }
+      sx += x; sy += y; sz += z; sw += w;
+    }
+    qMean.set(sx, sy, sz, sw).normalize();
+    qMeanInv.copy(qMean).invert();
+
+    for (let k = 0; k < nKeys; k++) {
+      q0.set(vals[k * 4], vals[k * 4 + 1], vals[k * 4 + 2], vals[k * 4 + 3]).normalize();
+      qDelta.copy(qMeanInv).multiply(q0);
+      if (qDelta.w < 0) qDelta.set(-qDelta.x, -qDelta.y, -qDelta.z, -qDelta.w);
+      const halfAng = Math.acos(T.MathUtils.clamp(qDelta.w, -1, 1));
+      const sinHalf = Math.sin(halfAng);
+      if (sinHalf > 1e-5) {
+        axis.set(qDelta.x / sinHalf, qDelta.y / sinHalf, qDelta.z / sinHalf).normalize();
+        const scaledAng = Math.min(Math.PI * 0.48, halfAng * 2.0 * gain);
+        qDelta.setFromAxisAngle(axis, scaledAng);
+      }
+      qOut.copy(qMean).multiply(qDelta).normalize();
+      vals[k * 4]     = qOut.x;
+      vals[k * 4 + 1] = qOut.y;
+      vals[k * 4 + 2] = qOut.z;
+      vals[k * 4 + 3] = qOut.w;
+    }
+  }
+  return cloned;
+}

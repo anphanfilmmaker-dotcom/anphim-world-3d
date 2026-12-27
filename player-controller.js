@@ -13,7 +13,7 @@ import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {MeshBVH, acceleratedRaycast} from './vendor/three-mesh-bvh.module.js';
 import {districtPlan, slotFrame} from './district-layout.js';
 import {accessRoadAlignment} from './access-roads.js';
-import {autoRigStaticCharacter, mapExistingRiggedCharacter, animateAutoRiggedCharacter, poseCharacterOnBike, poseCharacterSwimming} from './auto-rig-character.js';
+import {autoRigStaticCharacter, mapExistingRiggedCharacter, animateAutoRiggedCharacter, poseCharacterOnBike, poseCharacterSwimming, amplifyWalkClipStride} from './auto-rig-character.js';
 import {createSwimmerWakeSystemTSL} from './tsl-shaders/tsl-water.js';
 import {createPlayerGroundHeight} from './ground-height.js';
 export {createPlayerGroundHeight};
@@ -1447,7 +1447,11 @@ export function createPlayerController({
       if (realClips.length) {
         mixer = new T.AnimationMixer(playerModel);
         const idleClip = realClips.find(a => /^idle_loop$/i.test(a.name)) || realClips.find(a => /idle/i.test(a.name)) || realClips[0];
-        const walkClip = realClips.find(a => /^walk_loop$/i.test(a.name)) || realClips.find(a => /walk/i.test(a.name)) || idleClip;
+        let walkClip = realClips.find(a => /^walk_loop$/i.test(a.name)) || realClips.find(a => /walk/i.test(a.name)) || idleClip;
+        const modelSrc = String(character.modelUrl || './assets/hiker_anphim_mocap.glb?v=3');
+        if (walkClip && walkClip !== idleClip && /hiker_anphim_mocap/i.test(modelSrc)) {
+          walkClip = amplifyWalkClipStride(walkClip, { thighGain: 1.70, calfGain: 1.24, armGain: 1.38, pelvisGain: 1.18 });
+        }
         const jogClip = realClips.find(a => /^jog_fwd_loop$/i.test(a.name)) || realClips.find(a => /jog/i.test(a.name)) || walkClip;
         const runClip = realClips.find(a => /^sprint_loop$/i.test(a.name)) || realClips.find(a => /sprint|run/i.test(a.name)) || jogClip;
         idleAction = mixer.clipAction(idleClip);
@@ -2301,14 +2305,14 @@ export function createPlayerController({
           targetAct.reset().fadeIn(0.20).play();
           activeAction = targetAct;
         }
-        // Exact 1:1 stride-length speed sync (Walk ~1.12 m/s @1x, Jog ~2.45 m/s @1x, Shift fast jog ~3.05 m/s @1.38x)
+        // Exact 1:1 stride-length speed sync (Walk ~1.22 m/s @1x after stride boost, Jog ~2.45 m/s @1x, Shift fast jog ~3.05 m/s @1.38x)
         const animRate = !wantMove
           ? 1.0
           : isFootSprint
             ? T.MathUtils.clamp(Math.abs(curSpeed) / 2.95, 1.05, 1.48)
             : isFootJog
               ? T.MathUtils.clamp(Math.abs(curSpeed) / 2.45, 0.85, 1.35)
-              : T.MathUtils.clamp(Math.abs(curSpeed) / 1.12, 0.70, 1.55);
+              : T.MathUtils.clamp(Math.abs(curSpeed) / 1.22, 0.65, 1.45);
         mixer.update(dt * animRate);
         if (playerModel?.userData?.basePos) {
           playerModel.position.copy(playerModel.userData.basePos);
