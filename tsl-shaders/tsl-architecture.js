@@ -329,10 +329,12 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
   if (kind === 'glass' || kind === 'glass-hq' || kind === 'glass-bank' || kind === 'glass-campus') {
     mat.roughness = Math.min(mat.roughness ?? 0.24, 0.14);
     mat.metalness = Math.max(mat.metalness ?? 0.12, 0.22);
-    // Hardware depth bias prevents far-distance Z-fighting flickering between curtain-wall glass and backing masonry walls
-    mat.polygonOffset = true;
-    mat.polygonOffsetFactor = -1.5;
-    mat.polygonOffsetUnits = -2.5;
+    // Do NOT apply negative polygonOffset on architectural glass: slope-scaled negative depth bias pulls
+    // glass 8-25cm toward the camera at oblique angles and swallows 2.5-5cm mullions & spandrel bars!
+    // Adaptive camera near-plane (`main.js`) gives <0.7mm Z-buffer precision while glass sits >=50mm proud of walls.
+    mat.polygonOffset = false;
+    mat.polygonOffsetFactor = 0;
+    mat.polygonOffsetUnits = 0;
     if (kind === 'glass-campus' && !Number.isFinite(mat.userData.glassWalkFade)) {
       mat.userData.glassWalkFade = 0.0;
     }

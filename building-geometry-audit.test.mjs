@@ -327,4 +327,6 @@ test('tsl-optimizer preserves Studio materialRotation, materialScale, and archUv
   assert.ok(Math.abs((slatA.material.userData?.archUvRot || 0) - Math.PI / 2) < 1e-3, 'Bench wood preserves exact 90° rotation');
   assert.equal(slatA.material.userData?.archUvLocal, 1.0, 'Bench wood preserves local-space UV lock');
   assert.equal(slatA.material, slatB.material, 'Identical rotated benches still share one deduplicated material');
+  // Architectural glass must NEVER use negative polygonOffset (which swallows window mullions at oblique angles)
+  assert.ok(!(M.glass.polygonOffset && M.glass.polygonOffsetFactor < 0), 'M.glass must not have negative polygonOffsetFactor');
 });
