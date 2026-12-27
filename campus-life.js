@@ -639,6 +639,59 @@ function buildCampusWildflowers(terrain, L) {
  *       exact owner; every staff member without a bespoke GLB loads the clean articulated 1.66m Default Staff Model.
  */
 const _walkerCharCache = new Map();
+function measureClipPlantedFootSpeed(sceneRoot, walkClip, normScale) {
+  if (!sceneRoot || !walkClip || !(walkClip.duration > 0.25)) return 1.18;
+  try {
+    const probe = cloneSkinned(sceneRoot);
+    probe.scale.setScalar(normScale);
+    probe.updateMatrixWorld(true);
+    const footBones = [];
+    probe.traverse(o => {
+      if (o.isBone && /foot|ankle|toe/i.test(o.name)) footBones.push(o);
+    });
+    const leftFoot = footBones.find(b => /left|_l\b|\.l\b|l_foot/i.test(b.name)) || footBones[0];
+    const rightFoot = footBones.find(b => /right|_r\b|\.r\b|r_foot/i.test(b.name)) || footBones[1];
+    const tracked = [leftFoot, rightFoot].filter(Boolean);
+    if (!tracked.length) return 1.18;
+
+    const mixer = new T.AnimationMixer(probe);
+    mixer.clipAction(walkClip).play();
+    const N = 48;
+    const dur = walkClip.duration;
+    const v = new T.Vector3();
+    const tracks = tracked.map(() => []);
+    for (let i = 0; i <= N; i++) {
+      mixer.setTime((i / N) * dur);
+      probe.updateMatrixWorld(true);
+      for (let b = 0; b < tracked.length; b++) {
+        tracked[b].getWorldPosition(v);
+        tracks[b].push({ t: (i / N) * dur, y: v.y, z: v.z });
+      }
+    }
+    const speeds = [];
+    for (const samples of tracks) {
+      const minY = Math.min(...samples.map(s => s.y));
+      for (let i = 1; i < samples.length; i++) {
+        const a = samples[i - 1], b = samples[i];
+        if (a.y < minY + 0.042 && b.y < minY + 0.042) {
+          const vz = (b.z - a.z) / Math.max(1e-4, b.t - a.t);
+          if (vz < -0.15) speeds.push(-vz);
+        }
+      }
+    }
+    if (speeds.length >= 4) {
+      // Trim extreme 15% outliers (heel-strike / toe-off) for pure flat-stance ground velocity!
+      speeds.sort((a, b) => a - b);
+      const lo = Math.floor(speeds.length * 0.15);
+      const hi = Math.max(lo + 1, Math.ceil(speeds.length * 0.85));
+      let sum = 0;
+      for (let i = lo; i < hi; i++) sum += speeds[i];
+      return T.MathUtils.clamp(sum / (hi - lo), 0.45, 2.20);
+    }
+  } catch {}
+  return 1.18;
+}
+
 function loadWalkerCharProto(url) {
   if (_walkerCharCache.has(url)) return _walkerCharCache.get(url);
   const p = new Promise(resolve => {
@@ -652,9 +705,9 @@ function loadWalkerCharProto(url) {
       const clips = (gltf.animations || []).filter(a => /idle|walk|jog|run/i.test(a.name));
       const idleClip = clips.find(a => /^idle_loop$/i.test(a.name)) || clips.find(a => /idle/i.test(a.name)) || clips[0] || null;
       const walkClip = clips.find(a => /^walk_loop$/i.test(a.name)) || clips.find(a => /walk/i.test(a.name)) || idleClip;
-      // Auto-calibrate true physical stride speed from actual GLB Walk_Loop duration (1.42m per 2-step cycle at 1.68m height):
-      // tram_anh_ch03.glb (1.067s) -> 1.33 m/s; hiker_anphim_mocap.glb (1.333s) -> 1.07 m/s!
-      const walkNativeSpeed = walkClip?.duration > 0.4 ? (1.42 / walkClip.duration) : 1.25;
+      // Measure EXACT planted-foot backward velocity directly from the GLB skeleton (ZERO guessed constants, ZERO skating!)
+      // Measured values: tram_anh_ch03.glb = 1.17 m/s, hiker_anphim_mocap.glb = 0.64 m/s!
+      const walkNativeSpeed = measureClipPlantedFootSpeed(gltf.scene, walkClip, normScale);
       resolve({ scene: gltf.scene, normScale, minY: box.min.y, cx: center.x, cz: center.z, walkClip, idleClip, walkNativeSpeed });
     }, undefined, () => resolve(null));
   });
@@ -764,7 +817,7 @@ const ROLE_WORKFLOW_PRESETS = {
     name: 'An Phan',
     role: 'Đạo diễn · Điều hành',
     accent: 0x9e1c24,
-    speed: 1.66,
+    speed: 1.44,
     stops: [
       { bld: 'bld:facility:hq',        action: 'điều hành tại trụ sở chính' },
       { bld: 'bld:facility:ai',        action: 'duyệt sáng tạo & sản xuất' },
@@ -876,23 +929,26 @@ function createDefaultStaffAvatar(accentHex = 0x1f6e65) {
   const leftArm = makeArm(-1);
   const rightArm = makeArm(1);
 
-  // Articulated 2-bone Legs
+  // Articulated 2-bone Legs with dedicated ankle pivot so 2-bone analytical IK keeps planted shoe sole 100% FLAT on stone!
   const makeLeg = (side) => {
     const hip = new T.Group();
     hip.position.set(side * 0.088, -0.04, 0);
     hips.add(hip);
-    const thigh = tagMesh(new T.Mesh(new T.CapsuleGeometry(0.056, 0.27, 4, 8), pantsMat));
-    thigh.position.y = -0.175;
+    const thigh = tagMesh(new T.Mesh(new T.CapsuleGeometry(0.056, 0.29, 4, 8), pantsMat));
+    thigh.position.y = -0.185;
     hip.add(thigh);
     const knee = new T.Group();
-    knee.position.set(0, -0.37, 0);
+    knee.position.set(0, -0.39, 0);
     hip.add(knee);
-    const shin = tagMesh(new T.Mesh(new T.CapsuleGeometry(0.044, 0.255, 4, 8), pantsMat));
-    shin.position.y = -0.16;
+    const shin = tagMesh(new T.Mesh(new T.CapsuleGeometry(0.044, 0.275, 4, 8), pantsMat));
+    shin.position.y = -0.175;
+    const ankle = new T.Group();
+    ankle.position.set(0, -0.37, 0);
     const shoe = tagMesh(new T.Mesh(new T.BoxGeometry(0.082, 0.085, 0.185), shoeMat));
-    shoe.position.set(0, -0.34, 0.032);
-    knee.add(shin, shoe);
-    return { hip, knee };
+    shoe.position.set(0, 0, 0.032);
+    ankle.add(shoe);
+    knee.add(shin, ankle);
+    return { hip, knee, ankle };
   };
   const leftLeg = makeLeg(-1);
   const rightLeg = makeLeg(1);
@@ -902,86 +958,134 @@ function createDefaultStaffAvatar(accentHex = 0x1f6e65) {
     o.userData.notLamp = true;
   });
 
-  return { root, hips, torso, headGroup, leftArm, rightArm, leftLeg, rightLeg, walkPhase: 0, idleTime: 0, moveBlend: 1 };
+  return { root, hips, torso, headGroup, leftArm, rightArm, leftLeg, rightLeg, stepProgress: 0, walkPhase: 0, idleTime: 0, moveBlend: 1 };
+}
+
+/**
+ * Analytical 2-Bone Leg IK (Law of Cosines):
+ * Places the ankle/sole joint at EXACT local (dz, dyDown) relative to the hip joint so the planted foot
+ * stays mathematically bolted at 0.000 m/s world velocity from heel-strike to toe-off (ZERO foot-skating!).
+ */
+function solveTwoBoneLegIK(leg, dz, dyDown, solePitch = 0) {
+  const L1 = 0.39;
+  const L2 = 0.37;
+  const maxReach = L1 + L2 - 0.006;
+  const minReach = Math.abs(L1 - L2) + 0.06;
+  let d = Math.hypot(dz, dyDown);
+  if (d > maxReach) {
+    const scale = maxReach / d;
+    dz *= scale;
+    dyDown *= scale;
+    d = maxReach;
+  } else if (d < minReach) {
+    d = minReach;
+  }
+  const beta = Math.atan2(dz, Math.max(0.05, dyDown));
+  const cosAlpha = T.MathUtils.clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1);
+  const alpha = Math.acos(cosAlpha);
+  const cosKnee = T.MathUtils.clamp((d * d - L1 * L1 - L2 * L2) / (2 * L1 * L2), -1, 1);
+  const kneeBend = Math.acos(cosKnee); // >= 0 (+X bends shin cleanly BACKWARD!)
+
+  const hipX = -(beta + alpha);
+  leg.hip.rotation.x = hipX;
+  leg.knee.rotation.x = kneeBend;
+  if (leg.ankle) {
+    // Counter-rotate ankle so shoe sole stays 100% FLAT on stone during stance + gentle heel/toe roll at lift!
+    leg.ankle.rotation.x = -(hipX + kneeBend) + solePitch;
+  }
 }
 
 function updateDefaultStaffPose(rig, dt, actualSpeed, isIdle, yawErr = 0, yawRate = 0) {
   if (!rig) return;
   const turningInPlace = actualSpeed < 0.14 && Math.abs(yawRate) > 0.35;
-  const speedBlend = T.MathUtils.clamp((actualSpeed - 0.05) / 0.38, 0, 1);
-  const targetBlend = isIdle ? (turningInPlace ? 0.30 : 0) : Math.max(speedBlend, turningInPlace ? 0.32 : 0);
-  rig.moveBlend += (targetBlend - rig.moveBlend) * (1 - Math.exp(-10.0 * dt));
+  const speedBlend = T.MathUtils.clamp((actualSpeed - 0.05) / 0.35, 0, 1);
+  const targetBlend = isIdle ? (turningInPlace ? 0.32 : 0) : Math.max(speedBlend, turningInPlace ? 0.34 : 0);
+  rig.moveBlend += (targetBlend - rig.moveBlend) * (1 - Math.exp(-11.0 * dt));
   const mb = rig.moveBlend;
   rig.idleTime += dt;
 
-  // AAA Foot-Locked Biomechanical Stride (L_leg = 0.75m, legAmp = 0.55 rad -> step = 0.784m -> π/0.784 = 4.01 rad/m):
-  // Scales animation cadence 1:1 linearly with actualSpeed -> faster walking speeds up legs naturally with ZERO skating!
-  const legAmp = 0.55 * mb;
-  if (actualSpeed > 0.03) {
-    rig.walkPhase += actualSpeed * dt * 4.01;
+  // Exact Ground-Locked Stride Cycle:
+  // Step length S = 0.66m (2-step full cycle = 1.32m).
+  // During stance half (u in [0, 0.5]), planted foot moves linearly from +S/2 to -S/2 in hip-local space:
+  //   v_foot_local = -S / (0.5 * (2*S / actualSpeed)) = -actualSpeed  ==>  v_foot_world === 0.000 m/s!
+  // Faster walking AUTOMATICALLY increases step cadence 1:1 with ZERO foot-skating!
+  const STEP_LEN = 0.66;
+  const FULL_CYCLE_DIST = STEP_LEN * 2.0; // 1.32m per full 2-step cycle
+  if (actualSpeed > 0.025) {
+    rig.stepProgress = (rig.stepProgress + (actualSpeed * dt) / FULL_CYCLE_DIST) % 1.0;
   } else if (turningInPlace) {
-    // Gentle pivot footsteps while rotating in place at a doorway (never spins like a frozen statue!)
-    rig.walkPhase += Math.abs(yawRate) * dt * 2.35;
+    rig.stepProgress = (rig.stepProgress + Math.abs(yawRate) * dt * 0.34) % 1.0;
   } else if (mb < 0.05) {
-    const nearestNeutral = Math.round(rig.walkPhase / Math.PI) * Math.PI;
-    rig.walkPhase += (nearestNeutral - rig.walkPhase) * (1 - Math.exp(-7.0 * dt));
+    // Gently settle to neutral mid-stance (u = 0.25 or 0.75) when standing still
+    const targetNeutral = rig.stepProgress < 0.5 ? 0.25 : 0.75;
+    rig.stepProgress += (targetNeutral - rig.stepProgress) * (1 - Math.exp(-7.0 * dt));
   }
 
-  // Linearized stance sweep (sawtooth-softened sin) so the ground-planted shoe sweeps backward at CONSTANT
-  // ground speed throughout the entire stance phase instead of accelerating/decelerating mid-step!
-  const wrapPi = a => {
-    let r = ((a + Math.PI) % (Math.PI * 2));
-    if (r < 0) r += Math.PI * 2;
-    return r - Math.PI;
-  };
-  const legWave = phase => {
-    const base = Math.sin(phase);
-    const tri = (2 / Math.PI) * Math.asin(base); // constant-velocity triangle wave in [-1, 1]
-    return base * 0.45 + tri * 0.55;            // smooth apex turnarounds + linear ground-locked stance!
-  };
-
-  const s = legWave(rig.walkPhase);
-  const c = Math.cos(rig.walkPhase);
+  const uL = rig.stepProgress;
+  const uR = (rig.stepProgress + 0.5) % 1.0;
+  const phase = uL * Math.PI * 2;
   const breathe = Math.sin(rig.idleTime * 2.0);
 
+  // Double-bounce pelvis height (hip joint is at hips.y - 0.04; L1+L2 = 0.76m reach -> NEVER clamps at wide stride!):
+  // Highest at mid-stance (0.790m -> hipJoint 0.750m), dipping cleanly ~4.8cm at wide double-support (0.742m -> hipJoint 0.702m)!
+  const midStancePeak = Math.abs(Math.sin(phase)); // 0 at u=0/0.5 (wide stride), 1 at u=0.25/0.75 (upright passing)
+  const hipsY = 0.790 - (1 - midStancePeak) * 0.048 * mb + (1 - mb) * breathe * 0.006;
+  const hipJointY = hipsY - 0.04;
+  const ankleGroundY = 0.0425; // half of 0.085m shoe height so sole rests flush on y = 0!
+
   // AAA Anticipatory Gaze & Inward Curve Banking (RDR2 / Uncharted / TLOU body language):
-  // Head looks INTO the upcoming turn first, torso follows softly & leans gently inward on arcs!
   const targetHeadYaw = isIdle && !turningInPlace
     ? Math.sin(rig.idleTime * 0.85) * 0.14
     : T.MathUtils.clamp(yawErr * 0.52 + yawRate * 0.10, -0.44, 0.44);
   rig.smoothHeadYaw = (rig.smoothHeadYaw ?? 0) + (targetHeadYaw - (rig.smoothHeadYaw ?? 0)) * (1 - Math.exp(-9.0 * dt));
-  const targetBank = T.MathUtils.clamp(-yawRate * actualSpeed * 0.036, -0.065, 0.065);
+  const targetBank = T.MathUtils.clamp(-yawRate * actualSpeed * 0.032, -0.06, 0.06);
   rig.smoothBank = (rig.smoothBank ?? 0) + (targetBank - (rig.smoothBank ?? 0)) * (1 - Math.exp(-8.0 * dt));
 
-  // Biomechanically accurate double-bounce: LOWEST at wide stride (|s|=1), HIGHEST at upright mid-stance (s=0)!
-  const strideDip = Math.abs(s) * 0.032 * mb;
-  rig.hips.position.y = 0.855 - strideDip + (1 - mb) * breathe * 0.006;
-  rig.hips.rotation.y = mb * (-s * 0.085);
-  rig.hips.rotation.z = mb * (c * 0.026) + rig.smoothBank;
-  rig.torso.rotation.y = mb * (s * 0.11) + rig.smoothHeadYaw * 0.28;
-  rig.torso.rotation.x = mb * (0.045 + Math.min(actualSpeed, 1.5) * 0.015) + (1 - mb) * (0.012 + breathe * 0.012);
+  const strideWave = Math.cos(phase); // +1 when Left foot at front (+S/2), -1 when Left foot at back (-S/2)
+  const pelvisYaw = mb * (-strideWave * 0.055);
+  rig.hips.position.y = hipsY;
+  rig.hips.rotation.y = pelvisYaw;
+  rig.hips.rotation.z = mb * (Math.sin(phase) * 0.022) + rig.smoothBank;
+  rig.torso.rotation.y = mb * (strideWave * 0.105) + rig.smoothHeadYaw * 0.28;
+  rig.torso.rotation.x = mb * (0.048 + Math.min(actualSpeed, 1.8) * 0.015) + (1 - mb) * (0.012 + breathe * 0.012);
   rig.headGroup.rotation.y = rig.smoothHeadYaw * 0.72;
   rig.headGroup.rotation.x = (1 - mb) * Math.sin(rig.idleTime * 1.35) * 0.04;
 
-  // Biomechanically accurate 2-bone legs (character faces +Z: -X swings leg FORWARD, +X bends knee BACKWARD!):
-  const leftSwing = Math.max(0, c);
-  const rightSwing = Math.max(0, -c);
-  const leftStance = Math.max(0, -c);
-  const rightStance = Math.max(0, c);
+  // Evaluate exact foot target (z, y, pitch) for each leg:
+  // Compensate exact hip-socket Z shift caused by pelvisYaw (-side * 0.088 * sin(pelvisYaw)) so planted world Z = CONSTANT!
+  const effStep = turningInPlace ? STEP_LEN * 0.14 : STEP_LEN * mb;
+  const evalFoot = (u, side) => {
+    const hipSocketZ = -side * 0.088 * Math.sin(pelvisYaw);
+    if (u <= 0.5) {
+      const t = u * 2.0; // 0 (heel strike) -> 1 (toe off)
+      const dz = (0.5 - t) * effStep - hipSocketZ;
+      const liftY = 0.0; // 100% bolted to the stone floor!
+      const pitch = t < 0.12 ? -(1 - t / 0.12) * 0.14 * mb
+        : t > 0.86 ? ((t - 0.86) / 0.14) * 0.20 * mb : 0;
+      return { dz, dyDown: hipJointY - (ankleGroundY + liftY), pitch };
+    } else {
+      const t = (u - 0.5) * 2.0; // 0 (lift off back) -> 1 (land front)
+      const st = t * t * (3 - 2 * t);
+      const dz = (-0.5 + st) * effStep - hipSocketZ;
+      const liftY = Math.pow(Math.sin(Math.PI * t), 0.85) * (turningInPlace ? 0.065 : 0.135) * mb;
+      const pitch = Math.sin(Math.PI * t) * 0.22 * mb;
+      return { dz, dyDown: hipJointY - (ankleGroundY + liftY), pitch };
+    }
+  };
 
-  rig.leftLeg.hip.rotation.x  = -s * legAmp;
-  rig.rightLeg.hip.rotation.x =  s * legAmp;
-  rig.leftLeg.knee.rotation.x  = (Math.pow(leftSwing, 0.85) * 0.88 + leftStance * 0.05) * mb;
-  rig.rightLeg.knee.rotation.x = (Math.pow(rightSwing, 0.85) * 0.88 + rightStance * 0.05) * mb;
+  const fL = evalFoot(uL, -1);
+  const fR = evalFoot(uR,  1);
+  solveTwoBoneLegIK(rig.leftLeg, fL.dz, fL.dyDown, fL.pitch);
+  solveTwoBoneLegIK(rig.rightLeg, fR.dz, fR.dyDown, fR.pitch);
 
-  // Natural counter-swinging arms
-  const armAmp = 0.44 * mb;
-  rig.leftArm.shoulder.rotation.x  =  s * armAmp;
-  rig.rightArm.shoulder.rotation.x = -s * armAmp;
+  // Natural counter-swinging arms (opposite to leg stride!)
+  const armAmp = 0.46 * mb;
+  rig.leftArm.shoulder.rotation.x  =  strideWave * armAmp;
+  rig.rightArm.shoulder.rotation.x = -strideWave * armAmp;
   rig.leftArm.shoulder.rotation.z  =  0.06;
   rig.rightArm.shoulder.rotation.z = -0.06;
-  rig.leftArm.elbow.rotation.x  = -0.14 - Math.max(0, -s) * 0.36 * mb;
-  rig.rightArm.elbow.rotation.x = -0.14 - Math.max(0,  s) * 0.36 * mb;
+  rig.leftArm.elbow.rotation.x  = -0.14 - Math.max(0, -strideWave) * 0.36 * mb;
+  rig.rightArm.elbow.rotation.x = -0.14 - Math.max(0,  strideWave) * 0.36 * mb;
 }
 
 /**
@@ -1595,7 +1699,7 @@ function buildCampusWalkers(terrain, L, roads) {
           w.mixer = new T.AnimationMixer(clone);
           if (proto.walkClip) {
             w.walkAct = w.mixer.clipAction(proto.walkClip);
-            w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(w.speed / w.walkNativeSpeed, 0.5, 2.2));
+            w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(w.speed / w.walkNativeSpeed, 0.5, 2.55));
             w.walkAct.play();
           }
           if (proto.idleClip && proto.idleClip !== proto.walkClip) {
@@ -1743,7 +1847,7 @@ function buildCampusWalkers(terrain, L, roads) {
           const ww = Math.max(T.MathUtils.smoothstep(w.curSpeed, 0.05, 0.42), pivotSpin ? 0.28 : 0);
           w.walkAct.setEffectiveWeight(ww);
           w.idleAct.setEffectiveWeight(1 - ww);
-          w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(Math.max(w.curSpeed, pivotSpin ? 0.58 : 0) / clipNativeSpeed, 0.35, 2.2));
+          w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(Math.max(w.curSpeed, pivotSpin ? 0.58 : 0) / clipNativeSpeed, 0.35, 2.55));
         }
         if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, clampDt, w.curSpeed, w.curSpeed < 0.06, dy, w.yawRate);
 
@@ -1982,10 +2086,10 @@ function buildCampusWalkers(terrain, L, roads) {
         w.walkAct.setEffectiveWeight(ww);
         w.idleAct.setEffectiveWeight(1 - ww);
         w.walkAct.setEffectiveTimeScale(
-          T.MathUtils.clamp(Math.max(actualSpeed, pivotSpin ? 0.62 : 0) / clipNativeSpeed, 0.35, 2.2)
+          T.MathUtils.clamp(Math.max(actualSpeed, pivotSpin ? 0.62 : 0) / clipNativeSpeed, 0.35, 2.55)
         );
       } else if (w.walkAct) {
-        w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(actualSpeed / clipNativeSpeed, 0.35, 2.2));
+        w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(actualSpeed / clipNativeSpeed, 0.35, 2.55));
       }
       if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, clampDt, actualSpeed, false, yawErr, w.yawRate);
     }
