@@ -248,9 +248,9 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
       addCrossTick(sEnd,   latInner - 0.56, latInner + 0.06, 0.065, 'hq-loading-edge');
     }
 
-    // Mũi tên chỉ chiều ở cửa VÀO (trước ô đầu Tây) và cửa RA (sau ô cuối Đông)
-    addRoadArrow(10.6, 0);
-    addRoadArrow(curveLen - 10.6, 0);
+    // Mũi tên chỉ chiều đặt ngay 2 miệng VÀO (trái) & RA (phải) thay thế vị trí 2 vạch đi bộ cũ (z ≈ 29.8m)
+    addRoadArrow(6.2, 0);
+    addRoadArrow(curveLen - 6.2, 0);
 
     terrain.onHeightSync(() => {
       for (const {geo, pos, lifts} of roadSurfaces) {
