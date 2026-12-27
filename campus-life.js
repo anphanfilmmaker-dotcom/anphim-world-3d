@@ -3723,6 +3723,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
           hqStoppedLap: false,
           hqBayIdx: null,
           projectStopTimer: 0,
+          projectDoneFlash: 0,
           projectStoppedLap: false,
           overtakeOffset: 0,
           overtakeTarget: 0,
@@ -4033,6 +4034,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
       // A1. Active Project Drop-off Pause (smoothly pull right toward curb while approaching, then stop 5.0s with ZERO sideways slip!)
       const projStopS = car.sampler.projectStopS;
       car.approachingProjStop = false;
+      if (car.projectDoneFlash > 0) car.projectDoneFlash = Math.max(0, car.projectDoneFlash - dt);
       if (Number.isFinite(projStopS)) {
         const distToProj = ((projStopS - car.s) % loopLen + loopLen) % loopLen;
         const distPastProj = loopLen - distToProj;
@@ -4041,6 +4043,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         }
         if (car.projectStopTimer > 0) {
           car.projectStopTimer = Math.max(0, car.projectStopTimer - dt);
+          if (car.projectStopTimer <= 0) car.projectDoneFlash = 0.32;
           targetSpeed = 0;
           car.speed = 0;
           car.braking = 1.0;
@@ -4917,9 +4920,9 @@ export function createCampusLife(scene, terrain, L, roads = null) {
   }
 
   // =========================================================================
-  // 4B. 2D FLOATING CIRCULAR 2-SECOND HQ STOP PROGRESS RING BADGES (0 DOM thrashing!)
+  // 4B. 2D FLOATING DOCUMENT-LOADING CIRCULAR PROGRESS BADGES (HQ 2s + Project 5s!)
   // =========================================================================
-  const RING_CIRC = 2 * Math.PI * 11.5; // r = 11.5 -> 72.2566
+  const RING_CIRC = 2 * Math.PI * 14.5; // r = 14.5 -> 91.1062
   let hqRingPool = null;
   const _ringProj = new T.Vector3();
 
@@ -4929,23 +4932,27 @@ export function createCampusLife(scene, terrain, L, roads = null) {
       const st = document.createElement('style');
       st.id = 'ap-hq-ring-style';
       st.textContent = `
+        @keyframes apDocLinePulse {
+          0%, 100% { opacity: 0.32; }
+          45%      { opacity: 1.0; }
+        }
         .ap-hq-stop-ring {
           position: fixed;
           left: 0; top: 0;
-          width: 34px; height: 34px;
+          width: 38px; height: 38px;
           z-index: 940;
           pointer-events: none;
           display: none;
           will-change: transform, opacity;
         }
         .ap-hq-stop-ring svg {
-          width: 34px; height: 34px;
+          width: 38px; height: 38px;
           display: block;
-          filter: drop-shadow(0 2px 4px rgba(18, 28, 38, 0.38));
+          filter: drop-shadow(0 2px 5px rgba(18, 28, 38, 0.42));
         }
         .ap-hq-stop-ring .ring-track {
-          fill: rgba(24, 34, 45, 0.86);
-          stroke: rgba(250, 246, 238, 0.28);
+          fill: rgba(24, 34, 45, 0.90);
+          stroke: rgba(250, 246, 238, 0.25);
           stroke-width: 2.6;
         }
         .ap-hq-stop-ring .ring-arc {
@@ -4954,7 +4961,10 @@ export function createCampusLife(scene, terrain, L, roads = null) {
           stroke-width: 3.1;
           stroke-linecap: round;
           transform: rotate(-90deg);
-          transform-origin: 17px 17px;
+          transform-origin: 19px 19px;
+        }
+        .ap-hq-stop-ring.project .ring-arc {
+          stroke: #14b8a6;
         }
         .ap-hq-stop-ring.done .ring-arc {
           stroke: #22c55e;
@@ -4962,10 +4972,36 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         .ap-hq-stop-ring .ring-dot {
           fill: #fef3c7;
         }
+        .ap-hq-stop-ring.project .ring-dot {
+          fill: #ccfbf1;
+        }
+        .ap-hq-stop-ring .doc-icon {
+          transition: opacity 140ms ease;
+        }
+        .ap-hq-stop-ring .doc-page {
+          fill: #faf6ee;
+          stroke: #18222d;
+          stroke-width: 1.1;
+          stroke-linejoin: round;
+        }
+        .ap-hq-stop-ring .doc-fold {
+          fill: #f59e0b;
+        }
+        .ap-hq-stop-ring.project .doc-fold {
+          fill: #14b8a6;
+        }
+        .ap-hq-stop-ring .doc-line {
+          stroke: #18222d;
+          stroke-width: 1.45;
+          stroke-linecap: round;
+          animation: apDocLinePulse 0.95s ease-in-out infinite;
+        }
+        .ap-hq-stop-ring .doc-line.l2 { animation-delay: 0.18s; }
+        .ap-hq-stop-ring .doc-line.l3 { animation-delay: 0.36s; }
         .ap-hq-stop-ring .ring-check {
           fill: none;
           stroke: #4ade80;
-          stroke-width: 2.4;
+          stroke-width: 2.8;
           stroke-linecap: round;
           stroke-linejoin: round;
           opacity: 0;
@@ -4973,20 +5009,28 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         .ap-hq-stop-ring.done .ring-check {
           opacity: 1;
         }
+        .ap-hq-stop-ring.done .doc-icon,
         .ap-hq-stop-ring.done .ring-dot {
           opacity: 0;
         }
       `;
       document.head.appendChild(st);
     }
-    hqRingPool = Array.from({ length: 4 }, () => {
+    hqRingPool = Array.from({ length: 16 }, () => {
       const el = document.createElement('div');
       el.className = 'ap-hq-stop-ring';
-      el.innerHTML = `<svg viewBox="0 0 34 34" aria-hidden="true">
-        <circle class="ring-track" cx="17" cy="17" r="11.5"></circle>
-        <circle class="ring-arc" cx="17" cy="17" r="11.5" stroke-dasharray="${RING_CIRC.toFixed(2)}" stroke-dashoffset="${RING_CIRC.toFixed(2)}"></circle>
-        <circle class="ring-dot" cx="17" cy="5.5" r="2.2"></circle>
-        <path class="ring-check" d="M12.2 17.4 L15.6 20.6 L22.0 13.8"></path>
+      el.innerHTML = `<svg viewBox="0 0 38 38" aria-hidden="true">
+        <circle class="ring-track" cx="19" cy="19" r="14.5"></circle>
+        <circle class="ring-arc" cx="19" cy="19" r="14.5" stroke-dasharray="${RING_CIRC.toFixed(2)}" stroke-dashoffset="${RING_CIRC.toFixed(2)}"></circle>
+        <circle class="ring-dot" cx="19" cy="4.5" r="2.2"></circle>
+        <g class="doc-icon">
+          <path class="doc-page" d="M13.5 11.2 H20.8 L24.5 14.9 V26.8 H13.5 Z"></path>
+          <path class="doc-fold" d="M20.6 11.2 V15.1 H24.5 Z"></path>
+          <line class="doc-line l1" x1="15.8" y1="17.6" x2="22.2" y2="17.6"></line>
+          <line class="doc-line l2" x1="15.8" y1="20.6" x2="22.2" y2="20.6"></line>
+          <line class="doc-line l3" x1="15.8" y1="23.6" x2="19.8" y2="23.6"></line>
+        </g>
+        <path class="ring-check" d="M13.2 19.4 L17.3 23.3 L24.8 15.2"></path>
       </svg>`;
       document.body.appendChild(el);
       return {
@@ -5000,11 +5044,16 @@ export function createCampusLife(scene, terrain, L, roads = null) {
 
   function updateHqStopRings(viewCam, domElement) {
     if (!viewCam || !domElement) return false;
-    const activeCars = [];
+    const activeStops = [];
     for (const c of cars) {
-      if ((c.hqStopTimer > 0 || c.hqDoneFlash > 0) && c.root?.visible) activeCars.push(c);
+      if (!c.root?.visible) continue;
+      if (c.hqStopTimer > 0 || c.hqDoneFlash > 0) {
+        activeStops.push({ car: c, mode: 'hq', timer: c.hqStopTimer, flash: c.hqDoneFlash, total: HQ_STOP_SECONDS, flashMax: 0.28 });
+      } else if (c.projectStopTimer > 0 || c.projectDoneFlash > 0) {
+        activeStops.push({ car: c, mode: 'project', timer: c.projectStopTimer, flash: c.projectDoneFlash, total: PROJECT_STOP_SECONDS, flashMax: 0.32 });
+      }
     }
-    if (!activeCars.length) {
+    if (!activeStops.length) {
       if (hqRingPool) {
         for (const slot of hqRingPool) slot.el.style.display = 'none';
       }
@@ -5015,12 +5064,13 @@ export function createCampusLife(scene, terrain, L, roads = null) {
     const rect = domElement.getBoundingClientRect();
     for (let i = 0; i < pool.length; i++) {
       const slot = pool[i];
-      const car = activeCars[i];
-      if (!car) {
+      const item = activeStops[i];
+      if (!item) {
         slot.el.style.display = 'none';
         continue;
       }
-      _ringProj.set(car.root.position.x, car.root.position.y + 2.35, car.root.position.z);
+      const { car, mode, timer, flash, total, flashMax } = item;
+      _ringProj.set(car.root.position.x, car.root.position.y + 2.45, car.root.position.z);
       _ringProj.project(viewCam);
       if (_ringProj.z < -1 || _ringProj.z > 1) {
         slot.el.style.display = 'none';
@@ -5028,16 +5078,17 @@ export function createCampusLife(scene, terrain, L, roads = null) {
       }
       const sx = rect.left + (_ringProj.x * 0.5 + 0.5) * rect.width;
       const sy = rect.top  + (-_ringProj.y * 0.5 + 0.5) * rect.height;
-      const isDone = car.hqStopTimer <= 0 && car.hqDoneFlash > 0;
-      const prog = isDone ? 1.0 : T.MathUtils.clamp(1.0 - car.hqStopTimer / HQ_STOP_SECONDS, 0, 1);
-      const scale = isDone ? (1.0 + 0.16 * Math.sin((car.hqDoneFlash / 0.28) * Math.PI)) : (0.82 + 0.18 * Math.min(1, prog * 5));
-      const opacity = isDone ? T.MathUtils.clamp(car.hqDoneFlash / 0.22, 0, 1) : 1.0;
+      const isDone = timer <= 0 && flash > 0;
+      const prog = isDone ? 1.0 : T.MathUtils.clamp(1.0 - timer / total, 0, 1);
+      const scale = isDone ? (1.0 + 0.16 * Math.sin((flash / flashMax) * Math.PI)) : (0.84 + 0.16 * Math.min(1, prog * 5));
+      const opacity = isDone ? T.MathUtils.clamp(flash / (flashMax * 0.8), 0, 1) : 1.0;
 
+      slot.el.classList.toggle('project', mode === 'project');
       slot.el.classList.toggle('done', isDone);
       slot.arc.style.strokeDashoffset = (RING_CIRC * (1 - prog)).toFixed(2);
       const ang = -Math.PI / 2 + prog * Math.PI * 2;
-      slot.dot.setAttribute('cx', (17 + Math.cos(ang) * 11.5).toFixed(2));
-      slot.dot.setAttribute('cy', (17 + Math.sin(ang) * 11.5).toFixed(2));
+      slot.dot.setAttribute('cx', (19 + Math.cos(ang) * 14.5).toFixed(2));
+      slot.dot.setAttribute('cy', (19 + Math.sin(ang) * 14.5).toFixed(2));
       slot.el.style.opacity = opacity.toFixed(2);
       slot.el.style.display = 'block';
       slot.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%) scale(${scale.toFixed(3)})`;
