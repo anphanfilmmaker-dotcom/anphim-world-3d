@@ -391,10 +391,10 @@ export function slotLots(slot, template) {
       ? frame.toWorld(...road.map(Math.max(10, frame.depth - 9), 20))
       : [264.1, 6.8];
     const maxS = is9Kolor ? Math.min(road.len - 10, 58) : Math.min(road.len - 10, 82);
-    // Sample ONLY the actual built asphalt road (s = 0 .. maxS + 10) so the unbuilt ghost road tail never blocks VistaX's eastern meadow!
+    // Sample ONLY the actual built asphalt road + turnaround (s = 0 .. maxS + 18) so the unbuilt ghost road tail never blocks VistaX's eastern meadow!
     const builtRoadPts = [];
-    const builtEnd = Math.min(road.len, maxS + 10);
-    for (let sd = 0; sd <= builtEnd; sd += 3.0) builtRoadPts.push(road.at(sd));
+    const builtEnd = Math.min(road.len, maxS + 18);
+    for (let sd = 0; sd <= builtEnd; sd += 2.5) builtRoadPts.push(road.at(sd));
     const builtRoadGap = (pu, pv) => {
       let best = Infinity;
       for (let i = 0; i < builtRoadPts.length; i++) {
@@ -404,15 +404,14 @@ export function slotLots(slot, template) {
       return best;
     };
 
-    const isGoodCandidate = (l, minGap = 11.8, trailPad = 2.0) => {
+    const isGoodCandidate = (l, minGap = 12.4, trailPad = 2.0) => {
       const c = corners(l);
       const [cwx, cwz] = frame.toWorld(l.u, l.v);
       if (!clearOfAllLots(cwx, cwz, minGap)) return false;
-      if (!lots.every(o => apart(c, o.c))) return false;
       if (Math.hypot(cwx - windWx, cwz - windWz) < 13.8) return false;
       const pts = [...c, [l.u, l.v]];
       for (const [pu, pv] of pts) {
-        if (road.gapTo(pu, pv) < keep + 1.2) return false;
+        if (builtRoadGap(pu, pv) < keep + 1.2) return false;
         const [wx, wz] = frame.toWorld(pu, pv);
         if (!clearOfTrails(wx, wz, trailPad)) return false;
         if (!clearOfLandmarks(wx, wz)) return false;
@@ -455,12 +454,12 @@ export function slotLots(slot, template) {
         }
         const ang = baseAng + (rng() - 0.5) * 1.25;
         const cand = { s, side, tu: Math.cos(ang), tv: Math.sin(ang), setback, u, v };
-        if (isGoodCandidate(cand, 11.8, 2.0)) { chosen = cand; break; }
+        if (isGoodCandidate(cand, 12.4, 2.0)) { chosen = cand; break; }
       }
       // Pass 2: deterministic full-territory meadow grid scan (guarantees ZERO overlaps & fills all VistaX +NEW plots!)
       if (!chosen) {
         const zMin = is9Kolor ? 21 : -47, zMax = is9Kolor ? 71 : 35;
-        outerScan: for (let minG of [11.6, 10.8]) {
+        outerScan: for (let minG of [12.0, 11.4]) {
           for (let wx = 146; wx <= 274; wx += 4.0) {
             for (let wz = zMin; wz <= zMax; wz += 4.0) {
               if (!clearOfAllLots(wx, wz, minG)) continue;
