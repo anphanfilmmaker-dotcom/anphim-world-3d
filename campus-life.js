@@ -1296,17 +1296,21 @@ function buildCampusWalkwayGraph(L, roads) {
 
     // Natural human anticipatory corner arcs (radius up to 1.05m -> stays 100% INSIDE the 2.0m paved stone
     // junction while eliminating sharp 90° vertices so nobody ever walks nose-first into a corner before turning!)
+    // Strictly preserve sharp entry/exit framing at the HQ Grand Stair mouth (|x| <= 3.8, z in [9.2..14.8])
+    // so arcs NEVER cut diagonally across the grass corner into the outer side of the stair cheek walls!
     let pts = raw;
     for (let pass = 0; pass < 2; pass++) {
       const nextPts = [pts[0]];
       const maxR = pass === 0 ? 1.05 : 0.45;
       for (let i = 1; i < pts.length - 1; i++) {
         const p0 = pts[i - 1], p1 = pts[i], p2 = pts[i + 1];
+        const nearStairMouth = Math.abs(p1[0]) <= 3.8 && p1[1] >= 9.0 && p1[1] <= 15.2;
         const d1 = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
         const d2 = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
         if (d1 < 0.12 || d2 < 0.12) { nextPts.push(p1); continue; }
         const dot = ((p1[0] - p0[0]) * (p2[0] - p1[0]) + (p1[1] - p0[1]) * (p2[1] - p1[1])) / (d1 * d2);
-        const r = dot < 0.90 ? Math.min(maxR, d1 * 0.42, d2 * 0.42) : 0;
+        const capR = nearStairMouth ? Math.min(maxR, 0.36) : maxR;
+        const r = dot < 0.90 ? Math.min(capR, d1 * 0.42, d2 * 0.42) : 0;
         if (r < 0.08) { nextPts.push(p1); continue; }
         const a = [p1[0] - (p1[0] - p0[0]) * (r / d1), p1[1] - (p1[1] - p0[1]) * (r / d1)];
         const b = [p1[0] + (p2[0] - p1[0]) * (r / d2), p1[1] + (p2[1] - p1[1]) * (r / d2)];
@@ -1487,6 +1491,26 @@ function buildCampusWalkers(terrain, L, roads) {
     return [px, pz];
   };
 
+  // Line-of-sight segment check against SOLID_CAPSULES: detects if a Pure-Pursuit lookahead ray cuts through
+  // a stair cheek wall, bench, or lamp so the walker stays strictly on the paved stone mouth instead of cutting grass!
+  const segmentBlockedBySolid = (ax, az, bx, bz, extraPad = 0.08) => {
+    const steps = 6;
+    for (let k = 1; k <= steps; k++) {
+      const u = k / steps;
+      const px = ax + (bx - ax) * u;
+      const pz = az + (bz - az) * u;
+      for (const c of SOLID_CAPSULES) {
+        const rad = c.r + extraPad;
+        const dx = c.bx - c.ax, dz = c.bz - c.az;
+        const l2 = dx * dx + dz * dz;
+        const t = l2 > 1e-6 ? T.MathUtils.clamp(((px - c.ax) * dx + (pz - c.az) * dz) / l2, 0, 1) : 0;
+        const qx = c.ax + t * dx, qz = c.az + t * dz;
+        if ((px - qx) * (px - qx) + (pz - qz) * (pz - qz) < rad * rad) return true;
+      }
+    }
+    return false;
+  };
+
   // Smooth C1 continuous usable stone half-width (ZERO step-function jumps that cause sudden sideways jerks!):
   const smooth01 = t => { const c = T.MathUtils.clamp(t, 0, 1); return c * c * (3 - 2 * c); };
   const localStoneHalfWidth = (x, z) => {
@@ -1629,6 +1653,12 @@ function buildCampusWalkers(terrain, L, roads) {
       preferredLaneFrac,
       latOffset: preferredLaneFrac * 0.72,
       avoidNudge: 0,
+      stuckTimer: 0,
+      lastCheckS: startS,
+      lastCheckX: 0,
+      lastCheckZ: 0,
+      recoverTimer: 0,
+      recoverTarget: null,
       mixer: null,
       walkAct: null,
       idleAct: null,
@@ -1647,6 +1677,8 @@ function buildCampusWalkers(terrain, L, roads) {
     const [ix, iz] = pushOutOfSolidObstacles(initP.x + (-initF.z) * initLat, initP.z + ( initF.x) * initLat);
     w.wx = ix;
     w.wz = iz;
+    w.lastCheckX = ix;
+    w.lastCheckZ = iz;
     w.wy = groundY(w.wx, w.wz);
     w.fx = initF.x;
     w.fz = initF.z;
@@ -1866,24 +1898,125 @@ function buildCampusWalkers(terrain, L, roads) {
       if (_projRes.s > w.s) w.s = _projRes.s;
       const remain = Math.max(0, leg.len - w.s);
 
-      // Arrival check (either arc-length reached or physically within 0.45m of doorway endpoint)
+      // Arrival check (either arc-length reached, physically within 0.45m of doorway, OR queuing cleanly 0.85m beside another paused colleague at the same doorway!)
       leg.sample(leg.len, _wp, _wf);
       const distToEnd = Math.hypot(_wp.x - w.wx, _wp.z - w.wz);
-      if (remain < 0.34 || distToEnd < 0.45) {
+      let doorwayBusyWait = false;
+      if (distToEnd < 1.25 && distToEnd >= 0.45) {
+        for (const o of walkers) {
+          if (o !== w && o.ready && o.root.visible && o.pauseTimer > 0 && Math.hypot(o.wx - _wp.x, o.wz - _wp.z) < 0.75 && Math.hypot(o.wx - w.wx, o.wz - w.wz) < 1.05) {
+            doorwayBusyWait = true;
+            break;
+          }
+        }
+      }
+      if (remain < 0.34 || distToEnd < 0.45 || doorwayBusyWait) {
         w.s = leg.len;
+        w.stuckTimer = 0;
+        w.recoverTimer = 0;
+        w.recoverTarget = null;
         w.pauseTimer = 3.2 + ((w.legIdx * 0.9 + walkers.indexOf(w) * 0.45) % 1.6);
         continue;
       }
 
-      // 2. Anticipatory Pure-Pursuit Carrot Lookahead (1.45–2.45m ahead -> smoothly arcs INTO corners BEFORE apex!)
-      const lookAhead = T.MathUtils.clamp(
-        Math.min(remain, 1.35 + w.curSpeed * 0.62),
-        Math.min(remain, 0.55),
-        2.45
+      // 1b. AAA Autonomous Stuck-Detector & Self-Recovery Controller (guarantees ZERO walker can ever get trapped!)
+      const progressed = (w.s - w.lastCheckS) > 0.20 || Math.hypot(w.wx - w.lastCheckX, w.wz - w.lastCheckZ) > 0.30;
+      if (progressed) {
+        w.stuckTimer = Math.max(0, w.stuckTimer - clampDt * 2.5);
+        w.lastCheckS = w.s;
+        w.lastCheckX = w.wx;
+        w.lastCheckZ = w.wz;
+      } else {
+        w.stuckTimer += clampDt;
+      }
+      if (w.recoverTimer > 0) {
+        w.recoverTimer = Math.max(0, w.recoverTimer - clampDt);
+        if (w.recoverTarget && Math.hypot(w.wx - w.recoverTarget[0], w.wz - w.recoverTarget[1]) < 0.55) {
+          w.recoverTimer = 0;
+          w.recoverTarget = null;
+          w.stuckTimer = 0;
+        }
+      }
+      const isSpotClearOfWalkers = (tx, tz, minR = 0.85) => {
+        for (const o of walkers) {
+          if (o !== w && o.ready && o.root.visible && Math.hypot(o.wx - tx, o.wz - tz) < minR) return false;
+        }
+        return true;
+      };
+      // Stage 1 Recovery (1.4s stuck): steer cleanly to the nearest guaranteed-open stone mouth / centerline waypoint!
+      if (w.stuckTimer >= 1.4 && w.recoverTimer <= 0) {
+        w.recoverTimer = 2.2;
+        const outsideStairWall = Math.abs(w.wx - stairCross) > 2.05 && w.wz >= (stairZTop - 0.6) && w.wz <= (stairZBot + 0.9);
+        if (outsideStairWall) {
+          // Trapped on outer grass beside HQ stair cheek wall -> route smoothly around front/back to open stair mouth!
+          const distBot = Math.abs(w.wz - (stairZBot + 1.25));
+          const distTop = Math.abs(w.wz - (stairZTop - 1.25));
+          w.recoverTarget = distBot <= distTop
+            ? [stairCross, stairZBot + 1.25]
+            : [stairCross, stairZTop - 1.25];
+        } else {
+          let chosen = null;
+          for (const ds of [1.1, 1.8, 0.5]) {
+            leg.sample(Math.min(leg.len, w.s + ds), _wp, _wf);
+            const [rxOk, rzOk] = pushOutOfSolidObstacles(_wp.x, _wp.z, 0.22);
+            if (isSpotClearOfWalkers(rxOk, rzOk, 0.80)) { chosen = [rxOk, rzOk]; break; }
+          }
+          if (!chosen) {
+            leg.sample(Math.min(leg.len, w.s + 1.2), _wp, _wf);
+            chosen = pushOutOfSolidObstacles(_wp.x, _wp.z, 0.22);
+          }
+          w.recoverTarget = chosen;
+        }
+      }
+      // Stage 2 Failsafe (4.2s still physically boxed in): relocate gently to nearest unobstructed, walker-free centerline spot!
+      if (w.stuckTimer >= 4.2) {
+        let safeSpot = null;
+        for (const ds of [0.8, 1.6, 2.4, -0.8]) {
+          leg.sample(T.MathUtils.clamp(w.s + ds, 0, leg.len), _wp, _wf);
+          const [fxOk, fzOk] = pushOutOfSolidObstacles(_wp.x, _wp.z, 0.18);
+          if (isSpotClearOfWalkers(fxOk, fzOk, 0.85)) { safeSpot = [fxOk, fzOk]; break; }
+        }
+        if (safeSpot) {
+          w.wx = safeSpot[0];
+          w.wz = safeSpot[1];
+          w.wy = groundY(w.wx, w.wz);
+          w.yaw = Math.atan2(_wf.x, _wf.z);
+          w.yawRate = 0;
+        }
+        w.stuckTimer = 0;
+        w.recoverTimer = 0;
+        w.recoverTarget = null;
+        w.lastCheckS = w.s;
+        w.lastCheckX = w.wx;
+        w.lastCheckZ = w.wz;
+        w.root.position.set(w.wx, w.wy, w.wz);
+        continue;
+      }
+
+      // 2. Anticipatory Pure-Pursuit Carrot Lookahead (tightens near HQ stair mouth so carrot NEVER cuts through stair walls!)
+      const nearStairZone = Math.abs(w.wx - stairCross) <= 5.5 && w.wz >= 8.2 && w.wz <= 15.8;
+      const maxLook = nearStairZone ? 1.15 : 2.45;
+      let lookAhead = T.MathUtils.clamp(
+        Math.min(remain, (nearStairZone ? 0.85 : 1.35) + w.curSpeed * (nearStairZone ? 0.25 : 0.62)),
+        Math.min(remain, 0.50),
+        maxLook
       );
-      const carrotS = Math.min(leg.len, w.s + lookAhead);
+      let carrotS = Math.min(leg.len, w.s + lookAhead);
       leg.sample(carrotS, _lookP, _lookF);
       leg.sample(w.s, _wp, _wf);
+
+      // Line-of-sight guard: if lookahead ray cuts through a stair cheek wall/bench/lamp, shorten lookahead onto clear paved stone!
+      let losBlocked = segmentBlockedBySolid(w.wx, w.wz, _lookP.x, _lookP.z, 0.08);
+      if (losBlocked) {
+        for (const tryLook of [0.95, 0.62, 0.35]) {
+          carrotS = Math.min(leg.len, w.s + Math.min(remain, tryLook));
+          leg.sample(carrotS, _lookP, _lookF);
+          if (!segmentBlockedBySolid(w.wx, w.wz, _lookP.x, _lookP.z, 0.05)) {
+            losBlocked = false;
+            break;
+          }
+        }
+      }
 
       const carrotHalfW = localStoneHalfWidth(_lookP.x, _lookP.z);
       const curHalfW = localStoneHalfWidth(_wp.x, _wp.z);
@@ -1984,11 +2117,18 @@ function buildCampusWalkers(terrain, L, roads) {
 
       // Compute lookahead carrot world point & steer AROUND solid pillars/benches/lamps using +0.34m predictive feeler!
       const lrx = -_lookF.z, lrz = _lookF.x;
-      let [carrotX, carrotZ] = pushOutOfSolidObstacles(
-        _lookP.x + lrx * effCarrotLat,
-        _lookP.z + lrz * effCarrotLat,
-        0.34
-      );
+      let carrotX, carrotZ;
+      if (w.recoverTimer > 0 && w.recoverTarget) {
+        carrotX = w.recoverTarget[0];
+        carrotZ = w.recoverTarget[1];
+      } else {
+        const useLat = (nearStairZone && losBlocked) ? 0 : effCarrotLat;
+        [carrotX, carrotZ] = pushOutOfSolidObstacles(
+          _lookP.x + lrx * useLat,
+          _lookP.z + lrz * useLat,
+          0.34
+        );
+      }
 
       // Predictive corridor boundary steering: keep curved arcs cleanly on stone paving
       if (Math.abs(_projRes.lat) > Math.max(curHalfW, 0.84) * 0.82) {
@@ -2050,14 +2190,16 @@ function buildCampusWalkers(terrain, L, roads) {
       nextX = clampedX;
       nextZ = clampedZ;
 
-      // Keep feet strictly inside paved stone corridor margin
-      leg.project(nextX, nextZ, w.s, _projRes);
-      const edgeLimit = Math.max(curHalfW, 0.86) + 0.12;
-      if (Math.abs(_projRes.lat) > edgeLimit) {
-        const clampedLat = T.MathUtils.clamp(_projRes.lat, -edgeLimit, edgeLimit);
-        const prx = -_projRes.tz, prz = _projRes.tx;
-        nextX = _projRes.cx + prx * clampedLat;
-        nextZ = _projRes.cz + prz * clampedLat;
+      // Keep feet strictly inside paved stone corridor margin (skip hard clamp while actively walking around a recovery obstacle!)
+      if (w.recoverTimer <= 0) {
+        leg.project(nextX, nextZ, w.s, _projRes);
+        const edgeLimit = Math.max(curHalfW, 0.86) + 0.12;
+        if (Math.abs(_projRes.lat) > edgeLimit) {
+          const clampedLat = T.MathUtils.clamp(_projRes.lat, -edgeLimit, edgeLimit);
+          const prx = -_projRes.tz, prz = _projRes.tx;
+          nextX = _projRes.cx + prx * clampedLat;
+          nextZ = _projRes.cz + prz * clampedLat;
+        }
       }
 
       // Compute exact forward ground speed actually traveled (100% locked to animation — ZERO foot-skating!)
