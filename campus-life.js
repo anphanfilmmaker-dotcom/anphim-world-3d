@@ -369,7 +369,7 @@ function buildCarSmokeTrails() {
       const yaw = car.visualYaw ?? Math.atan2(car.fx, car.fz);
       const sY = Math.sin(yaw), cY = Math.cos(yaw);
       const moving = car.speed > 0.35 && car.reverseTimer <= 0;
-      const speedNorm = T.MathUtils.clamp((car.speed - 0.30) / 5.4, 0, 1);
+      const speedNorm = T.MathUtils.clamp((car.speed - 0.30) / 9.5, 0, 1);
       // Cornering / turning boost: flares wider & denser around turns & launches (like Mosstower painterly drift!)
       const turnBoost = T.MathUtils.clamp(Math.abs(car.visualYawRate || 0) * 1.25, 0, 1);
       const launchBoost = (car.speed > 0.4 && car.speed < 3.4 && car.braking < 0.2) ? 0.32 : 0;
@@ -3520,7 +3520,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
     } else {
       const dyaw = wrapAngle(targetYaw - car.visualYaw);
       const isMoving = car.speed > 0.12 || car.reverseTimer > 0;
-      const yawFollow = isMoving ? 9.5 : 5.5;
+      const yawFollow = isMoving ? 11.5 : 5.5;
       const stepYaw = dyaw * (1 - Math.exp(-yawFollow * dt));
       car.visualYaw = wrapAngle(car.visualYaw + stepYaw);
 
@@ -3534,7 +3534,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
       car.steerAngle += (desiredSteer - car.steerAngle) * (1 - Math.exp(-12.0 * dt));
 
       const desiredRoll = isMoving
-        ? T.MathUtils.clamp(-yawRate * Math.min(car.speed, 6.2) * 0.011, -0.065, 0.065)
+        ? T.MathUtils.clamp(-yawRate * Math.min(car.speed, 7.5) * 0.0095, -0.065, 0.065)
         : 0;
       car.bodyRoll += (desiredRoll - car.bodyRoll) * (1 - Math.exp(-9.0 * dt));
 
@@ -3585,7 +3585,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         clientKey: dest.clientKey,
         lotNumber: dest.lotNumber,
         modelKey,
-        cruise: 5.5 + ((h % 13) / 12) * 1.4 // 5.5 .. 6.9 m/s natural speed variation
+        cruise: 9.8 + ((h % 13) / 12) * 1.5 // 9.8 .. 11.3 m/s (~35..41 km/h, ~40 km/h max)
       };
     });
 
@@ -3716,8 +3716,8 @@ export function createCampusLife(scene, terrain, L, roads = null) {
     return cars.length;
   }
 
-  const MAX_ACCEL = 3.0;
-  const MAX_BRAKE = 8.2;
+  const MAX_ACCEL = 4.2;
+  const MAX_BRAKE = 10.5;
   const HQ_STOP_SECONDS = 2.0;
   const PROJECT_STOP_SECONDS = 5.0;
 
@@ -3890,10 +3890,10 @@ export function createCampusLife(scene, terrain, L, roads = null) {
 
       // Natural curvature-aware cornering speed (cars glide smoothly through 90° turns, HQ arch & U-turns!)
       car.sampler.sample(car.s + 0.6, _probeP, _probeF1);
-      car.sampler.sample(car.s + 5.2, _probeP, _probeF2);
+      car.sampler.sample(car.s + 8.4, _probeP, _probeF2);
       const bend = 1 - T.MathUtils.clamp(_probeF1.x * _probeF2.x + _probeF1.z * _probeF2.z, -1, 1);
       if (bend > 0.04) {
-        const cornerCap = T.MathUtils.clamp(car.cruise * (1 - bend * 0.44), 2.75, car.cruise);
+        const cornerCap = T.MathUtils.clamp(car.cruise * (1 - bend * 0.66), 3.0, car.cruise);
         targetSpeed = Math.min(targetSpeed, cornerCap);
       }
 
@@ -3927,9 +3927,9 @@ export function createCampusLife(scene, terrain, L, roads = null) {
             car.speed = 0;
             car.braking = 1.0;
             blockedAhead = true;
-          } else if (distToHq < 11.5) {
+          } else if (distToHq < 16.0) {
             // Smooth cinematic braking into the HQ front steps!
-            targetSpeed = Math.min(targetSpeed, Math.max(0.85, (distToHq - 0.25) * 0.62));
+            targetSpeed = Math.min(targetSpeed, Math.max(0.85, (distToHq - 0.25) * 0.72));
           }
         }
       }
@@ -3958,8 +3958,8 @@ export function createCampusLife(scene, terrain, L, roads = null) {
             car.braking = 1.0;
             blockedAhead = true;
             car.overtakingCarId = null;
-          } else if (distToProj < 11.0) {
-            targetSpeed = Math.min(targetSpeed, Math.max(0.85, (distToProj - 0.25) * 0.62));
+          } else if (distToProj < 16.0) {
+            targetSpeed = Math.min(targetSpeed, Math.max(0.85, (distToProj - 0.25) * 0.72));
           }
         }
       }
@@ -4043,7 +4043,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         const dx = other.wx - car.wx;
         const dz = other.wz - car.wz;
         const distSq = dx * dx + dz * dz;
-        if (distSq > 16.0 * 16.0) continue;
+        if (distSq > 20.0 * 20.0) continue;
 
         const along = dx * car.fx + dz * car.fz;
         const across = Math.abs(dx * rx + dz * rz);
@@ -4062,22 +4062,22 @@ export function createCampusLife(scene, terrain, L, roads = null) {
               // Already overtaking this parked car: keep moving cleanly in the left passing lane!
               if (car.overtakeOffset > -1.35 && along > 0.6 && along < 6.2) {
                 // Still swinging left out of its bumper shadow — ease speed until laterally clear!
-                targetSpeed = Math.min(targetSpeed, 2.2);
+                targetSpeed = Math.min(targetSpeed, 2.5);
               } else {
-                targetSpeed = Math.min(targetSpeed, Math.min(car.cruise, 4.9));
+                targetSpeed = Math.min(targetSpeed, Math.min(car.cruise, 6.5));
               }
               continue;
-            } else if (along > 0.8 && along < 13.5 && across < 2.25 && isPassingLaneClear(car, other)) {
+            } else if (along > 0.8 && along < 14.5 && across < 2.25 && isPassingLaneClear(car, other)) {
               // Initiate smooth left overtake around the car parked 5s at its project!
               car.overtakingCarId = other.id;
               overtakeTargetObj = other;
-              targetSpeed = Math.min(targetSpeed, 3.6);
+              targetSpeed = Math.min(targetSpeed, 4.4);
               continue;
             }
           }
           // Normal same-direction convoy spacing
-          if (along > 0.5 && along < 12.5 && across < 2.20) {
-            const f = T.MathUtils.clamp((along - 5.6) / (12.5 - 5.6), 0, 1);
+          if (along > 0.5 && along < 16.5 && across < 2.20) {
+            const f = T.MathUtils.clamp((along - 5.6) / (16.5 - 5.6), 0, 1);
             targetSpeed = Math.min(targetSpeed, other.speed * f);
             if (along < 5.8) { targetSpeed = 0; blockedAhead = true; }
           }
@@ -4086,18 +4086,18 @@ export function createCampusLife(scene, terrain, L, roads = null) {
           if (hasClearance) continue;
           // NEVER yield to a car that is explicitly holding at a stop-bar waiting for US to clear the HQ box!
           if (other.waitingForHqBox && other.speed < 0.4) continue;
-          if (along > 0.6 && along < 13.0 && across < 3.8) {
+          if (along > 0.6 && along < 16.5 && across < 3.8) {
             // If the other crossing car is ALREADY stopped waiting and WE have priority, DO NOT STOP — clear the junction!
             const otherStopped = other.speed < 0.35 && other.hqStopTimer <= 0;
             if (otherStopped && hasCrossingPriority(car, other)) continue;
 
             const otherAlong = (car.wx - other.wx) * other.fx + (car.wz - other.wz) * other.fz;
             const otherAcross = Math.abs((car.wx - other.wx) * (-other.fz) + (car.wz - other.wz) * other.fx);
-            const otherSeesMe = otherAlong > 0.6 && otherAlong < 13.0 && otherAcross < 3.8;
+            const otherSeesMe = otherAlong > 0.6 && otherAlong < 16.5 && otherAcross < 3.8;
             // Car actively clearing the junction (moving & not seeing us) keeps going; otherwise strict priority decides!
             const shouldYield = (!otherSeesMe && !otherStopped) || !hasCrossingPriority(car, other);
             if (shouldYield) {
-              const f = T.MathUtils.clamp((along - 6.4) / (13.0 - 6.4), 0, 1);
+              const f = T.MathUtils.clamp((along - 6.4) / (16.5 - 6.4), 0, 1);
               targetSpeed = Math.min(targetSpeed, Math.max(0, other.speed * f));
               if (along < 6.6) { targetSpeed = 0; blockedAhead = true; }
             }
