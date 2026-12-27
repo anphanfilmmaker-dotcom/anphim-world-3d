@@ -207,10 +207,12 @@ export function isInside(intervals, road, s) {
 /** Sinh danh sách hộp vạch sơn {x, y, z, rotY, w, d} cho toàn mạng lưới. */
 export function buildMarkingBoxes(net) {
   const boxes = [];
-  // Mỗi vạch nghiêng theo độ dốc dọc chiều dài của nó để không bị chìm một đầu trên mặt đường dốc
+  // Mỗi vạch nghiêng theo độ dốc dọc chiều dài và nâng theo điểm cao nhất (y0, yMid, y1) để không bao giờ bị mặt nhựa lồi cắt đứt!
   const push = (r, x, z, tx, tz, w, d) => {
     const y0 = r.yAt(x - tx * d / 2, z - tz * d / 2), y1 = r.yAt(x + tx * d / 2, z + tz * d / 2);
-    boxes.push({x, y: Math.max((y0 + y1) / 2, r.yAt(x, z)), z, rotY: Math.atan2(tx, tz), pitch: -Math.atan2(y1 - y0, d), w, d});
+    const yMid = r.yAt(x, z);
+    const yTop = Math.max((y0 + y1) / 2, yMid) + Math.max(0, yMid - (y0 + y1) / 2) * 0.5;
+    boxes.push({x, y: yTop, z, rotY: Math.atan2(tx, tz), pitch: -Math.atan2(y1 - y0, d), w, d});
   };
   const chord = (r, s0, s1, lateral, w) => {
     const a = at(r, s0), b = at(r, s1);
@@ -271,7 +273,7 @@ export function createMarkingMesh(boxes, material, name = 'road-markings-instanc
   mesh.receiveShadow = true;
   mesh.userData.studioPassThrough = true; // Studio bỏ qua khi chọn / ủi: vạch sơn không phải cây hay đồ vật
   mesh.userData.keepInArrivalZone = true; // vạch kẻ ở cổng không phải cảnh quan cần dọn khỏi vùng đón khách
-  const dummy = new T.Object3D(), H = 0.012;
+  const dummy = new T.Object3D(), H = 0.022;
   dummy.rotation.order = 'YXZ';
   boxes.forEach((b, i) => {
     dummy.position.set(b.x, b.y + H / 2, b.z);

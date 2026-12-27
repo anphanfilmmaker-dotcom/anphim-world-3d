@@ -53,7 +53,13 @@ export function getSharedRoadMaterials(asphaltHex = 0x59646a) {
       protect(new T.MeshBasicNodeMaterial({ color: 0xf8fafc, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }))
     ),
     roadStripeMat: getSharedMat('road:stripe', () =>
-      protect(new T.MeshStandardNodeMaterial({ color: 0xf8fafc, roughness: 0.4 }))
+      protect(new T.MeshStandardNodeMaterial({
+        color: 0xf8fafc,
+        roughness: 0.35,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4
+      }))
     )
   };
 }

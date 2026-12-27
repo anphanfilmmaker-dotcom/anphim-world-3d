@@ -51,9 +51,9 @@ export async function createModularRoadSystem(scene, terrain, roads) {
   function collectRoadDefs(extra) {
     const defs = [];
     const ring = roads?.paths?.find(p => p.id === 'road:campus-ring' && p.curve && !p.hidden);
-    if (ring) defs.push({ id: ring.id, curve: ring.curve, halfW, closed: true, yAt: (x, z) => terrain.height(x, z) + 0.07 });
+    if (ring) defs.push({ id: ring.id, curve: ring.curve, halfW, closed: true, yAt: (x, z) => terrain.height(x, z) + 0.108 });
     const arrival = roads?.paths?.find(p => p.id === 'road:HQ-arrival' && p.curve && !p.hidden);
-    if (arrival) defs.push({ id: arrival.id, curve: arrival.curve, halfW: 2.02, walkW, markings: false, roundReturns: true, yAt: (x, z) => terrain.height(x, z) + 0.088 });
+    if (arrival) defs.push({ id: arrival.id, curve: arrival.curve, halfW: 2.02, walkW, markings: false, roundReturns: true, yAt: (x, z) => terrain.height(x, z) + 0.112 });
     for (const d of roads?.extraRoadDefs || []) defs.push(d);
     // Đường Studio vẽ dùng polygonOffset để nổi trên địa hình nên vạch phải nằm cao hơn hẳn mặt đường mới không bị che ở góc nhìn xiên
     for (const d of extra || []) defs.push({ yAt: (x, z) => terrain.height(x, z) + 0.15, ...d });

@@ -747,10 +747,10 @@ const BUILDING_DOOR_ALIAS = {
 // Known bespoke GLB models (each model is bound strictly to ONE unique character — never duplicated!)
 function resolveBespokeStaffModelUrl(agent) {
   if (agent?.modelUrl) return agent.modelUrl;
-  const key = String(agent?.id || agent?.name || '')
+  const key = `${agent?.id || ''} ${agent?.name || ''}`
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
   if (key.includes('tramanh') || key.includes('tram anh')) return './assets/tram_anh_ch03.glb?v=5';
-  if (key === 'director' || key.includes('an phan') || key.includes('anphan')) return './assets/hiker_anphim_mocap.glb?v=3';
+  if (key.includes('director') || key.includes('an phan') || key.includes('anphan')) return './assets/hiker_anphim_mocap.glb?v=3';
   if (key.includes('quocbao') || key.includes('quoc bao')) return './assets/quoc_bao_robot.glb?v=2';
   if (key.includes('chihai') || key.includes('chi hai')) return './assets/chi_hai_sonic.glb?v=2';
   return null; // No bespoke model yet -> cleanly uses Default Staff Model!
@@ -1004,7 +1004,116 @@ function solveTwoBoneLegIK(leg, dz, dyDown, solePitch = 0) {
   }
 }
 
-function updateDefaultStaffPose(rig, dt, actualSpeed, isIdle, yawErr = 0, yawRate = 0) {
+/**
+ * Returns each staff character's signature 3.4-4.0s building-front action & floating 2D icon burst theme.
+ */
+function resolveStaffPauseAction(id, name, role) {
+  const key = `${id || ''} ${name || ''}`
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+  const r = String(role || '').toLowerCase();
+  if (key.includes('quocbao') || key.includes('quoc bao')) {
+    return {
+      action: 'dance',
+      icons: [
+        { glyph: '♪', color: '#ff6b35', bg: '#fff5ee' },
+        { glyph: '♫', color: '#f59e0b', bg: '#fffbeb' },
+        { glyph: '♬', color: '#0ea5e9', bg: '#f0f9ff' },
+        { glyph: '♪', color: '#ec4899', bg: '#fdf2f8' }
+      ]
+    };
+  }
+  if (key.includes('chihai') || key.includes('chi hai')) {
+    return {
+      action: 'sonic-tap',
+      icons: [
+        { glyph: '⚡', color: '#f59e0b', bg: '#fffbeb' },
+        { glyph: '</>', color: '#2563eb', bg: '#eff6ff' },
+        { glyph: '★', color: '#0ea5e9', bg: '#f0f9ff' }
+      ]
+    };
+  }
+  if (key === 'director' || key.includes('an phan') || key.includes('anphan')) {
+    return {
+      action: 'direct',
+      icons: [
+        { glyph: '★', color: '#f59e0b', bg: '#fffbeb' },
+        { glyph: '▶', color: '#ea580c', bg: '#fff7ed' }
+      ]
+    };
+  }
+  if (key.includes('tramanh') || key.includes('tram anh') || r.includes('pm') || r.includes('project')) {
+    return {
+      action: 'cheer',
+      icons: [
+        { glyph: '✓', color: '#10b981', bg: '#ecfdf5' },
+        { glyph: '★', color: '#f59e0b', bg: '#fffbeb' }
+      ]
+    };
+  }
+  if (key.includes('minhdan') || key.includes('minh dan') || r.includes('cmo') || r.includes('marketing')) {
+    return {
+      action: 'wave',
+      icons: [
+        { glyph: '✦', color: '#f97316', bg: '#fff7ed' },
+        { glyph: '♥', color: '#ec4899', bg: '#fdf2f8' }
+      ]
+    };
+  }
+  if (key.includes('minhthu') || key.includes('minh thu') || r.includes('kế toán') || r.includes('finance')) {
+    return {
+      action: 'wave',
+      icons: [
+        { glyph: '₫', color: '#0d9488', bg: '#f0fdfa' },
+        { glyph: '✓', color: '#10b981', bg: '#ecfdf5' }
+      ]
+    };
+  }
+  return {
+    action: 'wave',
+    icons: [
+      { glyph: '✦', color: '#f59e0b', bg: '#fffbeb' },
+      { glyph: '✓', color: '#14b8a6', bg: '#f0fdfa' }
+    ]
+  };
+}
+
+const _actionIconTexCache = new Map();
+function getActionIconTexture(glyph, color, bg) {
+  const key = `${glyph}|${color}|${bg}`;
+  if (_actionIconTexCache.has(key)) return _actionIconTexCache.get(key);
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+  // Crisp flat-2D AN PHIM comic badge + bold glyph
+  ctx.beginPath();
+  ctx.arc(64, 66, 46, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(24, 34, 45, 0.24)';
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(64, 60, 46, 0, Math.PI * 2);
+  ctx.fillStyle = bg || '#fffdf8';
+  ctx.fill();
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = '#18222d';
+  ctx.stroke();
+
+  ctx.font = glyph.length > 1 ? '900 40px "Segoe UI", system-ui, sans-serif' : '900 58px "Segoe UI Symbol", "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = color || '#f59e0b';
+  ctx.fillText(glyph, 64, 63);
+
+  const tex = new T.CanvasTexture(c);
+  tex.colorSpace = T.SRGBColorSpace;
+  tex.needsUpdate = true;
+  _actionIconTexCache.set(key, tex);
+  return tex;
+}
+
+function updateDefaultStaffPose(rig, dt, actualSpeed, isIdle, yawErr = 0, yawRate = 0, specialAction = null, actionTime = 0, actionDuration = 3.6) {
   if (!rig) return;
   const turningInPlace = actualSpeed < 0.14 && Math.abs(yawRate) > 0.35;
   const speedBlend = T.MathUtils.clamp((actualSpeed - 0.05) / 0.35, 0, 1);
@@ -1087,14 +1196,37 @@ function updateDefaultStaffPose(rig, dt, actualSpeed, isIdle, yawErr = 0, yawRat
   solveTwoBoneLegIK(rig.leftLeg, fL.dz, fL.dyDown, fL.pitch);
   solveTwoBoneLegIK(rig.rightLeg, fR.dz, fR.dyDown, fR.pitch);
 
-  // Natural counter-swinging arms (opposite to leg stride!)
+  // Natural counter-swinging arms (+ cheerful building-front greeting wave during 3-4s pause!)
   const armAmp = 0.46 * mb;
-  rig.leftArm.shoulder.rotation.x  =  strideWave * armAmp;
-  rig.rightArm.shoulder.rotation.x = -strideWave * armAmp;
-  rig.leftArm.shoulder.rotation.z  =  0.06;
-  rig.rightArm.shoulder.rotation.z = -0.06;
-  rig.leftArm.elbow.rotation.x  = -0.14 - Math.max(0, -strideWave) * 0.36 * mb;
-  rig.rightArm.elbow.rotation.x = -0.14 - Math.max(0,  strideWave) * 0.36 * mb;
+  let actEnv = 0;
+  if (specialAction && mb < 0.25 && actionDuration > 0.4) {
+    const fIn = T.MathUtils.smoothstep(actionTime, 0, 0.28);
+    const fOut = 1.0 - T.MathUtils.smoothstep(actionTime, Math.max(0.3, actionDuration - 0.35), actionDuration);
+    actEnv = fIn * fOut * (1.0 - mb);
+  }
+  if (actEnv > 0.01) {
+    const wave = Math.sin(actionTime * 9.5);
+    const bob = Math.abs(Math.sin(actionTime * 5.2));
+    rig.hips.position.y += bob * 0.032 * actEnv;
+    rig.torso.rotation.z = Math.sin(actionTime * 4.5) * 0.08 * actEnv;
+    rig.headGroup.rotation.z = -Math.sin(actionTime * 4.5) * 0.10 * actEnv;
+    rig.headGroup.rotation.x += Math.sin(actionTime * 6.5) * 0.08 * actEnv;
+    rig.leftArm.shoulder.rotation.x  =  strideWave * armAmp - 0.22 * actEnv;
+    rig.rightArm.shoulder.rotation.x = -strideWave * armAmp - 2.35 * actEnv;
+    rig.leftArm.shoulder.rotation.z  =  0.06 + 0.12 * actEnv;
+    rig.rightArm.shoulder.rotation.z = -0.06 - (0.38 + wave * 0.30) * actEnv;
+    rig.leftArm.elbow.rotation.x  = -0.14 - Math.max(0, -strideWave) * 0.36 * mb - 0.35 * actEnv;
+    rig.rightArm.elbow.rotation.x = -0.14 - Math.max(0,  strideWave) * 0.36 * mb - (0.55 + wave * 0.22) * actEnv;
+  } else {
+    rig.torso.rotation.z = 0;
+    rig.headGroup.rotation.z = 0;
+    rig.leftArm.shoulder.rotation.x  =  strideWave * armAmp;
+    rig.rightArm.shoulder.rotation.x = -strideWave * armAmp;
+    rig.leftArm.shoulder.rotation.z  =  0.06;
+    rig.rightArm.shoulder.rotation.z = -0.06;
+    rig.leftArm.elbow.rotation.x  = -0.14 - Math.max(0, -strideWave) * 0.36 * mb;
+    rig.rightArm.elbow.rotation.x = -0.14 - Math.max(0,  strideWave) * 0.36 * mb;
+  }
 }
 
 /**
@@ -1646,6 +1778,14 @@ function buildCampusWalkers(terrain, L, roads) {
 
     const preferredLaneFrac = NATURAL_LANE_FRACS[idx % NATURAL_LANE_FRACS.length];
 
+    const isQuocBao = !!(bespokeUrl && /quoc_bao_robot/i.test(bespokeUrl));
+    const isSonic = !!(bespokeUrl && /chi_hai_sonic/i.test(bespokeUrl));
+    const pauseActionCfg = resolveStaffPauseAction(id, agent.name || preset?.name, agent.role || preset?.role);
+    // Start hero staff (Quốc Bảo / Chí Hải) ~3.5m before their first doorway so Sếp sees their walk + 3.5-4s building action right away!
+    const effStartS = (isQuocBao || isSonic)
+      ? Math.max(0.2, startLeg.len - 3.6)
+      : startS;
+
     const w = {
       id,
       name: agent.name || preset?.name || `Nhân sự ${idx + 1}`,
@@ -1655,15 +1795,23 @@ function buildCampusWalkers(terrain, L, roads) {
       accent,
       isDefaultModel: !bespokeUrl,
       modelUrl: bespokeUrl,
+      worldHeight: isQuocBao ? 1.44 : (isSonic ? 1.54 : 1.68),
+      pauseActionCfg,
+      actionIcons: [],
+      actionSpawnAcc: 0,
+      actionIconIdx: 0,
       root,
       stops,
       legs,
       legIdx: startLegIdx,
-      s: startS,
-      speed: preset?.speed ?? (1.62 + (idx % 3) * 0.06),
+      s: effStartS,
+      // Sturdy, ground-locked pace for chibi Quốc Bảo (1.02 m/s -> ~2 steps/s, ZERO sliding!); brisk natural pace for adult/Sonic walkers
+      speed: isQuocBao ? 1.02 : (preset?.speed ?? (1.62 + (idx % 3) * 0.06)),
       walkNativeSpeed: 1.25,
       curSpeed: 0,
       pauseTimer: 0,
+      pauseDuration: 3.6,
+      pauseElapsed: 0,
       yaw: 0,
       yawRate: 0,
       bodyBank: 0,
@@ -1736,10 +1884,11 @@ function buildCampusWalkers(terrain, L, roads) {
           o.receiveShadow = true;
           o.frustumCulled = false;
           const mats = Array.isArray(o.material) ? o.material : [o.material];
+          const isBespokePbr = /chi_hai_sonic|quoc_bao_robot/i.test(bespokeUrl || '');
           const nextMats = mats.map(m => {
             if (!m) return m;
             m.userData = { ...(m.userData || {}), notLamp: true, noDedup: true, dynamicMaterial: true };
-            if (!m.roughnessMap) {
+            if (!isBespokePbr && !m.roughnessMap) {
               m.roughness = Math.max(m.roughness ?? 0.85, 0.78);
               m.metalness = Math.min(m.metalness ?? 0.0, 0.05);
             }
@@ -1850,6 +1999,69 @@ function buildCampusWalkers(terrain, L, roads) {
   // - Predictive TTC right-hand passing + close-range forward yield braking -> ZERO walking through other people!
   // - Auto-calibrated GLB walkNativeSpeed (1.42m / clip.duration) -> brisk walking speeds up legs 1:1 with ZERO foot-skating!
 
+  // Lightweight pure-data floating 2D icon burst (rendered via razor-sharp pooled 2D overlay in updateStaffActionIcons!)
+  function updateWalkerActionIcons(w, dt, spawning) {
+    const cfg = w.pauseActionCfg;
+    if (spawning && cfg?.icons?.length) {
+      w.actionSpawnAcc += dt;
+      const interval = cfg.action === 'dance' ? 0.42 : 0.62;
+      if (w.actionSpawnAcc >= interval && w.pauseElapsed < Math.max(0.9, w.pauseDuration - 0.75)) {
+        w.actionSpawnAcc = 0;
+        const spec = cfg.icons[w.actionIconIdx % cfg.icons.length];
+        w.actionIconIdx++;
+        let slot = w.actionIcons.find(p => !p.alive);
+        if (!slot && w.actionIcons.length < 6) {
+          slot = { alive: false, age: 0, life: 1.35, glyph: '♪', color: '#ff6b35', bg: '#fff5ee', baseX: 0, baseY: 0, baseZ: 0, x: 0, y: 0, z: 0, swayPhase: 0, side: 1, scale: 1, opacity: 0, tilt: 0, isMusic: false };
+          w.actionIcons.push(slot);
+        }
+        if (slot) {
+          slot.alive = true;
+          slot.age = 0;
+          slot.life = cfg.action === 'dance' ? 1.28 : 1.35;
+          slot.glyph = spec.glyph;
+          slot.color = spec.color;
+          slot.bg = spec.bg;
+          slot.isMusic = cfg.action === 'dance';
+          slot.side = (w.actionIconIdx % 2 === 0 ? 1 : -1);
+          slot.swayPhase = w.actionIconIdx * 1.41;
+          const ox = slot.side * (0.20 + (w.actionIconIdx % 3) * 0.12);
+          const oz = ((w.actionIconIdx % 3) - 1) * 0.12;
+          slot.baseX = w.wx + ox;
+          slot.baseY = w.wy + (w.worldHeight || 1.6) + 0.30;
+          slot.baseZ = w.wz + oz;
+          slot.x = slot.baseX;
+          slot.y = slot.baseY;
+          slot.z = slot.baseZ;
+          slot.scale = 0.01;
+          slot.opacity = 0;
+          slot.tilt = 0;
+        }
+      }
+    }
+    for (let i = 0; i < w.actionIcons.length; i++) {
+      const p = w.actionIcons[i];
+      if (!p.alive) continue;
+      p.age += dt;
+      const u = p.age / p.life;
+      if (u >= 1.0) {
+        p.alive = false;
+        p.opacity = 0;
+        continue;
+      }
+      const pop = u < 0.18
+        ? T.MathUtils.smoothstep(u, 0, 0.18) * 1.18
+        : T.MathUtils.lerp(1.18, 0.90, (u - 0.18) / 0.82);
+      const fade = u < 0.14 ? (u / 0.14) : (u > 0.68 ? Math.max(0, (1.0 - u) / 0.32) : 1.0);
+      const swayX = Math.sin(p.age * 5.6 + p.swayPhase) * 0.22 * p.side;
+      p.x = p.baseX + swayX;
+      p.y = p.baseY + u * 1.15;
+      p.z = p.baseZ;
+      p.scale = pop;
+      p.opacity = fade * 0.98;
+      p.tilt = Math.sin(p.age * 6.4 + p.swayPhase) * (p.isMusic ? 15 : 8);
+    }
+  }
+
   function tick(dt) {
     walkCheckAccum += dt;
     if (walkCheckAccum > 1.5) {
@@ -1872,6 +2084,7 @@ function buildCampusWalkers(terrain, L, roads) {
 
       if (w.pauseTimer > 0) {
         w.pauseTimer -= clampDt;
+        w.pauseElapsed = (w.pauseElapsed || 0) + clampDt;
         w.curSpeed = Math.max(0, w.curSpeed - 5.2 * clampDt);
         w.bodyBank += (0 - w.bodyBank) * (1 - Math.exp(-8.0 * clampDt));
 
@@ -1890,13 +2103,23 @@ function buildCampusWalkers(terrain, L, roads) {
           w.yawRate *= Math.exp(-10.0 * clampDt);
         }
 
+        const doingSpecial = w.curSpeed < 0.08;
+        const actName = doingSpecial ? (w.pauseActionCfg?.action || null) : null;
+        // Subtle celebratory bounce for mocap characters (An Phan / Trâm Anh) during building-front pause
+        let mocapHopY = 0;
+        if (doingSpecial && w.mixer && !w.autoRig && !w.defaultRig) {
+          const fIn = T.MathUtils.smoothstep(w.pauseElapsed, 0, 0.3);
+          const fOut = 1.0 - T.MathUtils.smoothstep(w.pauseElapsed, Math.max(0.4, w.pauseDuration - 0.35), w.pauseDuration);
+          mocapHopY = Math.abs(Math.sin(w.pauseElapsed * 5.6)) * 0.045 * fIn * fOut;
+        }
+
         // Still move gently forward during final coast-to-stop (zero instant brake!)
         if (w.curSpeed > 0.01) {
           w.wx += Math.sin(w.yaw) * w.curSpeed * clampDt;
           w.wz += Math.cos(w.yaw) * w.curSpeed * clampDt;
           w.wy = groundY(w.wx, w.wz);
-          w.root.position.set(w.wx, w.wy, w.wz);
         }
+        w.root.position.set(w.wx, w.wy + mocapHopY, w.wz);
         w.fx = Math.sin(w.yaw);
         w.fz = Math.cos(w.yaw);
         w.root.rotation.set(0, w.yaw, w.bodyBank, 'YXZ');
@@ -1908,10 +2131,22 @@ function buildCampusWalkers(terrain, L, roads) {
           w.idleAct.setEffectiveWeight(1 - ww);
           w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(Math.max(w.curSpeed, pivotSpin ? 0.58 : 0) / clipNativeSpeed, 0.35, 2.55));
         }
-        if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, clampDt, w.curSpeed, w.curSpeed < 0.06, dy, w.yawRate);
-        if (w.autoRig) animateAutoRiggedCharacter(w.autoRig, clampDt, { moving: w.curSpeed >= 0.06 || pivotSpin, running: false, speed: Math.max(w.curSpeed, pivotSpin ? 0.55 : 0) });
+        if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, clampDt, w.curSpeed, w.curSpeed < 0.06, dy, w.yawRate, actName, w.pauseElapsed, w.pauseDuration);
+        if (w.autoRig) animateAutoRiggedCharacter(w.autoRig, clampDt, {
+          moving: w.curSpeed >= 0.06 || pivotSpin,
+          running: false,
+          speed: Math.max(w.curSpeed, pivotSpin ? 0.55 : 0),
+          worldHeight: w.worldHeight,
+          specialAction: actName,
+          actionTime: w.pauseElapsed,
+          actionDuration: w.pauseDuration
+        });
+        updateWalkerActionIcons(w, clampDt, doingSpecial);
 
         if (w.pauseTimer <= 0) {
+          w.pauseElapsed = 0;
+          w.actionSpawnAcc = 0;
+          w.root.position.set(w.wx, w.wy, w.wz);
           w.rerouteLeg = null;
           w.legIdx = (w.legIdx + 1) % w.legs.length;
           w.s = 0;
@@ -1929,6 +2164,7 @@ function buildCampusWalkers(terrain, L, roads) {
         }
         continue;
       }
+      if (w.actionIcons?.length) updateWalkerActionIcons(w, clampDt, false);
 
       // 1. Project current world position onto the smoothed stone leg (advances progress monotonically without snapping!)
       leg.project(w.wx, w.wz, w.s, _projRes);
@@ -1954,7 +2190,10 @@ function buildCampusWalkers(terrain, L, roads) {
         w.passHoldTimer = 0;
         w.yielding = false;
         w.yieldHoldTimer = 0;
-        w.pauseTimer = 3.2 + ((w.legIdx * 0.9 + walkers.indexOf(w) * 0.45) % 1.6);
+        w.pauseDuration = 3.4 + ((w.legIdx * 0.35 + walkers.indexOf(w) * 0.25) % 0.6);
+        w.pauseTimer = w.pauseDuration;
+        w.pauseElapsed = 0;
+        w.actionSpawnAcc = 0.28; // First icon pops right as character settles into their action!
         continue;
       }
 
@@ -2230,7 +2469,12 @@ function buildCampusWalkers(terrain, L, roads) {
         w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(actualSpeed / clipNativeSpeed, 0.35, 2.55));
       }
       if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, clampDt, actualSpeed, isCalmWait, yawErr, w.yawRate);
-      if (w.autoRig) animateAutoRiggedCharacter(w.autoRig, clampDt, { moving: !isCalmWait && (actualSpeed >= 0.06 || pivotSpin), running: false, speed: Math.max(actualSpeed, pivotSpin ? 0.55 : 0) });
+      if (w.autoRig) animateAutoRiggedCharacter(w.autoRig, clampDt, {
+        moving: !isCalmWait && (actualSpeed >= 0.06 || pivotSpin),
+        running: false,
+        speed: Math.max(actualSpeed, pivotSpin ? 0.55 : 0),
+        worldHeight: w.worldHeight
+      });
     }
   }
 
@@ -5113,11 +5357,112 @@ export function createCampusLife(scene, terrain, L, roads = null) {
     return true;
   }
 
+  // =========================================================================
+  // 4C. 2D FLOATING STAFF ACTION ICONS (Music notes ♪♫♬ for Quốc Bảo, ⚡ for Chí Hải, role badges!)
+  // =========================================================================
+  let staffIconPool = null;
+  function ensureStaffIconPool() {
+    if (staffIconPool || typeof document === 'undefined') return staffIconPool;
+    if (!document.getElementById('ap-staff-icon-style')) {
+      const st = document.createElement('style');
+      st.id = 'ap-staff-icon-style';
+      st.textContent = `
+        .ap-staff-act-icon {
+          position: fixed;
+          left: 0; top: 0;
+          width: 28px; height: 28px;
+          border-radius: 50%;
+          border: 2px solid #18222d;
+          background: #fffdf8;
+          color: #ff6b35;
+          font-family: "Segoe UI Symbol", "Segoe UI", system-ui, sans-serif;
+          font-weight: 900;
+          font-size: 15px;
+          line-height: 24px;
+          text-align: center;
+          box-shadow: 0 2px 6px rgba(24, 34, 45, 0.32);
+          z-index: 938;
+          pointer-events: none;
+          display: none;
+          will-change: transform, opacity;
+          user-select: none;
+        }
+        .ap-staff-act-icon.wide {
+          font-size: 10px;
+          letter-spacing: -0.5px;
+        }
+      `;
+      document.head.appendChild(st);
+    }
+    staffIconPool = Array.from({ length: 28 }, () => {
+      const el = document.createElement('div');
+      el.className = 'ap-staff-act-icon';
+      document.body.appendChild(el);
+      return { el, lastGlyph: '', lastColor: '', lastBg: '' };
+    });
+    return staffIconPool;
+  }
+
+  function updateStaffActionIcons(viewCam, domElement, zoomOpts = null) {
+    if (!viewCam || !domElement) return false;
+    const hqLabelOpacity = (zoomOpts?.mapLabelsEnabled !== false && Number.isFinite(zoomOpts?.span))
+      ? T.MathUtils.smoothstep(zoomOpts.span, 95, 130)
+      : 0;
+    const zoomVis = 1.0 - hqLabelOpacity;
+    const active = [];
+    if (zoomVis > 0.04) {
+      for (const w of walkers.walkers) {
+        if (!w.root?.visible || !w.actionIcons?.length) continue;
+        for (const p of w.actionIcons) {
+          if (p.alive && p.opacity > 0.02) active.push(p);
+        }
+      }
+    }
+    if (!active.length) {
+      if (staffIconPool) {
+        for (const s of staffIconPool) s.el.style.display = 'none';
+      }
+      return false;
+    }
+    const pool = ensureStaffIconPool();
+    if (!pool) return false;
+    const rect = domElement.getBoundingClientRect();
+    for (let i = 0; i < pool.length; i++) {
+      const slot = pool[i];
+      const p = active[i];
+      if (!p) {
+        slot.el.style.display = 'none';
+        continue;
+      }
+      _ringProj.set(p.x, p.y, p.z);
+      _ringProj.project(viewCam);
+      if (_ringProj.z < -1 || _ringProj.z > 1) {
+        slot.el.style.display = 'none';
+        continue;
+      }
+      const sx = rect.left + (_ringProj.x * 0.5 + 0.5) * rect.width;
+      const sy = rect.top  + (-_ringProj.y * 0.5 + 0.5) * rect.height;
+      if (slot.lastGlyph !== p.glyph) {
+        slot.lastGlyph = p.glyph;
+        slot.el.textContent = p.glyph;
+        slot.el.classList.toggle('wide', p.glyph.length > 1);
+      }
+      if (slot.lastColor !== p.color) { slot.lastColor = p.color; slot.el.style.color = p.color; }
+      if (slot.lastBg !== p.bg) { slot.lastBg = p.bg; slot.el.style.background = p.bg; }
+      const sc = p.scale * (0.76 + 0.24 * zoomVis);
+      slot.el.style.opacity = (p.opacity * zoomVis).toFixed(2);
+      slot.el.style.display = 'block';
+      slot.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%) rotate(${p.tilt.toFixed(1)}deg) scale(${sc.toFixed(3)})`;
+    }
+    return true;
+  }
+
   function updateSpeechBubble(viewCam, domElement, zoomOpts = null) {
     const anyRing = updateHqStopRings(viewCam, domElement, zoomOpts);
+    const anyStaffIcon = updateStaffActionIcons(viewCam, domElement, zoomOpts);
     if (!activeBubbleCar || !bubbleEl || !viewCam || !domElement) {
-      if (anyRing) window.requestRender?.();
-      return anyRing;
+      if (anyRing || anyStaffIcon) window.requestRender?.();
+      return anyRing || anyStaffIcon;
     }
     const now = performance.now();
     if (!activeBubbleCar.root.visible || now > activeBubbleUntil) {

@@ -45,16 +45,21 @@ function createStairLawns(root, terrain, stair) {
 export async function createHQGardens(scene, terrain, roads, L, report) {
   const root = new T.Group();
   root.name = 'HQ-final-art-pass-gardens-smooth';
+  root.userData.keepInArrivalZone = true;
   scene.add(root);
 
   // --- 1. VẬT LIỆU CHUẨN MỸ THUẬT AN PHIM (DÙNG CHUNG 100% VỚI modular-roads.js QUA shared-materials.js) ---
-  const { asphaltRoadMat, roadStripeMat, sidewalkMat: stoneWalkMat, curbMat: curbBevelMat } =
+  const { asphaltRoadMat, whiteLineMat, sidewalkMat: stoneWalkMat, curbMat: curbBevelMat } =
     getSharedRoadMaterials(terrain.materials?.[1]?.color?.getHex?.() ?? 0x59646a);
+  const hqMarkingMat = whiteLineMat.clone();
+  hqMarkingMat.side = T.DoubleSide;
+  hqMarkingMat.userData = { ...(hqMarkingMat.userData || {}), noDedup: true };
 
 
   // --- 2. SMOOTH U-TURN ROAD & TURF ISLAND (TRIỆT TIÊU 100% RĂNG CƯA & LỒI LÕM) ---
   const smoothRoadGroup = new T.Group();
   smoothRoadGroup.name = 'hq-smooth-road-and-curbs';
+  smoothRoadGroup.userData.keepInArrivalZone = true;
   root.add(smoothRoadGroup);
 
   const uRoadPath = roads.paths.find(p => p.id === 'road:HQ-arrival' || (p.class === 2 && p.curve));
@@ -140,9 +145,14 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
       roadSurfaces.push({geo, pos, lifts});
       geo.setIndex(indices);
       geo.computeVertexNormals();
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
       const mesh = new T.Mesh(geo, mat);
       mesh.name = name;
       mesh.receiveShadow = true;
+      mesh.userData.keepInArrivalZone = true;
+      mesh.userData.studioPassThrough = true;
+      mesh.userData.noBatch = true;
       smoothRoadGroup.add(mesh);
       return mesh;
     }
@@ -152,77 +162,53 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
     createRibbonMesh(outerWalkVerts, outerWalkIndices, stoneWalkMat, 'smooth-outer-walkway');
     createRibbonMesh(outerCurbVerts, outerCurbIndices, curbBevelMat, 'smooth-outer-curb');
     createRibbonMesh(innerCurbVerts, innerCurbIndices, curbBevelMat, 'smooth-inner-curb');
+
     // 3 ô dừng xe đón/trả khách đối xứng chuẩn tâm đường (lat = 0) uốn theo cung vòng xoay sảnh HQ
-    // + 2 mũi tên chỉ chiều 1 chiều ngay trước ô đầu (Tây) và sau ô cuối (Đông)
+    // + 2 mũi tên chỉ chiều 1 chiều đặt ở 2 miệng VÀO (Tây) & RA (Đông)
+    // Dùng khối 3D dày H = 0.026m với hqMarkingMat (MeshBasicNodeMaterial + DoubleSide + polygonOffset -6)
+    // giống hệt road-markings-instanced trên đường vành đai -> 100% sắc nét, không bao giờ chìm hay mất ở mọi góc nhìn!
     const curveLen = curve.getLength();
     const sMid = curveLen * 0.5;
     const bayCenters = [sMid - 6.1, sMid, sMid + 6.1];
     const bayLen = 4.4;
     const latOuter = -1.36; // Đối xứng hoàn toàn quanh tâm đường lat = 0 (rộng 2.72m -> xe đậu chính giữa ô!)
     const latInner =  1.36;
-    const stripeLift = 0.092;
+    const stripeLift = 0.114; // Cao hơn hẳn cả smooth-u-turn-asphalt (+0.075) lẫn ring-junction-asphalt (+0.090)
+    const STRIPE_H = 0.026;
 
-    const addCurveStripe = (s0, s1, lat, halfThick = 0.06, name = 'hq-loading-edge') => {
+    const hqBoxSpecs = [];
+    const pushStripeBox = (x0, z0, x1, z1, width) => {
+      const dx = x1 - x0, dz = z1 - z0;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.04) return;
+      hqBoxSpecs.push({ x0, z0, x1, z1, cx: (x0 + x1) * 0.5, cz: (z0 + z1) * 0.5, rotY: Math.atan2(dx, dz), w: width, d: len });
+    };
+
+    const addCurveStripe = (s0, s1, lat, halfThick = 0.065) => {
       const u0 = T.MathUtils.clamp(s0 / curveLen, 0.001, 0.999);
       const u1 = T.MathUtils.clamp(s1 / curveLen, 0.001, 0.999);
       const p0 = curve.getPointAt(u0), d0 = curve.getTangentAt(u0);
       const p1 = curve.getPointAt(u1), d1 = curve.getTangentAt(u1);
-      const n0x = -d0.z, n0z = d0.x;
-      const n1x = -d1.z, n1z = d1.x;
-      const pts = [
-        [p0.x + n0x * (lat - halfThick), p0.z + n0z * (lat - halfThick)],
-        [p0.x + n0x * (lat + halfThick), p0.z + n0z * (lat + halfThick)],
-        [p1.x + n1x * (lat - halfThick), p1.z + n1z * (lat - halfThick)],
-        [p1.x + n1x * (lat + halfThick), p1.z + n1z * (lat + halfThick)]
-      ];
-      const vertices = pts.flatMap(([px, pz]) => [px, terrain.height(px, pz) + stripeLift, pz]);
-      createRibbonMesh(vertices, [0, 1, 2, 2, 1, 3], roadStripeMat, name);
+      const l0 = Math.hypot(d0.x, d0.z) || 1, l1 = Math.hypot(d1.x, d1.z) || 1;
+      const n0x = -d0.z / l0, n0z = d0.x / l0;
+      const n1x = -d1.z / l1, n1z = d1.x / l1;
+      pushStripeBox(
+        p0.x + n0x * lat, p0.z + n0z * lat,
+        p1.x + n1x * lat, p1.z + n1z * lat,
+        halfThick * 2
+      );
     };
 
-    const addCrossTick = (sPos, latA, latB, halfAlong = 0.065, name = 'hq-loading-edge') => {
+    const addCrossTick = (sPos, latA, latB, halfAlong = 0.07) => {
       const u = T.MathUtils.clamp(sPos / curveLen, 0.001, 0.999);
       const p = curve.getPointAt(u), d = curve.getTangentAt(u);
       const l = Math.hypot(d.x, d.z) || 1;
-      const tx = d.x / l, tz = d.z / l;
-      const nx = -tz, nz = tx;
-      const pts = [
-        [p.x + nx * latA - tx * halfAlong, p.z + nz * latA - tz * halfAlong],
-        [p.x + nx * latB - tx * halfAlong, p.z + nz * latB - tz * halfAlong],
-        [p.x + nx * latA + tx * halfAlong, p.z + nz * latA + tz * halfAlong],
-        [p.x + nx * latB + tx * halfAlong, p.z + nz * latB + tz * halfAlong]
-      ];
-      const vertices = pts.flatMap(([px, pz]) => [px, terrain.height(px, pz) + stripeLift, pz]);
-      createRibbonMesh(vertices, [0, 1, 2, 2, 1, 3], roadStripeMat, name);
-    };
-
-    // Mũi tên sơn trắng chỉ hướng 1 chiều chuẩn giao thông (bám sát mặt đường & đúng góc tiếp tuyến)
-    const addRoadArrow = (sPos, lat = 0) => {
-      const u = T.MathUtils.clamp(sPos / curveLen, 0.01, 0.99);
-      const p = curve.getPointAt(u), d = curve.getTangentAt(u);
-      const l = Math.hypot(d.x, d.z) || 1;
-      const tx = d.x / l, tz = d.z / l;
-      const nx = -tz, nz = tx;
-      const cx = p.x + nx * lat, cz = p.z + nz * lat;
-      const toW = (along, across) => {
-        const px = cx + tx * along + nx * across;
-        const pz = cz + tz * along + nz * across;
-        return [px, terrain.height(px, pz) + stripeLift, pz];
-      };
-      // Thân mũi tên (dài 1.25m, rộng 0.28m)
-      const shaft = [
-        ...toW(-1.05, -0.14),
-        ...toW(-1.05,  0.14),
-        ...toW( 0.20, -0.14),
-        ...toW( 0.20,  0.14)
-      ];
-      createRibbonMesh(shaft, [0, 1, 2, 2, 1, 3], roadStripeMat, 'hq-oneway-arrow');
-      // Đầu mũi tên tam giác sắc nét (dài 0.90m, rộng 0.96m)
-      const head = [
-        ...toW(0.18, -0.48),
-        ...toW(0.18,  0.48),
-        ...toW(1.08,  0.00)
-      ];
-      createRibbonMesh(head, [0, 1, 2], roadStripeMat, 'hq-oneway-arrow');
+      const nx = -d.z / l, nz = d.x / l;
+      pushStripeBox(
+        p.x + nx * latA, p.z + nz * latA,
+        p.x + nx * latB, p.z + nz * latB,
+        halfAlong * 2
+      );
     };
 
     for (const sc of bayCenters) {
@@ -233,24 +219,100 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
       for (let i = 0; i < outerN; i++) {
         const a = sStart + (i / outerN) * bayLen + 0.14;
         const b = sStart + ((i + 1) / outerN) * bayLen - 0.14;
-        addCurveStripe(a, b, latOuter, 0.06, 'hq-loading-edge');
+        addCurveStripe(a, b, latOuter, 0.068);
       }
       // 5 nét đứt đối xứng dọc mép trong
       for (let i = 0; i < outerN; i++) {
         const a = sStart + (i / outerN) * bayLen + 0.14;
         const b = sStart + ((i + 1) / outerN) * bayLen - 0.14;
-        addCurveStripe(a, b, latInner, 0.055, 'hq-loading-edge');
+        addCurveStripe(a, b, latInner, 0.062);
       }
       // 4 góc chữ L chặn đầu/cuối từng ô dừng rõ ràng
-      addCrossTick(sStart, latOuter - 0.06, latOuter + 0.56, 0.065, 'hq-loading-edge');
-      addCrossTick(sEnd,   latOuter - 0.06, latOuter + 0.56, 0.065, 'hq-loading-edge');
-      addCrossTick(sStart, latInner - 0.56, latInner + 0.06, 0.065, 'hq-loading-edge');
-      addCrossTick(sEnd,   latInner - 0.56, latInner + 0.06, 0.065, 'hq-loading-edge');
+      addCrossTick(sStart, latOuter - 0.06, latOuter + 0.58, 0.072);
+      addCrossTick(sEnd,   latOuter - 0.06, latOuter + 0.58, 0.072);
+      addCrossTick(sStart, latInner - 0.58, latInner + 0.06, 0.072);
+      addCrossTick(sEnd,   latInner - 0.58, latInner + 0.06, 0.072);
     }
 
-    // Mũi tên chỉ chiều đặt ngay 2 miệng VÀO (trái) & RA (phải) thay thế vị trí 2 vạch đi bộ cũ (z ≈ 29.8m)
-    addRoadArrow(6.2, 0);
-    addRoadArrow(curveLen - 6.2, 0);
+    // InstancedMesh 3D cho toàn bộ 42 nét sơn của 3 ô đỗ HQ (1 draw call duy nhất!)
+    const bayMesh = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), hqMarkingMat, Math.max(1, hqBoxSpecs.length));
+    bayMesh.name = 'hq-loading-edge';
+    bayMesh.count = hqBoxSpecs.length;
+    bayMesh.castShadow = false;
+    bayMesh.receiveShadow = false;
+    bayMesh.frustumCulled = false;
+    bayMesh.renderOrder = 4;
+    bayMesh.userData.keepInArrivalZone = true;
+    bayMesh.userData.studioPassThrough = true;
+    bayMesh.userData.noBatch = true;
+    smoothRoadGroup.add(bayMesh);
+
+    // 2 mũi tên chỉ hướng 1 chiều đặt ngay 2 miệng VÀO (trái) & RA (phải) — khối 3D Extrude dày 0.026m sắc nét!
+    const arrowShape = new T.Shape();
+    arrowShape.moveTo(-0.16, -1.08);
+    arrowShape.lineTo( 0.16, -1.08);
+    arrowShape.lineTo( 0.16,  0.18);
+    arrowShape.lineTo( 0.52,  0.18);
+    arrowShape.lineTo( 0.00,  1.12);
+    arrowShape.lineTo(-0.52,  0.18);
+    arrowShape.lineTo(-0.16,  0.18);
+    arrowShape.closePath();
+    const arrowGeo = new T.ExtrudeGeometry(arrowShape, { depth: STRIPE_H, bevelEnabled: false });
+    arrowGeo.rotateX(Math.PI / 2); // Lie flat in XZ pointing toward +Z (tip at +1.12)
+    arrowGeo.translate(0, STRIPE_H, 0);
+    arrowGeo.computeVertexNormals();
+    arrowGeo.computeBoundingSphere();
+
+    const hqArrowSpots = [6.2, curveLen - 6.2].map(sPos => {
+      const u = T.MathUtils.clamp(sPos / curveLen, 0.01, 0.99);
+      const p = curve.getPointAt(u), d = curve.getTangentAt(u);
+      const l = Math.hypot(d.x, d.z) || 1;
+      const tx = d.x / l, tz = d.z / l;
+      const mesh = new T.Mesh(arrowGeo, hqMarkingMat);
+      mesh.name = 'hq-oneway-arrow';
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 4;
+      mesh.userData.keepInArrivalZone = true;
+      mesh.userData.studioPassThrough = true;
+      mesh.userData.noBatch = true;
+      smoothRoadGroup.add(mesh);
+      return { mesh, x: p.x, z: p.z, tx, tz, rotY: Math.atan2(tx, tz) };
+    });
+
+    const _bayDummy = new T.Object3D();
+    _bayDummy.rotation.order = 'YXZ';
+    const syncHqMarkingsHeight = () => {
+      for (let i = 0; i < hqBoxSpecs.length; i++) {
+        const b = hqBoxSpecs[i];
+        const y0 = terrain.height(b.x0, b.z0);
+        const y1 = terrain.height(b.x1, b.z1);
+        const yMid = terrain.height(b.cx, b.cz);
+        const yTop = Math.max((y0 + y1) * 0.5, yMid) + stripeLift;
+        const pitch = -Math.atan2(y1 - y0, b.d);
+        _bayDummy.position.set(b.cx, yTop + STRIPE_H * 0.5, b.cz);
+        _bayDummy.rotation.set(pitch, b.rotY, 0);
+        _bayDummy.scale.set(b.w, STRIPE_H, b.d);
+        _bayDummy.updateMatrix();
+        bayMesh.setMatrixAt(i, _bayDummy.matrix);
+      }
+      bayMesh.instanceMatrix.needsUpdate = true;
+      bayMesh.computeBoundingSphere();
+
+      for (const a of hqArrowSpots) {
+        const yBack = terrain.height(a.x - a.tx * 1.0, a.z - a.tz * 1.0);
+        const yFwd  = terrain.height(a.x + a.tx * 1.0, a.z + a.tz * 1.0);
+        const yMid  = terrain.height(a.x, a.z);
+        const yTop = Math.max((yBack + yFwd) * 0.5, yMid) + stripeLift;
+        a.mesh.rotation.order = 'YXZ';
+        a.mesh.position.set(a.x, yTop, a.z);
+        a.mesh.rotation.set(-Math.atan2(yFwd - yBack, 2.0), a.rotY, 0);
+        a.mesh.updateMatrix();
+        a.mesh.updateMatrixWorld(true);
+      }
+    };
+    syncHqMarkingsHeight();
 
     terrain.onHeightSync(() => {
       for (const {geo, pos, lifts} of roadSurfaces) {
@@ -262,6 +324,7 @@ export async function createHQGardens(scene, terrain, roads, L, report) {
         geo.computeBoundingBox();
         geo.computeBoundingSphere();
       }
+      syncHqMarkingsHeight();
     });
 
     // Vạch tim đường của đường vòng do cơ chế vạch kẻ chung (road-markings.js, gọi từ modular-roads.js) sinh ra,

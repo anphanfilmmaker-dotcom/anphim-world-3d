@@ -2097,7 +2097,8 @@ export function createPlayerController({
           animateAutoRiggedCharacter(autoRig, dt, {
             moving: movingNow,
             running: !!input.sprint,
-            speed: curSpeed
+            speed: curSpeed,
+            worldHeight: autoRig?.isChibi ? 1.44 : (autoRig?.isMascot ? 1.54 : 1.68)
           });
         } else {
           poseCharacter(dt);
@@ -2450,7 +2451,8 @@ export function createPlayerController({
           animateAutoRiggedCharacter(autoRig, dt, {
             moving: movingNow,
             running: isFootRunning,
-            speed: curSpeed
+            speed: curSpeed,
+            worldHeight: autoRig?.isChibi ? 1.44 : (autoRig?.isMascot ? 1.54 : 1.68)
           });
         }
       }

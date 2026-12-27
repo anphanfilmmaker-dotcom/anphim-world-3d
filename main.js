@@ -1,5 +1,5 @@
 import {createModularRoadSystem} from './modular-roads.js?rev=19';
-import {createHQGardens} from './hq-gardens.js?rev=66';
+import {createHQGardens} from './hq-gardens.js?rev=67';
 import {createGamePostProcessing} from './game-postprocessing.js?rev=4';
 import {createCameraModes} from './camera-modes.js?rev=2';
 import {batchStaticGroup, freezeStaticGroup} from './batch-static.js';
@@ -2969,8 +2969,8 @@ async function main() {
   // per prop bucket (three.webgpu.js hashes `_matricesTexture.uuid`), slashing first-frame shader compiles!
   {
     let propBatches = 0;
-    const hqGardens = scene.getObjectByName('HQ-final-art-pass-gardens-smooth');
-    if (hqGardens) propBatches += batchStaticGroup(hqGardens, { useBatchedMesh: false, minBatchSize: 2 });
+    // Keep HQ-final-art-pass-gardens-smooth unbatched so HQ parking bays, 1-way arrows & U-turn asphalt stay linked to terrain.onHeightSync
+    // and retain their per-mesh keepInArrivalZone tags (prevents urban-planning-engine from purging merged bay stripes!).
     scene.traverse(o => {
       if (o.name?.startsWith('landmarks:') || o.name?.startsWith('scenery:')) {
         propBatches += batchStaticGroup(o, { useBatchedMesh: false, minBatchSize: 2 });

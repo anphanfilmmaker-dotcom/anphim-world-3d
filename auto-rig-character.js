@@ -481,7 +481,11 @@ export function mapExistingRiggedCharacter(root) {
 export function animateAutoRiggedCharacter(rig, dt, {
   moving = false,
   running = false,
-  speed = 0
+  speed = 0,
+  worldHeight = null,
+  specialAction = null,
+  actionTime = 0,
+  actionDuration = 3.6
 } = {}) {
   if (!rig?.bones) return;
   const {bones, animState, height} = rig;
@@ -489,24 +493,25 @@ export function animateAutoRiggedCharacter(rig, dt, {
 
   const targetWalk = moving ? 1.0 : 0.0;
   const targetRun = (moving && running) ? 1.0 : 0.0;
-  const blendK = 1 - Math.exp(-d * 9.5);
+  const blendK = 1 - Math.exp(-d * 10.5);
   animState.walkBlend += (targetWalk - animState.walkBlend) * blendK;
   animState.runBlend += (targetRun - animState.runBlend) * blendK;
 
   animState.idleTime += d;
   const isChibi = !!rig.isChibi;
-  const freq = isChibi
-    ? T.MathUtils.lerp(6.4, 10.4, animState.runBlend) * (0.68 + 0.32 * Math.min(1.5, Math.abs(speed) / 1.5))
-    : T.MathUtils.lerp(5.8, 9.6, animState.runBlend) * (0.75 + 0.25 * Math.min(1.4, Math.abs(speed) / 5.0));
-  if (animState.walkBlend > 0.01) {
-    animState.phase += d * freq;
-  }
-
+  const isMascot = !!rig.isMascot;
   const w = animState.walkBlend;
   const r = animState.runBlend;
   const idle = 1.0 - w;
   const t = animState.idleTime;
-  const ph = animState.phase;
+
+  // Smooth ease-in/out envelope for 3-4s special building-front actions (dance / sonic-tap / cheer)
+  let actEnv = 0;
+  if (specialAction && idle > 0.25 && actionDuration > 0.4) {
+    const fadeIn = smoothstep(0.0, 0.28, actionTime);
+    const fadeOut = 1.0 - smoothstep(Math.max(0.3, actionDuration - 0.35), actionDuration, actionTime);
+    actEnv = fadeIn * fadeOut * idle;
+  }
 
   // --- 1. Idle living motion (gentle breathing, weight shift, natural head glance) ---
   const breath = Math.sin(t * 2.1);
@@ -514,74 +519,164 @@ export function animateAutoRiggedCharacter(rig, dt, {
   const glanceYaw = Math.sin(t * 0.55) * 0.16 + Math.sin(t * 0.23) * 0.08;
   const glancePitch = Math.sin(t * 0.85 + 0.6) * 0.045;
 
-  // --- 2. Walk & Run locomotion cycle ---
-  const s = Math.sin(ph);
-  const c = Math.cos(ph);
-
   if (isChibi) {
-    // Pixar / Astro Bot chibi bipedal stepping:
-    // - Left leg swings forward (+Z, rx < 0) when c > 0 -> lifts cleanly off pavement; planted flat when c <= 0!
-    // - Right leg is exact opposite phase (lifts when c < 0, planted flat when c >= 0).
-    // - Solid rigid boots NEVER fold or stretch across the midline; hips shift weight smoothly over the planted foot!
-    const strideAmp = T.MathUtils.lerp(0.34, 0.52, r) * w;
-    const liftAmp = T.MathUtils.lerp(0.040, 0.068, r) * height * w;
-    const liftL = Math.max(0, c) * liftAmp;
-    const liftR = Math.max(0, -c) * liftAmp;
-    const bob = Math.abs(c) * T.MathUtils.lerp(0.014, 0.032, r) * height * w;
+    // EXACT GROUND-LOCKED CHIBI BIPEDAL STEPPING (ZERO PLANTED-FOOT SLIDING!):
+    // Effective world stride per single step S = 2 * (L_world * sin(strideAngle) + bootSlideWorld).
+    // During stance half (u in [0, 0.5]), planted boot moves linearly backward from +S/2 to -S/2 at EXACTLY -speed,
+    // so v_foot_world = v_body + v_foot_local === 0.000 m/s from heel-strike to toe-off!
+    const effWorldH = worldHeight || 1.44;
+    const legLenLocal = 0.245 * height;
+    const legLenWorld = 0.245 * effWorldH;
+    const strideAngle = T.MathUtils.lerp(0.50, 0.66, r);
+    const bootSlideLocal = T.MathUtils.lerp(0.068, 0.090, r) * height;
+    const bootSlideWorld = T.MathUtils.lerp(0.068, 0.090, r) * effWorldH;
+    const halfStepWorld = legLenWorld * Math.sin(strideAngle) + bootSlideWorld;
+    const fullCycleWorld = Math.max(0.50, halfStepWorld * 4.0); // 2 full steps = 4 * halfStepWorld
 
-    // Weight shifts gently over the planted stance boot (+X = left planted when c < 0, -X = right planted when c > 0)
+    if (animState.stepProgress === undefined) animState.stepProgress = 0.25;
+    if (w > 0.02 && Math.abs(speed) > 0.02) {
+      const distStep = (Math.abs(speed) * d) / fullCycleWorld;
+      animState.stepProgress = (animState.stepProgress + distStep) % 1.0;
+    } else if (w <= 0.05) {
+      // Smoothly settle boots side-by-side at neutral mid-stance (u = 0.25 or 0.75) when stopping
+      const targetNeutral = animState.stepProgress < 0.5 ? 0.25 : 0.75;
+      animState.stepProgress += (targetNeutral - animState.stepProgress) * (1 - Math.exp(-8.0 * d));
+    }
+
+    const uL = animState.stepProgress;
+    const uR = (uL + 0.5) % 1.0;
+    const ph = uL * Math.PI * 2;
+    const s = Math.sin(ph);
+    const c = Math.cos(ph);
+
+    // Evaluate each boot:
+    //  - Stance (u in [0, 0.5]): linear normZ (+1 -> -1) at exact constant backward velocity, lift = 0!
+    //  - Swing  (u in [0.5, 1.0]): smooth S-curve forward (-1 -> +1) with clean parabolic lift!
+    const evalChibiBoot = (u) => {
+      if (u <= 0.5) {
+        const f = u * 2.0;
+        const normZ = 1.0 - 2.0 * f;
+        return { normZ, lift: 0, inSwing: 0 };
+      } else {
+        const f = (u - 0.5) * 2.0;
+        const sm = f * f * (3.0 - 2.0 * f);
+        const normZ = -1.0 + 2.0 * sm;
+        const lift = Math.pow(Math.sin(Math.PI * f), 0.85);
+        return { normZ, lift, inSwing: Math.sin(Math.PI * f) };
+      }
+    };
+
+    const bL = evalChibiBoot(uL);
+    const bR = evalChibiBoot(uR);
+    const sinA = Math.sin(strideAngle);
+    const rxL = -Math.asin(T.MathUtils.clamp(bL.normZ * sinA * w, -0.82, 0.82));
+    const rxR = -Math.asin(T.MathUtils.clamp(bR.normZ * sinA * w, -0.82, 0.82));
+    const dzL = bL.normZ * bootSlideLocal * w;
+    const dzR = bR.normZ * bootSlideLocal * w;
+    const liftAmp = T.MathUtils.lerp(0.048, 0.074, r) * height * w;
+
+    // Exact stance-leg vertical compensation so the planted sole stays flush at Y = 0 (never sinks or floats!)
+    const stanceRx = uL <= 0.5 ? rxL : rxR;
+    const hipDrop = (1.0 - Math.cos(stanceRx)) * legLenLocal * w;
+
+    // Special 3-4s building-front DJ / Boombox Dance Action for Quốc Bảo!
+    let danceY = 0, danceX = 0, danceHipRoll = 0, danceHipYaw = 0, danceChestPitch = 0, danceHeadPitch = 0, danceHeadRoll = 0, danceFootL = 0, danceFootR = 0;
+    if (specialAction === 'dance' && actEnv > 0.001) {
+      const beat = actionTime * 13.4; // upbeat ~128 BPM groove!
+      const halfBeat = beat * 0.5;
+      const bounce = Math.abs(Math.sin(beat)); // sharp joyful double-time knee bob
+      const groove = Math.sin(halfBeat);
+      danceY = (-0.042 * (1.0 - bounce) + 0.028 * bounce) * height * actEnv;
+      danceX = groove * 0.036 * height * actEnv;
+      danceHipRoll = groove * 0.16 * actEnv;
+      danceHipYaw = Math.sin(halfBeat + 0.5) * 0.24 * actEnv;
+      danceChestPitch = (0.06 + (1.0 - bounce) * 0.12) * actEnv;
+      danceHeadPitch = (-0.08 + bounce * 0.22) * actEnv;
+      danceHeadRoll = -groove * 0.20 * actEnv;
+      danceFootL = Math.max(0, Math.sin(halfBeat)) * 0.028 * height * actEnv;
+      danceFootR = Math.max(0, -Math.sin(halfBeat)) * 0.028 * height * actEnv;
+    }
+
+    // Weight shifts smoothly onto the planted stance foot (L planted when s > 0, R planted when s < 0)
+    const weightShift = s * 0.015 * height * w;
     if (bones.Hips?.userData?.restPos) {
       bones.Hips.position.set(
-        bones.Hips.userData.restPos.x + sway * 0.008 * height * idle - c * 0.016 * height * w,
-        bones.Hips.userData.restPos.y + bob + breath * 0.004 * height * idle,
+        bones.Hips.userData.restPos.x + sway * 0.008 * height * idle * (1 - actEnv) + weightShift + danceX,
+        bones.Hips.userData.restPos.y - hipDrop + breath * 0.004 * height * idle * (1 - actEnv) + danceY,
         bones.Hips.userData.restPos.z
       );
     }
-    const waddleRoll = c * T.MathUtils.lerp(0.055, 0.085, r) * w;
+    const waddleRoll = -s * T.MathUtils.lerp(0.055, 0.085, r) * w;
     setBoneRot(bones.Hips,
       T.MathUtils.lerp(0.02, 0.07, r) * w,
-      s * T.MathUtils.lerp(0.07, 0.11, r) * w + sway * 0.025 * idle,
-      waddleRoll + sway * 0.015 * idle
+      -c * T.MathUtils.lerp(0.05, 0.09, r) * w + sway * 0.025 * idle * (1 - actEnv) + danceHipYaw,
+      waddleRoll + sway * 0.015 * idle * (1 - actEnv) + danceHipRoll
     );
 
-    const forwardLean = T.MathUtils.lerp(0.03, 0.12, r) * w;
+    const forwardLean = T.MathUtils.lerp(0.03, 0.11, r) * w;
     setBoneRot(bones.Spine,
-      forwardLean * 0.55 + breath * 0.020 * idle,
-      -s * T.MathUtils.lerp(0.05, 0.09, r) * w,
-      -waddleRoll * 0.25 - sway * 0.012 * idle
+      forwardLean * 0.55 + breath * 0.020 * idle * (1 - actEnv) + danceChestPitch * 0.55,
+      c * T.MathUtils.lerp(0.04, 0.08, r) * w - danceHipYaw * 0.35,
+      -waddleRoll * 0.25 - sway * 0.012 * idle * (1 - actEnv) - danceHipRoll * 0.35
     );
     setBoneRot(bones.Chest,
-      forwardLean * 0.45 + breath * 0.024 * idle,
-      -s * T.MathUtils.lerp(0.06, 0.10, r) * w,
-      -waddleRoll * 0.20
+      forwardLean * 0.45 + breath * 0.024 * idle * (1 - actEnv) + danceChestPitch * 0.45,
+      c * T.MathUtils.lerp(0.05, 0.09, r) * w - danceHipYaw * 0.40,
+      -waddleRoll * 0.20 + danceHipRoll * 0.30
     );
-    setBoneRot(bones.Neck, -forwardLean * 0.5 + glancePitch * 0.4 * idle, glanceYaw * 0.35 * idle, -waddleRoll * 0.25);
+    setBoneRot(bones.Neck,
+      -forwardLean * 0.5 + glancePitch * 0.4 * idle * (1 - actEnv) + danceHeadPitch * 0.35,
+      glanceYaw * 0.35 * idle * (1 - actEnv),
+      -waddleRoll * 0.25 + danceHeadRoll * 0.35
+    );
     setBoneRot(bones.Head,
-      -forwardLean * 0.3 + glancePitch * 0.6 * idle + Math.sin(ph * 2) * 0.024 * w,
-      glanceYaw * 0.65 * idle + s * 0.05 * w,
-      sway * 0.03 * idle - waddleRoll * 0.30
+      -forwardLean * 0.3 + glancePitch * 0.6 * idle * (1 - actEnv) + Math.abs(s) * 0.024 * w + danceHeadPitch * 0.65,
+      glanceYaw * 0.65 * idle * (1 - actEnv) - c * 0.04 * w + danceHipYaw * 0.25,
+      sway * 0.03 * idle * (1 - actEnv) - waddleRoll * 0.30 + danceHeadRoll * 0.65
     );
 
-    // Rigid stepping boots with active swing-foot clearance lift (zero floor-scraping, zero boot-folding!)
+    // Rigid stepping boots: planted foot bolted flat at lift=0 moving backward at -speed; swing foot lifts cleanly!
     if (bones.ThighL?.userData?.restPos) {
       bones.ThighL.position.set(
         bones.ThighL.userData.restPos.x,
-        bones.ThighL.userData.restPos.y + liftL,
-        bones.ThighL.userData.restPos.z
+        bones.ThighL.userData.restPos.y + bL.lift * liftAmp + danceFootL,
+        bones.ThighL.userData.restPos.z + dzL
       );
     }
     if (bones.ThighR?.userData?.restPos) {
       bones.ThighR.position.set(
         bones.ThighR.userData.restPos.x,
-        bones.ThighR.userData.restPos.y + liftR,
-        bones.ThighR.userData.restPos.z
+        bones.ThighR.userData.restPos.y + bR.lift * liftAmp + danceFootR,
+        bones.ThighR.userData.restPos.z + dzR
       );
     }
-    setBoneRot(bones.ThighL, -s * strideAmp, 0, -0.04 * Math.max(0, c) * w);
-    setBoneRot(bones.ThighR,  s * strideAmp, 0,  0.04 * Math.max(0, -c) * w);
+    setBoneRot(bones.ThighL, rxL - (danceFootL / height) * 5.0, 0, -0.04 * bL.inSwing * w);
+    setBoneRot(bones.ThighR, rxR - (danceFootR / height) * 5.0, 0,  0.04 * bR.inSwing * w);
     setBoneRot(bones.ShinL, 0, 0, 0);
     setBoneRot(bones.ShinR, 0, 0, 0);
     return;
+  }
+
+  // Distance-synced phase for Mascot (Chí Hải Sonic) & Humanoid auto-rigged models
+  const effWorldH = worldHeight || (isMascot ? 1.54 : 1.68);
+  const strideStepWorld = effWorldH * (isMascot ? 0.38 : 0.42);
+  if (w > 0.01) {
+    const distFreq = (Math.max(0.25, Math.abs(speed)) / Math.max(0.35, strideStepWorld)) * Math.PI;
+    const minFreq = T.MathUtils.lerp(4.6, 8.8, r);
+    animState.phase += d * Math.max(minFreq * 0.55, Math.min(14.0, distFreq));
+  }
+  const ph = animState.phase;
+  const s = Math.sin(ph);
+  const c = Math.cos(ph);
+
+  // Special 3-4s Sonic impatient foot-tap + energetic bounce for Chí Hải!
+  let tapBounce = 0, tapHipRoll = 0, tapHeadNod = 0, tapFootR = 0;
+  if (specialAction === 'sonic-tap' && actEnv > 0.001) {
+    const tapPh = actionTime * 15.0;
+    tapFootR = Math.max(0, Math.sin(tapPh)) * 0.38 * actEnv;
+    tapBounce = Math.sin(actionTime * 6.5) * 0.018 * height * actEnv;
+    tapHipRoll = (0.07 + Math.sin(actionTime * 3.2) * 0.05) * actEnv;
+    tapHeadNod = Math.sin(actionTime * 6.5) * 0.09 * actEnv;
   }
 
   const strideAmp = T.MathUtils.lerp(0.46, 0.78, r) * w;
@@ -592,14 +687,14 @@ export function animateAutoRiggedCharacter(rig, dt, {
   if (bones.Hips?.userData?.restPos) {
     bones.Hips.position.set(
       bones.Hips.userData.restPos.x + sway * 0.012 * height * idle - s * 0.010 * height * w,
-      bones.Hips.userData.restPos.y + bob + breath * 0.005 * height * idle,
+      bones.Hips.userData.restPos.y + bob + breath * 0.005 * height * idle + tapBounce,
       bones.Hips.userData.restPos.z
     );
   }
   setBoneRot(bones.Hips,
     T.MathUtils.lerp(0.02, 0.08, r) * w,
     s * T.MathUtils.lerp(0.08, 0.14, r) * w + sway * 0.03 * idle,
-    -s * 0.035 * w + sway * 0.018 * idle
+    -s * 0.035 * w + sway * 0.018 * idle + tapHipRoll
   );
 
   // Spine & Chest: forward athletic lean when running + counter-rotation + breathing
@@ -607,7 +702,7 @@ export function animateAutoRiggedCharacter(rig, dt, {
   setBoneRot(bones.Spine,
     forwardLean * 0.55 + breath * 0.022 * idle,
     -s * T.MathUtils.lerp(0.06, 0.12, r) * w,
-    s * 0.025 * w - sway * 0.015 * idle
+    s * 0.025 * w - sway * 0.015 * idle - tapHipRoll * 0.4
   );
   setBoneRot(bones.Chest,
     forwardLean * 0.45 + breath * 0.028 * idle,
@@ -616,18 +711,18 @@ export function animateAutoRiggedCharacter(rig, dt, {
   );
 
   // Neck & Head: counter-stabilize forward lean while moving, look around subtly when idle
-  setBoneRot(bones.Neck, -forwardLean * 0.55 + glancePitch * 0.4 * idle, glanceYaw * 0.35 * idle, 0);
+  setBoneRot(bones.Neck, -forwardLean * 0.55 + glancePitch * 0.4 * idle + tapHeadNod * 0.4, glanceYaw * 0.35 * idle, 0);
   setBoneRot(bones.Head,
-    -forwardLean * 0.35 + glancePitch * 0.6 * idle + Math.sin(ph * 2) * 0.02 * w,
+    -forwardLean * 0.35 + glancePitch * 0.6 * idle + Math.sin(ph * 2) * 0.02 * w + tapHeadNod * 0.6,
     glanceYaw * 0.65 * idle + s * 0.04 * w,
     sway * 0.025 * idle
   );
 
-  // Legs: Left swings forward when s > 0, knee bends smoothly during swing/push-off
+  // Legs: Left swings forward when s > 0, knee bends smoothly during swing/push-off (+ Sonic right-foot tap!)
   const thighL = -s * strideAmp;
-  const thighR = s * strideAmp;
+  const thighR = s * strideAmp - tapFootR * 0.55;
   const kneeL = Math.max(0, Math.sin(ph - 0.85)) * T.MathUtils.lerp(0.55, 1.05, r) * w;
-  const kneeR = Math.max(0, Math.sin(ph + Math.PI - 0.85)) * T.MathUtils.lerp(0.55, 1.05, r) * w;
+  const kneeR = Math.max(0, Math.sin(ph + Math.PI - 0.85)) * T.MathUtils.lerp(0.55, 1.05, r) * w + tapFootR * 0.78;
   setBoneRot(bones.ThighL, thighL, 0, -0.02 * idle);
   setBoneRot(bones.ShinL, kneeL, 0, 0);
   setBoneRot(bones.ThighR, thighR, 0, 0.02 * idle);
