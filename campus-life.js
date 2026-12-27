@@ -4025,10 +4025,10 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         }
       }
 
-      // A2. Symmetrical HQ Gate Stop-Bar & Plaza Rules (smoothly pull right up to the white stop-bar, ZERO 6m-early dead-stops!):
+      // A2. Symmetrical HQ Gate Stop-Bar & Plaza Rules (strictly disjoint boxes -> ZERO mutual deadlock, stops cleanly behind white stop-bar!):
       car.waitingForHqBox = false;
-      if (car.sampler.shortestSide === 'east' && car.fx < -0.7 && car.wz > 32.2 && car.wz < 36.2 && car.wx > 11.6 && car.wx < 20.0) {
-        // 1. East-side returning Westbound on inner South lane (z=34): roll smoothly up to white stop-bar (x ≈ 12.6) if HQ box is busy
+      if (car.sampler.shortestSide === 'east' && car.fx < -0.7 && car.wz > 32.2 && car.wz < 36.2 && car.wx > 12.6 && car.wx < 21.0) {
+        // 1. East-side returning Westbound on inner South lane (z=34): stop cleanly behind white stop-bar (x = 13.4, east of zebra crosswalk!)
         let plazaBusy = false;
         for (const other of cars) {
           if (other === car) continue;
@@ -4041,7 +4041,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
           }
         }
         if (plazaBusy) {
-          const distBar = Math.max(0, car.wx - 12.6);
+          const distBar = Math.max(0, car.wx - 13.4);
           if (distBar <= 0.45) {
             targetSpeed = 0;
             blockedAhead = true;
@@ -4051,17 +4051,18 @@ export function createCampusLife(scene, terrain, L, roads = null) {
           car.waitingForHqBox = true;
         }
       } else if (car.fz > 0.55 && car.wx > 4.2 && car.wx < 9.5 && car.wz > 24.0 && car.wz < 30.8) {
-        // 2. Any car descending Right HQ Gate stop-bar (z ≈ 29.8): roll smoothly up to stop-bar if Westbound car is crossing Right Gate
+        // 2. Car descending Right HQ Gate (z ≈ 29.6): ONLY yield to a Westbound car ALREADY committed past the crosswalk (x < 10.5) & moving!
+        //    Strictly disjoint from Rule 1's stop-bar (x >= 12.6) -> mathematically impossible for both queues to deadlock!
         let rightGateCrossBusy = false;
         for (const other of cars) {
-          if (other === car) continue;
-          if (other.wx > 2.5 && other.wx < 11.8 && other.wz > 32.2 && other.wz < 36.5 && other.fx < -0.3) {
+          if (other === car || other.waitingForHqBox) continue;
+          if (other.wx > 2.5 && other.wx < 10.5 && other.wz > 32.2 && other.wz < 36.5 && other.fx < -0.3) {
             rightGateCrossBusy = true;
             break;
           }
         }
         if (rightGateCrossBusy) {
-          const distBar = Math.max(0, 29.8 - car.wz);
+          const distBar = Math.max(0, 29.6 - car.wz);
           if (distBar <= 0.45) {
             targetSpeed = 0;
             blockedAhead = true;
@@ -4070,12 +4071,12 @@ export function createCampusLife(scene, terrain, L, roads = null) {
           }
           car.waitingForHqBox = true;
         }
-      } else if (car.sampler.shortestSide === 'west' && car.fx > 0.7 && car.wz > 36.2 && car.wz < 39.8 && car.wx < -11.6 && car.wx > -20.0) {
-        // 3. West-side returning Eastbound on outer South lane (z=38): roll smoothly up to Left Gate stop-bar (x ≈ -12.6)
+      } else if (car.sampler.shortestSide === 'west' && car.fx > 0.7 && car.wz > 36.2 && car.wz < 39.8 && car.wx < -12.6 && car.wx > -21.0) {
+        // 3. West-side returning Eastbound on outer South lane (z=38): stop cleanly behind Left Gate white stop-bar (x = -13.4)
         let gateCrossBusy = false;
         for (const other of cars) {
-          if (other === car) continue;
-          const westboundInPlaza = other.wx > -10.5 && other.wx < 11.2 && other.wz > 28.5 && other.wz < 36.4 && other.fx < -0.25;
+          if (other === car || other.waitingForHqBox) continue;
+          const westboundInPlaza = other.wx > -10.5 && other.wx < 10.5 && other.wz > 28.5 && other.wz < 36.4 && other.fx < -0.25;
           const insideLeftFunnel = other.wx > -11.2 && other.wx < -4.2 && other.wz > 27.5 && other.wz < 38.8;
           if (westboundInPlaza || insideLeftFunnel) {
             gateCrossBusy = true;
@@ -4083,7 +4084,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
           }
         }
         if (gateCrossBusy) {
-          const distBar = Math.max(0, -12.6 - car.wx);
+          const distBar = Math.max(0, -13.4 - car.wx);
           if (distBar <= 0.45) {
             targetSpeed = 0;
             blockedAhead = true;
