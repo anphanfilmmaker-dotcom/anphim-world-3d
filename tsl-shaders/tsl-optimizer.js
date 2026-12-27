@@ -198,7 +198,17 @@ function buildMaterialSignature(mat) {
     mat.opacityNode ? `on:${mat.opacityNode.id}` : '',
     mat.outputNode ? `out:${mat.outputNode.id}` : '',
     mat.maskNode ? `mk:${mat.maskNode.id}` : '',
-    mat.backdropNode ? `bd:${mat.backdropNode.id}` : ''
+    mat.backdropNode ? `bd:${mat.backdropNode.id}` : '',
+    // TSL materialReference('userData.*') shader parameters — materials cloned from the same
+    // master NodeMaterial share node IDs, so differing UV scale/rotation/local-UV or paving params
+    // MUST stay distinct during deduplication (otherwise Studio materialRotation/Scale gets wiped!).
+    mat.userData?.archSurfaceApplied ? `as:${mat.userData.archSurfaceApplied}` : '',
+    Number.isFinite(mat.userData?.archUvScale) ? `us:${roundKey(mat.userData.archUvScale, 1000)}` : '',
+    Number.isFinite(mat.userData?.archUvRot) ? `ur:${roundKey(mat.userData.archUvRot, 1000)}` : '',
+    Number.isFinite(mat.userData?.archUvLocal) ? `ul:${roundKey(mat.userData.archUvLocal, 100)}` : '',
+    Number.isFinite(mat.userData?.tslPaveTile) ? `pt:${roundKey(mat.userData.tslPaveTile, 1000)}` : '',
+    Number.isFinite(mat.userData?.tslPaveStrength) ? `ps:${roundKey(mat.userData.tslPaveStrength, 1000)}` : '',
+    Number.isFinite(mat.userData?.tslGrainStrength) ? `gs:${roundKey(mat.userData.tslGrainStrength, 1000)}` : ''
   ];
   if (isPhys) {
     parts.push(

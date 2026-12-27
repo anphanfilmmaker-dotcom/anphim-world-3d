@@ -18,6 +18,8 @@ const {
   setBankNightShowcaseState
 } = await import('./bank-night-interior.js');
 const { bankNightShellUniformsTSL } = await import('./tsl-shaders/tsl-architecture.js');
+const { optimizeSceneMaterialsAndPipelines } = await import('./tsl-shaders/tsl-optimizer.js');
+const { setOutdoorAmenityConfigs, cloneOutdoorAmenity } = await import('./outdoor-amenities.js');
 const {
   applyPartCornerRounding,
   canRoundMeshCorners,
@@ -293,4 +295,36 @@ test('Bank single-shell 3D see-through interior keeps 100% bank_part_* indices a
   assert.equal(bankNightShellUniformsTSL.uBankNightCutout.value, 0.0);
   assert.equal(part84.material.transparent, false);
   assert.equal(part84.material.depthWrite, true);
+});
+
+test('tsl-optimizer preserves Studio materialRotation, materialScale, and archUvLocal on amenities & buildings', () => {
+  createArchitecture(palette);
+  const M = getArchPalette();
+  const benchCfg = JSON.parse(readFileSync(new URL('./buildings_config/a_bench_park.json', import.meta.url), 'utf8'));
+  setOutdoorAmenityConfigs({ a_bench_park: benchCfg });
+
+  const scene = new THREE.Scene();
+  // First add a default world-space wood mesh (archUvRot = 0, archUvLocal = 0)
+  const deckMesh = new THREE.Mesh(new THREE.BoxGeometry(2, 0.2, 2), M.walk);
+  scene.add(deckMesh);
+
+  // Then add two Studio-configured park benches (materialRotation = 90°, archUvLocal = 1.0)
+  const benchA = cloneOutdoorAmenity('a_bench_park');
+  const benchB = cloneOutdoorAmenity('a_bench_park');
+  scene.add(benchA, benchB);
+
+  optimizeSceneMaterialsAndPipelines(scene);
+
+  const findPart0 = root => {
+    let hit = null;
+    root.traverse(o => { if (o.isMesh && o.userData.partId === 'a_bench_park_part_0') hit = o; });
+    return hit;
+  };
+  const slatA = findPart0(benchA);
+  const slatB = findPart0(benchB);
+  assert.ok(slatA && slatB, 'Both benches contain slat part_0');
+  assert.notEqual(slatA.material, deckMesh.material, 'Rotated local-UV bench wood must NEVER merge into unrotated world wood');
+  assert.ok(Math.abs((slatA.material.userData?.archUvRot || 0) - Math.PI / 2) < 1e-3, 'Bench wood preserves exact 90° rotation');
+  assert.equal(slatA.material.userData?.archUvLocal, 1.0, 'Bench wood preserves local-space UV lock');
+  assert.equal(slatA.material, slatB.material, 'Identical rotated benches still share one deduplicated material');
 });
