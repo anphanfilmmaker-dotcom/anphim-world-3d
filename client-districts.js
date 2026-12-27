@@ -1725,9 +1725,10 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
           }
           pegGeo.dispose();
         }
-        // Any empty lot (especially pegged NEW plots) gets an instanced clickable NEW signboard + rounded 3D hover highlight!
+        // Every empty lot (both ready/Sunwind grassy lots & pegged NEW plots) gets a clickable +NEW signboard + 3D hover highlight!
         if (!occupied) {
-          const [su, sv] = on(0, -lot.side * (paved ? lotD / 2 - 1.1 : 0));
+          const signAtCurb = paved && !isSunwindCountry;
+          const [su, sv] = on(0, signAtCurb ? -lot.side * (lotD / 2 - 1.35) : 0);
           const sy = frame.localHeight(su, sv);
           const [wx, wz] = frame.toWorld(lot.u, lot.v);
           const wy = frame.y + frame.localHeight(lot.u, lot.v);
@@ -1745,16 +1746,15 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
             center: [lot.u, lot.v],
             signGroup: null
           });
-          if (!paved) {
-            raw(b, signPostMat, 0.16, 1.85, 0.16, 0, 0.02, 0);
-            newSignQueue.push({
-              x: su,
-              y: sy + 2.05,
-              z: sv,
-              ry: turn + (lot.side > 0 ? Math.PI : 0),
-              hlEntry
-            });
-          }
+          // Use flatB with exact `sy` so the post sits flush on flat pads, hillside terraces, AND rolling Sunwind grass!
+          flatB.raw.box(signPostMat, 0.16, 1.85, 0.16, su, sy + (signAtCurb ? 0.16 : 0.02), sv, turn);
+          newSignQueue.push({
+            x: su,
+            y: sy + (signAtCurb ? 2.18 : 2.05),
+            z: sv,
+            ry: turn + (lot.side > 0 ? Math.PI : 0),
+            hlEntry
+          });
           const hit = new T.Mesh(new T.BoxGeometry(lotW, 2.6, lotD), invisibleHitMat);
           hit.position.set(lot.u, frame.localHeight(lot.u, lot.v) + 1.3, lot.v);
           hit.rotation.y = turn;
