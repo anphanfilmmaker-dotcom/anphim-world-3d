@@ -13,9 +13,9 @@
 import * as T from 'three';
 import {
   Fn, float, vec2, vec3, vec4, uniform, attribute, renderGroup,
-  positionLocal, positionWorld, normalLocal, normalWorld, cameraPosition, uv,
-  sin, cos, exp, pow, abs, min, max, dot, length, normalize, reflect, fract,
-  clamp, mix, smoothstep, step
+  positionLocal, positionWorld, normalLocal, normalWorld, cameraPosition, modelWorldMatrixInverse, uv,
+  sin, cos, exp, pow, abs, min, max, dot, cross, length, normalize, reflect, fract,
+  clamp, mix, smoothstep, step, select
 } from 'three/tsl';
 import { tslNoise2, tslFbm4, tslWaterCaustic } from './tsl-utils.js';
 
@@ -240,7 +240,9 @@ export function createFountainPlumeTSL(
 }
 
 /**
- * 3. 100% GPU Ballistic Water Droplet & Mist Curtain (`InstancedMesh`, 0ms CPU!).
+ * 3. 100% GPU Soft-Circular Camera-Facing Water Pearls & Feathery Mist Curtain (`InstancedMesh`, 0ms CPU!).
+ * Uses smooth Gaussian circular alpha billboards oriented cleanly toward the camera (including straight top-down!)
+ * so there are ZERO square/diamond polygon artifacts.
  */
 export function createFountainSprayTSL(
   uTime = uniform(0.0).setGroup(renderGroup),
@@ -249,7 +251,8 @@ export function createFountainSprayTSL(
   const mat = new T.MeshBasicNodeMaterial({
     color: 0xffffff,
     transparent: true,
-    depthWrite: false
+    depthWrite: false,
+    side: T.DoubleSide
   });
   mat.userData = {
     noDedup: true,
@@ -260,48 +263,70 @@ export function createFountainSprayTSL(
   };
 
   // Per-instance attributes:
-  // aOrigin:   (ox, oy, oz, dropletRadius)
+  // aOrigin:   (ox, oy, oz, encodedRadius: >0 = crisp pearl droplet, <0 = soft airy mist puff!)
   // aVelPhase: (vx, vy, vz, phase0)
   const aOrigin = attribute('aOrigin', 'vec4');
   const aVelPhase = attribute('aVelPhase', 'vec4');
-  const GRAVITY = float(9.2);
+  const GRAVITY = float(9.4);
 
   mat.positionNode = Fn(() => {
-    // Flight duration for ballistic return to y = 0: T = 2 * vy / g
     const vy = aVelPhase.y;
-    const flightT = max(float(0.35), vy.mul(2.0).div(GRAVITY));
+    const flightT = max(float(0.32), vy.mul(2.0).div(GRAVITY));
     const life = fract(uTime.div(flightT).add(aVelPhase.w));
     const t = life.mul(flightT);
 
-    // Parabolic droplet trajectory in fountain local space
+    // Exact parabolic ballistic arc hugging each plume column
     const cx = aOrigin.x.add(aVelPhase.x.mul(t));
-    const cy = aOrigin.y.add(vy.mul(t)).sub(GRAVITY.mul(0.5).mul(t).mul(t));
+    const cy = max(float(0.02), aOrigin.y.add(vy.mul(t)).sub(GRAVITY.mul(0.5).mul(t).mul(t)));
     const cz = aOrigin.z.add(aVelPhase.z.mul(t));
+    const center = vec3(cx, cy, cz);
 
-    // Scale droplet gently: tighter bead at launch, soft mist puff near apex, pinches to 0 on splashdown
-    // (baseGeo has radius 0.05 centered at y=0.05 so CPU Box3 stays grounded at y >= 0 in Studio!)
-    const sizeEnv = smoothstep(0.0, 0.08, life).mul(float(1.0).sub(smoothstep(0.84, 1.0, life)));
-    const s = aOrigin.w.mul(20.0).mul(float(0.65).add(sizeEnv.mul(0.65)));
-    // Slight vertical velocity stretch for authentic water-streak silhouette!
-    const stretchY = float(1.0).add(abs(vy.sub(GRAVITY.mul(t))).mul(0.14));
-    const localCenter = positionLocal.sub(vec3(0.0, 0.05, 0.0));
+    const isMist = step(aOrigin.w, float(0.0));
+    const baseR = abs(aOrigin.w);
+    // Droplets grow subtly mid-arc & vanish on splashdown; mist puffs expand gently as they rise!
+    const dropEnv = smoothstep(0.0, 0.08, life).mul(float(1.0).sub(smoothstep(0.82, 1.0, life)));
+    const mistEnv = float(0.55).add(life.mul(0.95));
+    const rad = baseR.mul(mix(float(0.65).add(dropEnv.mul(0.50)), mistEnv, isMist));
+    // Subtle vertical droplet stretch (none on soft mist puffs)
+    const stretchY = mix(float(1.0).add(abs(vy.sub(GRAVITY.mul(t))).mul(0.09)), float(1.0), isMist);
 
-    return vec3(
-      cx.add(localCenter.x.mul(s)),
-      max(float(-0.08), cy).add(localCenter.y.mul(s).mul(stretchY)),
-      cz.add(localCenter.z.mul(s))
-    );
+    // Camera-facing orthonormal billboard basis in exact fountain local space (works under ANY rotation/scale & straight top-down!)
+    const camLocal = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1.0)).xyz;
+    const toCam = normalize(camLocal.sub(center));
+    const refUp = select(abs(toCam.y).greaterThan(0.96), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0));
+    const bbRight = normalize(cross(refUp, toCam));
+    const bbUp = normalize(cross(toCam, bbRight));
+
+    // PlaneGeometry(0.1, 0.1) translated to y = +0.05 -> normalize local quad offset to [-1..+1]
+    const qx = positionLocal.x.mul(20.0);
+    const qy = positionLocal.y.sub(0.05).mul(20.0);
+
+    return center
+      .add(bbRight.mul(qx.mul(rad)))
+      .add(bbUp.mul(qy.mul(rad).mul(stretchY)));
   })();
 
   const sprayCol = Fn(() => {
     const vy = aVelPhase.y;
-    const flightT = max(float(0.35), vy.mul(2.0).div(GRAVITY));
+    const flightT = max(float(0.32), vy.mul(2.0).div(GRAVITY));
     const life = fract(uTime.div(flightT).add(aVelPhase.w));
-    const alphaEnv = smoothstep(0.0, 0.10, life).mul(float(1.0).sub(smoothstep(0.72, 1.0, life)));
-    const dayCol = vec3(0.95, 0.99, 1.0);
+    const isMist = step(aOrigin.w, float(0.0));
+
+    // Smooth circular radial falloff from PlaneGeometry UV (0 at center -> 1 at circle edge) -> ZERO squares!
+    const dist = length(uv().sub(vec2(0.5, 0.5))).mul(2.0);
+    const dropCircle = smoothstep(1.0, 0.18, dist);
+    const mistCircle = pow(clamp(float(1.0).sub(dist), 0.0, 1.0), 2.2);
+    const shapeAlpha = mix(dropCircle.mul(dropCircle), mistCircle, isMist);
+
+    const lifeFade = smoothstep(0.0, 0.10, life).mul(float(1.0).sub(smoothstep(0.68, 1.0, life)));
+    const peakOpacity = mix(float(0.72), float(0.20), isMist);
+    const alpha = shapeAlpha.mul(lifeFade).mul(peakOpacity);
+
+    // Bright pearlescent sunlit highlight in droplet core; warm champagne-aqua underwater uplight at night
+    const dayCol = mix(vec3(0.84, 0.95, 0.99), vec3(1.0, 1.0, 1.0), smoothstep(0.65, 0.0, dist));
     const nightCol = mix(vec3(1.0, 0.88, 0.62), vec3(0.68, 0.94, 1.0), smoothstep(0.15, 0.65, life));
     const col = mix(dayCol, nightCol, uNight);
-    return vec4(col, alphaEnv.mul(0.76));
+    return vec4(col, alpha);
   })();
 
   mat.colorNode = sprayCol.rgb;

@@ -1,15 +1,14 @@
 /**
  * hq-fountain.js
  * AAA AN PHIM HQ Arrival Plaza Fountain (`a_hq_fountain`) — Single Source of Truth used 1:1
- * by BOTH the live Campus HQ Horseshoe Island (`[0, 5.20, 26.2]`) AND Xưởng Tiện Ích (`a_hq_fountain`)!
+ * by BOTH the live Campus HQ Horseshoe Island (`[0, 5.22, 26.2]`) AND Xưởng Tiện Ích (`a_hq_fountain`)!
  *
- * Architecture (matching luxury 3-lobe clover plaza fountain reference):
- *  - Organic C2-smooth 3-lobe travertine stone basin with deep retaining skirt (zero gaps on sloped HQ lawn!)
- *  - Overhanging rounded travertine coping rim + recessed cerulean-teal mosaic pool floor
- *  - 5 choreographed volumetric TSL water plumes + 420 GPU ballistic droplets (`InstancedMesh`, 0ms CPU!)
+ * Architecture (clean architectural 3-lobe clover plaza fountain):
+ *  - Organic C2-smooth 3-lobe travertine stone basin with deep retaining skirt (zero gaps or terrain bleed on sloped HQ lawn!)
+ *  - Overhanging rounded travertine coping rim + recessed cerulean-teal mosaic pool floor (strictly above 5.20m island lawn)
+ *  - 5 choreographed volumetric TSL water plumes + 560 GPU soft-circular water pearls & mist puffs (`InstancedMesh`, 0ms CPU!)
  *  - Crystal TSL animated pool water with 5-source interference ripples, splash foam, caustics & night LED uplights
  *  - 4 warm bronze garden bollard lamps (real `isStudioLight` synced with `dayNight`)
- *  - Lush botanical border: boxwood domes, pink & white hydrangeas, ornamental fountain grasses & burgundy cordylines
  */
 import * as T from 'three';
 import { uniform, renderGroup } from 'three/tsl';
@@ -23,7 +22,9 @@ import {
 } from './tsl-shaders/tsl-fountain.js';
 import { applySavedAmenityConfig, registerOutdoorStudioLights } from './outdoor-amenities.js';
 
-export const HQ_FOUNTAIN_WORLD_POS = Object.freeze([0, 5.05, 26.2]);
+// World anchor strictly above max HQ island lawn height (5.20m) so basin floor (+0.04 = 5.26m)
+// is 100% clear of grass underneath (ZERO horizontal terrain-cut line across the pool!).
+export const HQ_FOUNTAIN_WORLD_POS = Object.freeze([0, 5.22, 26.2]);
 
 /**
  * Generates a smooth C2 organic 3-lobe (trefoil / clover) closed 2D contour via smooth-min union
@@ -137,20 +138,20 @@ function buildSinglePlumeGeometry(jet) {
 }
 
 /**
- * Builds the 420-droplet GPU ballistic spray curtain (`InstancedMesh`, 1 draw call, 0.00ms CPU!).
+ * Builds the 560-particle soft-circular GPU water pearl & feathery mist curtain (`InstancedMesh`, 1 draw call, 0ms CPU!).
+ * Uses a camera-facing billboard quad (`PlaneGeometry(0.1, 0.1)`) with smooth radial falloff -> ZERO square artifacts!
  */
 function buildFountainSprayMesh(sprayMat, waterY) {
-  // Keep unit geometry compact & strictly y >= 0 so Box3.setFromObject in Xưởng Tiện Ích grounds at exact y = 0.000!
-  const baseGeo = new T.OctahedronGeometry(0.05, 0);
+  // Compact quad strictly y >= 0 so CPU Box3 stays grounded at y = 0.000 in Xưởng Tiện Ích!
+  const baseGeo = new T.PlaneGeometry(0.1, 0.1);
   baseGeo.translate(0, 0.05, 0);
-  // Distribute droplets proportionally to each jet's visual prominence
-  const counts = [140, 82, 82, 58, 58];
+  // Distribute fine pearls + soft mist puffs tightly around all 5 plumes
+  const counts = [180, 110, 110, 80, 80];
   const total = counts.reduce((a, b) => a + b, 0);
 
   const originArr = new Float32Array(total * 4);
   const velPhaseArr = new Float32Array(total * 4);
 
-  // Deterministic PRNG so Studio & Campus look 100% identical
   let seed = 0x51a7f00d;
   const rng = () => {
     seed = (seed + 0x6d2b79f5) >>> 0;
@@ -163,22 +164,30 @@ function buildFountainSprayMesh(sprayMat, waterY) {
   for (let ji = 0; ji < FOUNTAIN_JETS.length; ji++) {
     const j = FOUNTAIN_JETS[ji];
     const n = counts[ji];
-    // Target apex h = vy^2 / (2 * 9.2) => vy = sqrt(2 * 9.2 * h)
-    const baseVy = Math.sqrt(2 * 9.2 * j.h);
+    const baseVy = Math.sqrt(2 * 9.4 * j.h);
     for (let k = 0; k < n; k++) {
+      const isMist = (k % 6 === 0); // ~16% soft airy mist puffs, ~84% fine circular water pearls
       const ang = rng() * Math.PI * 2;
-      const radialStart = rng() * j.r * 0.45;
+      const radialStart = rng() * j.r * 0.42;
       const ox = j.x + Math.cos(ang) * radialStart;
       const oz = j.z + Math.sin(ang) * radialStart;
-      const vy = baseVy * (0.72 + rng() * 0.34);
-      const spread = (0.35 + rng() * 0.85) * (0.55 + j.strength * 0.55);
+      // Keep trajectories tightly hugging each water column (never scattering out over the lawn!)
+      const vy = isMist
+        ? baseVy * (0.48 + rng() * 0.42)
+        : baseVy * (0.68 + rng() * 0.34);
+      const spread = isMist
+        ? (0.14 + rng() * 0.34) * (0.55 + j.strength * 0.45)
+        : (0.10 + rng() * 0.42) * (0.52 + j.strength * 0.48);
       const vx = Math.cos(ang) * spread;
       const vz = Math.sin(ang) * spread;
-      const radius = 0.032 + rng() * 0.044;
+      // Positive radius = crisp water pearl (1.8-4.2cm); negative radius = soft translucent mist puff (14-24cm)
+      const radius = isMist
+        ? -(0.14 + rng() * 0.11)
+        :  (0.018 + rng() * 0.024);
       const phase0 = rng();
 
       originArr[idx * 4]     = ox;
-      originArr[idx * 4 + 1] = waterY + 0.04;
+      originArr[idx * 4 + 1] = waterY + 0.03;
       originArr[idx * 4 + 2] = oz;
       originArr[idx * 4 + 3] = radius;
 
@@ -207,7 +216,7 @@ function buildFountainSprayMesh(sprayMat, waterY) {
   return mesh;
 }
 
-/** Helper: merges several non-indexed primitives into one crisp sculpted botanical cluster mesh. */
+/** Helper: merges several non-indexed primitives into one crisp sculpted mesh. */
 function makeMergedMesh(geos, mat, name, pos, castShadow = true) {
   const norm = geos.map(g => {
     const ni = g.index ? g.toNonIndexed() : g;
@@ -226,83 +235,6 @@ function makeMergedMesh(geos, mat, name, pos, castShadow = true) {
   mesh.castShadow = castShadow;
   mesh.receiveShadow = true;
   return mesh;
-}
-
-function buildBoxwoodGeo(rx, ry, rz) {
-  const parts = [];
-  const main = new T.IcosahedronGeometry(1.0, 2);
-  main.scale(rx, ry * 0.85, rz);
-  main.translate(0, ry * 0.84, 0);
-  parts.push(main);
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + 0.4;
-    const sub = new T.IcosahedronGeometry(0.52, 1);
-    sub.scale(rx * 0.9, ry * 0.78, rz * 0.9);
-    sub.translate(Math.cos(a) * rx * 0.48, ry * 0.56, Math.sin(a) * rz * 0.48);
-    parts.push(sub);
-  }
-  return parts;
-}
-
-function buildHydrangeaGeos(scale = 1.0) {
-  const leafGeos = [];
-  const bloomGeos = [];
-  // Lush dark-green leafy mound underneath
-  const mound = new T.IcosahedronGeometry(0.68 * scale, 1);
-  mound.scale(1.18, 0.56, 1.12);
-  mound.translate(0, 0.28 * scale, 0);
-  leafGeos.push(mound);
-  // 7 clustered round hydrangea blossom puffs on top!
-  const offsets = [
-    [ 0.00, 0.56,  0.00, 0.30],
-    [-0.36, 0.46,  0.18, 0.25],
-    [ 0.36, 0.48,  0.14, 0.26],
-    [-0.18, 0.44, -0.32, 0.24],
-    [ 0.22, 0.45, -0.28, 0.25],
-    [-0.42, 0.34, -0.14, 0.21],
-    [ 0.06, 0.36,  0.38, 0.22]
-  ];
-  for (const [ox, oy, oz, r] of offsets) {
-    const b = new T.IcosahedronGeometry(r * scale, 1);
-    b.scale(1.06, 0.88, 1.06);
-    b.translate(ox * scale, oy * scale, oz * scale);
-    bloomGeos.push(b);
-  }
-  return { leafGeos, bloomGeos };
-}
-
-function buildFountainGrassGeos(scale = 1.0) {
-  const blades = [];
-  const count = 18;
-  for (let i = 0; i < count; i++) {
-    const ang = (i / count) * Math.PI * 2 + (i % 3) * 0.13;
-    const h = (0.72 + (i % 4) * 0.14) * scale;
-    const lean = 0.42 + (i % 3) * 0.16;
-    const g = new T.ConeGeometry(0.055 * scale, h, 4);
-    g.translate(0, h * 0.5, 0);
-    g.rotateZ(lean);
-    g.rotateY(ang);
-    g.translate(Math.cos(ang) * 0.12 * scale, -0.02, Math.sin(ang) * 0.12 * scale);
-    blades.push(g);
-  }
-  return blades;
-}
-
-function buildCordylineGeos(scale = 1.0) {
-  const blades = [];
-  const count = 12;
-  for (let i = 0; i < count; i++) {
-    const ang = (i / count) * Math.PI * 2 + (i % 2) * 0.22;
-    const h = (0.64 + (i % 3) * 0.12) * scale;
-    const lean = 0.55 + (i % 3) * 0.18;
-    const g = new T.ConeGeometry(0.085 * scale, h, 4);
-    g.scale(1.0, 1.0, 0.35);
-    g.translate(0, h * 0.5, 0);
-    g.rotateZ(lean);
-    g.rotateY(ang);
-    blades.push(g);
-  }
-  return blades;
 }
 
 /**
@@ -333,11 +265,11 @@ export function createHqFountain(scene, terrain = null, { editable = false, nigh
   };
 
   // Water & rim levels (dead horizontal level — identical in Studio & Campus so partIds & heights match 1:1!)
-  // Studio sits flush on y = 0; on Campus (`baseY = 5.05`) an underground retaining skirt extends to -0.95m
-  // so there are ZERO floating corners across the gently sloped HQ horseshoe lawn (5.20m north -> 4.55m south)!
+  // Studio sits flush on y = 0; on Campus (`baseY = 5.22`) `FLOOR_Y = 0.06` sits at 5.28m (+8cm strictly above max 5.20m island grass!)
+  // while the underground retaining skirt extends to -1.14m (4.08m world) so ZERO grass pokes through AND ZERO corners float!
   const RIM_TOP_Y = 0.46;
   const WATER_Y = 0.34;
-  const FLOOR_Y = 0.04;
+  const FLOOR_Y = 0.06;
   const WALL_BOTTOM_Y = 0.0;
 
   const uTime = uniform(0.0).setGroup(renderGroup);
@@ -369,14 +301,6 @@ export function createHqFountain(scene, terrain = null, { editable = false, nigh
     roughness: 0.18
   });
   ledRingMat.userData = { noDedup: true, dynamicMaterial: true, nightLamp: true };
-
-  // Botanical materials
-  const boxwoodMat = new T.MeshStandardNodeMaterial({ color: 0x4b8f38, roughness: 0.86, metalness: 0.0 });
-  const leafDarkMat = new T.MeshStandardNodeMaterial({ color: 0x356d2c, roughness: 0.88, metalness: 0.0 });
-  const grassLimeMat = new T.MeshStandardNodeMaterial({ color: 0x8db64b, roughness: 0.84, metalness: 0.0 });
-  const cordylineMat = new T.MeshStandardNodeMaterial({ color: 0x8c3543, roughness: 0.74, metalness: 0.02 });
-  const hydrangeaPinkMat = new T.MeshStandardNodeMaterial({ color: 0xf094b4, roughness: 0.78, metalness: 0.0 });
-  const hydrangeaWhiteMat = new T.MeshStandardNodeMaterial({ color: 0xf7f5ec, roughness: 0.78, metalness: 0.0 });
 
   // --- 1. Sculpted 3-Lobe Travertine Stone Basin Wall (Extruded ring with deep retaining skirt) ---
   const outerPts = sampleThreeLobeContour(0.28, 96);
@@ -427,9 +351,9 @@ export function createHqFountain(scene, terrain = null, { editable = false, nigh
 
   // Underground retaining plinth skirt on live sloped HQ lawn ONLY (tagged hqNightShowcase so Studio & Campus partIds stay 1:1!)
   if (!editable) {
-    const skirtGeo = new T.ExtrudeGeometry(contourToShape(outerPts), { depth: 0.96, bevelEnabled: false, curveSegments: 1 });
+    const skirtGeo = new T.ExtrudeGeometry(contourToShape(outerPts), { depth: 1.16, bevelEnabled: false, curveSegments: 1 });
     skirtGeo.rotateX(-Math.PI / 2);
-    skirtGeo.translate(0, -0.94, 0);
+    skirtGeo.translate(0, -1.14, 0);
     const skirtMesh = new T.Mesh(skirtGeo, travertineWallMat);
     skirtMesh.name = 'Móng đá âm nền sảnh HQ';
     skirtMesh.castShadow = true;
@@ -487,7 +411,7 @@ export function createHqFountain(scene, terrain = null, { editable = false, nigh
     group.add(pMesh);
   }
 
-  // --- 7. 420 GPU Ballistic Water Droplets & Mist Curtain (`InstancedMesh`, 1 draw call!) ---
+  // --- 7. 560 GPU Soft-Circular Water Pearls & Feathery Mist Curtain (`InstancedMesh`, 1 draw call!) ---
   const sprayMat = createFountainSprayTSL(uTime, uNight);
   const sprayMesh = buildFountainSprayMesh(sprayMat, WATER_Y);
   group.add(sprayMesh);
@@ -537,51 +461,7 @@ export function createHqFountain(scene, terrain = null, { editable = false, nigh
     group.add(cap);
   }
 
-  // --- 9. Luxury Surrounding Garden Beds (Boxwood domes, Pink/White Hydrangeas, Ornamental Grass & Burgundy Cordylines) ---
-  // Exact composition matching Sếp's reference photo inside the teardrop horseshoe lawn!
-  const boxwoods = [
-    [-2.15, -2.85, 0.72, 0.56, 0.66, 'Bụi xanh Bắc-Trái'],
-    [ 0.15, -4.15, 0.96, 0.48, 0.70, 'Bụi xanh Đỉnh Bắc'],
-    [ 2.45, -0.82, 0.62, 0.48, 0.60, 'Bụi xanh Eo Đông'],
-    [-0.22,  2.72, 0.66, 0.54, 0.62, 'Bụi xanh Eo Nam'],
-    [-2.75,  2.96, 0.58, 0.42, 0.54, 'Bụi xanh Tây-Nam']
-  ];
-  for (const [px, pz, rx, ry, rz, label] of boxwoods) {
-    const py = groundLocalY(px, pz);
-    group.add(makeMergedMesh(buildBoxwoodGeo(rx, ry, rz), boxwoodMat, label, [px, py, pz]));
-  }
-
-  const hydrangeas = [
-    [-2.18, -1.55, 1.15, hydrangeaPinkMat,  'Cẩm tú cầu hồng Tây-Bắc'],
-    [ 1.25,  2.85, 1.12, hydrangeaPinkMat,  'Cẩm tú cầu hồng Nam'],
-    [ 3.55,  1.88, 1.15, hydrangeaWhiteMat, 'Cẩm tú cầu trắng Đông-Nam']
-  ];
-  for (const [px, pz, sc, bMat, label] of hydrangeas) {
-    const py = groundLocalY(px, pz);
-    const { leafGeos, bloomGeos } = buildHydrangeaGeos(sc);
-    group.add(makeMergedMesh(leafGeos, leafDarkMat, `${label} (Lá)`, [px, py, pz]));
-    group.add(makeMergedMesh(bloomGeos, bMat, `${label} (Hoa)`, [px, py, pz]));
-  }
-
-  const grasses = [
-    [ 1.55, -3.55, 1.28, 'Cỏ đuôi chồn Đông-Bắc'],
-    [-2.85, -0.52, 1.12, 'Cỏ đuôi chồn Eo Tây']
-  ];
-  for (const [px, pz, sc, label] of grasses) {
-    const py = groundLocalY(px, pz);
-    group.add(makeMergedMesh(buildFountainGrassGeos(sc), grassLimeMat, label, [px, py, pz]));
-  }
-
-  const cordylines = [
-    [ 2.15, -2.42, 1.05, 'Huyết dụ đỏ Đông-Bắc'],
-    [-3.18,  2.65, 1.02, 'Huyết dụ đỏ Tây-Nam']
-  ];
-  for (const [px, pz, sc, label] of cordylines) {
-    const py = groundLocalY(px, pz);
-    group.add(makeMergedMesh(buildCordylineGeos(sc), cordylineMat, label, [px, py, pz]));
-  }
-
-  // --- 10. Single Hero Underwater Night PointLight (illuminates jets, basin & surrounding flowers at night!) ---
+  // --- 9. Single Hero Underwater Night PointLight (illuminates jets, basin & coping stone at night!) ---
   const heroLight = new T.PointLight(0xffdca2, 0, 14.0, 1.45);
   heroLight.name = 'hq-fountain-night-uplight';
   heroLight.position.set(0, WATER_Y + 0.95, 0.15);
