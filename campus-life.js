@@ -702,7 +702,7 @@ function loadWalkerCharProto(url) {
       const box = new T.Box3().setFromObject(gltf.scene);
       const size = box.getSize(new T.Vector3());
       const center = box.getCenter(new T.Vector3());
-      const targetH = (size.x / (size.y || 1)) > 0.50 ? 1.44 : 1.68;
+      const targetH = /chi_hai_sonic/i.test(url) ? 1.54 : ((size.x / (size.y || 1)) > 0.50 ? 1.44 : 1.68);
       const normScale = targetH / (size.y || 1.72);
       const clips = (gltf.animations || []).filter(a => /idle|walk|jog|run/i.test(a.name));
       const idleClip = clips.find(a => /^idle_loop$/i.test(a.name)) || clips.find(a => /idle/i.test(a.name)) || clips[0] || null;
@@ -752,6 +752,7 @@ function resolveBespokeStaffModelUrl(agent) {
   if (key.includes('tramanh') || key.includes('tram anh')) return './assets/tram_anh_ch03.glb?v=5';
   if (key === 'director' || key.includes('an phan') || key.includes('anphan')) return './assets/hiker_anphim_mocap.glb?v=3';
   if (key.includes('quocbao') || key.includes('quoc bao')) return './assets/quoc_bao_robot.glb?v=2';
+  if (key.includes('chihai') || key.includes('chi hai')) return './assets/chi_hai_sonic.glb?v=2';
   return null; // No bespoke model yet -> cleanly uses Default Staff Model!
 }
 

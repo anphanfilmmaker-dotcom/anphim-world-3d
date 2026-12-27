@@ -358,6 +358,7 @@ export function createOverlookExplorer({scene, terrain}) {
       if (loadedModelUrl !== url) return;
       const model = gltf.scene;
       glbModel = model;
+      const isBespokeChar = /chi_hai_sonic|quoc_bao_robot|tram_anh_ch03/i.test(url);
       model.traverse(o => {
         if (!o.isMesh) return;
         o.castShadow = true;
@@ -365,7 +366,7 @@ export function createOverlookExplorer({scene, terrain}) {
         o.userData.worldShadowCaster = true;
         const matList = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of matList) {
-          if (!m) continue;
+          if (!m || isBespokeChar) continue;
           if (!m.roughnessMap) {
             m.roughness = Math.max(m.roughness ?? 0.85, 0.78);
             m.metalness = Math.min(m.metalness ?? 0.0, 0.05);
@@ -381,7 +382,7 @@ export function createOverlookExplorer({scene, terrain}) {
       const box = new T.Box3().setFromObject(model);
       const size = box.getSize(new T.Vector3());
       const center = box.getCenter(new T.Vector3());
-      const targetH = (size.x / (size.y || 1)) > 0.50 ? 7.2 : 8.5;
+      const targetH = /chi_hai_sonic/i.test(url) ? 7.6 : ((size.x / (size.y || 1)) > 0.50 ? 7.2 : 8.5);
       const scale = targetH / (size.y || 1.75);
       model.scale.setScalar(scale);
       model.position.set(-center.x * scale, -box.min.y * scale + 0.06, -center.z * scale - 0.3);

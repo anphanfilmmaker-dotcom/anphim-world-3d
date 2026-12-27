@@ -49,8 +49,30 @@ export function autoRigStaticCharacter(root) {
   const minY = box.min.y;
   const cx = (box.min.x + box.max.x) * 0.5;
   const cz = (box.min.z + box.max.z) * 0.5;
-  // Detect stylized chibi/robot proportions (wide head + short chunky legs, e.g. PixelLabs Quốc Bảo robot)
-  const isChibi = (W / H) > 0.50;
+
+  // Classify non-humanoid stylized proportions automatically:
+  // - 'chibi-robot' (Quốc Bảo): W/H > 0.50 AND chunky wide boots at shin height ny=0.12..0.19 (widthAtShin >= 0.36*H)
+  // - 'mascot' (Chí Hải Sonic): W/H > 0.50 AND slender separated legs at ny=0.12..0.19 (widthAtShin < 0.36*H)
+  //   (Sample below ny=0.20 so hanging mascot gloves at ny=0.22..0.32 never inflate the leg width!)
+  let widthAtShin = W;
+  if ((W / H) > 0.50) {
+    let minX15 = Infinity, maxX15 = -Infinity;
+    for (const m of staticMeshes) {
+      const pos = m.geometry.attributes.position;
+      const toRoot = m.matrixWorld.clone().premultiply(rootInv);
+      for (let i = 0; i < pos.count; i++) {
+        tmpV.fromBufferAttribute(pos, i).applyMatrix4(toRoot);
+        const ny = (tmpV.y - minY) / H;
+        if (ny >= 0.12 && ny <= 0.19) {
+          if (tmpV.x < minX15) minX15 = tmpV.x;
+          if (tmpV.x > maxX15) maxX15 = tmpV.x;
+        }
+      }
+    }
+    if (maxX15 > minX15) widthAtShin = maxX15 - minX15;
+  }
+  const isMascot = (W / H) > 0.50 && (widthAtShin / H) < 0.36;
+  const isChibi = (W / H) > 0.50 && !isMascot;
 
   // For chibi meshes, find the exact X-valley midline between left & right boots below ny < 0.22
   // so left & right boot weights split with 0mm error even if headphones/props shift overall bbox cx!
@@ -78,18 +100,18 @@ export function autoRigStaticCharacter(root) {
   }
 
   // Anatomical joint positions in root-local coordinates
-  const yHips = minY + H * (isChibi ? 0.245 : 0.45);
-  const ySpine = minY + H * (isChibi ? 0.36 : 0.56);
-  const yChest = minY + H * (isChibi ? 0.48 : 0.69);
-  const yNeck = minY + H * (isChibi ? 0.60 : 0.79);
-  const yHead = minY + H * (isChibi ? 0.65 : 0.85);
-  const yShoulder = minY + H * (isChibi ? 0.52 : 0.74);
-  const yElbow = minY + H * (isChibi ? 0.42 : 0.56);
-  const yKnee = minY + H * (isChibi ? 0.12 : 0.24);
+  const yHips = minY + H * (isChibi ? 0.245 : (isMascot ? 0.38 : 0.45));
+  const ySpine = minY + H * (isChibi ? 0.36 : (isMascot ? 0.46 : 0.56));
+  const yChest = minY + H * (isChibi ? 0.48 : (isMascot ? 0.54 : 0.69));
+  const yNeck = minY + H * (isChibi ? 0.60 : (isMascot ? 0.58 : 0.79));
+  const yHead = minY + H * (isChibi ? 0.65 : (isMascot ? 0.63 : 0.85));
+  const yShoulder = minY + H * (isChibi ? 0.52 : (isMascot ? 0.54 : 0.74));
+  const yElbow = minY + H * (isChibi ? 0.42 : (isMascot ? 0.42 : 0.56));
+  const yKnee = minY + H * (isChibi ? 0.12 : (isMascot ? 0.21 : 0.24));
 
-  const hipOffX = W * (isChibi ? 0.175 : 0.145);
-  const shOffX = W * 0.27;
-  const elOffX = W * 0.31;
+  const hipOffX = isMascot ? H * 0.085 : W * (isChibi ? 0.175 : 0.145);
+  const shOffX = isMascot ? H * 0.125 : W * 0.27;
+  const elOffX = isMascot ? H * 0.215 : W * 0.31;
 
   // Build 13-bone anatomical hierarchy
   const makeBone = (name, x, y, z, parent) => {
@@ -161,10 +183,15 @@ export function autoRigStaticCharacter(root) {
 
       wBuf.fill(0);
 
-      // 1. Leg region vs Upper body (chibi robots bend strictly below jacket hem ny<0.24 with solid rigid boots!)
+      // 1. Leg region vs Upper body
+      // - Chibi robot: bends strictly below jacket hem (ny < 0.24) with solid rigid boots
+      // - Mascot (Sonic): slender legs below ny < 0.38 with clean separated knees & sneakers
+      // - Humanoid: legs below ny < 0.45
       const legMask = isChibi
         ? (1.0 - smoothstep(0.215, 0.248, ny))
-        : (1.0 - smoothstep(0.41, 0.49, ny));
+        : isMascot
+          ? (1.0 - smoothstep(0.35, 0.40, ny))
+          : (1.0 - smoothstep(0.41, 0.49, ny));
       const upperMask = 1.0 - legMask;
 
       if (legMask > 0.001) {
@@ -178,6 +205,26 @@ export function autoRigStaticCharacter(root) {
           wBuf[0] += legMask * hipCap;
           wBuf[9] += limbW * sideBlend;           // Solid Left Boot + Leg
           wBuf[11] += limbW * (1.0 - sideBlend);  // Solid Right Boot + Leg
+        } else if (isMascot) {
+          // Exclude hanging gloves/hands that extend out past |x| > 0.18*H at ny=0.22..0.38!
+          const isLowArm = smoothstep(0.165 * H, 0.21 * H, ax) * smoothstep(0.20, 0.26, ny);
+          const realLeg = legMask * (1.0 - isLowArm);
+          if (isLowArm > 0.001) {
+            const aw = legMask * isLowArm;
+            if (isLeft) wBuf[6] += aw; else wBuf[8] += aw;
+          }
+          if (realLeg > 0.001) {
+            const sideBlend = smoothstep(-0.012 * H, 0.012 * H, dx);
+            const shinFrac = 1.0 - smoothstep(0.17, 0.24, ny);
+            const thighFrac = 1.0 - shinFrac;
+            const hipCap = smoothstep(0.33, 0.39, ny) * 0.40;
+            const limbW = realLeg * (1.0 - hipCap);
+            wBuf[0] += realLeg * hipCap;
+            wBuf[9] += limbW * sideBlend * thighFrac;
+            wBuf[10] += limbW * sideBlend * shinFrac;
+            wBuf[11] += limbW * (1.0 - sideBlend) * thighFrac;
+            wBuf[12] += limbW * (1.0 - sideBlend) * shinFrac;
+          }
         } else {
           // Soft separation between left & right legs near centerline so crotch never tears
           const sideBlend = smoothstep(-0.025 * W, 0.025 * W, dx); // 0 = Right, 1 = Left
@@ -195,15 +242,21 @@ export function autoRigStaticCharacter(root) {
 
       if (upperMask > 0.001) {
         // Chibi prop-holding robots keep arms + held item rigidly bound to Chest so hands never split a held object!
-        const torsoHalfW = W * (ny > 0.66 ? 0.255 : 0.285);
-        const notBackpack = smoothstep(-0.10 * H, -0.02 * H, dz);
-        const armYMask = smoothstep(0.35, 0.42, ny) * (1.0 - smoothstep(0.75, 0.81, ny));
-        const armMask = isChibi ? 0.0 : (smoothstep(torsoHalfW, torsoHalfW + W * 0.075, ax) * notBackpack * armYMask);
+        const torsoHalfW = isMascot ? (H * 0.115) : (W * (ny > 0.66 ? 0.255 : 0.285));
+        const notBackpack = isMascot ? smoothstep(-0.14 * H, -0.05 * H, dz) : smoothstep(-0.10 * H, -0.02 * H, dz);
+        const armYMask = isMascot
+          ? (smoothstep(0.22, 0.28, ny) * (1.0 - smoothstep(0.54, 0.59, ny)))
+          : (smoothstep(0.35, 0.42, ny) * (1.0 - smoothstep(0.75, 0.81, ny)));
+        const armMask = isChibi
+          ? 0.0
+          : (smoothstep(torsoHalfW, torsoHalfW + (isMascot ? H * 0.045 : W * 0.075), ax) * notBackpack * armYMask);
         const coreMask = upperMask * (1.0 - armMask);
         const limbMask = upperMask * armMask;
 
         if (limbMask > 0.001) {
-          const foreFrac = 1.0 - smoothstep(0.51, 0.60, ny);
+          const foreFrac = isMascot
+            ? (1.0 - smoothstep(0.40, 0.48, ny))
+            : (1.0 - smoothstep(0.51, 0.60, ny));
           const upFrac = 1.0 - foreFrac;
           if (isLeft) {
             wBuf[5] += limbMask * upFrac;   // UpperArmL
@@ -217,12 +270,19 @@ export function autoRigStaticCharacter(root) {
         if (coreMask > 0.001) {
           let wHead, wNeck, wChest, wSpine, wHip;
           if (isChibi) {
-            // Chibi spine chain: Hips (0.28) -> Spine (0.39) -> Chest+Arms (0.50) -> Neck (0.60) -> Big Head (0.65+)
+            // Chibi spine chain: Hips (0.245) -> Spine (0.36) -> Chest+Arms (0.48) -> Neck (0.60) -> Big Head (0.65+)
             wHead = smoothstep(0.60, 0.67, ny);
             wNeck = smoothstep(0.55, 0.61, ny) * (1.0 - wHead);
             wChest = smoothstep(0.38, 0.47, ny) * (1.0 - smoothstep(0.57, 0.63, ny));
-            wSpine = smoothstep(0.30, 0.38, ny) * (1.0 - smoothstep(0.45, 0.53, ny));
-            wHip = Math.max(0.0, 1.0 - smoothstep(0.30, 0.39, ny));
+            wSpine = smoothstep(0.28, 0.36, ny) * (1.0 - smoothstep(0.45, 0.53, ny));
+            wHip = Math.max(0.0, 1.0 - smoothstep(0.28, 0.37, ny));
+          } else if (isMascot) {
+            // Mascot (Sonic) spine chain: Hips (0.38) -> Spine (0.46) -> Chest (0.54) -> Neck (0.58) -> Big Spiky Head (0.61+)
+            wHead = smoothstep(0.57, 0.63, ny);
+            wNeck = smoothstep(0.54, 0.58, ny) * (1.0 - wHead);
+            wChest = smoothstep(0.47, 0.53, ny) * (1.0 - smoothstep(0.56, 0.60, ny));
+            wSpine = smoothstep(0.40, 0.46, ny) * (1.0 - smoothstep(0.49, 0.54, ny));
+            wHip = Math.max(0.0, 1.0 - smoothstep(0.39, 0.46, ny));
           } else {
             // Humanoid spine chain: Hips (0.45) -> Spine (0.56) -> Chest (0.69) -> Neck (0.79) -> Head (0.85+)
             wHead = smoothstep(0.79, 0.85, ny);
@@ -296,6 +356,7 @@ export function autoRigStaticCharacter(root) {
     skinnedMeshes,
     height: H,
     isChibi,
+    isMascot,
     animState: {
       phase: 0,
       idleTime: 0,

@@ -1871,7 +1871,7 @@ async function main() {
     }
     return turfLoadPromise;
   };
-  const editorOpts = { scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: () => { circulation.syncCampusWalks(); campusLife?.rebuildWalkways?.(); campusGreenery?.rebuildWalkwayLamps?.(); }, nativeGreenerySources: campusGreenery.assetSources, cacheBundle: campusCache, initialMasterplan };
+  const editorOpts = { scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: () => { circulation.syncCampusWalks(); campusLife?.rebuildWalkways?.(); campusGreenery?.rebuildWalkwayLamps?.(); window.__ghibliMeadow?.invalidate?.(); }, nativeGreenerySources: campusGreenery.assetSources, cacheBundle: campusCache, initialMasterplan };
   let realEditor = null;
   let editorLoadPromise = null;
   const lazyEditorAbort = new AbortController();
@@ -2406,7 +2406,7 @@ async function main() {
   });
   window.__cameraModes = cameraModes;
   const ghibliMeadow = createGhibliMeadow({
-    scene, terrain, L, circulation, clientDistricts,
+    scene, terrain, L, circulation, clientDistricts, buildingObjects,
     backdropLand: worldBackdrop.getObjectByName('world-land'),
     getGroundHeight: createPlayerGroundHeight({terrain, clientDistricts, backdropLand: worldBackdrop.getObjectByName('world-land')})
   });
@@ -3390,7 +3390,15 @@ async function main() {
     }
     terrain?.tick?.(now * 0.001);
     worldBackdrop?.userData?.tick?.(now * 0.001, dayNight.amount);
-    worldBackdrop?.userData?.updateCull?.(viewCam.position, scene.fog ? Math.max(1180, scene.fog.far + 80) : 1180);
+    const backdropCullMax = (walking || chaseCam)
+      ? Math.min(395, (scene.fog ? scene.fog.far : 390) + 15)
+      : (scene.fog ? Math.max(1180, scene.fog.far + 80) : 1180);
+    let backdropFwd = null;
+    if (walking || chaseCam) {
+      viewCam.getWorldDirection(_shadowForward);
+      backdropFwd = _shadowForward;
+    }
+    worldBackdrop?.userData?.updateCull?.(viewCam.position, backdropCullMax, false, backdropFwd);
     const skyMoving = dayNight.tick(now);
     if (bakedTreeShadowReady) {
       const bStr = (bakedTreeShadowsEnabled && cinematicShadowsOn && !cutawayAnimator?.isInspecting)
@@ -3444,7 +3452,10 @@ async function main() {
       });
     }
     // Never interrupt active camera rotation with periodic background crane shadow rebuilds!
-    if (skyMoving || insideShadowDirty || inEdit || (chaseCam && now - lastShadowUpdate >= 33) || (buildMoving && now - lastShadowUpdate >= 180) || (!cameraMoving && !walking && !chaseCam && statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
+    // In Explorer (chaseCam), player already has a live 60 FPS contact shadowDisc under boots, so refresh the full 2048px
+    // sun shadow map at ~4.5 Hz ONLY while player is actually moving (0 Hz when standing still -> lifts Explorer toward 60 FPS!)
+    const playerActuallyMoving = !!playerController?.isMoving?.();
+    if (skyMoving || insideShadowDirty || inEdit || (chaseCam && playerActuallyMoving && now - lastShadowUpdate >= 220) || (buildMoving && now - lastShadowUpdate >= 180) || (!cameraMoving && !walking && !chaseCam && statesMoving && now - lastShadowUpdate >= SHADOW_CRANE_MS)) {
       markShadowsDirty();
       lastShadowUpdate = now;
     }

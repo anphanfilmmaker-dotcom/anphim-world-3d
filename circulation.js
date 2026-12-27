@@ -148,7 +148,11 @@ export function createCampusCirculation(roads, L) {
   const circulation = createCirculation(), zone = circulation.zone('campus-roads');
   for (const road of roads.paths) {
     if (road.class === 1 || !road.curve || road.hidden) continue;
-    const width = road.id === 'road:campus-ring' ? 2 * (RING_SURFACE_HALF_WIDTH + 0.26 + 1.35) : road.width;
+    const width = road.id === 'road:campus-ring'
+      ? 2 * (RING_SURFACE_HALF_WIDTH + 0.26 + 1.35)
+      : road.id === 'road:HQ-arrival'
+        ? 2 * (2.02 + 0.14 + 1.19)
+        : road.width;
     zone.path(sampleCirculationCurve(road.curve), width);
   }
   let walkSignature = '[]', walkRevision = 0;
@@ -166,10 +170,14 @@ export function createCampusCirculation(roads, L) {
   circulation.syncCampusWalks();
   const campusBldZone = circulation.buildingZone('campus-buildings');
   for (const b of L?.buildings || []) {
-    if (!b || !Number.isFinite(b.x) || !Number.isFinite(b.z)) continue;
-    const bw = Number(b.w || b.width || 10) + 1.4;
-    const bd = Number(b.d || b.depth || 10) + 1.4;
-    campusBldZone.box(b.x, b.z, bw, bd, Number(b.rotY || b.rotation || 0));
+    if (!b) continue;
+    const bx = Number.isFinite(b.x) ? b.x : b.position?.[0];
+    const bz = Number.isFinite(b.z) ? b.z : b.position?.[2];
+    if (!Number.isFinite(bx) || !Number.isFinite(bz)) continue;
+    const grade = L?.grades?.[b.grade];
+    const bw = Number(b.w || b.width || grade?.[0] || 10) + 1.4;
+    const bd = Number(b.d || b.depth || grade?.[2] || 10) + 1.4;
+    campusBldZone.box(bx, bz, bw, bd, Number(b.rotY || b.rotationY || b.rotation || 0));
   }
   const plan = districtPlan(L);
   if (!plan) return circulation;

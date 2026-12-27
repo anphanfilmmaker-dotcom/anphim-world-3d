@@ -1348,22 +1348,32 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   forestRoot.name = 'world-forest-3d-root';
   group.add(forestRoot);
 
-  let lastCullX = 1e9, lastCullZ = 1e9, lastCullDist = -1;
+  let lastCullX = 1e9, lastCullZ = 1e9, lastCullDist = -1, lastCullFx = 0, lastCullFz = 0;
   const { lod0OutStart, lod0OutEnd, lod1OutStart, lod1OutEnd } = WORLD_TREE_LOD_BANDS;
-  const runUpdateCull = (camPos, maxDist = 1180, force = false) => {
+  const runUpdateCull = (camPos, maxDist = 1180, force = false, camFwd = null) => {
     if (!farCullChunks.length || !camPos) return;
+    let fx = 0, fz = 0, useFwd = false;
+    if (camFwd) {
+      const fl = Math.hypot(camFwd.x, camFwd.z);
+      if (fl > 0.15) { fx = camFwd.x / fl; fz = camFwd.z / fl; useFwd = true; }
+    }
     if (!force) {
       const dxC = camPos.x - lastCullX, dzC = camPos.z - lastCullZ;
-      if (dxC * dxC + dzC * dzC < 12 && Math.abs(maxDist - lastCullDist) < 20) return;
+      const fwdDot = useFwd ? (fx * lastCullFx + fz * lastCullFz) : 1.0;
+      if (dxC * dxC + dzC * dzC < 12 && Math.abs(maxDist - lastCullDist) < 20 && fwdDot > 0.94) return;
     }
     lastCullX = camPos.x; lastCullZ = camPos.z; lastCullDist = maxDist;
+    lastCullFx = useFwd ? fx : 0; lastCullFz = useFwd ? fz : 0;
+    const farPad = useFwd ? 20 : 60;
     for (let i = 0; i < farCullChunks.length; i++) {
       const ch = farCullChunks[i];
-      const dist = Math.hypot(ch.cx - camPos.x, ch.cz - camPos.z);
+      const dx = ch.cx - camPos.x, dz = ch.cz - camPos.z;
+      const dist = Math.hypot(dx, dz);
       const pad = ch.radius + 12;
       const minD = Math.max(0, dist - pad);
       const maxD = dist + pad;
-      if (minD > maxDist + 60) {
+      const behindCam = useFwd && (dx * fx + dz * fz) < -(ch.radius + 18);
+      if (behindCam || minD > maxDist + farPad) {
         if (ch.visMask !== 0) {
           ch.visMask = 0;
           if (ch.hasFullLod) {
