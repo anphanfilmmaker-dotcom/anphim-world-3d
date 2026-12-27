@@ -388,15 +388,16 @@ function buildFountainSprayMesh(sprayMat, waterY) {
 }
 
 /**
- * Builds 780 fine 2D stylized bubbling water-foam micro-clusters (`InstancedMesh`, 1 draw call, 0ms CPU!)
- * expanding & popping densely across the water surface right where the falling water cascades splash down!
+ * Builds 520 organic lacy cellular 2D water-foam clusters (`InstancedMesh`, 1 draw call, 0ms CPU!)
+ * — each patch is domain-warped and carved internally into delicate micro-bubble lace webs that
+ * erode organically as they drift outward across the turquoise water!
  */
 function buildFountainFoam2DMesh(foam2DMat, waterY) {
   const baseGeo = new T.PlaneGeometry(0.1, 0.1);
   baseGeo.rotateX(-Math.PI / 2);
   baseGeo.translate(0, 0.05, 0);
 
-  const counts = [250, 155, 155, 110, 110];
+  const counts = [170, 105, 105, 70, 70];
   const total = counts.reduce((a, b) => a + b, 0);
   const originArr = new Float32Array(total * 4);
   const driftArr = new Float32Array(total * 4);
@@ -415,11 +416,11 @@ function buildFountainFoam2DMesh(foam2DMat, waterY) {
     const n = counts[ji];
     for (let k = 0; k < n; k++) {
       const ang = rng() * Math.PI * 2;
-      const startR = j.r * (0.38 + rng() * 1.05);
-      const driftDist = (0.24 + rng() * 0.54) * (0.65 + j.strength * 0.45);
-      // Delicate fine effervescent 2D bubbles (1.8-5.0cm radius — ~55% smaller & 2.4x denser!)
-      const maxRad = (0.018 + rng() * 0.032) * (0.76 + j.strength * 0.28);
-      const cycleSec = 0.68 + rng() * 0.85;
+      const startR = j.r * (0.28 + rng() * 0.92);
+      const driftDist = (0.26 + rng() * 0.62) * (0.65 + j.strength * 0.45);
+      // Organic lace cluster patch radius (5.5-13cm); internal Voronoi lace carves micro-bubbles ~1-2.5cm!
+      const maxRad = (0.055 + rng() * 0.075) * (0.76 + j.strength * 0.28);
+      const cycleSec = 0.85 + rng() * 0.95;
       const phase0 = rng();
 
       originArr[idx * 4]     = j.x + Math.cos(ang) * startR;
