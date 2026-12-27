@@ -3355,7 +3355,10 @@ async function main() {
     const dtFrame = Math.min((now - previous) / 1000, 0.05);
     clientDistricts.tickBoats?.(now * 0.001, dtFrame);
     campusLife?.tick(now * 0.001, dtFrame, dayNight.amount, (walking || chaseCam) ? viewCam.position : null);
-    campusLife?.updateSpeechBubble?.(viewCam, renderer.domElement);
+    campusLife?.updateSpeechBubble?.(viewCam, renderer.domElement, {
+      span,
+      mapLabelsEnabled: !inEdit && !cutawayAnimator.isInspecting && !walking && !chaseCam
+    });
     // Walk-Mode ONLY HQ Floor-1 Smooth Proximity Fade-In/Fade-Out (within 4.8m of HQ sảnh/glass!)
     const hqPeekMoving = updateHqWalkPeek(walking, chaseCam, inEdit, viewCam, dtFrame, now * 0.001);
     ghibliMeadow?.tick(now * 0.001, viewCam, !!(walking || chaseCam), !!cutawayAnimator?.isInspecting, _pointerDragging || cameraMoving);

@@ -5042,15 +5042,23 @@ export function createCampusLife(scene, terrain, L, roads = null) {
     return hqRingPool;
   }
 
-  function updateHqStopRings(viewCam, domElement) {
+  function updateHqStopRings(viewCam, domElement, zoomOpts = null) {
     if (!viewCam || !domElement) return false;
+    // Sync 1:1 with the "AN PHIM HQ" zoom-out map label (`client-map-labels.js`: smoothstep(span, 95, 130)):
+    // keep loading icons 100% visible until "AN PHIM HQ" starts appearing, then smoothly crossfade out!
+    const hqLabelOpacity = (zoomOpts?.mapLabelsEnabled !== false && Number.isFinite(zoomOpts?.span))
+      ? T.MathUtils.smoothstep(zoomOpts.span, 95, 130)
+      : 0;
+    const zoomVis = 1.0 - hqLabelOpacity;
     const activeStops = [];
-    for (const c of cars) {
-      if (!c.root?.visible) continue;
-      if (c.hqStopTimer > 0 || c.hqDoneFlash > 0) {
-        activeStops.push({ car: c, mode: 'hq', timer: c.hqStopTimer, flash: c.hqDoneFlash, total: HQ_STOP_SECONDS, flashMax: 0.28 });
-      } else if (c.projectStopTimer > 0 || c.projectDoneFlash > 0) {
-        activeStops.push({ car: c, mode: 'project', timer: c.projectStopTimer, flash: c.projectDoneFlash, total: PROJECT_STOP_SECONDS, flashMax: 0.32 });
+    if (zoomVis > 0.02) {
+      for (const c of cars) {
+        if (!c.root?.visible) continue;
+        if (c.hqStopTimer > 0 || c.hqDoneFlash > 0) {
+          activeStops.push({ car: c, mode: 'hq', timer: c.hqStopTimer, flash: c.hqDoneFlash, total: HQ_STOP_SECONDS, flashMax: 0.28 });
+        } else if (c.projectStopTimer > 0 || c.projectDoneFlash > 0) {
+          activeStops.push({ car: c, mode: 'project', timer: c.projectStopTimer, flash: c.projectDoneFlash, total: PROJECT_STOP_SECONDS, flashMax: 0.32 });
+        }
       }
     }
     if (!activeStops.length) {
@@ -5070,19 +5078,6 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         continue;
       }
       const { car, mode, timer, flash, total, flashMax } = item;
-      // Auto-hide cleanly when zoomed out far (both Perspective & Orthographic cameras) so overview stays uncluttered!
-      let zoomVis = 1.0;
-      if (viewCam.isOrthographicCamera) {
-        const orthoSpan = Math.abs((viewCam.top - viewCam.bottom) / Math.max(0.01, viewCam.zoom || 1));
-        zoomVis = 1.0 - T.MathUtils.smoothstep(orthoSpan, 56.0, 82.0);
-      } else {
-        const camDist = viewCam.position.distanceTo(car.root.position);
-        zoomVis = 1.0 - T.MathUtils.smoothstep(camDist, 62.0, 86.0);
-      }
-      if (zoomVis <= 0.02) {
-        slot.el.style.display = 'none';
-        continue;
-      }
       _ringProj.set(car.root.position.x, car.root.position.y + 2.45, car.root.position.z);
       _ringProj.project(viewCam);
       if (_ringProj.z < -1 || _ringProj.z > 1) {
@@ -5110,8 +5105,8 @@ export function createCampusLife(scene, terrain, L, roads = null) {
     return true;
   }
 
-  function updateSpeechBubble(viewCam, domElement) {
-    const anyRing = updateHqStopRings(viewCam, domElement);
+  function updateSpeechBubble(viewCam, domElement, zoomOpts = null) {
+    const anyRing = updateHqStopRings(viewCam, domElement, zoomOpts);
     if (!activeBubbleCar || !bubbleEl || !viewCam || !domElement) {
       if (anyRing) window.requestRender?.();
       return anyRing;
