@@ -30,7 +30,7 @@ import { accessRoadAlignment } from './access-roads.js';
 import { districtPlan, slotFrame, slotLots } from './district-layout.js';
 import { ghibliWindTSL } from './tsl-shaders/tsl-nature.js';
 import { tslNoise2, tslFbm3 } from './tsl-shaders/tsl-utils.js';
-import { amplifyWalkClipStride } from './auto-rig-character.js';
+import { amplifyWalkClipStride, autoRigStaticCharacter, animateAutoRiggedCharacter } from './auto-rig-character.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -702,7 +702,8 @@ function loadWalkerCharProto(url) {
       const box = new T.Box3().setFromObject(gltf.scene);
       const size = box.getSize(new T.Vector3());
       const center = box.getCenter(new T.Vector3());
-      const normScale = 1.68 / (size.y || 1.72);
+      const targetH = (size.x / (size.y || 1)) > 0.50 ? 1.44 : 1.68;
+      const normScale = targetH / (size.y || 1.72);
       const clips = (gltf.animations || []).filter(a => /idle|walk|jog|run/i.test(a.name));
       const idleClip = clips.find(a => /^idle_loop$/i.test(a.name)) || clips.find(a => /idle/i.test(a.name)) || clips[0] || null;
       let walkClip = clips.find(a => /^walk_loop$/i.test(a.name)) || clips.find(a => /walk/i.test(a.name)) || idleClip;
@@ -750,6 +751,7 @@ function resolveBespokeStaffModelUrl(agent) {
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
   if (key.includes('tramanh') || key.includes('tram anh')) return './assets/tram_anh_ch03.glb?v=5';
   if (key === 'director' || key.includes('an phan') || key.includes('anphan')) return './assets/hiker_anphim_mocap.glb?v=3';
+  if (key.includes('quocbao') || key.includes('quoc bao')) return './assets/quoc_bao_robot.glb?v=1';
   return null; // No bespoke model yet -> cleanly uses Default Staff Model!
 }
 
@@ -810,7 +812,7 @@ const ROLE_WORKFLOW_PRESETS = {
     name: 'Quốc Bảo',
     role: 'AI Video · Motion',
     accent: 0x7c3aed,
-    speed: 1.70,
+    speed: 1.48,
     stops: [
       { bld: 'bld:facility:ai',        action: 'dựng AI Video & Motion' },
       { bld: 'bld:facility:drive',     action: 'tải & nộp footage master' },
@@ -1760,6 +1762,9 @@ function buildCampusWalkers(terrain, L, roads) {
             w.idleAct.setEffectiveWeight(0);
             w.idleAct.play();
           }
+        } else {
+          // Static bespoke GLB (e.g. Quốc Bảo PixelLabs robot) -> auto-rig into a real SkinnedMesh!
+          w.autoRig = autoRigStaticCharacter(clone);
         }
         w.ready = true;
       });
@@ -1903,6 +1908,7 @@ function buildCampusWalkers(terrain, L, roads) {
           w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(Math.max(w.curSpeed, pivotSpin ? 0.58 : 0) / clipNativeSpeed, 0.35, 2.55));
         }
         if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, clampDt, w.curSpeed, w.curSpeed < 0.06, dy, w.yawRate);
+        if (w.autoRig) animateAutoRiggedCharacter(w.autoRig, clampDt, { moving: w.curSpeed >= 0.06 || pivotSpin, running: false, speed: Math.max(w.curSpeed, pivotSpin ? 0.55 : 0) });
 
         if (w.pauseTimer <= 0) {
           w.rerouteLeg = null;
@@ -2223,6 +2229,7 @@ function buildCampusWalkers(terrain, L, roads) {
         w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(actualSpeed / clipNativeSpeed, 0.35, 2.55));
       }
       if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, clampDt, actualSpeed, isCalmWait, yawErr, w.yawRate);
+      if (w.autoRig) animateAutoRiggedCharacter(w.autoRig, clampDt, { moving: !isCalmWait && (actualSpeed >= 0.06 || pivotSpin), running: false, speed: Math.max(actualSpeed, pivotSpin ? 0.55 : 0) });
     }
   }
 

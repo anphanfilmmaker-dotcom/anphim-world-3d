@@ -49,18 +49,20 @@ export function autoRigStaticCharacter(root) {
   const minY = box.min.y;
   const cx = (box.min.x + box.max.x) * 0.5;
   const cz = (box.min.z + box.max.z) * 0.5;
+  // Detect stylized chibi/robot proportions (wide head + short chunky legs, e.g. PixelLabs Quốc Bảo robot)
+  const isChibi = (W / H) > 0.50;
 
   // Anatomical joint positions in root-local coordinates
-  const yHips = minY + H * 0.45;
-  const ySpine = minY + H * 0.56;
-  const yChest = minY + H * 0.69;
-  const yNeck = minY + H * 0.79;
-  const yHead = minY + H * 0.85;
-  const yShoulder = minY + H * 0.74;
-  const yElbow = minY + H * 0.56;
-  const yKnee = minY + H * 0.24;
+  const yHips = minY + H * (isChibi ? 0.28 : 0.45);
+  const ySpine = minY + H * (isChibi ? 0.39 : 0.56);
+  const yChest = minY + H * (isChibi ? 0.50 : 0.69);
+  const yNeck = minY + H * (isChibi ? 0.60 : 0.79);
+  const yHead = minY + H * (isChibi ? 0.65 : 0.85);
+  const yShoulder = minY + H * (isChibi ? 0.52 : 0.74);
+  const yElbow = minY + H * (isChibi ? 0.42 : 0.56);
+  const yKnee = minY + H * (isChibi ? 0.14 : 0.24);
 
-  const hipOffX = W * 0.145;
+  const hipOffX = W * (isChibi ? 0.17 : 0.145);
   const shOffX = W * 0.27;
   const elOffX = W * 0.31;
 
@@ -134,17 +136,23 @@ export function autoRigStaticCharacter(root) {
 
       wBuf.fill(0);
 
-      // 1. Leg region (ny < 0.47) vs Upper body (ny >= 0.43)
-      const legMask = 1.0 - smoothstep(0.41, 0.49, ny);
+      // 1. Leg region vs Upper body (chibi robots bend strictly below hoodie hem so hands/props never tear!)
+      const legMask = isChibi
+        ? (1.0 - smoothstep(0.24, 0.31, ny))
+        : (1.0 - smoothstep(0.41, 0.49, ny));
       const upperMask = 1.0 - legMask;
 
       if (legMask > 0.001) {
         // Soft separation between left & right legs near centerline so crotch never tears
         const sideBlend = smoothstep(-0.025 * W, 0.025 * W, dx); // 0 = Right, 1 = Left
-        const shinFrac = 1.0 - smoothstep(0.20, 0.29, ny);
+        const shinFrac = isChibi
+          ? (1.0 - smoothstep(0.11, 0.18, ny))
+          : (1.0 - smoothstep(0.20, 0.29, ny));
         const thighFrac = 1.0 - shinFrac;
         // Blend top of thigh into Hips for smooth pelvis bending
-        const hipCap = smoothstep(0.39, 0.46, ny) * 0.45;
+        const hipCap = isChibi
+          ? (smoothstep(0.23, 0.29, ny) * 0.45)
+          : (smoothstep(0.39, 0.46, ny) * 0.45);
         const limbW = legMask * (1.0 - hipCap);
         wBuf[0] += legMask * hipCap;
         wBuf[9] += limbW * sideBlend * thighFrac;       // ThighL
@@ -154,11 +162,11 @@ export function autoRigStaticCharacter(root) {
       }
 
       if (upperMask > 0.001) {
-        // Arm detection: push threshold strictly to the outer arm/hand gap so hands never pull hip/pocket cloth on tight A-pose AI meshes
+        // Chibi prop-holding robots keep arms + held item rigidly bound to Chest so hands never split a held object!
         const torsoHalfW = W * (ny > 0.66 ? 0.255 : 0.285);
         const notBackpack = smoothstep(-0.10 * H, -0.02 * H, dz);
         const armYMask = smoothstep(0.35, 0.42, ny) * (1.0 - smoothstep(0.75, 0.81, ny));
-        const armMask = smoothstep(torsoHalfW, torsoHalfW + W * 0.075, ax) * notBackpack * armYMask;
+        const armMask = isChibi ? 0.0 : (smoothstep(torsoHalfW, torsoHalfW + W * 0.075, ax) * notBackpack * armYMask);
         const coreMask = upperMask * (1.0 - armMask);
         const limbMask = upperMask * armMask;
 
@@ -175,12 +183,22 @@ export function autoRigStaticCharacter(root) {
         }
 
         if (coreMask > 0.001) {
-          // Spine chain: Hips (0.45) -> Spine (0.56) -> Chest (0.69) -> Neck (0.79) -> Head (0.85+)
-          const wHead = smoothstep(0.79, 0.85, ny);
-          const wNeck = smoothstep(0.74, 0.80, ny) * (1.0 - wHead);
-          const wChest = smoothstep(0.58, 0.68, ny) * (1.0 - smoothstep(0.75, 0.81, ny));
-          const wSpine = smoothstep(0.47, 0.56, ny) * (1.0 - smoothstep(0.62, 0.70, ny));
-          const wHip = Math.max(0.0, 1.0 - smoothstep(0.46, 0.56, ny));
+          let wHead, wNeck, wChest, wSpine, wHip;
+          if (isChibi) {
+            // Chibi spine chain: Hips (0.28) -> Spine (0.39) -> Chest+Arms (0.50) -> Neck (0.60) -> Big Head (0.65+)
+            wHead = smoothstep(0.60, 0.67, ny);
+            wNeck = smoothstep(0.55, 0.61, ny) * (1.0 - wHead);
+            wChest = smoothstep(0.38, 0.47, ny) * (1.0 - smoothstep(0.57, 0.63, ny));
+            wSpine = smoothstep(0.30, 0.38, ny) * (1.0 - smoothstep(0.45, 0.53, ny));
+            wHip = Math.max(0.0, 1.0 - smoothstep(0.30, 0.39, ny));
+          } else {
+            // Humanoid spine chain: Hips (0.45) -> Spine (0.56) -> Chest (0.69) -> Neck (0.79) -> Head (0.85+)
+            wHead = smoothstep(0.79, 0.85, ny);
+            wNeck = smoothstep(0.74, 0.80, ny) * (1.0 - wHead);
+            wChest = smoothstep(0.58, 0.68, ny) * (1.0 - smoothstep(0.75, 0.81, ny));
+            wSpine = smoothstep(0.47, 0.56, ny) * (1.0 - smoothstep(0.62, 0.70, ny));
+            wHip = Math.max(0.0, 1.0 - smoothstep(0.46, 0.56, ny));
+          }
           const sum = wHead + wNeck + wChest + wSpine + wHip || 1.0;
           wBuf[0] += coreMask * (wHip / sum);
           wBuf[1] += coreMask * (wSpine / sum);
@@ -245,6 +263,7 @@ export function autoRigStaticCharacter(root) {
     skeleton,
     skinnedMeshes,
     height: H,
+    isChibi,
     animState: {
       phase: 0,
       idleTime: 0,
@@ -382,7 +401,10 @@ export function animateAutoRiggedCharacter(rig, dt, {
   animState.runBlend += (targetRun - animState.runBlend) * blendK;
 
   animState.idleTime += d;
-  const freq = T.MathUtils.lerp(5.8, 9.6, animState.runBlend) * (0.75 + 0.25 * Math.min(1.4, Math.abs(speed) / 5.0));
+  const isChibi = !!rig.isChibi;
+  const freq = isChibi
+    ? T.MathUtils.lerp(6.4, 10.4, animState.runBlend) * (0.68 + 0.32 * Math.min(1.5, Math.abs(speed) / 1.5))
+    : T.MathUtils.lerp(5.8, 9.6, animState.runBlend) * (0.75 + 0.25 * Math.min(1.4, Math.abs(speed) / 5.0));
   if (animState.walkBlend > 0.01) {
     animState.phase += d * freq;
   }
@@ -402,30 +424,30 @@ export function animateAutoRiggedCharacter(rig, dt, {
   // --- 2. Walk & Run locomotion cycle ---
   const s = Math.sin(ph);
   const c = Math.cos(ph);
-  const strideAmp = T.MathUtils.lerp(0.46, 0.78, r) * w;
-  const armAmp = T.MathUtils.lerp(0.42, 0.82, r) * w;
-  const bob = Math.abs(c) * T.MathUtils.lerp(0.022, 0.048, r) * height * w;
+  const strideAmp = T.MathUtils.lerp(isChibi ? 0.38 : 0.46, isChibi ? 0.58 : 0.78, r) * w;
+  const armAmp = isChibi ? 0 : T.MathUtils.lerp(0.42, 0.82, r) * w;
+  const bob = Math.abs(c) * T.MathUtils.lerp(isChibi ? 0.028 : 0.022, isChibi ? 0.052 : 0.048, r) * height * w;
 
   // Hips: vertical bounce + slight pelvic twist & lateral sway
   if (bones.Hips?.userData?.restPos) {
     bones.Hips.position.set(
-      bones.Hips.userData.restPos.x + sway * 0.012 * height * idle - s * 0.010 * height * w,
+      bones.Hips.userData.restPos.x + sway * 0.012 * height * idle - s * (isChibi ? 0.016 : 0.010) * height * w,
       bones.Hips.userData.restPos.y + bob + breath * 0.005 * height * idle,
       bones.Hips.userData.restPos.z
     );
   }
   setBoneRot(bones.Hips,
     T.MathUtils.lerp(0.02, 0.08, r) * w,
-    s * T.MathUtils.lerp(0.08, 0.14, r) * w + sway * 0.03 * idle,
-    -s * 0.035 * w + sway * 0.018 * idle
+    s * T.MathUtils.lerp(isChibi ? 0.10 : 0.08, 0.14, r) * w + sway * 0.03 * idle,
+    -s * (isChibi ? 0.062 : 0.035) * w + sway * 0.018 * idle
   );
 
   // Spine & Chest: forward athletic lean when running + counter-rotation + breathing
-  const forwardLean = T.MathUtils.lerp(0.04, 0.17, r) * w;
+  const forwardLean = T.MathUtils.lerp(isChibi ? 0.03 : 0.04, 0.15, r) * w;
   setBoneRot(bones.Spine,
     forwardLean * 0.55 + breath * 0.022 * idle,
     -s * T.MathUtils.lerp(0.06, 0.12, r) * w,
-    s * 0.025 * w - sway * 0.015 * idle
+    s * (isChibi ? 0.042 : 0.025) * w - sway * 0.015 * idle
   );
   setBoneRot(bones.Chest,
     forwardLean * 0.45 + breath * 0.028 * idle,
@@ -436,20 +458,22 @@ export function animateAutoRiggedCharacter(rig, dt, {
   // Neck & Head: counter-stabilize forward lean while moving, look around subtly when idle
   setBoneRot(bones.Neck, -forwardLean * 0.55 + glancePitch * 0.4 * idle, glanceYaw * 0.35 * idle, 0);
   setBoneRot(bones.Head,
-    -forwardLean * 0.35 + glancePitch * 0.6 * idle + Math.sin(ph * 2) * 0.02 * w,
-    glanceYaw * 0.65 * idle + s * 0.04 * w,
-    sway * 0.025 * idle
+    -forwardLean * 0.35 + glancePitch * 0.6 * idle + Math.sin(ph * 2) * (isChibi ? 0.032 : 0.02) * w,
+    glanceYaw * 0.65 * idle + s * (isChibi ? 0.06 : 0.04) * w,
+    sway * (isChibi ? 0.04 : 0.025) * idle + s * (isChibi ? 0.035 : 0) * w
   );
 
   // Legs: Left swings forward when s > 0, knee bends smoothly during swing/push-off
   const thighL = -s * strideAmp;
   const thighR = s * strideAmp;
-  const kneeL = Math.max(0, Math.sin(ph - 0.85)) * T.MathUtils.lerp(0.55, 1.05, r) * w;
-  const kneeR = Math.max(0, Math.sin(ph + Math.PI - 0.85)) * T.MathUtils.lerp(0.55, 1.05, r) * w;
+  const kneeL = Math.max(0, Math.sin(ph - 0.85)) * T.MathUtils.lerp(isChibi ? 0.32 : 0.55, isChibi ? 0.58 : 1.05, r) * w;
+  const kneeR = Math.max(0, Math.sin(ph + Math.PI - 0.85)) * T.MathUtils.lerp(isChibi ? 0.32 : 0.55, isChibi ? 0.58 : 1.05, r) * w;
   setBoneRot(bones.ThighL, thighL, 0, -0.02 * idle);
   setBoneRot(bones.ShinL, kneeL, 0, 0);
   setBoneRot(bones.ThighR, thighR, 0, 0.02 * idle);
   setBoneRot(bones.ShinR, kneeR, 0, 0);
+
+  if (isChibi) return;
 
   // Arms: opposite to legs; if source skeleton is Mixamo T-Pose, use exact Character-Space rotation to relax arms down at sides!
   const elbowBase = T.MathUtils.lerp(0.16, 0.95, r) * w + 0.08 * idle;

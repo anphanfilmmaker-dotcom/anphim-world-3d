@@ -565,6 +565,7 @@ export function createPlayerController({
   function resolveCharacterModelUrl(name) {
     const norm = String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     if (norm.includes('tram anh')) return './assets/tram_anh_ch03.glb?v=5';
+    if (norm.includes('quoc bao') || norm.includes('quocbao')) return './assets/quoc_bao_robot.glb?v=1';
     return './assets/hiker_anphim_mocap.glb?v=3';
   }
 
@@ -1412,7 +1413,8 @@ export function createPlayerController({
       const box = new T.Box3().setFromObject(playerModel);
       const size = box.getSize(new T.Vector3());
       const center = box.getCenter(new T.Vector3());
-      const s = 1.68 / (size.y || 1.75);
+      const targetH = (size.x / (size.y || 1)) > 0.50 ? 1.44 : 1.68;
+      const s = targetH / (size.y || 1.75);
       // Lift by +0.05m so shoe soles sit crisply ON TOP of raised asphalt roads & stone walkways (never sunk into pavement!)
       playerModel.scale.setScalar(s);
       playerModel.userData.basePos = new T.Vector3(-center.x * s, -box.min.y * s + 0.05, -center.z * s);
