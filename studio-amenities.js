@@ -14,6 +14,7 @@ import { createLandmarks } from './district-landmarks.js';
 import { buildHillsideHomes } from './hillside-homes.js';
 import { getGhibliCottageMaterials, buildSunwindWindmill } from './sunwind-craft.js';
 import { createCozyNature } from './cozy-nature.js';
+import { createHqFountain } from './hq-fountain.js';
 import { batchStaticGroup } from './batch-static.js';
 import { buildEzTreeVariant, EZ_TREE_STUDIO_SPECS } from './ez-tree-hybrid.js';
 import { getGhibliBarkMaterial, getGhibliPalmMaterial } from './ghibli-foliage.js';
@@ -45,10 +46,11 @@ export const AMENITY_STUDIO_GROUPS = [
   },
   {
     id: 'farm-water',
-    label: '⚙️ Cối Xay Gió & Hồ Cá Koi (2)',
+    label: '⚙️ Cối Xay Gió, Hồ Koi & Đài Phun (3)',
     buildings: [
-      { id: 'a_windmill', tab: '⚙️ Cối Xay Gió', title: 'Cối Xay Gió Sunwind (Đảo Đông)' },
-      { id: 'a_koi_pond', tab: '🐟 Hồ Cá Koi',   title: 'Hồ Cá Koi Nhật Bản & Cầu Gỗ (Campus)' }
+      { id: 'a_windmill',    tab: '⚙️ Cối Xay Gió',      title: 'Cối Xay Gió Sunwind (Đảo Đông)' },
+      { id: 'a_koi_pond',    tab: '🐟 Hồ Cá Koi',        title: 'Hồ Cá Koi Nhật Bản & Cầu Gỗ (Campus)' },
+      { id: 'a_hq_fountain', tab: '⛲ Đài Phun Nước HQ', title: 'Đài Phun Nước 3 Thùy Sảnh Đón AN PHIM HQ' }
     ]
   },
   {
@@ -104,6 +106,14 @@ export const AMENITY_CATALOG = [
     zone: 'Công viên trung tâm Campus AN PHIM',
     ground: 'grass',
     desc: 'Hồ đá xếp âm đất, cầu gỗ vòm đỏ, đèn đá Nhật, lá sen và đàn cá Koi bơi vòng.'
+  },
+  {
+    id: 'hq-fountain',
+    group: '🐟 Vườn Nhật & Hồ Nước',
+    label: '⛲ Đài Phun Nước Sảnh HQ',
+    zone: 'Đảo cỏ sảnh đón AN PHIM HQ',
+    ground: 'grass',
+    desc: 'Bể đá Travertine 3 thùy hữu cơ, 5 cột nước phun TSL có gợn sóng & hạt nước GPU, 4 đèn trụ đồng và khóm cẩm tú cầu.'
   },
   {
     id: 'hillside-villa',
@@ -287,6 +297,20 @@ function buildKoiPondModel(nightUniform) {
   };
 }
 
+function buildHqFountainModel(nightUniform) {
+  const f = createHqFountain(null, null, { editable: true, nightUniform });
+  let t = 0.65;
+  f.tick(t, nightUniform?.value || 0);
+  f.group.userData.tickAmenity = (elapsed, nightAmt) => f.tick(elapsed, nightAmt);
+  return {
+    root: f.group,
+    update: (dt) => {
+      t += dt;
+      f.tick(t, nightUniform?.value || 0);
+    }
+  };
+}
+
 function buildHillsideHouseModel(snow = false) {
   const root = new T.Group();
   const matCache = new Map();
@@ -380,6 +404,7 @@ export function buildAmenityPreview(id, nightUniform) {
   if (OUTDOOR_AMENITY_IDS.includes(aKey)) return { root: buildRawOutdoorAmenity(aKey), update: null };
   if (id === 'windmill') return buildWindmillModel();
   if (id === 'koi-pond') return buildKoiPondModel(nightUniform);
+  if (id === 'hq-fountain') return buildHqFountainModel(nightUniform);
   if (id === 'hillside-villa') return buildHillsideHouseModel(false);
   if (id === 'hillside-snow') return buildHillsideHouseModel(true);
   if (id === 'beach-resort') return buildDistrictLandmarkModel('beach');

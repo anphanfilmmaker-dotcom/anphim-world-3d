@@ -10,6 +10,7 @@ import {createEzTreeHeroGroves, applyTreeStudioConfig} from './ez-tree-hybrid.js
 import {bakeEzTreeImpostors, bakeStaticTreeShadows, applyBakedTreeShadowsToScene, setBakedTreeShadowStrength, setBakedFoliageSelfShadow, createBakedTreeShadowNode} from './ez-tree-baker.js';
 import {MeshBVH, acceleratedRaycast} from './vendor/three-mesh-bvh.module.js';
 import {createCozyNature} from './cozy-nature.js?rev=3';
+import {createHqFountain} from './hq-fountain.js';
 import {createCampusLife} from './campus-life.js';
 import {createGhibliMeadow} from './ghibli-meadow.js?rev=1';
 import {ghibliWind} from './ghibli-foliage.js';
@@ -1819,6 +1820,7 @@ async function main() {
   bootLoader.mark('5. Cảnh quan & Sân vườn HQ', 60, 'Đang trồng cây xanh, hồ Koi & ez-tree...');
   console.log('[STEP 6] ecosystem, polish, HQ gardens & modular roads created in parallel');
   const cozyNature = createCozyNature(scene, terrain, L, circulation);
+  const hqFountain = createHqFountain(scene, terrain, { editable: false });
   const campusLife = createCampusLife(scene, terrain, L, roads);
   const campusGreenery = await createCampusGreenery(scene, L, terrain, roads, landscape, report, circulation, registry);
   const ezTreeGroves = createEzTreeHeroGroves(scene, terrain, L, roads, circulation, buildingObjects, [
@@ -3347,6 +3349,7 @@ async function main() {
     const statesMoving = stateVisuals.tick(now * 0.001, activeCamPos);
     campusGreenery?.tick?.(now * 0.001);
     cozyNature?.tick(now * 0.001, dayNight.amount);
+    hqFountain?.tick(now * 0.001, dayNight.amount);
     overlookExplorer?.tick?.(now * 0.001);
     const viewCam = chaseCam || (walking ? cameraModes.walkCamera : camera);
     const dtFrame = Math.min((now - previous) / 1000, 0.05);

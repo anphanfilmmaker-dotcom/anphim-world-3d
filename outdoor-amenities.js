@@ -25,6 +25,7 @@ export const OUTDOOR_AMENITY_IDS = [
 export const LARGE_AMENITY_IDS = [
   'a_windmill',
   'a_koi_pond',
+  'a_hq_fountain',
   'a_hillside_villa',
   'a_hillside_snow',
   'a_lagoon_club',

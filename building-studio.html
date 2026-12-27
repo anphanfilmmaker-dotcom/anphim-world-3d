@@ -6262,6 +6262,9 @@
       if (currentBuildingType === 'trees' && treeState.windEnabled) {
         ghibliWindTSL.uTime.value = (performance.now() - studioStartTime) * 0.001;
       }
+      if (currentBuildingGroup?.userData?.tickAmenity) {
+        currentBuildingGroup.userData.tickAmenity((performance.now() - studioStartTime) * 0.001, studioNightMode ? 1.0 : 0.0);
+      }
       controls.update();
       renderer.render(scene, camera);
       updateTreeStageLabelsProjection();
