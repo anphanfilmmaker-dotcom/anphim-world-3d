@@ -211,44 +211,88 @@ function buildBollardLightPoolGeo(bx, bz, radius, groundLocalY) {
 }
 
 /**
- * Builds a single multi-shell volumetric water plume BufferGeometry:
- *  - Slender pressurized inner core launching flush right out of the bronze nozzle (zero gap!)
- *  - Frothy aerated middle column
- *  - Delicate cascading outer spray curtain (slender & natural, zero conical skirt!)
+ * Builds a single multi-shell volumetric water plume BufferGeometry using real fluid continuity:
+ *  - Narrow, straight pressurized shaft at the nozzle (`t = 0`)
+ *  - Water slows under gravity & SWELLS into a plump, rounded frothy dome crown near the apex (`t = 0.76..1.00`)
+ *    (ZERO pointy candle/flame tip!)
+ *  - Outer cascading foam veil curls smoothly off the upper turnover crown and falls back into the basin.
  */
 function buildSinglePlumeGeometry(jet) {
   const parts = [];
-  const shells = [
-    // Inner dense pressurized column launching right at the nozzle tip
-    { rBot: jet.r * 0.36, rTop: jet.r * 0.20, h: jet.h, y0: -0.02, shell: 0.0, segs: 14, hSegs: 10, flare: 0.04 },
-    // Middle frothy aerated stream
-    { rBot: jet.r * 0.64, rTop: jet.r * 0.38, h: jet.h * 0.93, y0: 0.0, shell: 0.5, segs: 16, hSegs: 10, flare: 0.14 },
-    // Outer translucent cascading water filaments (slender & organic!)
-    { rBot: jet.r * 1.06, rTop: jet.r * 0.32, h: jet.h * 0.76, y0: 0.0, shell: 1.0, segs: 18, hSegs: 10, flare: 0.22 }
-  ];
 
-  for (const sh of shells) {
-    const g = new T.CylinderGeometry(sh.rTop, sh.rBot, sh.h, sh.segs, sh.hSegs, true);
-    g.translate(0, sh.y0 + sh.h * 0.5, 0);
-    const pos = g.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i);
-      const t = T.MathUtils.clamp((py - sh.y0) / Math.max(0.01, sh.h), 0, 1);
-      const baseBell = 1.0 + Math.pow(1.0 - t, 3.2) * sh.flare;
-      const topPinch = 1.0 - Math.pow(Math.max(0, t - 0.72) / 0.28, 2.0) * 0.44;
-      const mul = baseBell * topPinch;
-      pos.setXYZ(i, px * mul, py, pz * mul);
+  // Helper: builds a smoothly dome-capped revolution shell with exact `v = 0..1` along height
+  // and `u = 0..1` around circumference, guaranteeing a plump rounded apex!
+  const buildDomeShell = ({ rBase, rApex, h, y0, shell, segs, vSteps, domeStart, flareBot = 0.0 }) => {
+    const pts = [];
+    for (let i = 0; i <= vSteps; i++) {
+      const t = i / vSteps;
+      let r;
+      if (t <= domeStart) {
+        // Continuity swell: narrow at nozzle, gently broadening into plump water head as velocity slows!
+        const u = t / domeStart;
+        const swell = Math.sin(u * Math.PI * 0.5);
+        const baseCurve = Math.pow(1.0 - u, 3.0) * flareBot;
+        r = T.MathUtils.lerp(rBase, rApex, swell) * (1.0 + baseCurve);
+      } else {
+        // Smooth hemispherical rounded dome cap at apex (t = domeStart .. 1.0)
+        const s = (t - domeStart) / Math.max(0.001, 1.0 - domeStart);
+        // Subtle 1.06x crown overhang before curling smoothly to r = 0.004 at pole
+        const hemi = Math.sqrt(Math.max(0.0, 1.0 - s * s));
+        r = Math.max(0.004, rApex * (0.96 + 0.08 * Math.sin(s * Math.PI)) * hemi);
+      }
+      pts.push(new T.Vector2(r, y0 + t * h));
     }
+
+    const g = new T.LatheGeometry(pts, segs);
     g.computeVertexNormals();
     const nonIdx = g.index ? g.toNonIndexed() : g;
     if (nonIdx !== g) g.dispose();
     const vCount = nonIdx.attributes.position.count;
     const phaseArr = new Float32Array(vCount).fill(jet.phase);
-    const shellArr = new Float32Array(vCount).fill(sh.shell);
+    const shellArr = new Float32Array(vCount).fill(shell);
     nonIdx.setAttribute('aJetPhase', new T.BufferAttribute(phaseArr, 1));
     nonIdx.setAttribute('aJetShell', new T.BufferAttribute(shellArr, 1));
-    parts.push(nonIdx);
-  }
+    return nonIdx;
+  };
+
+  // Shell 0: Dense pressurized core swelling into a solid rounded snowy-white water crown at the top!
+  parts.push(buildDomeShell({
+    rBase: jet.r * 0.34,
+    rApex: jet.r * 0.50,
+    h: jet.h,
+    y0: -0.02,
+    shell: 0.0,
+    segs: 18,
+    vSteps: 16,
+    domeStart: 0.80,
+    flareBot: 0.04
+  }));
+
+  // Shell 1: Billowing aerated middle foam column with a full, plump mushroom-rounded head!
+  parts.push(buildDomeShell({
+    rBase: jet.r * 0.54,
+    rApex: jet.r * 0.72,
+    h: jet.h * 0.96,
+    y0: 0.0,
+    shell: 0.5,
+    segs: 20,
+    vSteps: 16,
+    domeStart: 0.76,
+    flareBot: 0.10
+  }));
+
+  // Shell 2: Outer falling frothy water veil curling gently down from the rounded upper crown!
+  parts.push(buildDomeShell({
+    rBase: jet.r * 0.92,
+    rApex: jet.r * 0.86,
+    h: jet.h * 0.86,
+    y0: 0.0,
+    shell: 1.0,
+    segs: 20,
+    vSteps: 16,
+    domeStart: 0.72,
+    flareBot: 0.14
+  }));
 
   const merged = mergeGeometries(parts, false);
   parts.forEach(p => p.dispose());
@@ -256,12 +300,13 @@ function buildSinglePlumeGeometry(jet) {
 }
 
 /**
- * Builds the 560-particle soft-circular GPU water pearl & feathery mist curtain (`InstancedMesh`, 1 draw call, 0ms CPU!).
+ * Builds the 640-particle soft-circular GPU water pearl & frothy crown-bloom mist (`InstancedMesh`, 1 draw call, 0ms CPU!).
+ * Combines full-arc jet droplets with dense churning white foam puffs right around each jet's rounded top dome!
  */
 function buildFountainSprayMesh(sprayMat, waterY) {
   const baseGeo = new T.PlaneGeometry(0.1, 0.1);
   baseGeo.translate(0, 0.05, 0);
-  const counts = [180, 110, 110, 80, 80];
+  const counts = [210, 125, 125, 90, 90];
   const total = counts.reduce((a, b) => a + b, 0);
 
   const originArr = new Float32Array(total * 4);
@@ -281,26 +326,44 @@ function buildFountainSprayMesh(sprayMat, waterY) {
     const n = counts[ji];
     const baseVy = Math.sqrt(2 * 9.4 * j.h);
     for (let k = 0; k < n; k++) {
-      const isMist = (k % 6 === 0);
+      const isCrownPuff = (k % 5 === 0); // 20% churning frothy white crown-bloom puffs right around the rounded apex!
+      const isMist = !isCrownPuff && (k % 7 === 0);
       const ang = rng() * Math.PI * 2;
-      const radialStart = rng() * j.r * 0.36;
-      const ox = j.x + Math.cos(ang) * radialStart;
-      const oz = j.z + Math.sin(ang) * radialStart;
-      const vy = isMist
-        ? baseVy * (0.48 + rng() * 0.42)
-        : baseVy * (0.68 + rng() * 0.34);
-      const spread = isMist
-        ? (0.12 + rng() * 0.30) * (0.55 + j.strength * 0.45)
-        : (0.09 + rng() * 0.38) * (0.52 + j.strength * 0.48);
-      const vx = Math.cos(ang) * spread;
-      const vz = Math.sin(ang) * spread;
-      const radius = isMist
-        ? -(0.13 + rng() * 0.10)
-        :  (0.017 + rng() * 0.023);
+      let ox, oy, oz, vx, vy, vz, radius;
+
+      if (isCrownPuff) {
+        // Spawn near the upper rounded head (72-96% height) & roll outward/downward like boiling foam!
+        const rSpawn = (0.15 + rng() * 0.55) * j.r;
+        ox = j.x + Math.cos(ang) * rSpawn;
+        oy = waterY + j.h * (0.72 + rng() * 0.24);
+        oz = j.z + Math.sin(ang) * rSpawn;
+        const spread = (0.14 + rng() * 0.36) * (0.55 + j.strength * 0.45);
+        vx = Math.cos(ang) * spread;
+        vy = 0.65 + rng() * 1.45; // short rounded hop at apex before cascading down!
+        vz = Math.sin(ang) * spread;
+        // Negative radius = soft frothy cloud/foam puff (11-21cm) giving organic billowy rounded top!
+        radius = -(0.11 + rng() * 0.10) * (0.70 + j.strength * 0.35);
+      } else {
+        const radialStart = rng() * j.r * 0.42;
+        ox = j.x + Math.cos(ang) * radialStart;
+        oy = waterY + 0.03;
+        oz = j.z + Math.sin(ang) * radialStart;
+        vy = isMist
+          ? baseVy * (0.55 + rng() * 0.40)
+          : baseVy * (0.74 + rng() * 0.30);
+        const spread = isMist
+          ? (0.14 + rng() * 0.32) * (0.55 + j.strength * 0.45)
+          : (0.10 + rng() * 0.38) * (0.52 + j.strength * 0.48);
+        vx = Math.cos(ang) * spread;
+        vz = Math.sin(ang) * spread;
+        radius = isMist
+          ? -(0.13 + rng() * 0.09)
+          :  (0.017 + rng() * 0.024);
+      }
       const phase0 = rng();
 
       originArr[idx * 4]     = ox;
-      originArr[idx * 4 + 1] = waterY + 0.03;
+      originArr[idx * 4 + 1] = oy;
       originArr[idx * 4 + 2] = oz;
       originArr[idx * 4 + 3] = radius;
 

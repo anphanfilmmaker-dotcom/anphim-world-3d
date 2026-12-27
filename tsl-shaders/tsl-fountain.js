@@ -216,16 +216,25 @@ export function createFountainPlumeTSL(
 
   mat.positionNode = Fn(() => {
     const p = positionLocal.toVar();
-    const v = uv().y;
+    const u = uv();
+    const v = u.y;
     const breath = float(1.0)
-      .add(sin(uTime.mul(2.1).add(aPhase)).mul(0.05))
-      .add(sin(uTime.mul(5.3).add(aPhase.mul(1.7))).mul(0.022));
+      .add(sin(uTime.mul(2.1).add(aPhase)).mul(0.048))
+      .add(sin(uTime.mul(5.1).add(aPhase.mul(1.7))).mul(0.022));
     p.y.mulAssign(breath);
-    const flutter = sin(v.mul(15.0).sub(uTime.mul(17.0)).add(aPhase))
-      .mul(mix(float(0.012), float(0.032), aShell))
-      .mul(smoothstep(0.04, 0.80, v));
-    p.x.addAssign(normalLocal.x.mul(flutter));
-    p.z.addAssign(normalLocal.z.mul(flutter));
+
+    // Organic boiling-foam turbulence concentrated near the rounded apex crown (`v > 0.55`)
+    // so the top dome churns like real aerated water instead of looking like a rigid capsule!
+    const crownZone = smoothstep(0.45, 0.92, v);
+    const boilN = tslNoise2(vec2(u.x.mul(6.0).add(aPhase), v.mul(5.0).sub(uTime.mul(4.2))));
+    const boilDisp = boilN.sub(0.45).mul(mix(float(0.055), float(0.115), aShell)).mul(crownZone);
+    const shaftFlutter = sin(v.mul(15.0).sub(uTime.mul(17.0)).add(aPhase))
+      .mul(mix(float(0.012), float(0.028), aShell))
+      .mul(smoothstep(0.04, 0.72, v));
+    const disp = shaftFlutter.add(boilDisp);
+    p.x.addAssign(normalLocal.x.mul(disp));
+    p.y.addAssign(normalLocal.y.mul(boilDisp.mul(0.75)));
+    p.z.addAssign(normalLocal.z.mul(disp));
     return p;
   })();
 
@@ -236,47 +245,53 @@ export function createFountainPlumeTSL(
     const nW = normalize(normalWorld);
     const isOuter = step(0.75, aShell);
 
-    // Soft volumetric Fresnel feathering at silhouette
-    const edgeSoft = pow(clamp(abs(dot(nW, vDir)), 0.0, 1.0), mix(float(0.38), float(1.25), aShell));
+    // Soft volumetric Fresnel feathering (gentler on the rounded crown so the top dome stays plump & full!)
+    const crownBoost = smoothstep(0.58, 0.90, u.y);
+    const edgePow = mix(mix(float(0.36), float(1.15), aShell), float(0.42), crownBoost.mul(0.55));
+    const edgeSoft = pow(clamp(abs(dot(nW, vDir)), 0.0, 1.0), edgePow);
 
-    // Inner & mid rush UPWARD; outer falling curtain cascades DOWNWARD in fine fluted ribbons!
-    const scrollDir = mix(float(-1.0), float(0.75), isOuter);
+    // Inner & mid rush UPWARD; outer falling curtain cascades DOWNWARD in frothy aerated ribbons!
+    const scrollDir = mix(float(-1.0), float(0.78), isOuter);
     const speedA = mix(float(3.8), float(2.2), aShell);
     const speedB = mix(float(5.6), float(3.4), aShell);
 
-    // Higher radial frequency on outer veil breaks it into discrete falling water streams instead of a smooth cone!
-    const freqA = mix(float(7.5), float(16.5), isOuter);
-    const freqB = mix(float(14.0), float(27.0), isOuter);
+    const freqA = mix(float(7.5), float(15.0), isOuter);
+    const freqB = mix(float(14.0), float(25.0), isOuter);
 
     const uvA = vec2(u.x.mul(freqA).add(aPhase), u.y.mul(3.4).add(uTime.mul(speedA).mul(scrollDir)));
     const uvB = vec2(u.x.mul(freqB).sub(aPhase.mul(0.7)), u.y.mul(6.8).add(uTime.mul(speedB).mul(scrollDir)));
     const streakA = tslNoise2(uvA);
     const streakB = tslNoise2(uvB);
-    const froth = clamp(streakA.mul(0.58).add(streakB.mul(0.58)), 0.0, 1.0);
+    // Boost froth density at the rounded apex crown where water slows & piles up into thick white foam!
+    const froth = clamp(streakA.mul(0.56).add(streakB.mul(0.56)).add(crownBoost.mul(0.34)), 0.0, 1.0);
 
-    // Core launches RIGHT at the nozzle tip (0.0 -> 0.022 = zero base gap!); outer veil fades softly near impact
-    const baseFade = mix(smoothstep(0.0, 0.022, u.y), smoothstep(0.0, 0.11, u.y), isOuter);
-    const topFade = float(1.0).sub(smoothstep(mix(float(0.72), float(0.56), isOuter), 1.0, u.y));
+    // Core launches flush from nozzle; top stays FULL & ROUND all the way to the dome cap (`0.93 -> 1.00`)!
+    const baseFade = mix(smoothstep(0.0, 0.022, u.y), smoothstep(0.0, 0.10, u.y), isOuter);
+    const topFade = float(1.0).sub(smoothstep(mix(float(0.92), float(0.84), isOuter), 1.0, u.y));
 
-    // Crisp filament carving on outer shell so it reads as frothy broken spray ribbons
-    const threshLo = mix(float(0.22), float(0.42), isOuter);
-    const threshHi = mix(float(0.84), float(0.90), isOuter);
-    const density = mix(float(0.92), float(0.38), aShell);
+    const threshLo = mix(float(0.20), float(0.38), isOuter);
+    const threshHi = mix(float(0.82), float(0.88), isOuter);
+    const density = mix(float(0.94), float(0.44), aShell).add(crownBoost.mul(0.12));
 
     const alpha = clamp(
-      smoothstep(threshLo, threshHi, froth.add(float(0.24).mul(float(1.0).sub(aShell))))
+      smoothstep(threshLo, threshHi, froth.add(float(0.26).mul(float(1.0).sub(aShell))))
         .mul(edgeSoft)
         .mul(baseFade)
         .mul(topFade)
         .mul(density),
       0.0,
-      0.95
+      0.96
     );
 
-    // Sunlit aerated white-aqua by day; refined champagne-gold base -> luminous cool-aqua shaft at night!
-    const dayCol = mix(vec3(0.78, 0.93, 0.98), vec3(1.0, 1.0, 1.0), smoothstep(0.30, 0.84, froth));
-    const nightUplight = mix(vec3(1.00, 0.84, 0.50), vec3(0.56, 0.92, 1.00), smoothstep(0.06, 0.58, u.y));
-    const nightCol = nightUplight.mul(mix(float(1.02), float(0.58), u.y));
+    // Thick snowy-white aerated foam at the rounded crown; crystal white-aqua along the shaft!
+    const dayCol = mix(
+      mix(vec3(0.78, 0.93, 0.98), vec3(1.0, 1.0, 1.0), smoothstep(0.26, 0.80, froth)),
+      vec3(1.0, 1.0, 1.0),
+      crownBoost.mul(0.65)
+    );
+    const nightUplight = mix(vec3(1.00, 0.84, 0.50), vec3(0.64, 0.94, 1.00), smoothstep(0.08, 0.58, u.y));
+    const nightCrown = mix(nightUplight, vec3(0.88, 0.97, 1.00), crownBoost.mul(0.48));
+    const nightCol = nightCrown.mul(mix(float(1.00), float(0.76), u.y));
     const col = mix(dayCol, nightCol, uNight);
 
     return vec4(col, alpha);
@@ -356,7 +371,7 @@ export function createFountainSprayTSL(
     const shapeAlpha = mix(dropCircle.mul(dropCircle), mistCircle, isMist);
 
     const lifeFade = smoothstep(0.0, 0.10, life).mul(float(1.0).sub(smoothstep(0.68, 1.0, life)));
-    const peakOpacity = mix(float(0.74), float(0.18), isMist);
+    const peakOpacity = mix(float(0.74), float(0.24), isMist);
     const alpha = shapeAlpha.mul(lifeFade).mul(peakOpacity);
 
     const dayCol = mix(vec3(0.84, 0.95, 0.99), vec3(1.0, 1.0, 1.0), smoothstep(0.65, 0.0, dist));
