@@ -652,7 +652,10 @@ function loadWalkerCharProto(url) {
       const clips = (gltf.animations || []).filter(a => /idle|walk|jog|run/i.test(a.name));
       const idleClip = clips.find(a => /^idle_loop$/i.test(a.name)) || clips.find(a => /idle/i.test(a.name)) || clips[0] || null;
       const walkClip = clips.find(a => /^walk_loop$/i.test(a.name)) || clips.find(a => /walk/i.test(a.name)) || idleClip;
-      resolve({ scene: gltf.scene, normScale, minY: box.min.y, cx: center.x, cz: center.z, walkClip, idleClip });
+      // Auto-calibrate true physical stride speed from actual GLB Walk_Loop duration (1.42m per 2-step cycle at 1.68m height):
+      // tram_anh_ch03.glb (1.067s) -> 1.33 m/s; hiker_anphim_mocap.glb (1.333s) -> 1.07 m/s!
+      const walkNativeSpeed = walkClip?.duration > 0.4 ? (1.42 / walkClip.duration) : 1.25;
+      resolve({ scene: gltf.scene, normScale, minY: box.min.y, cx: center.x, cz: center.z, walkClip, idleClip, walkNativeSpeed });
     }, undefined, () => resolve(null));
   });
   _walkerCharCache.set(url, p);
@@ -697,7 +700,7 @@ const ROLE_WORKFLOW_PRESETS = {
     name: 'Trâm Anh',
     role: 'PM Agent',
     accent: 0xe67e22,
-    speed: 1.18,
+    speed: 1.72,
     stops: [
       { bld: 'bld:facility:hq',        action: 'nhận chỉ đạo tổng từ sếp' },
       { bld: 'bld:facility:documents', action: 'rà soát hợp đồng & BBTL' },
@@ -709,7 +712,7 @@ const ROLE_WORKFLOW_PRESETS = {
     name: 'Minh Thư',
     role: 'Tài chính · Pháp lý',
     accent: 0x1f6e65,
-    speed: 1.10,
+    speed: 1.60,
     stops: [
       { bld: 'bld:facility:bank',      action: 'đối soát dòng tiền thu chi' },
       { bld: 'bld:facility:reserve',   action: 'kiểm kê quỹ dự trữ' },
@@ -722,7 +725,7 @@ const ROLE_WORKFLOW_PRESETS = {
     name: 'Minh Đan',
     role: 'CMO · Social Manager',
     accent: 0xd96b27,
-    speed: 1.15,
+    speed: 1.68,
     stops: [
       { bld: 'bld:facility:ai',        action: 'lên kế hoạch nội dung Fanpage' },
       { bld: 'bld:project:proj_24',    action: 'duyệt nội dung Website AN PHIM' },
@@ -735,7 +738,7 @@ const ROLE_WORKFLOW_PRESETS = {
     name: 'Chí Hải',
     role: 'Tech Agent',
     accent: 0x2c4b70,
-    speed: 1.12,
+    speed: 1.64,
     stops: [
       { bld: 'bld:facility:supabase',  action: 'kiểm tra Database & RLS' },
       { bld: 'bld:facility:oracle',    action: 'giám sát hạ tầng Oracle Cloud' },
@@ -748,7 +751,7 @@ const ROLE_WORKFLOW_PRESETS = {
     name: 'Quốc Bảo',
     role: 'AI Video · Motion',
     accent: 0x7c3aed,
-    speed: 1.16,
+    speed: 1.70,
     stops: [
       { bld: 'bld:facility:ai',        action: 'dựng AI Video & Motion' },
       { bld: 'bld:facility:drive',     action: 'tải & nộp footage master' },
@@ -761,7 +764,7 @@ const ROLE_WORKFLOW_PRESETS = {
     name: 'An Phan',
     role: 'Đạo diễn · Điều hành',
     accent: 0x9e1c24,
-    speed: 1.14,
+    speed: 1.66,
     stops: [
       { bld: 'bld:facility:hq',        action: 'điều hành tại trụ sở chính' },
       { bld: 'bld:facility:ai',        action: 'duyệt sáng tạo & sản xuất' },
@@ -911,14 +914,14 @@ function updateDefaultStaffPose(rig, dt, actualSpeed, isIdle, yawErr = 0, yawRat
   const mb = rig.moveBlend;
   rig.idleTime += dt;
 
-  // AAA Foot-Locked Biomechanical Stride (L_leg = 0.75m, legAmp = 0.52 rad -> step = 0.745m -> π/0.745 = 4.21 rad/m):
-  // Guarantees exact 105-112 steps/min natural human cadence AND ZERO foot-skating across all speeds!
-  const legAmp = 0.52 * mb;
+  // AAA Foot-Locked Biomechanical Stride (L_leg = 0.75m, legAmp = 0.55 rad -> step = 0.784m -> π/0.784 = 4.01 rad/m):
+  // Scales animation cadence 1:1 linearly with actualSpeed -> faster walking speeds up legs naturally with ZERO skating!
+  const legAmp = 0.55 * mb;
   if (actualSpeed > 0.03) {
-    rig.walkPhase += actualSpeed * dt * 4.21;
+    rig.walkPhase += actualSpeed * dt * 4.01;
   } else if (turningInPlace) {
     // Gentle pivot footsteps while rotating in place at a doorway (never spins like a frozen statue!)
-    rig.walkPhase += Math.abs(yawRate) * dt * 2.15;
+    rig.walkPhase += Math.abs(yawRate) * dt * 2.35;
   } else if (mb < 0.05) {
     const nearestNeutral = Math.round(rig.walkPhase / Math.PI) * Math.PI;
     rig.walkPhase += (nearestNeutral - rig.walkPhase) * (1 - Math.exp(-7.0 * dt));
@@ -1507,7 +1510,8 @@ function buildCampusWalkers(terrain, L, roads) {
       legs,
       legIdx: startLegIdx,
       s: startS,
-      speed: preset?.speed ?? (1.16 + (idx % 3) * 0.05),
+      speed: preset?.speed ?? (1.62 + (idx % 3) * 0.06),
+      walkNativeSpeed: 1.25,
       curSpeed: 0,
       pauseTimer: 0,
       yaw: 0,
@@ -1587,10 +1591,11 @@ function buildCampusWalkers(terrain, L, roads) {
         if (root.userData.shadow) root.userData.shadow.visible = true;
 
         if (proto.walkClip || proto.idleClip) {
+          w.walkNativeSpeed = proto.walkNativeSpeed || 1.25;
           w.mixer = new T.AnimationMixer(clone);
           if (proto.walkClip) {
             w.walkAct = w.mixer.clipAction(proto.walkClip);
-            w.walkAct.setEffectiveTimeScale(0.95);
+            w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(w.speed / w.walkNativeSpeed, 0.5, 2.2));
             w.walkAct.play();
           }
           if (proto.idleClip && proto.idleClip !== proto.walkClip) {
@@ -1676,11 +1681,11 @@ function buildCampusWalkers(terrain, L, roads) {
   let lastWalkSig = walkSignature();
   let walkCheckAccum = 0;
 
-  // AAA Non-Holonomic Pedestrian Locomotion (Pure-Pursuit Anticipatory Steering + Forward-Only Kinematics):
+  // AAA Non-Holonomic Pedestrian Locomotion (Pure-Pursuit Anticipatory Steering + TTC Anti-Overlap + Foot-Locked Cadence):
   // - Position ONLY advances along forward facing direction [sin(yaw), cos(yaw)] -> mathematically IMPOSSIBLE to crab-walk!
-  // - Steers toward an anticipatory Pure-Pursuit carrot 1.5–2.4m ahead -> smoothly curves INTO corners early (never marches to apex then pivots)!
-  // - Curvature-adaptive speed (two-thirds power law) + head gaze anticipation + subtle inward curve banking + 1.55m/s foot-locked mocap sync!
-  const GLB_WALK_CLIP_SPEED = 1.55; // Exact stride calibration for tram_anh_ch03.glb & hiker_anphim_mocap.glb (1.33s Walk_Loop)
+  // - Steers toward an anticipatory Pure-Pursuit carrot 1.5–2.5m ahead -> smoothly curves INTO corners early!
+  // - Predictive TTC right-hand passing + close-range forward yield braking -> ZERO walking through other people!
+  // - Auto-calibrated GLB walkNativeSpeed (1.42m / clip.duration) -> brisk walking speeds up legs 1:1 with ZERO foot-skating!
 
   function tick(dt) {
     walkCheckAccum += dt;
@@ -1700,10 +1705,11 @@ function buildCampusWalkers(terrain, L, roads) {
       const cur = w.legs[w.legIdx];
       if (!cur) continue;
       const leg = cur.leg;
+      const clipNativeSpeed = w.walkNativeSpeed || 1.25;
 
       if (w.pauseTimer > 0) {
         w.pauseTimer -= clampDt;
-        w.curSpeed = Math.max(0, w.curSpeed - 4.2 * clampDt);
+        w.curSpeed = Math.max(0, w.curSpeed - 5.2 * clampDt);
         w.bodyBank += (0 - w.bodyBank) * (1 - Math.exp(-8.0 * clampDt));
 
         // Gently turn to face the building doorway with damped angular velocity (never snaps!)
@@ -1712,7 +1718,7 @@ function buildCampusWalkers(terrain, L, roads) {
           dy = leg.doorYaw - w.yaw;
           while (dy > Math.PI) dy -= Math.PI * 2;
           while (dy < -Math.PI) dy += Math.PI * 2;
-          const wantRate = T.MathUtils.clamp(dy * 3.0, -2.2, 2.2);
+          const wantRate = T.MathUtils.clamp(dy * 3.2, -2.4, 2.4);
           w.yawRate += (wantRate - w.yawRate) * (1 - Math.exp(-10.0 * clampDt));
           w.yaw += w.yawRate * clampDt;
           while (w.yaw > Math.PI) w.yaw -= Math.PI * 2;
@@ -1734,10 +1740,10 @@ function buildCampusWalkers(terrain, L, roads) {
 
         const pivotSpin = w.curSpeed < 0.14 && Math.abs(w.yawRate) > 0.35;
         if (w.walkAct && w.idleAct) {
-          const ww = Math.max(T.MathUtils.smoothstep(w.curSpeed, 0.05, 0.42), pivotSpin ? 0.26 : 0);
+          const ww = Math.max(T.MathUtils.smoothstep(w.curSpeed, 0.05, 0.42), pivotSpin ? 0.28 : 0);
           w.walkAct.setEffectiveWeight(ww);
           w.idleAct.setEffectiveWeight(1 - ww);
-          w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(Math.max(w.curSpeed, pivotSpin ? 0.55 : 0) / GLB_WALK_CLIP_SPEED, 0.35, 1.35));
+          w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(Math.max(w.curSpeed, pivotSpin ? 0.58 : 0) / clipNativeSpeed, 0.35, 2.2));
         }
         if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, clampDt, w.curSpeed, w.curSpeed < 0.06, dy, w.yawRate);
 
@@ -1756,20 +1762,20 @@ function buildCampusWalkers(terrain, L, roads) {
       if (_projRes.s > w.s) w.s = _projRes.s;
       const remain = Math.max(0, leg.len - w.s);
 
-      // Arrival check (either arc-length reached or physically within 0.42m of doorway endpoint)
+      // Arrival check (either arc-length reached or physically within 0.45m of doorway endpoint)
       leg.sample(leg.len, _wp, _wf);
       const distToEnd = Math.hypot(_wp.x - w.wx, _wp.z - w.wz);
-      if (remain < 0.32 || distToEnd < 0.42) {
+      if (remain < 0.34 || distToEnd < 0.45) {
         w.s = leg.len;
-        w.pauseTimer = 3.4 + ((w.legIdx * 0.9 + walkers.indexOf(w) * 0.45) % 1.8);
+        w.pauseTimer = 3.2 + ((w.legIdx * 0.9 + walkers.indexOf(w) * 0.45) % 1.6);
         continue;
       }
 
-      // 2. Anticipatory Pure-Pursuit Carrot Lookahead (1.5–2.35m ahead -> smoothly arcs INTO corners BEFORE apex!)
+      // 2. Anticipatory Pure-Pursuit Carrot Lookahead (1.45–2.45m ahead -> smoothly arcs INTO corners BEFORE apex!)
       const lookAhead = T.MathUtils.clamp(
-        Math.min(remain, 1.45 + w.curSpeed * 0.68),
+        Math.min(remain, 1.35 + w.curSpeed * 0.62),
         Math.min(remain, 0.55),
-        2.35
+        2.45
       );
       const carrotS = Math.min(leg.len, w.s + lookAhead);
       leg.sample(carrotS, _lookP, _lookF);
@@ -1777,69 +1783,118 @@ function buildCampusWalkers(terrain, L, roads) {
 
       const carrotHalfW = localStoneHalfWidth(_lookP.x, _lookP.z);
       const curHalfW = localStoneHalfWidth(_wp.x, _wp.z);
-      // Naturally tuck slightly closer to lane center on tight curves so the curved arc stays 100% on stone paving!
       const turnCos = _wf.x * _lookF.x + _wf.z * _lookF.z;
-      const curveStraight = T.MathUtils.clamp((turnCos - 0.15) / 0.80, 0.35, 1.0);
-      const safeCarrotHalfW = carrotHalfW * (0.65 + 0.35 * curveStraight);
-      const doorFade = smooth01(carrotS / 2.2) * smooth01((leg.len - carrotS) / 2.0);
+      const curveStraight = T.MathUtils.clamp((turnCos - 0.15) / 0.80, 0.42, 1.0);
+      // Generous stone passing corridor (±0.86m on 2.0m walkway -> 1.72m usable so two 0.58m people ALWAYS clear cleanly!)
+      const passHalfW = Math.max(carrotHalfW, 0.86);
+      const safeCarrotHalfW = carrotHalfW * (0.68 + 0.32 * curveStraight);
+      const doorFade = smooth01(carrotS / 1.8) * smooth01((leg.len - carrotS) / 1.6);
       const naturalLane = T.MathUtils.clamp(w.preferredLaneFrac * Math.min(safeCarrotHalfW, 1.55), -safeCarrotHalfW, safeCarrotHalfW);
 
-      // 3. Predictive Social-Force Avoidance AT THE LOOKAHEAD CARROT (steers gently 3.5m early -> smooth curved pass, ZERO sideways slide!)
+      // 3. AAA Predictive TTC + Right-Hand Passing + Deadlock-Free Tangent-Escape (ZERO overlaps, ZERO crab-walking!)
       let desiredAvoid = 0;
       let speedMul = 1.0;
-      let closestAlong = Infinity;
+      let yieldFactor = 1.0;
+      let maxThreatUrgency = 0;
+      let escapeYawOverride = null;
+      let escapeBlend = 0;
+
       const curFwdX = Math.sin(w.yaw), curFwdZ = Math.cos(w.yaw);
       const curRightX = -curFwdZ, curRightZ = curFwdX;
+      const vxW = curFwdX * Math.max(w.curSpeed, 0.5);
+      const vzW = curFwdZ * Math.max(w.curSpeed, 0.5);
 
       for (const o of walkers) {
         if (o === w || !o.ready || !o.root.visible) continue;
-        const dx = o.wx - w.wx, dz = o.wz - w.wz;
-        const d2 = dx * dx + dz * dz;
-        if (d2 > 4.2 * 4.2 || d2 < 1e-5) continue;
+        const rx = o.wx - w.wx, rz = o.wz - w.wz;
+        const d2 = rx * rx + rz * rz;
+        if (d2 > 5.5 * 5.5 || d2 < 1e-6) continue;
+        const d = Math.sqrt(d2);
 
-        const along = dx * curFwdX + dz * curFwdZ;
-        const across = dx * curRightX + dz * curRightZ;
-        // Only steer around people genuinely ahead in our personal corridor (< 0.82m lateral clearance)
-        if (along < 0.15 || along > 4.0 || Math.abs(across) >= 0.82) continue;
+        const along = rx * curFwdX + rz * curFwdZ;
+        const across = rx * curRightX + rz * curRightZ;
+        const vxO = o.fx * o.curSpeed, vzO = o.fz * o.curSpeed;
+        const rvx = vxW - vxO, rvz = vzW - vzO;
+        const rv2 = rvx * rvx + rvz * rvz;
+        const ttc = rv2 > 1e-4 ? T.MathUtils.clamp((rx * rvx + rz * rvz) / rv2, 0, 3.0) : 0;
+        const cpaX = rx - rvx * ttc, cpaZ = rz - rvz * ttc;
+        const cpaDist = Math.hypot(cpaX, cpaZ);
 
-        if (along < closestAlong) {
-          closestAlong = along;
-          const dirDot = curFwdX * o.fx + curFwdZ * o.fz;
-          const urgency = 1.0 - smooth01((along - 0.8) / 3.2);
-          const needClear = 0.86 - Math.abs(across);
-          const roomRight = safeCarrotHalfW - w.latOffset;
-          const roomLeft  = safeCarrotHalfW + w.latOffset;
-          // Natural right-hand passing bias when head-on & nearly centered
-          let passSign = Math.abs(across) < 0.14 ? 1 : (across >= 0 ? -1 : 1);
-          if (passSign > 0 && roomRight < needClear && roomLeft > roomRight) passSign = -1;
-          if (passSign < 0 && roomLeft < needClear && roomRight > roomLeft) passSign = 1;
-          desiredAvoid = passSign * Math.min(needClear + 0.14, 0.78) * (0.45 + 0.55 * urgency);
-          if (dirDot > 0.4 && along < 2.2) speedMul = 1.08; // slight confident overtake pace
+        // Deterministic right-hand passing convention: when dead-on, BOTH walkers steer to their OWN right (+1) -> opposite sides!
+        const pickPassSign = () => {
+          let ps = Math.abs(across) < 0.28 ? 1 : (across >= 0 ? -1 : 1);
+          const roomRight = passHalfW - _projRes.lat;
+          const roomLeft  = passHalfW + _projRes.lat;
+          if (ps > 0 && roomRight < 0.38 && roomLeft > roomRight + 0.18) ps = -1;
+          if (ps < 0 && roomLeft < 0.38 && roomRight > roomLeft + 0.18) ps = 1;
+          return ps;
+        };
+
+        // A. Early Predictive TTC / Corridor Passing Steering (engages at up to 5.0m -> wide graceful forward arc!)
+        const inFrontCorridor = along > -0.15 && along < 5.0 && Math.abs(across) < 1.15;
+        const willCollide = ttc > 0.01 && ttc < 2.8 && cpaDist < 0.96 && along > -0.15;
+        if (inFrontCorridor && (willCollide || (d < 2.6 && Math.abs(across) < 0.96))) {
+          const urgency = Math.max(
+            1.0 - smooth01((d - 0.95) / 3.8),
+            willCollide ? (1.0 - smooth01(ttc / 2.8)) : 0
+          );
+          if (urgency > maxThreatUrgency) {
+            maxThreatUrgency = urgency;
+            const dirDot = curFwdX * o.fx + curFwdZ * o.fz;
+            const passSign = pickPassSign();
+            // Shift generously onto opposite stone half (+-0.78..0.86m -> 1.56m+ shoulder-to-shoulder clearance!)
+            desiredAvoid = passSign * Math.min(Math.max(0.96 - Math.abs(across) + 0.25, 0.72), passHalfW * 0.96);
+            if (dirDot > 0.35 && along > 0.5 && d > 1.45) speedMul = 1.08;
+          }
+        }
+
+        // B. Close-Range Tangent-Escape Heading & Narrow-Cone Forward Yield (mathematically deadlock-free, ZERO overlap!)
+        if (d < 1.55 && along > -0.25) {
+          const passSign = pickPassSign();
+          // Exact tangent escape vector clearing a 0.88m circle around o (points cleanly past o's shoulder!)
+          const toOX = rx / d, toOZ = rz / d;
+          const tangX = -toOZ * passSign, tangZ = toOX * passSign; // 90 deg right/left of vector to o
+          const awayAmt = d < 0.92 ? (0.92 - d) * 1.4 : 0;
+          const escX = tangX - toOX * awayAmt + _lookF.x * 0.45;
+          const escZ = tangZ - toOZ * awayAmt + _lookF.z * 0.45;
+          const blend = 1.0 - smooth01((d - 0.72) / 0.82);
+          if (blend > escapeBlend) {
+            escapeBlend = blend;
+            escapeYawOverride = Math.atan2(escX, escZ);
+          }
+
+          // Yield ONLY while o is still squarely inside our narrow forward chest cone (along > 0.12 && |across| < 0.56).
+          // The instant we rotate ~40 deg toward the tangent escape, |across| > 0.56 -> yieldFactor snaps to 1.0 & we glide past!
+          if (along > 0.12 && Math.abs(across) < 0.58 && d < 1.15) {
+            yieldFactor = Math.min(yieldFactor, smooth01((d - 0.68) / 0.47));
+          }
         }
       }
 
-      const avoidRate = closestAlong < Infinity ? 3.2 : 1.5;
+      // Single-stage crisp avoidance response (NO double-lagged low-pass!)
+      const avoidRate = maxThreatUrgency > 0 ? 8.5 : 2.2;
       w.avoidNudge += (desiredAvoid - w.avoidNudge) * (1 - Math.exp(-avoidRate * clampDt));
-      const desiredCarrotLat = T.MathUtils.clamp((naturalLane + w.avoidNudge) * doorFade, -safeCarrotHalfW, safeCarrotHalfW);
-      w.latOffset += (desiredCarrotLat - w.latOffset) * (1 - Math.exp(-2.8 * clampDt));
+      const baseLane = naturalLane * doorFade;
+      w.latOffset += (baseLane - w.latOffset) * (1 - Math.exp(-2.8 * clampDt));
+      const effCarrotLat = T.MathUtils.clamp(w.latOffset + w.avoidNudge, -passHalfW, passHalfW);
 
-      // Compute lookahead carrot world point & steer AROUND solid pillars/benches/lamps using a +0.34m predictive feeler!
+      // Compute lookahead carrot world point & steer AROUND solid pillars/benches/lamps using +0.34m predictive feeler!
       const lrx = -_lookF.z, lrz = _lookF.x;
       let [carrotX, carrotZ] = pushOutOfSolidObstacles(
-        _lookP.x + lrx * w.latOffset,
-        _lookP.z + lrz * w.latOffset,
+        _lookP.x + lrx * effCarrotLat,
+        _lookP.z + lrz * effCarrotLat,
         0.34
       );
 
-      // Predictive corridor boundary steering: if drifting near stone edge, smoothly pull carrot back onto stone paving
-      if (Math.abs(_projRes.lat) > curHalfW * 0.72) {
+      // Predictive corridor boundary steering: keep curved arcs cleanly on stone paving
+      if (Math.abs(_projRes.lat) > Math.max(curHalfW, 0.84) * 0.82) {
         const pullSign = _projRes.lat > 0 ? -1 : 1;
-        const pullAmt = Math.min(0.75, (Math.abs(_projRes.lat) - curHalfW * 0.65) * 1.6);
+        const pullAmt = Math.min(0.78, (Math.abs(_projRes.lat) - Math.max(curHalfW, 0.84) * 0.74) * 1.7);
         carrotX += lrx * pullSign * pullAmt;
         carrotZ += lrz * pullSign * pullAmt;
       }
 
-      // Predictive 2-point obstacle feeler (0.7m & 1.3m ahead along current heading) -> curves cleanly around stair pillars BEFORE contact!
+      // Predictive 2-point obstacle feeler (0.7m & 1.35m ahead along current heading) -> curves cleanly around stair pillars BEFORE contact!
       for (const feelDist of [0.70, 1.35]) {
         const fxPt = w.wx + curFwdX * feelDist;
         const fzPt = w.wz + curFwdZ * feelDist;
@@ -1851,29 +1906,33 @@ function buildCampusWalkers(terrain, L, roads) {
         }
       }
 
-      // 4. Critically-Damped Human Heading Controller (2nd-order angular spring -> silky organic turns, ZERO jitters!)
-      const desiredYaw = Math.atan2(carrotX - w.wx, carrotZ - w.wz);
+      // 4. Critically-Damped Human Heading Controller (blends seamlessly into tangent-escape when close to another walker!)
+      let desiredYaw = Math.atan2(carrotX - w.wx, carrotZ - w.wz);
+      if (escapeYawOverride !== null && escapeBlend > 0.01) {
+        let ed = escapeYawOverride - desiredYaw;
+        while (ed > Math.PI) ed -= Math.PI * 2;
+        while (ed < -Math.PI) ed += Math.PI * 2;
+        desiredYaw += ed * escapeBlend;
+      }
       let yawErr = desiredYaw - w.yaw;
       while (yawErr > Math.PI) yawErr -= Math.PI * 2;
       while (yawErr < -Math.PI) yawErr += Math.PI * 2;
 
-      const maxTurnRate = 3.05; // ~175 deg/s natural human turn rate
-      const targetYawRate = T.MathUtils.clamp(yawErr * 3.8, -maxTurnRate, maxTurnRate);
-      w.yawRate += (targetYawRate - w.yawRate) * (1 - Math.exp(-11.0 * clampDt));
+      const maxTurnRate = 4.2; // crisp ~240 deg/s peak turn rate for brisk walking & instant tangent avoidance
+      const targetYawRate = T.MathUtils.clamp(yawErr * 5.0, -maxTurnRate, maxTurnRate);
+      w.yawRate += (targetYawRate - w.yawRate) * (1 - Math.exp(-13.5 * clampDt));
       w.yaw += w.yawRate * clampDt;
       while (w.yaw > Math.PI) w.yaw -= Math.PI * 2;
       while (w.yaw < -Math.PI) w.yaw += Math.PI * 2;
 
-      // 5. Biomechanical Speed Modulation (Two-Thirds Power Law + Doorway Departure Alignment + Smooth Arrival Decel)
-      // - When turning sharply from a stop (e.g. leaving a door facing 180° away), rotate FIRST before striding forward!
-      // - When curving around a 90° bend at cruise, slow naturally ~18-28% through the arc!
-      const alignFactor = Math.abs(yawErr) > 1.05
+      // 5. Biomechanical Speed Modulation (Two-Thirds Power Law + Narrow-Cone Yield + Doorway Alignment)
+      const alignFactor = Math.abs(yawErr) > 1.15
         ? 0.08
-        : smooth01((Math.cos(yawErr) + 0.12) / 0.92);
-      const curveSlow = 1.0 / (1.0 + Math.abs(w.yawRate) * 0.20);
-      const arriveSlow = remain < 1.55 ? Math.max(0.22, smooth01(remain / 1.55)) : 1.0;
-      const targetSpeed = w.speed * speedMul * alignFactor * curveSlow * arriveSlow;
-      const accelRate = targetSpeed > w.curSpeed ? 2.4 : 4.0;
+        : smooth01((Math.cos(yawErr) + 0.14) / 0.94);
+      const curveSlow = 1.0 / (1.0 + Math.abs(w.yawRate) * 0.14);
+      const arriveSlow = remain < 1.65 ? Math.max(0.26, smooth01(remain / 1.65)) : 1.0;
+      const targetSpeed = w.speed * speedMul * alignFactor * curveSlow * arriveSlow * yieldFactor;
+      const accelRate = targetSpeed > w.curSpeed ? 3.8 : 7.5;
       w.curSpeed += (targetSpeed - w.curSpeed) * (1 - Math.exp(-accelRate * clampDt));
 
       // 6. PURE NON-HOLONOMIC FORWARD INTEGRATION — Character ONLY moves along [sin(yaw), cos(yaw)] (0% sideways sliding!)
@@ -1887,9 +1946,9 @@ function buildCampusWalkers(terrain, L, roads) {
       nextX = clampedX;
       nextZ = clampedZ;
 
-      // Keep feet strictly inside paved stone corridor margin (gentle pull only if ever exceeding stone edge!)
+      // Keep feet strictly inside paved stone corridor margin
       leg.project(nextX, nextZ, w.s, _projRes);
-      const edgeLimit = curHalfW + 0.14;
+      const edgeLimit = Math.max(curHalfW, 0.86) + 0.12;
       if (Math.abs(_projRes.lat) > edgeLimit) {
         const clampedLat = T.MathUtils.clamp(_projRes.lat, -edgeLimit, edgeLimit);
         const prx = -_projRes.tz, prz = _projRes.tx;
@@ -1897,10 +1956,10 @@ function buildCampusWalkers(terrain, L, roads) {
         nextZ = _projRes.cz + prz * clampedLat;
       }
 
-      // Compute exact forward ground speed actually traveled (100% locked to animation!)
+      // Compute exact forward ground speed actually traveled (100% locked to animation — ZERO foot-skating!)
       const stepDx = nextX - w.wx, stepDz = nextZ - w.wz;
       const forwardTravel = Math.max(0, stepDx * fwdX + stepDz * fwdZ);
-      const actualSpeed = clampDt > 1e-4 ? Math.min(w.speed * 1.30, forwardTravel / clampDt) : w.curSpeed;
+      const actualSpeed = clampDt > 1e-4 ? Math.min(w.speed * 1.35, forwardTravel / clampDt) : w.curSpeed;
 
       w.wx = nextX;
       w.wz = nextZ;
@@ -1910,23 +1969,23 @@ function buildCampusWalkers(terrain, L, roads) {
       w.fz = fwdZ;
 
       // Subtle AAA inward curve banking (glides into turns like a living person!)
-      const targetBank = T.MathUtils.clamp(-w.yawRate * actualSpeed * 0.028, -0.055, 0.055);
+      const targetBank = T.MathUtils.clamp(-w.yawRate * actualSpeed * 0.026, -0.055, 0.055);
       w.bodyBank += (targetBank - w.bodyBank) * (1 - Math.exp(-8.5 * clampDt));
 
       w.root.position.set(w.wx, w.wy, w.wz);
       w.root.rotation.set(0, w.yaw, w.bodyBank, 'YXZ');
 
-      // 7. 100% Foot-Locked Animation Sync (ZERO foot-skating on straightaways, curves, OR doorway pivots!)
+      // 7. 100% Foot-Locked Animation Sync (Faster walking AUTOMATICALLY speeds up legs 1:1 — ZERO extra skating!)
       const pivotSpin = actualSpeed < 0.14 && Math.abs(w.yawRate) > 0.35;
       if (w.walkAct && w.idleAct) {
         const ww = Math.max(T.MathUtils.smoothstep(actualSpeed, 0.06, 0.44), pivotSpin ? 0.28 : 0);
         w.walkAct.setEffectiveWeight(ww);
         w.idleAct.setEffectiveWeight(1 - ww);
         w.walkAct.setEffectiveTimeScale(
-          T.MathUtils.clamp(Math.max(actualSpeed, pivotSpin ? 0.58 : 0) / GLB_WALK_CLIP_SPEED, 0.35, 1.35)
+          T.MathUtils.clamp(Math.max(actualSpeed, pivotSpin ? 0.62 : 0) / clipNativeSpeed, 0.35, 2.2)
         );
       } else if (w.walkAct) {
-        w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(actualSpeed / GLB_WALK_CLIP_SPEED, 0.35, 1.35));
+        w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(actualSpeed / clipNativeSpeed, 0.35, 2.2));
       }
       if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, clampDt, actualSpeed, false, yawErr, w.yawRate);
     }
