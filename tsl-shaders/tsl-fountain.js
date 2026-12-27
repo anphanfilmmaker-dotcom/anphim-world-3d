@@ -214,26 +214,31 @@ export function createFountainPlumeTSL(
   const aPhase = attribute('aJetPhase', 'float');
   const aShell = attribute('aJetShell', 'float'); // 0 = pressurized inner core, 0.5 = mid aerated stream, 1.0 = outer falling filaments
 
+  // 2. Volumetric Multi-Shell Water Plume Material:
+  //    - Shell 0 (core): SLENDER high-pressure rising core jet (scrolls UP fast)
+  //    - Shell 0.5 & 1.0 (surrounding): WIDER parabolic falling water cascade (BOTH scroll DOWN fast with gravity!)
   mat.positionNode = Fn(() => {
     const p = positionLocal.toVar();
     const u = uv();
     const v = u.y;
+    const isCore = step(aShell, float(0.25));
+
     const breath = float(1.0)
-      .add(sin(uTime.mul(2.1).add(aPhase)).mul(0.048))
-      .add(sin(uTime.mul(5.1).add(aPhase.mul(1.7))).mul(0.022));
+      .add(sin(uTime.mul(2.2).add(aPhase)).mul(0.042))
+      .add(sin(uTime.mul(5.2).add(aPhase.mul(1.7))).mul(0.020));
     p.y.mulAssign(breath);
 
-    // Organic boiling-foam turbulence concentrated near the rounded apex crown (`v > 0.55`)
-    // so the top dome churns like real aerated water instead of looking like a rigid capsule!
-    const crownZone = smoothstep(0.45, 0.92, v);
-    const boilN = tslNoise2(vec2(u.x.mul(6.0).add(aPhase), v.mul(5.0).sub(uTime.mul(4.2))));
-    const boilDisp = boilN.sub(0.45).mul(mix(float(0.055), float(0.115), aShell)).mul(crownZone);
-    const shaftFlutter = sin(v.mul(15.0).sub(uTime.mul(17.0)).add(aPhase))
-      .mul(mix(float(0.012), float(0.028), aShell))
-      .mul(smoothstep(0.04, 0.72, v));
-    const disp = shaftFlutter.add(boilDisp);
+    // Subtle churning foam motion at the rounded turnover crown (v > 0.65)
+    const crownZone = smoothstep(0.55, 0.94, v);
+    const scrollSign = mix(float(1.0), float(-1.0), isCore);
+    const boilN = tslNoise2(vec2(u.x.mul(7.0).add(aPhase), v.mul(5.5).add(uTime.mul(4.5).mul(scrollSign))));
+    const boilDisp = boilN.sub(0.45).mul(mix(float(0.085), float(0.032), isCore)).mul(crownZone);
+    const shaftWave = sin(v.mul(14.0).add(uTime.mul(16.0).mul(scrollSign)).add(aPhase))
+      .mul(mix(float(0.026), float(0.010), isCore))
+      .mul(smoothstep(0.05, 0.78, v));
+    const disp = shaftWave.add(boilDisp);
     p.x.addAssign(normalLocal.x.mul(disp));
-    p.y.addAssign(normalLocal.y.mul(boilDisp.mul(0.75)));
+    p.y.addAssign(normalLocal.y.mul(boilDisp.mul(0.65)));
     p.z.addAssign(normalLocal.z.mul(disp));
     return p;
   })();
@@ -243,38 +248,40 @@ export function createFountainPlumeTSL(
     const wp = positionWorld;
     const vDir = normalize(cameraPosition.sub(wp));
     const nW = normalize(normalWorld);
+    const isCore = step(aShell, float(0.25));   // 1 = slender central jet going UP; 0 = wider surrounding shells FALLING DOWN
     const isOuter = step(0.75, aShell);
 
-    // Soft volumetric Fresnel feathering (gentler on the rounded crown so the top dome stays plump & full!)
-    const crownBoost = smoothstep(0.58, 0.90, u.y);
-    const edgePow = mix(mix(float(0.36), float(1.15), aShell), float(0.42), crownBoost.mul(0.55));
+    const crownBoost = smoothstep(0.66, 0.93, u.y);
+    const edgePow = mix(mix(float(0.75), float(1.15), isOuter), float(0.32), isCore);
     const edgeSoft = pow(clamp(abs(dot(nW, vDir)), 0.0, 1.0), edgePow);
 
-    // Inner & mid rush UPWARD; outer falling curtain cascades DOWNWARD in frothy aerated ribbons!
-    const scrollDir = mix(float(-1.0), float(0.78), isOuter);
-    const speedA = mix(float(3.8), float(2.2), aShell);
-    const speedB = mix(float(5.6), float(3.4), aShell);
+    // CRITICAL PHYSICS: ONLY the narrow core shoots UP (-1.0); ALL surrounding wider curtains FALL DOWN (+1.0)!
+    const scrollDir = mix(float(1.0), float(-1.0), isCore);
+    // Falling water accelerates visually as it drops down toward the basin!
+    const speedA = mix(mix(float(3.1), float(3.8), isOuter), float(4.6), isCore);
+    const speedB = mix(mix(float(5.2), float(6.4), isOuter), float(6.8), isCore);
 
-    const freqA = mix(float(7.5), float(15.0), isOuter);
-    const freqB = mix(float(14.0), float(25.0), isOuter);
+    // Core is cohesive bright pressurized stream; falling curtains split into distinct vertical falling ribbons & drops!
+    const freqA = mix(mix(float(12.0), float(18.0), isOuter), float(6.5), isCore);
+    const freqB = mix(mix(float(22.0), float(30.0), isOuter), float(12.0), isCore);
 
-    const uvA = vec2(u.x.mul(freqA).add(aPhase), u.y.mul(3.4).add(uTime.mul(speedA).mul(scrollDir)));
-    const uvB = vec2(u.x.mul(freqB).sub(aPhase.mul(0.7)), u.y.mul(6.8).add(uTime.mul(speedB).mul(scrollDir)));
+    const uvA = vec2(u.x.mul(freqA).add(aPhase), u.y.mul(3.8).add(uTime.mul(speedA).mul(scrollDir)));
+    const uvB = vec2(u.x.mul(freqB).sub(aPhase.mul(0.7)), u.y.mul(7.6).add(uTime.mul(speedB).mul(scrollDir)));
     const streakA = tslNoise2(uvA);
     const streakB = tslNoise2(uvB);
-    // Boost froth density at the rounded apex crown where water slows & piles up into thick white foam!
-    const froth = clamp(streakA.mul(0.56).add(streakB.mul(0.56)).add(crownBoost.mul(0.34)), 0.0, 1.0);
+    const froth = clamp(streakA.mul(0.56).add(streakB.mul(0.58)).add(crownBoost.mul(0.28)), 0.0, 1.0);
 
-    // Core launches flush from nozzle; top stays FULL & ROUND all the way to the dome cap (`0.93 -> 1.00`)!
-    const baseFade = mix(smoothstep(0.0, 0.022, u.y), smoothstep(0.0, 0.10, u.y), isOuter);
-    const topFade = float(1.0).sub(smoothstep(mix(float(0.92), float(0.84), isOuter), 1.0, u.y));
+    // Core launches flush from nozzle; falling curtains cascade all the way down into the basin foam!
+    const baseFade = mix(smoothstep(0.0, 0.06, u.y), smoothstep(0.0, 0.02, u.y), isCore);
+    const topFade = float(1.0).sub(smoothstep(mix(float(0.86), float(0.93), isCore), 1.0, u.y));
 
-    const threshLo = mix(float(0.20), float(0.38), isOuter);
-    const threshHi = mix(float(0.82), float(0.88), isOuter);
-    const density = mix(float(0.94), float(0.44), aShell).add(crownBoost.mul(0.12));
+    // Crisp ribbon carving on falling curtains (clearly readable falling water streams, ZERO smoky blur!)
+    const threshLo = mix(mix(float(0.34), float(0.44), isOuter), float(0.18), isCore);
+    const threshHi = mix(mix(float(0.80), float(0.84), isOuter), float(0.76), isCore);
+    const density = mix(mix(float(0.62), float(0.48), isOuter), float(0.96), isCore).add(crownBoost.mul(0.10));
 
     const alpha = clamp(
-      smoothstep(threshLo, threshHi, froth.add(float(0.26).mul(float(1.0).sub(aShell))))
+      smoothstep(threshLo, threshHi, froth.add(isCore.mul(0.30)))
         .mul(edgeSoft)
         .mul(baseFade)
         .mul(topFade)
@@ -283,15 +290,15 @@ export function createFountainPlumeTSL(
       0.96
     );
 
-    // Thick snowy-white aerated foam at the rounded crown; crystal white-aqua along the shaft!
+    // Core is dense bright snowy-white; surrounding falling streams show sparkling white-aqua highlights!
     const dayCol = mix(
-      mix(vec3(0.78, 0.93, 0.98), vec3(1.0, 1.0, 1.0), smoothstep(0.26, 0.80, froth)),
+      mix(vec3(0.76, 0.93, 0.98), vec3(1.0, 1.0, 1.0), smoothstep(0.24, 0.76, froth)),
       vec3(1.0, 1.0, 1.0),
-      crownBoost.mul(0.65)
+      max(isCore.mul(0.45), crownBoost.mul(0.60))
     );
     const nightUplight = mix(vec3(1.00, 0.84, 0.50), vec3(0.64, 0.94, 1.00), smoothstep(0.08, 0.58, u.y));
-    const nightCrown = mix(nightUplight, vec3(0.88, 0.97, 1.00), crownBoost.mul(0.48));
-    const nightCol = nightCrown.mul(mix(float(1.00), float(0.76), u.y));
+    const nightCrown = mix(nightUplight, vec3(0.90, 0.98, 1.00), max(isCore.mul(0.25), crownBoost.mul(0.45)));
+    const nightCol = nightCrown.mul(mix(float(1.00), float(0.78), u.y));
     const col = mix(dayCol, nightCol, uNight);
 
     return vec4(col, alpha);
@@ -303,11 +310,15 @@ export function createFountainPlumeTSL(
 }
 
 /**
- * 3. 100% GPU Soft-Circular Camera-Facing Water Pearls & Feathery Mist Curtain (`InstancedMesh`, 0ms CPU!).
+ * 3. 100% GPU Crisp Falling Water Droplets & Splash Beads (`InstancedMesh`, 0ms CPU, ZERO smoke/mist!).
+ * Uses exact ballistic time-to-impact `T = (vy + sqrt(vy^2 + 2*g*h0)) / g` so apex-spawned droplets
+ * arch outward from the rounded top and FALL ALL THE WAY DOWN into the pool surface, stretching cleanly
+ * along their falling velocity with crisp 2D glossy water-bead edges!
  */
 export function createFountainSprayTSL(
   uTime = uniform(0.0).setGroup(renderGroup),
-  uNight = uniform(0.0).setGroup(renderGroup)
+  uNight = uniform(0.0).setGroup(renderGroup),
+  waterY = 0.34
 ) {
   const mat = new T.MeshBasicNodeMaterial({
     color: 0xffffff,
@@ -323,65 +334,150 @@ export function createFountainSprayTSL(
     uNight
   };
 
+  // aOrigin:   (ox, oy, oz, radius) — ALL crisp water droplets (ZERO blurry smoke puffs!)
+  // aVelPhase: (vx, vy, vz, phase0)
   const aOrigin = attribute('aOrigin', 'vec4');
   const aVelPhase = attribute('aVelPhase', 'vec4');
-  const GRAVITY = float(9.4);
+  const GRAVITY = float(9.6);
+  const fWaterY = float(waterY);
 
   mat.positionNode = Fn(() => {
-    const vy = aVelPhase.y;
-    const flightT = max(float(0.32), vy.mul(2.0).div(GRAVITY));
+    const vy0 = aVelPhase.y;
+    const h0 = max(float(0.0), aOrigin.y.sub(fWaterY));
+    // Exact time from spawn (either apex or pool splash) until splashing down into `waterY`!
+    const disc = max(float(0.01), vy0.mul(vy0).add(GRAVITY.mul(2.0).mul(h0)));
+    const flightT = max(float(0.28), vy0.add(pow(disc, 0.5)).div(GRAVITY));
     const life = fract(uTime.div(flightT).add(aVelPhase.w));
     const t = life.mul(flightT);
 
     const cx = aOrigin.x.add(aVelPhase.x.mul(t));
-    const cy = max(float(0.02), aOrigin.y.add(vy.mul(t)).sub(GRAVITY.mul(0.5).mul(t).mul(t)));
+    const cy = max(fWaterY.add(0.01), aOrigin.y.add(vy0.mul(t)).sub(GRAVITY.mul(0.5).mul(t).mul(t)));
     const cz = aOrigin.z.add(aVelPhase.z.mul(t));
     const center = vec3(cx, cy, cz);
 
-    const isMist = step(aOrigin.w, float(0.0));
+    // Current instantaneous velocity (downward stretch makes falling gravity motion unmistakable!)
+    const vyCur = vy0.sub(GRAVITY.mul(t));
+    const speed = length(vec3(aVelPhase.x, vyCur, aVelPhase.z));
+
     const baseR = abs(aOrigin.w);
-    const dropEnv = smoothstep(0.0, 0.08, life).mul(float(1.0).sub(smoothstep(0.82, 1.0, life)));
-    const mistEnv = float(0.55).add(life.mul(0.95));
-    const rad = baseR.mul(mix(float(0.65).add(dropEnv.mul(0.50)), mistEnv, isMist));
-    const stretchY = mix(float(1.0).add(abs(vy.sub(GRAVITY.mul(t))).mul(0.09)), float(1.0), isMist);
+    const popEnv = smoothstep(0.0, 0.07, life).mul(float(1.0).sub(smoothstep(0.90, 1.0, life)));
+    const rad = baseR.mul(float(0.75).add(popEnv.mul(0.32)));
+    // Elongate cleanly along motion vector as droplet accelerates downward (water-streak read!)
+    const stretch = clamp(float(1.0).add(speed.mul(0.24)), 1.0, 2.9);
 
     const camLocal = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1.0)).xyz;
     const toCam = normalize(camLocal.sub(center));
-    const refUp = select(abs(toCam.y).greaterThan(0.96), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0));
-    const bbRight = normalize(cross(refUp, toCam));
-    const bbUp = normalize(cross(toCam, bbRight));
+    // Align billboard "up" axis with actual 3D falling velocity direction projected onto camera plane!
+    const velDir = normalize(vec3(aVelPhase.x, vyCur.add(0.001), aVelPhase.z));
+    const crossAxis = cross(toCam, velDir);
+    const useVel = length(crossAxis).greaterThan(0.08);
+    const fallbackUp = select(abs(toCam.y).greaterThan(0.96), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0));
+    const bbRight = normalize(select(useVel, crossAxis, cross(fallbackUp, toCam)));
+    const bbUp = normalize(cross(bbRight, toCam));
 
     const qx = positionLocal.x.mul(20.0);
     const qy = positionLocal.y.sub(0.05).mul(20.0);
 
     return center
       .add(bbRight.mul(qx.mul(rad)))
-      .add(bbUp.mul(qy.mul(rad).mul(stretchY)));
+      .add(bbUp.mul(qy.mul(rad).mul(stretch)));
   })();
 
   const sprayCol = Fn(() => {
-    const vy = aVelPhase.y;
-    const flightT = max(float(0.32), vy.mul(2.0).div(GRAVITY));
+    const vy0 = aVelPhase.y;
+    const h0 = max(float(0.0), aOrigin.y.sub(fWaterY));
+    const disc = max(float(0.01), vy0.mul(vy0).add(GRAVITY.mul(2.0).mul(h0)));
+    const flightT = max(float(0.28), vy0.add(pow(disc, 0.5)).div(GRAVITY));
     const life = fract(uTime.div(flightT).add(aVelPhase.w));
-    const isMist = step(aOrigin.w, float(0.0));
 
+    // CRISP 2D stylized water-bead edge (`smoothstep(1.0, 0.50, dist)`) — bright glossy droplet, ZERO smoky halo!
     const dist = length(uv().sub(vec2(0.5, 0.5))).mul(2.0);
-    const dropCircle = smoothstep(1.0, 0.18, dist);
-    const mistCircle = pow(clamp(float(1.0).sub(dist), 0.0, 1.0), 2.3);
-    const shapeAlpha = mix(dropCircle.mul(dropCircle), mistCircle, isMist);
+    const beadMask = smoothstep(1.0, 0.48, dist);
+    const glint = smoothstep(0.58, 0.12, length(uv().sub(vec2(0.42, 0.62))).mul(2.0));
 
-    const lifeFade = smoothstep(0.0, 0.10, life).mul(float(1.0).sub(smoothstep(0.68, 1.0, life)));
-    const peakOpacity = mix(float(0.74), float(0.24), isMist);
-    const alpha = shapeAlpha.mul(lifeFade).mul(peakOpacity);
+    const lifeFade = smoothstep(0.0, 0.08, life).mul(float(1.0).sub(smoothstep(0.88, 1.0, life)));
+    const alpha = beadMask.mul(lifeFade).mul(0.88);
 
-    const dayCol = mix(vec3(0.84, 0.95, 0.99), vec3(1.0, 1.0, 1.0), smoothstep(0.65, 0.0, dist));
-    const nightCol = mix(vec3(1.0, 0.86, 0.58), vec3(0.66, 0.94, 1.0), smoothstep(0.12, 0.58, life));
+    // Bright icy-aqua rim + crisp snowy-white specular core; warm gold near water & cool cyan higher up at night!
+    const dayCol = mix(vec3(0.76, 0.94, 1.00), vec3(1.0, 1.0, 1.0), clamp(float(0.45).add(glint.mul(0.55)), 0.0, 1.0));
+    const nightCol = mix(vec3(0.68, 0.95, 1.00), vec3(1.0, 0.88, 0.60), smoothstep(0.55, 0.96, life));
     const col = mix(dayCol, nightCol, uNight);
     return vec4(col, alpha);
   })();
 
   mat.colorNode = sprayCol.rgb;
   mat.opacityNode = sprayCol.a;
+  return mat;
+}
+
+/**
+ * 3B. Crisp 2D Stylized Bubbling Water Foam (`InstancedMesh`, 0ms CPU!)
+ * Animated 2D circular white foam bubbles popping & expanding across the pool surface where
+ * the falling water curtain splashes down around each of the 5 jets!
+ */
+export function createFountainFoam2DTSL(
+  uTime = uniform(0.0).setGroup(renderGroup),
+  uNight = uniform(0.0).setGroup(renderGroup)
+) {
+  const mat = new T.MeshBasicNodeMaterial({
+    color: 0xffffff,
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
+  });
+  mat.userData = {
+    noDedup: true,
+    dynamicMaterial: true,
+    notLamp: true,
+    uTime,
+    uNight
+  };
+
+  // aFoamOrigin: (ox, oy, oz, maxRadius)
+  // aFoamDrift:  (dx, dz, speedSec, phase0)
+  const aFoamOrigin = attribute('aFoamOrigin', 'vec4');
+  const aFoamDrift = attribute('aFoamDrift', 'vec4');
+
+  mat.positionNode = Fn(() => {
+    const life = fract(uTime.div(max(float(0.45), aFoamDrift.z)).add(aFoamDrift.w));
+    // Smooth outward drift decelerating as foam rides the splash ripple outward
+    const driftEase = float(1.0).sub(pow(float(1.0).sub(life), 2.2));
+    const cx = aFoamOrigin.x.add(aFoamDrift.x.mul(driftEase));
+    const cy = aFoamOrigin.y;
+    const cz = aFoamOrigin.z.add(aFoamDrift.y.mul(driftEase));
+
+    // Pop open quickly when falling water hits, stay plump, then shrink cleanly away!
+    const grow = smoothstep(0.0, 0.16, life);
+    const shrink = float(1.0).sub(smoothstep(0.62, 1.0, life));
+    const rad = aFoamOrigin.w.mul(float(0.35).add(grow.mul(0.65))).mul(shrink);
+
+    // Base quad is horizontal PlaneGeometry(0.1, 0.1) in XZ at y = +0.05 -> offset in [-1..+1]
+    const qx = positionLocal.x.mul(20.0);
+    const qz = positionLocal.z.mul(20.0);
+    return vec3(cx.add(qx.mul(rad)), cy, cz.add(qz.mul(rad)));
+  })();
+
+  const foam2D = Fn(() => {
+    const life = fract(uTime.div(max(float(0.45), aFoamDrift.z)).add(aFoamDrift.w));
+    const dist = length(uv().sub(vec2(0.5, 0.5))).mul(2.0);
+    // Crisp 2D cartoon/stylized water bubble: solid snowy-white fill -> turns into a delicate hollow bubble ring as it ages!
+    const outerEdge = smoothstep(1.0, 0.72, dist);
+    const hollowCut = smoothstep(0.30, 0.72, dist);
+    const bubbleRing = mix(float(1.0), hollowCut, smoothstep(0.42, 0.88, life));
+    const alpha = outerEdge.mul(bubbleRing).mul(smoothstep(0.0, 0.12, life)).mul(float(1.0).sub(smoothstep(0.76, 1.0, life))).mul(0.86);
+
+    // Subtle crisp aqua-tinted 2D rim + pure bright white bubble center; champagne-aqua glow at night!
+    const dayCol = mix(vec3(0.82, 0.96, 1.00), vec3(1.0, 1.0, 1.0), smoothstep(0.85, 0.45, dist));
+    const nightCol = mix(vec3(0.58, 0.90, 0.96), vec3(1.00, 0.92, 0.72), smoothstep(0.90, 0.35, dist));
+    const col = mix(dayCol, nightCol, uNight);
+    return vec4(col, alpha);
+  })();
+
+  mat.colorNode = foam2D.rgb;
+  mat.opacityNode = foam2D.a;
   return mat;
 }
 

@@ -20,6 +20,7 @@ import {
   createFountainWaterTSL,
   createFountainPlumeTSL,
   createFountainSprayTSL,
+  createFountainFoam2DTSL,
   createFountainPoolFloorTSL,
   applyFountainWetStoneTSL,
   createBollardLightPoolTSL
@@ -211,34 +212,35 @@ function buildBollardLightPoolGeo(bx, bz, radius, groundLocalY) {
 }
 
 /**
- * Builds a single multi-shell volumetric water plume BufferGeometry using real fluid continuity:
- *  - Narrow, straight pressurized shaft at the nozzle (`t = 0`)
- *  - Water slows under gravity & SWELLS into a plump, rounded frothy dome crown near the apex (`t = 0.76..1.00`)
- *    (ZERO pointy candle/flame tip!)
- *  - Outer cascading foam veil curls smoothly off the upper turnover crown and falls back into the basin.
+ * Builds a single multi-shell volumetric water plume BufferGeometry with realistic rising-vs-falling ratio:
+ *  - Shell 0 (core): SLENDER pressurized rising water jet (`r = 0.22..0.28 * jet.r`, rounded top dome)
+ *  - Shell 1 (mid cascade): WIDER parabolic falling water curtain (`r = 0.54 -> 0.86 * jet.r`, curling outward as it falls!)
+ *  - Shell 2 (outer cascade): WIDE outer falling water veil (`r = 0.68 -> 1.24 * jet.r`, arching from rounded crown down into the pool!)
  */
 function buildSinglePlumeGeometry(jet) {
   const parts = [];
 
-  // Helper: builds a smoothly dome-capped revolution shell with exact `v = 0..1` along height
-  // and `u = 0..1` around circumference, guaranteeing a plump rounded apex!
-  const buildDomeShell = ({ rBase, rApex, h, y0, shell, segs, vSteps, domeStart, flareBot = 0.0 }) => {
+  const buildShell = ({ rBase, rApex, h, y0, shell, segs, vSteps, domeStart, parabola = false }) => {
     const pts = [];
     for (let i = 0; i <= vSteps; i++) {
       const t = i / vSteps;
       let r;
       if (t <= domeStart) {
-        // Continuity swell: narrow at nozzle, gently broadening into plump water head as velocity slows!
         const u = t / domeStart;
-        const swell = Math.sin(u * Math.PI * 0.5);
-        const baseCurve = Math.pow(1.0 - u, 3.0) * flareBot;
-        r = T.MathUtils.lerp(rBase, rApex, swell) * (1.0 + baseCurve);
+        if (parabola) {
+          // Real gravity parabola: water arches outward from the rounded apex (`u=1`) and widens as it falls toward pool (`u=0`)!
+          const fallT = Math.sqrt(Math.max(0.0, 1.0 - u));
+          r = T.MathUtils.lerp(rApex, rBase, fallT);
+        } else {
+          // Slender pressurized rising core: tight at nozzle, swelling subtly near rounded top!
+          const swell = Math.sin(u * Math.PI * 0.5);
+          r = T.MathUtils.lerp(rBase, rApex, swell);
+        }
       } else {
-        // Smooth hemispherical rounded dome cap at apex (t = domeStart .. 1.0)
+        // Smooth rounded hemispherical turnover cap at apex (ZERO pointy flame tip!)
         const s = (t - domeStart) / Math.max(0.001, 1.0 - domeStart);
-        // Subtle 1.06x crown overhang before curling smoothly to r = 0.004 at pole
         const hemi = Math.sqrt(Math.max(0.0, 1.0 - s * s));
-        r = Math.max(0.004, rApex * (0.96 + 0.08 * Math.sin(s * Math.PI)) * hemi);
+        r = Math.max(0.004, rApex * hemi);
       }
       pts.push(new T.Vector2(r, y0 + t * h));
     }
@@ -255,43 +257,43 @@ function buildSinglePlumeGeometry(jet) {
     return nonIdx;
   };
 
-  // Shell 0: Dense pressurized core swelling into a solid rounded snowy-white water crown at the top!
-  parts.push(buildDomeShell({
-    rBase: jet.r * 0.34,
-    rApex: jet.r * 0.50,
+  // Shell 0: SLENDER high-pressure rising core jet (much narrower than the falling water around it!)
+  parts.push(buildShell({
+    rBase: jet.r * 0.22,
+    rApex: jet.r * 0.28,
     h: jet.h,
     y0: -0.02,
     shell: 0.0,
-    segs: 18,
+    segs: 16,
     vSteps: 16,
-    domeStart: 0.80,
-    flareBot: 0.04
+    domeStart: 0.86,
+    parabola: false
   }));
 
-  // Shell 1: Billowing aerated middle foam column with a full, plump mushroom-rounded head!
-  parts.push(buildDomeShell({
-    rBase: jet.r * 0.54,
-    rApex: jet.r * 0.72,
+  // Shell 1: WIDER inner parabolic falling water cascade curling off the rounded top!
+  parts.push(buildShell({
+    rBase: jet.r * 0.86,
+    rApex: jet.r * 0.54,
     h: jet.h * 0.96,
     y0: 0.0,
     shell: 0.5,
     segs: 20,
     vSteps: 16,
-    domeStart: 0.76,
-    flareBot: 0.10
+    domeStart: 0.82,
+    parabola: true
   }));
 
-  // Shell 2: Outer falling frothy water veil curling gently down from the rounded upper crown!
-  parts.push(buildDomeShell({
-    rBase: jet.r * 0.92,
-    rApex: jet.r * 0.86,
-    h: jet.h * 0.86,
+  // Shell 2: WIDE outer falling water curtain pouring down into the splashing foam ring!
+  parts.push(buildShell({
+    rBase: jet.r * 1.24,
+    rApex: jet.r * 0.68,
+    h: jet.h * 0.88,
     y0: 0.0,
     shell: 1.0,
-    segs: 20,
+    segs: 22,
     vSteps: 16,
-    domeStart: 0.72,
-    flareBot: 0.14
+    domeStart: 0.78,
+    parabola: true
   }));
 
   const merged = mergeGeometries(parts, false);
@@ -300,13 +302,14 @@ function buildSinglePlumeGeometry(jet) {
 }
 
 /**
- * Builds the 640-particle soft-circular GPU water pearl & frothy crown-bloom mist (`InstancedMesh`, 1 draw call, 0ms CPU!).
- * Combines full-arc jet droplets with dense churning white foam puffs right around each jet's rounded top dome!
+ * Builds 900 crisp GPU falling water droplets & splash beads (`InstancedMesh`, 1 draw call, 0ms CPU, ZERO smoke!):
+ *  - 75% arch outward from the rounded top apex (`0.78..1.00 * h`) and FALL ALL THE WAY DOWN into the pool!
+ *  - 25% splash droplets bounce upward off the water surface around the impact ring where falling water hits!
  */
 function buildFountainSprayMesh(sprayMat, waterY) {
   const baseGeo = new T.PlaneGeometry(0.1, 0.1);
   baseGeo.translate(0, 0.05, 0);
-  const counts = [210, 125, 125, 90, 90];
+  const counts = [290, 175, 175, 130, 130];
   const total = counts.reduce((a, b) => a + b, 0);
 
   const originArr = new Float32Array(total * 4);
@@ -324,41 +327,34 @@ function buildFountainSprayMesh(sprayMat, waterY) {
   for (let ji = 0; ji < FOUNTAIN_JETS.length; ji++) {
     const j = FOUNTAIN_JETS[ji];
     const n = counts[ji];
-    const baseVy = Math.sqrt(2 * 9.4 * j.h);
     for (let k = 0; k < n; k++) {
-      const isCrownPuff = (k % 5 === 0); // 20% churning frothy white crown-bloom puffs right around the rounded apex!
-      const isMist = !isCrownPuff && (k % 7 === 0);
+      const isSplashBounce = (k % 4 === 0); // 25% splash droplets bouncing off the pool impact zone; 75% falling from apex!
       const ang = rng() * Math.PI * 2;
       let ox, oy, oz, vx, vy, vz, radius;
 
-      if (isCrownPuff) {
-        // Spawn near the upper rounded head (72-96% height) & roll outward/downward like boiling foam!
-        const rSpawn = (0.15 + rng() * 0.55) * j.r;
-        ox = j.x + Math.cos(ang) * rSpawn;
-        oy = waterY + j.h * (0.72 + rng() * 0.24);
-        oz = j.z + Math.sin(ang) * rSpawn;
-        const spread = (0.14 + rng() * 0.36) * (0.55 + j.strength * 0.45);
-        vx = Math.cos(ang) * spread;
-        vy = 0.65 + rng() * 1.45; // short rounded hop at apex before cascading down!
-        vz = Math.sin(ang) * spread;
-        // Negative radius = soft frothy cloud/foam puff (11-21cm) giving organic billowy rounded top!
-        radius = -(0.11 + rng() * 0.10) * (0.70 + j.strength * 0.35);
+      if (isSplashBounce) {
+        // Spawn right on the water surface where the wide falling curtain impacts, bouncing up in crisp beads!
+        const impactR = j.r * (0.55 + rng() * 0.95);
+        ox = j.x + Math.cos(ang) * impactR;
+        oy = waterY + 0.015;
+        oz = j.z + Math.sin(ang) * impactR;
+        const outSpd = (0.35 + rng() * 0.75) * (0.55 + j.strength * 0.45);
+        vx = Math.cos(ang) * outSpd;
+        vy = (2.1 + rng() * 2.2) * (0.60 + j.strength * 0.42);
+        vz = Math.sin(ang) * outSpd;
+        radius = 0.018 + rng() * 0.022;
       } else {
-        const radialStart = rng() * j.r * 0.42;
-        ox = j.x + Math.cos(ang) * radialStart;
-        oy = waterY + 0.03;
-        oz = j.z + Math.sin(ang) * radialStart;
-        vy = isMist
-          ? baseVy * (0.55 + rng() * 0.40)
-          : baseVy * (0.74 + rng() * 0.30);
-        const spread = isMist
-          ? (0.14 + rng() * 0.32) * (0.55 + j.strength * 0.45)
-          : (0.10 + rng() * 0.38) * (0.52 + j.strength * 0.48);
-        vx = Math.cos(ang) * spread;
-        vz = Math.sin(ang) * spread;
-        radius = isMist
-          ? -(0.13 + rng() * 0.09)
-          :  (0.017 + rng() * 0.024);
+        // Spawn around the rounded top dome (`0.78..1.00 * h`), arch outward and FALL ALL THE WAY to `waterY`!
+        const rSpawn = j.r * (0.20 + rng() * 0.48);
+        ox = j.x + Math.cos(ang) * rSpawn;
+        oy = waterY + j.h * (0.76 + rng() * 0.24);
+        oz = j.z + Math.sin(ang) * rSpawn;
+        // Outward radial velocity determines how wide the falling curtain fans around the narrow central jet!
+        const outSpd = (0.28 + rng() * 0.68) * (0.52 + j.strength * 0.52);
+        vx = Math.cos(ang) * outSpd;
+        vy = 0.25 + rng() * 1.15; // gentle rounded hop over the top before accelerating straight down!
+        vz = Math.sin(ang) * outSpd;
+        radius = 0.020 + rng() * 0.026;
       }
       const phase0 = rng();
 
@@ -379,7 +375,7 @@ function buildFountainSprayMesh(sprayMat, waterY) {
   baseGeo.setAttribute('aVelPhase', new T.InstancedBufferAttribute(velPhaseArr, 4));
 
   const mesh = new T.InstancedMesh(baseGeo, sprayMat, total);
-  mesh.name = 'Màn hạt nước bắn GPU';
+  mesh.name = 'Màn giọt nước rơi GPU';
   mesh.frustumCulled = false;
   mesh.castShadow = false;
   mesh.receiveShadow = false;
@@ -388,6 +384,72 @@ function buildFountainSprayMesh(sprayMat, waterY) {
   for (let i = 0; i < total; i++) mesh.setMatrixAt(i, dummy);
   mesh.instanceMatrix.needsUpdate = true;
   mesh.userData.keepInArrivalZone = true;
+  mesh.userData.notLamp = true;
+  return mesh;
+}
+
+/**
+ * Builds 320 crisp 2D stylized bubbling water-foam circles (`InstancedMesh`, 1 draw call, 0ms CPU!)
+ * expanding & popping across the water surface right where the falling water cascades splash down!
+ */
+function buildFountainFoam2DMesh(foam2DMat, waterY) {
+  // Compact horizontal quad at y = +0.05 so CPU Box3 stays grounded at y >= 0 in Studio!
+  const baseGeo = new T.PlaneGeometry(0.1, 0.1);
+  baseGeo.rotateX(-Math.PI / 2);
+  baseGeo.translate(0, 0.05, 0);
+
+  const counts = [104, 62, 62, 46, 46];
+  const total = counts.reduce((a, b) => a + b, 0);
+  const originArr = new Float32Array(total * 4);
+  const driftArr = new Float32Array(total * 4);
+
+  let seed = 0x7f3a91c5;
+  const rng = () => {
+    seed = (seed + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  let idx = 0;
+  for (let ji = 0; ji < FOUNTAIN_JETS.length; ji++) {
+    const j = FOUNTAIN_JETS[ji];
+    const n = counts[ji];
+    for (let k = 0; k < n; k++) {
+      const ang = rng() * Math.PI * 2;
+      const startR = j.r * (0.45 + rng() * 0.95);
+      const driftDist = (0.28 + rng() * 0.58) * (0.65 + j.strength * 0.45);
+      const maxRad = (0.045 + rng() * 0.095) * (0.72 + j.strength * 0.32);
+      const cycleSec = 0.75 + rng() * 0.85;
+      const phase0 = rng();
+
+      originArr[idx * 4]     = j.x + Math.cos(ang) * startR;
+      originArr[idx * 4 + 1] = waterY + 0.016 + (k % 3) * 0.002;
+      originArr[idx * 4 + 2] = j.z + Math.sin(ang) * startR;
+      originArr[idx * 4 + 3] = maxRad;
+
+      driftArr[idx * 4]     = Math.cos(ang) * driftDist;
+      driftArr[idx * 4 + 1] = Math.sin(ang) * driftDist;
+      driftArr[idx * 4 + 2] = cycleSec;
+      driftArr[idx * 4 + 3] = phase0;
+      idx++;
+    }
+  }
+
+  baseGeo.setAttribute('aFoamOrigin', new T.InstancedBufferAttribute(originArr, 4));
+  baseGeo.setAttribute('aFoamDrift', new T.InstancedBufferAttribute(driftArr, 4));
+
+  const mesh = new T.InstancedMesh(baseGeo, foam2DMat, total);
+  mesh.name = 'Bọt nước 2D mặt hồ';
+  mesh.frustumCulled = false;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.renderOrder = 4;
+  const dummy = new T.Matrix4();
+  for (let i = 0; i < total; i++) mesh.setMatrixAt(i, dummy);
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.userData.keepInArrivalZone = true;
+  mesh.userData.hqNightShowcase = true;
   mesh.userData.notLamp = true;
   return mesh;
 }
@@ -593,10 +655,14 @@ export function createHqFountain(scene, terrain = null, { editable = false, nigh
     group.add(pMesh);
   }
 
-  // --- 7. 560 GPU Soft-Circular Water Pearls & Feathery Mist Curtain (`InstancedMesh`, 1 draw call!) ---
-  const sprayMat = createFountainSprayTSL(uTime, uNight);
+  // --- 7. 900 Crisp GPU Falling Water Droplets & Splash Beads (ZERO smoke!) + 320 2D Stylized Water Foam Bubbles ---
+  const sprayMat = createFountainSprayTSL(uTime, uNight, WATER_Y);
   const sprayMesh = buildFountainSprayMesh(sprayMat, WATER_Y);
   group.add(sprayMesh);
+
+  const foam2DMat = createFountainFoam2DTSL(uTime, uNight);
+  const foam2DMesh = buildFountainFoam2DMesh(foam2DMat, WATER_Y);
+  group.add(foam2DMesh);
 
   // --- 8. 4 Warm Bronze Garden Bollard Lamps + Zero-Cost Radial Night Ground Light Pools ---
   const bollardSpots = [
