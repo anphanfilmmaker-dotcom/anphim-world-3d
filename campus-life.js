@@ -2483,6 +2483,14 @@ function buildCampusRingNetwork(roadPlan, lateral = 1.95, step = 1.4) {
   const rawHq = sampleCurvePts(hqCurve, 1.0);
   const hqPts = rawHq.filter(p => p[1] <= 31.8);
   const hqDropoffXZ = a.dropoffXZ ? [a.dropoffXZ[0], a.dropoffXZ[1]] : [0, front];
+  // Exact world XZ centers of the 3 painted HQ drop-off bays in true 1-way FIFO order:
+  // Bay 0 = Frontmost (East, +6.1m) -> Bay 1 = Center (HQ Stairs, 0.0m) -> Bay 2 = Rear (West, -6.1m)
+  const hqCurveLen = hqCurve.getLength();
+  const hqMid = hqCurveLen * 0.5;
+  const hqBayXZs = [hqMid + 6.1, hqMid, hqMid - 6.1].map(sBay => {
+    const pt = hqCurve.getPointAt(T.MathUtils.clamp(sBay / hqCurveLen, 0.01, 0.99));
+    return [pt.x, pt.z];
+  });
 
   // Full Campus Ring loop through HQ (used ONLY for Internal AN PHIM projects!)
   let ringFullWithHq = ringCCW;
@@ -2506,9 +2514,10 @@ function buildCampusRingNetwork(roadPlan, lateral = 1.95, step = 1.4) {
     ringFullWithHq = createLoopSampler(loopPts);
     ringFullWithHq.hqDropoffXZ = hqDropoffXZ;
     ringFullWithHq.hqStopS = ringFullWithHq.closestS(hqDropoffXZ[0], hqDropoffXZ[1]);
+    ringFullWithHq.hqBayStopS = hqBayXZs.map(([bx, bz]) => ringFullWithHq.closestS(bx, bz));
   }
 
-  return { ringCCW, ringCW, ringFullWithHq, hqPts, hqDropoffXZ, r, lateral };
+  return { ringCCW, ringCW, ringFullWithHq, hqPts, hqDropoffXZ, hqBayXZs, r, lateral };
 }
 
 function appendRingArc(dst, ring, sStart, sEnd, step = 1.6) {
@@ -2534,7 +2543,7 @@ function buildCampusToDistrictLoop(campusNet, spineCenterPts, { laneOffset = 1.4
     return campusNet?.ringFullWithHq || campusNet?.ringCCW;
   }
 
-  const { ringCCW, ringCW, hqPts, hqDropoffXZ, r, lateral } = campusNet;
+  const { ringCCW, ringCW, hqPts, hqDropoffXZ, hqBayXZs, r, lateral } = campusNet;
   const jx = spineCenterPts[0][0], jz = spineCenterPts[0][1];
 
   // Compare shortest arc distance from HQ South Gate to Junction J along East (CCW) vs West (CW)
@@ -2694,6 +2703,9 @@ function buildCampusToDistrictLoop(campusNet, spineCenterPts, { laneOffset = 1.4
     if (Math.hypot(hp.x - hx, hp.z - hz) < 2.0) {
       sampler.hqDropoffXZ = [hx, hz];
       sampler.hqStopS = sHq;
+      if (Array.isArray(hqBayXZs) && hqBayXZs.length === 3) {
+        sampler.hqBayStopS = hqBayXZs.map(([bx, bz]) => sampler.closestS(bx, bz));
+      }
     }
   }
   return sampler;
@@ -3707,7 +3719,9 @@ export function createCampusLife(scene, terrain, L, roads = null) {
           phaseRecoverTimer: 0,
           clearanceTimer: 0,
           hqStopTimer: 0,
+          hqDoneFlash: 0,
           hqStoppedLap: false,
+          hqBayIdx: null,
           projectStopTimer: 0,
           projectStoppedLap: false,
           overtakeOffset: 0,
@@ -3953,68 +3967,65 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         continue;
       }
 
-      // A. AN PHIM HQ Drop-off Pause — 3 synchronized drop-off bays along the HQ horseshoe (+6.1m East, 0.0m Center, -6.1m West)!
-      // Solo car pulls right to the Center HQ Stairs bay; multiple cars fill FIFO (East -> Center -> West) so up to 3 cars stop cleanly simultaneously!
+      // A. AN PHIM HQ Drop-off Pause — 3 exact-center FIFO drop-off bays (0=East/Front, 1=Center/HQ Stairs, 2=West/Rear)!
+      // Always pulls forward to the frontmost unoccupied bay (East -> Center -> West) so cars NEVER skip the front bay or block trailing bays,
+      // and stops dead-center inside its painted bay box for 2.0s with an animated circular progress ring!
       const baseHqStopS = car.sampler.hqStopS;
+      const bayStops = car.sampler.hqBayStopS;
+      if (car.hqDoneFlash > 0) car.hqDoneFlash = Math.max(0, car.hqDoneFlash - dt);
       if (Number.isFinite(baseHqStopS)) {
         const distToBaseHq = ((baseHqStopS - car.s) % loopLen + loopLen) % loopLen;
         const distPastBaseHq = loopLen - distToBaseHq;
         if (car.hqStoppedLap && distPastBaseHq > 26.0 && distToBaseHq > 26.0) {
           car.hqStoppedLap = false;
-          car.hqBayOffset = null;
+          car.hqBayIdx = null;
         }
-        // Assign an unoccupied HQ bay once the car approaches the HQ horseshoe entrance (within 24m)
-        if (!car.hqStoppedLap && car.hqBayOffset == null && distToBaseHq < 24.0) {
-          const isBayTaken = off => cars.some(o => {
-            if (o === car || !isCarReady(o)) return false;
-            const oOff = o.hqBayOffset ?? 0;
-            if (Math.abs(oOff - off) > 1.5) return false;
+        // Assign the frontmost unoccupied HQ bay once approaching the horseshoe entrance (within 24m of center)
+        if (!car.hqStoppedLap && car.hqBayIdx == null && distToBaseHq < 24.0) {
+          const isBayTaken = bIdx => cars.some(o => {
+            if (o === car || !isCarReady(o) || o.hqBayIdx !== bIdx) return false;
             if (o.hqStopTimer > 0) return true;
-            if (!o.hqStoppedLap && Number.isFinite(o.sampler?.hqStopS)) {
+            if (!o.hqStoppedLap && Array.isArray(o.sampler?.hqBayStopS)) {
               const oLen = o.sampler.len;
-              const oTarget = ((o.sampler.hqStopS + oOff) % oLen + oLen) % oLen;
-              const oDist = ((oTarget - o.s) % oLen + oLen) % oLen;
-              return oDist < 22.0;
+              const oDist = ((o.sampler.hqBayStopS[bIdx] - o.s) % oLen + oLen) % oLen;
+              return oDist < 36.0;
             }
             return false;
           });
-          // Check if another car is close behind heading into HQ too -> if so, pull forward to East bay (+6.1) to keep FIFO flow open!
-          const anotherApproachingBehind = cars.some(o => {
-            if (o === car || !isCarReady(o) || o.hqStoppedLap || !Number.isFinite(o.sampler?.hqStopS)) return false;
-            const oLen = o.sampler.len;
-            const oDist = ((o.sampler.hqStopS - o.s) % oLen + oLen) % oLen;
-            return oDist > distToBaseHq + 1.0 && oDist < distToBaseHq + 22.0;
-          });
-          const bayOrder = anotherApproachingBehind ? [6.1, 0.0, -6.1] : [0.0, 6.1, -6.1];
+          // True 1-way FIFO fill: always pull all the way to the frontmost free bay (0=East -> 1=Center -> 2=West)!
           let chosen = null;
-          for (const off of bayOrder) {
-            // Never pick a bay that we've already driven past (or that sits behind a stopped car ahead in an earlier bay!)
-            const candS = ((baseHqStopS + off) % loopLen + loopLen) % loopLen;
+          const bayCount = Array.isArray(bayStops) ? bayStops.length : 1;
+          for (let bIdx = 0; bIdx < bayCount; bIdx++) {
+            const candS = Array.isArray(bayStops) ? bayStops[bIdx] : baseHqStopS;
             const candDist = ((candS - car.s) % loopLen + loopLen) % loopLen;
-            if (candDist > 26.0) continue;
-            if (!isBayTaken(off)) { chosen = off; break; }
+            if (candDist > 42.0) continue; // Already passed this bay (note: distToBaseHq < 24 + 6.1m East bay = up to 31m!)
+            if (!isBayTaken(bIdx)) { chosen = bIdx; break; }
           }
-          car.hqBayOffset = chosen != null ? chosen : 0.0;
+          car.hqBayIdx = chosen != null ? chosen : (bayCount - 1);
         }
-        const hqStopS = ((baseHqStopS + (car.hqBayOffset ?? 0)) % loopLen + loopLen) % loopLen;
+        const hqStopS = (Array.isArray(bayStops) && car.hqBayIdx != null)
+          ? bayStops[car.hqBayIdx]
+          : baseHqStopS;
         const distToHq = ((hqStopS - car.s) % loopLen + loopLen) % loopLen;
         if (car.hqStopTimer > 0) {
           car.hqStopTimer = Math.max(0, car.hqStopTimer - dt);
+          if (car.hqStopTimer <= 0) car.hqDoneFlash = 0.28;
           targetSpeed = 0;
           car.speed = 0;
           car.braking = 1.0;
           blockedAhead = true;
         } else if (!car.hqStoppedLap) {
-          if (distToHq <= 0.45) {
+          if (distToHq <= 0.08) {
+            car.s = hqStopS;
             car.hqStopTimer = HQ_STOP_SECONDS;
             car.hqStoppedLap = true;
             targetSpeed = 0;
             car.speed = 0;
             car.braking = 1.0;
             blockedAhead = true;
-          } else if (distToHq < 16.0) {
-            // Smooth cinematic braking into the assigned HQ drop-off bay!
-            targetSpeed = Math.min(targetSpeed, Math.max(0.85, (distToHq - 0.25) * 0.72));
+          } else if (distToHq < 15.0) {
+            // Smooth cinematic braking right into the exact geometric center of the assigned bay!
+            targetSpeed = Math.min(targetSpeed, Math.max(0.75, distToHq * 0.78));
           }
         }
       }
@@ -4291,12 +4302,15 @@ export function createCampusLife(scene, terrain, L, roads = null) {
 
       let stepDist = (car.hqStopTimer > 0 || car.projectStopTimer > 0) ? 0 : car.speed * dt;
 
-      // Never overshoot the exact assigned HQ drop-off bay in one frame
+      // Never overshoot the exact assigned HQ drop-off bay center in one frame
       const baseHqStopS = car.sampler.hqStopS;
       if (stepDist > 0 && Number.isFinite(baseHqStopS) && !car.hqStoppedLap) {
-        const hqStopS = ((baseHqStopS + (car.hqBayOffset ?? 0)) % loopLen + loopLen) % loopLen;
+        const bayStops = car.sampler.hqBayStopS;
+        const hqStopS = (Array.isArray(bayStops) && car.hqBayIdx != null)
+          ? bayStops[car.hqBayIdx]
+          : baseHqStopS;
         const distToHq = ((hqStopS - car.s) % loopLen + loopLen) % loopLen;
-        if (distToHq > 0 && distToHq <= stepDist + 0.35) {
+        if (distToHq > 0 && distToHq <= stepDist + 0.08) {
           stepDist = distToHq;
           car.hqStopTimer = HQ_STOP_SECONDS;
           car.hqStoppedLap = true;
@@ -4902,8 +4916,141 @@ export function createCampusLife(scene, terrain, L, roads = null) {
     window.requestRender?.();
   }
 
+  // =========================================================================
+  // 4B. 2D FLOATING CIRCULAR 2-SECOND HQ STOP PROGRESS RING BADGES (0 DOM thrashing!)
+  // =========================================================================
+  const RING_CIRC = 2 * Math.PI * 11.5; // r = 11.5 -> 72.2566
+  let hqRingPool = null;
+  const _ringProj = new T.Vector3();
+
+  function ensureHqRingPool() {
+    if (hqRingPool || typeof document === 'undefined') return hqRingPool;
+    if (!document.getElementById('ap-hq-ring-style')) {
+      const st = document.createElement('style');
+      st.id = 'ap-hq-ring-style';
+      st.textContent = `
+        .ap-hq-stop-ring {
+          position: fixed;
+          left: 0; top: 0;
+          width: 34px; height: 34px;
+          z-index: 940;
+          pointer-events: none;
+          display: none;
+          will-change: transform, opacity;
+        }
+        .ap-hq-stop-ring svg {
+          width: 34px; height: 34px;
+          display: block;
+          filter: drop-shadow(0 2px 4px rgba(18, 28, 38, 0.38));
+        }
+        .ap-hq-stop-ring .ring-track {
+          fill: rgba(24, 34, 45, 0.86);
+          stroke: rgba(250, 246, 238, 0.28);
+          stroke-width: 2.6;
+        }
+        .ap-hq-stop-ring .ring-arc {
+          fill: none;
+          stroke: #f59e0b;
+          stroke-width: 3.1;
+          stroke-linecap: round;
+          transform: rotate(-90deg);
+          transform-origin: 17px 17px;
+        }
+        .ap-hq-stop-ring.done .ring-arc {
+          stroke: #22c55e;
+        }
+        .ap-hq-stop-ring .ring-dot {
+          fill: #fef3c7;
+        }
+        .ap-hq-stop-ring .ring-check {
+          fill: none;
+          stroke: #4ade80;
+          stroke-width: 2.4;
+          stroke-linecap: round;
+          stroke-linejoin: round;
+          opacity: 0;
+        }
+        .ap-hq-stop-ring.done .ring-check {
+          opacity: 1;
+        }
+        .ap-hq-stop-ring.done .ring-dot {
+          opacity: 0;
+        }
+      `;
+      document.head.appendChild(st);
+    }
+    hqRingPool = Array.from({ length: 4 }, () => {
+      const el = document.createElement('div');
+      el.className = 'ap-hq-stop-ring';
+      el.innerHTML = `<svg viewBox="0 0 34 34" aria-hidden="true">
+        <circle class="ring-track" cx="17" cy="17" r="11.5"></circle>
+        <circle class="ring-arc" cx="17" cy="17" r="11.5" stroke-dasharray="${RING_CIRC.toFixed(2)}" stroke-dashoffset="${RING_CIRC.toFixed(2)}"></circle>
+        <circle class="ring-dot" cx="17" cy="5.5" r="2.2"></circle>
+        <path class="ring-check" d="M12.2 17.4 L15.6 20.6 L22.0 13.8"></path>
+      </svg>`;
+      document.body.appendChild(el);
+      return {
+        el,
+        arc: el.querySelector('.ring-arc'),
+        dot: el.querySelector('.ring-dot')
+      };
+    });
+    return hqRingPool;
+  }
+
+  function updateHqStopRings(viewCam, domElement) {
+    if (!viewCam || !domElement) return false;
+    const activeCars = [];
+    for (const c of cars) {
+      if ((c.hqStopTimer > 0 || c.hqDoneFlash > 0) && c.root?.visible) activeCars.push(c);
+    }
+    if (!activeCars.length) {
+      if (hqRingPool) {
+        for (const slot of hqRingPool) slot.el.style.display = 'none';
+      }
+      return false;
+    }
+    const pool = ensureHqRingPool();
+    if (!pool) return false;
+    const rect = domElement.getBoundingClientRect();
+    for (let i = 0; i < pool.length; i++) {
+      const slot = pool[i];
+      const car = activeCars[i];
+      if (!car) {
+        slot.el.style.display = 'none';
+        continue;
+      }
+      _ringProj.set(car.root.position.x, car.root.position.y + 2.35, car.root.position.z);
+      _ringProj.project(viewCam);
+      if (_ringProj.z < -1 || _ringProj.z > 1) {
+        slot.el.style.display = 'none';
+        continue;
+      }
+      const sx = rect.left + (_ringProj.x * 0.5 + 0.5) * rect.width;
+      const sy = rect.top  + (-_ringProj.y * 0.5 + 0.5) * rect.height;
+      const isDone = car.hqStopTimer <= 0 && car.hqDoneFlash > 0;
+      const prog = isDone ? 1.0 : T.MathUtils.clamp(1.0 - car.hqStopTimer / HQ_STOP_SECONDS, 0, 1);
+      const scale = isDone ? (1.0 + 0.16 * Math.sin((car.hqDoneFlash / 0.28) * Math.PI)) : (0.82 + 0.18 * Math.min(1, prog * 5));
+      const opacity = isDone ? T.MathUtils.clamp(car.hqDoneFlash / 0.22, 0, 1) : 1.0;
+
+      slot.el.classList.toggle('done', isDone);
+      slot.arc.style.strokeDashoffset = (RING_CIRC * (1 - prog)).toFixed(2);
+      const ang = -Math.PI / 2 + prog * Math.PI * 2;
+      slot.dot.setAttribute('cx', (17 + Math.cos(ang) * 11.5).toFixed(2));
+      slot.dot.setAttribute('cy', (17 + Math.sin(ang) * 11.5).toFixed(2));
+      slot.el.style.opacity = opacity.toFixed(2);
+      slot.el.style.display = 'block';
+      slot.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%) scale(${scale.toFixed(3)})`;
+    }
+    return true;
+  }
+
   function updateSpeechBubble(viewCam, domElement) {
-    if (!activeBubbleCar || !bubbleEl || !viewCam || !domElement) return false;
+    const anyRing = updateHqStopRings(viewCam, domElement);
+    if (!activeBubbleCar || !bubbleEl || !viewCam || !domElement) {
+      if (anyRing) window.requestRender?.();
+      return anyRing;
+    }
     const now = performance.now();
     if (!activeBubbleCar.root.visible || now > activeBubbleUntil) {
       if (!bubbleInner.classList.contains('closing')) {
