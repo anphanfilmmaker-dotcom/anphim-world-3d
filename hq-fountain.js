@@ -302,14 +302,14 @@ function buildSinglePlumeGeometry(jet) {
 }
 
 /**
- * Builds 900 crisp GPU falling water droplets & splash beads (`InstancedMesh`, 1 draw call, 0ms CPU, ZERO smoke!):
- *  - 75% arch outward from the rounded top apex (`0.78..1.00 * h`) and FALL ALL THE WAY DOWN into the pool!
- *  - 25% splash droplets bounce upward off the water surface around the impact ring where falling water hits!
+ * Builds 1,800 fine sparkling GPU falling water droplets & splash beads (`InstancedMesh`, 1 draw call, 0ms CPU!):
+ *  - 75% arch outward from the rounded top apex (`0.76..1.00 * h`) and FALL ALL THE WAY DOWN into the pool!
+ *  - 25% fine splash droplets bounce upward off the water surface around the impact ring where falling water hits!
  */
 function buildFountainSprayMesh(sprayMat, waterY) {
   const baseGeo = new T.PlaneGeometry(0.1, 0.1);
   baseGeo.translate(0, 0.05, 0);
-  const counts = [290, 175, 175, 130, 130];
+  const counts = [580, 350, 350, 260, 260];
   const total = counts.reduce((a, b) => a + b, 0);
 
   const originArr = new Float32Array(total * 4);
@@ -328,33 +328,32 @@ function buildFountainSprayMesh(sprayMat, waterY) {
     const j = FOUNTAIN_JETS[ji];
     const n = counts[ji];
     for (let k = 0; k < n; k++) {
-      const isSplashBounce = (k % 4 === 0); // 25% splash droplets bouncing off the pool impact zone; 75% falling from apex!
+      const isSplashBounce = (k % 4 === 0);
       const ang = rng() * Math.PI * 2;
       let ox, oy, oz, vx, vy, vz, radius;
 
       if (isSplashBounce) {
-        // Spawn right on the water surface where the wide falling curtain impacts, bouncing up in crisp beads!
-        const impactR = j.r * (0.55 + rng() * 0.95);
+        const impactR = j.r * (0.48 + rng() * 0.98);
         ox = j.x + Math.cos(ang) * impactR;
         oy = waterY + 0.015;
         oz = j.z + Math.sin(ang) * impactR;
-        const outSpd = (0.35 + rng() * 0.75) * (0.55 + j.strength * 0.45);
+        const outSpd = (0.30 + rng() * 0.72) * (0.55 + j.strength * 0.45);
         vx = Math.cos(ang) * outSpd;
-        vy = (2.1 + rng() * 2.2) * (0.60 + j.strength * 0.42);
+        vy = (1.9 + rng() * 2.2) * (0.60 + j.strength * 0.42);
         vz = Math.sin(ang) * outSpd;
-        radius = 0.018 + rng() * 0.022;
+        // Fine sparkling splash beads (0.8-1.7cm radius)
+        radius = 0.008 + rng() * 0.009;
       } else {
-        // Spawn around the rounded top dome (`0.78..1.00 * h`), arch outward and FALL ALL THE WAY to `waterY`!
-        const rSpawn = j.r * (0.20 + rng() * 0.48);
+        const rSpawn = j.r * (0.18 + rng() * 0.48);
         ox = j.x + Math.cos(ang) * rSpawn;
         oy = waterY + j.h * (0.76 + rng() * 0.24);
         oz = j.z + Math.sin(ang) * rSpawn;
-        // Outward radial velocity determines how wide the falling curtain fans around the narrow central jet!
-        const outSpd = (0.28 + rng() * 0.68) * (0.52 + j.strength * 0.52);
+        const outSpd = (0.24 + rng() * 0.68) * (0.52 + j.strength * 0.52);
         vx = Math.cos(ang) * outSpd;
-        vy = 0.25 + rng() * 1.15; // gentle rounded hop over the top before accelerating straight down!
+        vy = 0.22 + rng() * 1.15;
         vz = Math.sin(ang) * outSpd;
-        radius = 0.020 + rng() * 0.026;
+        // Fine sparkling falling droplets (0.9-1.9cm radius)
+        radius = 0.009 + rng() * 0.010;
       }
       const phase0 = rng();
 
@@ -389,16 +388,15 @@ function buildFountainSprayMesh(sprayMat, waterY) {
 }
 
 /**
- * Builds 320 crisp 2D stylized bubbling water-foam circles (`InstancedMesh`, 1 draw call, 0ms CPU!)
- * expanding & popping across the water surface right where the falling water cascades splash down!
+ * Builds 780 fine 2D stylized bubbling water-foam micro-clusters (`InstancedMesh`, 1 draw call, 0ms CPU!)
+ * expanding & popping densely across the water surface right where the falling water cascades splash down!
  */
 function buildFountainFoam2DMesh(foam2DMat, waterY) {
-  // Compact horizontal quad at y = +0.05 so CPU Box3 stays grounded at y >= 0 in Studio!
   const baseGeo = new T.PlaneGeometry(0.1, 0.1);
   baseGeo.rotateX(-Math.PI / 2);
   baseGeo.translate(0, 0.05, 0);
 
-  const counts = [104, 62, 62, 46, 46];
+  const counts = [250, 155, 155, 110, 110];
   const total = counts.reduce((a, b) => a + b, 0);
   const originArr = new Float32Array(total * 4);
   const driftArr = new Float32Array(total * 4);
@@ -417,10 +415,11 @@ function buildFountainFoam2DMesh(foam2DMat, waterY) {
     const n = counts[ji];
     for (let k = 0; k < n; k++) {
       const ang = rng() * Math.PI * 2;
-      const startR = j.r * (0.45 + rng() * 0.95);
-      const driftDist = (0.28 + rng() * 0.58) * (0.65 + j.strength * 0.45);
-      const maxRad = (0.045 + rng() * 0.095) * (0.72 + j.strength * 0.32);
-      const cycleSec = 0.75 + rng() * 0.85;
+      const startR = j.r * (0.38 + rng() * 1.05);
+      const driftDist = (0.24 + rng() * 0.54) * (0.65 + j.strength * 0.45);
+      // Delicate fine effervescent 2D bubbles (1.8-5.0cm radius — ~55% smaller & 2.4x denser!)
+      const maxRad = (0.018 + rng() * 0.032) * (0.76 + j.strength * 0.28);
+      const cycleSec = 0.68 + rng() * 0.85;
       const phase0 = rng();
 
       originArr[idx * 4]     = j.x + Math.cos(ang) * startR;

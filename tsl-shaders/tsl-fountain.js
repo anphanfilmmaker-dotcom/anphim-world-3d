@@ -362,8 +362,8 @@ export function createFountainSprayTSL(
     const baseR = abs(aOrigin.w);
     const popEnv = smoothstep(0.0, 0.07, life).mul(float(1.0).sub(smoothstep(0.90, 1.0, life)));
     const rad = baseR.mul(float(0.75).add(popEnv.mul(0.32)));
-    // Elongate cleanly along motion vector as droplet accelerates downward (water-streak read!)
-    const stretch = clamp(float(1.0).add(speed.mul(0.24)), 1.0, 2.9);
+    // Subtle elongation along falling velocity for delicate sparkling rain-like streaks
+    const stretch = clamp(float(1.0).add(speed.mul(0.20)), 1.0, 2.35);
 
     const camLocal = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1.0)).xyz;
     const toCam = normalize(camLocal.sub(center));
