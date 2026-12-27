@@ -292,7 +292,7 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
     const land = LAND[slot.landscape] ? slot.landscape : 'meadow';
     const occupied = Boolean(slot.clientId);
     // `core` is how far a point lies outside the district's land (the strip along its road), `pad` the same for its level ground.
-    return {land, named: !!LAND[slot.landscape], occupied, core: f.gap, gap: f.gap, pad: (x,z) => Math.max(0,f.gap(x,z)-4), box: [cx-hx-4,cz-hz-4,cx+hx+4,cz+hz+4], y:f.y, height:f.height, tier:slot.road?.tierRise||0};
+    return {land, named: !!LAND[slot.landscape], occupied, gate: slot.gateXZ, core: f.gap, gap: f.gap, pad: (x,z) => Math.max(0,f.gap(x,z)-4), box: [cx-hx-4,cz-hz-4,cx+hx+4,cz+hz+4], y:f.y, height:f.height, tier:slot.road?.tierRise||0};
   });
   const anchors = [{land: 'plain', rect: CAMPUS}, ...slots.filter(s => s.occupied), ...FAR.map(([land, ...rect]) => ({land, rect}))];
   // How far a point is from open sea: inside the island's rectangle the sea is as far as the nearest side.
@@ -571,11 +571,6 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
       nearest = Math.min(nearest, d);
       beds.push(d, g.a[2] + (g.b[2] - g.a[2]) * t);
     }
-    // A district's own ground is level right up to its gate: the road bed stops at the edge of the plot.
-    if (cut) for (const s of slots) {
-      const d = s.core(x, z);
-      if (d < 4) cut *= smooth(d / 4);
-    }
     if (!cut) return y;
     let level = 0, total = 0;
     for (let i = 0; i < beds.length; i += 2) {
@@ -583,7 +578,17 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
       level += k * beds[i + 1];
       total += k;
     }
-    return y + (level / total - y) * cut;
+    const bedY = level / total;
+    // A district's own ground is level right up to its gate: the road bed stops only at a same-level gate approach,
+    // NEVER letting a lower neighboring plot's side flank bite into a passing hillside highway's sidewalk!
+    for (const s of slots) {
+      if (Math.abs(bedY - s.y) > 0.9) continue;
+      if (s.gate && Math.hypot(x - s.gate[0], z - s.gate[1]) > 14) continue;
+      const d = s.core(x, z);
+      if (d < 4) cut *= smooth(d / 4);
+    }
+    if (!cut) return y;
+    return y + (bedY - y) * cut;
   }
 
   const isSea = (x, z) => seaGap(x, z) < 40 || waters.some(w => basin(x, z, w) < 1.3);
