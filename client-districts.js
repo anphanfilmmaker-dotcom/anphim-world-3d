@@ -2502,6 +2502,39 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       wanted.set(slot.id, projects);
       for (const p of projects) home.set(projectNumber(p.id), slot.id);
     }
+    // Same-owner district overflow: when VistaX runs out of lots in W1, excess projects spill seamlessly onto free lots in sister district 9KOLOR (W2)!
+    const normOwner = (c, slot) => String(slot?.clientId || c?.id || c?.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const slotByOwner = new Map();
+    for (const slot of plan.slots) {
+      const k = normOwner(held.get(slot.id), slot);
+      if (k) slotByOwner.set(k, slot);
+    }
+    const SIBLING_OVERFLOW = [['vistax', '9kolor']];
+    for (const [srcOwner, dstOwner] of SIBLING_OVERFLOW) {
+      const srcSlot = slotByOwner.get(srcOwner);
+      const dstSlot = slotByOwner.get(dstOwner);
+      if (!srcSlot || !dstSlot) continue;
+      const srcList = wanted.get(srcSlot.id) || [];
+      const srcCap = slotLots(srcSlot, tpl).length;
+      if (srcList.length <= srcCap) continue;
+      const dstList = wanted.get(dstSlot.id) || [];
+      const dstCap = slotLots(dstSlot, tpl).length;
+      const stay = [];
+      const spill = [];
+      for (const p of srcList) {
+        const had = byProject.get(projectNumber(p.id));
+        if (had && had.slotId === dstSlot.id) spill.push(p);
+        else stay.push(p);
+      }
+      while (stay.length > srcCap) spill.unshift(stay.pop());
+      while (stay.length < srcCap && spill.length) stay.push(spill.shift());
+      const dstFree = Math.max(0, dstCap - dstList.length);
+      const moved = spill.slice(0, dstFree);
+      const unplaced = spill.slice(dstFree);
+      wanted.set(srcSlot.id, [...stay, ...unplaced]);
+      wanted.set(dstSlot.id, [...dstList, ...moved]);
+      for (const p of moved) home.set(projectNumber(p.id), dstSlot.id);
+    }
     // A project that left the data, or now belongs to another client, gives its lot back.
     let changed = false;
     for (const [num, e] of [...byProject]) {
@@ -2575,7 +2608,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
         g.position.set(x, lotY + (isSunwindSlot ? 0.02 : 0.18), z);
         g.rotation.y = frame.rotY + Math.atan2(-lot.tv, lot.tu) + (lot.side > 0 ? Math.PI : 0);
         const id = 'bld:project:proj_' + String(num).padStart(2, '0');
-        const binding = {id, legacyId: 'proj_' + String(num).padStart(2, '0'), projectId: p.id, kind: 'project', name: p.name, clientLabel: client.name, department: slot.id, lotId: lot.id, grade: 'B', position: [x, lotY + 0.18, z], front: '+Z', level: 0};
+        const ownerLabel = (p.client && String(p.client).trim()) || client.name;
+        const binding = {id, legacyId: 'proj_' + String(num).padStart(2, '0'), projectId: p.id, kind: 'project', name: p.name, clientLabel: ownerLabel, department: slot.id, lotId: lot.id, grade: 'B', position: [x, lotY + 0.18, z], front: '+Z', level: 0};
         g.name = id;
         g.userData.binding = binding;
         g.userData.clientDistrict = slot.id;
