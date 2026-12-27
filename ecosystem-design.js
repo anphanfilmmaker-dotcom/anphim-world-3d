@@ -37,20 +37,44 @@ export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,lay
  if (isHQ) {
    const hqArch = new T.Group();
    hqArch.name = 'hq-grand-stair-architecture';
+   hqArch.userData.keepInArrivalZone = true;
+   hqArch.userData.isProtectedArchitecture = true;
    scene.add(hqArch);
 
    const arch = getArchPalette();
    const sharedNature = getSharedNatureMaterials();
-   const cheekWallMat = arch?.travertine || getSharedMat('eco:cheekWall', () => applyStoneGrain(new T.MeshStandardMaterial({ color: '#c9c4b6', roughness: 0.86 }), 0.75));
-   const cheekCapMat  = cheekWallMat;
-   const bronzeMat    = arch?.dark || getSharedMat('eco:bronze', () => new T.MeshStandardNodeMaterial({ color: '#2b323b', roughness: 0.38, metalness: 0.72 }));
-   const teakMat      = arch?.walk || getSharedMat('eco:teak', () => new T.MeshStandardNodeMaterial({ color: '#a86b3a', roughness: 0.74, metalness: 0.04 }));
-   const lampGlowMat  = arch?.warmLamp || sharedNature.warmLamp;
+   // Dedicated protected PBR stone & dark-bronze materials (noDedup + DoubleSide on extruded cheek walls)
+   // so HQ Grand Stair piers, cheek walls & handrails stay 100% solid in both Day & Night WebGPU passes!
+   const cheekWallMat = getSharedMat('eco:hqStairStone', () => {
+     const m = applyStoneGrain(new T.MeshStandardNodeMaterial({ color: '#e6e0d2', roughness: 0.80, metalness: 0.02 }), 0.72);
+     m.side = T.DoubleSide;
+     m.userData = { ...(m.userData || {}), noDedup: true };
+     return m;
+   });
+   const cheekCapMat = getSharedMat('eco:hqStairCap', () => {
+     const m = applyStoneGrain(new T.MeshStandardNodeMaterial({ color: '#efeae0', roughness: 0.74, metalness: 0.02 }), 0.55);
+     m.userData = { ...(m.userData || {}), noDedup: true };
+     return m;
+   });
+   const bronzeMat = getSharedMat('eco:hqStairBronze', () => {
+     const m = new T.MeshStandardNodeMaterial({ color: '#2b323b', roughness: 0.36, metalness: 0.72 });
+     m.userData = { ...(m.userData || {}), noDedup: true };
+     return m;
+   });
+   const lampGlowMat = arch?.warmLamp || sharedNature.warmLamp;
    lampGlowMat.userData.nightLamp = true;
+
+   const tagStairPart = (mesh, name) => {
+     mesh.name = name;
+     mesh.userData.keepInArrivalZone = true;
+     mesh.userData.noBatch = true;
+     mesh.userData.isProtectedArchitecture = true;
+     mesh.frustumCulled = false;
+     return mesh;
+   };
 
    // 1. Bottom of stairs terminates cleanly at s.end (z=13.5), flush with the north edge of the continuous horizontal walkway (z=13.5..15.5)
    // so pedestrians walk straight across left-to-right completely unobstructed!
-   // (Only a thin flush sill under the bottom riser seals the joint between bottom step and walkway paving.)
    const sillDepth = 0.22;
    const sillZ = s.end + sillDepth / 2 - 0.04;
    const sillTop = s.low + 0.045;
@@ -58,8 +82,7 @@ export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,lay
    const sill = new T.Mesh(new T.BoxGeometry(s.width + 0.04, sillTop - sillBase, sillDepth), hqStairMat);
    sill.position.set(s.cross, (sillTop + sillBase) / 2, sillZ);
    sill.receiveShadow = true;
-   sill.name = 'landing:' + s.id + ':sill';
-   sill.userData.keepInArrivalZone = true;
+   tagStairPart(sill, 'landing:' + s.id + ':sill');
    hqArch.add(sill);
 
    // 2. Solid architectural limestone cheek walls (má thang đá), coping caps, 4 glowing newel piers & dark-bronze handrails
@@ -83,14 +106,18 @@ export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,lay
    // Rotate ExtrudeGeometry from XY->Z extrusion into YZ->X extrusion (x = extrusion across cheekW, y = height, z = stair Z)
    wallGeo.translate(0, 0, -cheekW / 2);
    wallGeo.rotateY(-Math.PI / 2);
+   wallGeo.computeVertexNormals();
+   wallGeo.computeBoundingBox();
+   wallGeo.computeBoundingSphere();
 
    for (const side of [-1, 1]) {
+     const sideKey = side < 0 ? 'west' : 'east';
      const cx = s.cross + side * cheekXOff;
      const wall = new T.Mesh(wallGeo, cheekWallMat);
      wall.position.set(cx, 0, 0);
      wall.castShadow = true;
      wall.receiveShadow = true;
-     wall.userData.keepInArrivalZone = true;
+     tagStairPart(wall, `hq-stair-cheek-${sideKey}`);
      hqArch.add(wall);
 
      // Smooth sloped travertine coping cap along top of cheek wall
@@ -99,7 +126,7 @@ export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,lay
      cap.rotation.x = slopeAngle;
      cap.castShadow = true;
      cap.receiveShadow = true;
-     cap.userData.keepInArrivalZone = true;
+     tagStairPart(cap, `hq-stair-cap-${sideKey}`);
      hqArch.add(cap);
 
      // Sleek dark-bronze architectural handrail supported by 2 slim balusters along each cheek wall
@@ -108,38 +135,38 @@ export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,lay
      rail.position.set(cx, (yTop + yBot) / 2 + railH, (zTop + zBot) / 2);
      rail.rotation.x = slopeAngle;
      rail.castShadow = true;
-     rail.userData.keepInArrivalZone = true;
+     tagStairPart(rail, `hq-stair-rail-${sideKey}`);
      hqArch.add(rail);
-     for (const frac of [0.32, 0.68]) {
+     for (const [fi, frac] of [0.32, 0.68].entries()) {
        const pz = T.MathUtils.lerp(zTop, zBot, frac);
        const py = T.MathUtils.lerp(yTop, yBot, frac);
        const post = new T.Mesh(new T.CylinderGeometry(0.022, 0.024, railH - 0.02, 8), bronzeMat);
        post.position.set(cx, py + (railH - 0.02) / 2 + 0.04, pz);
        post.castShadow = true;
-       post.userData.keepInArrivalZone = true;
+       tagStairPart(post, `hq-stair-post-${sideKey}-${fi}`);
        hqArch.add(post);
      }
 
-     // Top & bottom architectural limestone newel piers with warm LED lantern bands (bottom pier edge stops cleanly at z=13.58, flush with walkway north curb!)
-     for (const [pz, baseY] of [[zTop - 0.06, s.high], [zBot - 0.02, s.low]]) {
+     // 4 Top & bottom architectural limestone newel piers with warm LED lantern bands & bevelled stone caps
+     for (const [posKey, pz, baseY] of [['top', zTop - 0.06, s.high], ['bot', zBot - 0.02, s.low]]) {
        const pierH = 0.86;
        const pier = new T.Mesh(new T.BoxGeometry(0.52, pierH, 0.52), cheekWallMat);
        pier.position.set(cx, baseY + pierH / 2 - 0.04, pz);
        pier.castShadow = true;
        pier.receiveShadow = true;
-       pier.userData.keepInArrivalZone = true;
+       tagStairPart(pier, `hq-stair-pier-${sideKey}-${posKey}`);
        hqArch.add(pier);
 
        const ledBand = new T.Mesh(new T.BoxGeometry(0.46, 0.13, 0.46), lampGlowMat);
        ledBand.position.set(cx, baseY + pierH + 0.02, pz);
-       ledBand.userData.keepInArrivalZone = true;
+       tagStairPart(ledBand, `hq-stair-led-${sideKey}-${posKey}`);
        hqArch.add(ledBand);
 
        const pierCap = new T.Mesh(new T.BoxGeometry(0.58, 0.075, 0.58), cheekCapMat);
        pierCap.position.set(cx, baseY + pierH + 0.12, pz);
        pierCap.castShadow = true;
        pierCap.receiveShadow = true;
-       pierCap.userData.keepInArrivalZone = true;
+       tagStairPart(pierCap, `hq-stair-piercap-${sideKey}-${posKey}`);
        hqArch.add(pierCap);
      }
    }
@@ -179,8 +206,15 @@ export async function createEcosystemDesign(scene,P,L,terrain,roads,registry,lay
      lampG.traverse(o => { o.userData.keepInArrivalZone = true; });
      hqFurniture.add(lampG);
    }
-   batchStaticGroup(hqArch, { skip: o => o.material?.userData?.nightLamp || o.name === 'landing:' + s.id + ':sill' });
-   hqArch.traverse(o => { if (o.isMesh) o.userData.keepInArrivalZone = true; });
+   // Keep HQ Grand Stair architectural elements unbatched (20 explicit named meshes, protected from batch-name collisions!)
+   hqArch.traverse(o => {
+     if (o.isMesh) {
+       o.userData.keepInArrivalZone = true;
+       o.userData.isProtectedArchitecture = true;
+       o.matrixAutoUpdate = true;
+       o.updateMatrix();
+     }
+   });
  }
  report.stairs.push({...s,checks});}
  report.campusDesign={courts:terrain.courts,visitorDropoff:[0,17.5],commons:[0,-21],addedTrees:0,addedShrubs:0};

@@ -4620,6 +4620,7 @@ export async function createCampusEditor({
       }));
     }
     roads.syncRoadNetwork(defs, force);
+    if (typeof reapplyNativeObjectOverrides === 'function') reapplyNativeObjectOverrides();
   }
 
   function saveStudioState(force = false) {
@@ -5001,13 +5002,17 @@ export async function createCampusEditor({
             namedObj !== nativeWalkwaysGroup &&
             namedObj !== nativeCourtsSmoothGroup &&
             namedObj !== roadsGroup &&
+            namedObj.name !== 'batched-static' &&
+            namedObj.name !== 'hq-grand-stair-architecture' &&
+            namedObj.parent?.name !== 'hq-grand-stair-architecture' &&
+            !namedObj.userData?.isProtectedArchitecture &&
             !(layers && Object.values(layers).includes(namedObj)) &&
             !isProtectedBuildingObject(namedObj) &&
             !isBulldozeContainerGroup(namedObj)
           ) {
-            // Verify position matches if it's a regenerated walkway lamp whose index may have shifted
+            // Verify position matches if it's a regenerated street/walkway lamp whose index may have shifted
             let nameOk = true;
-            if (item.name.startsWith('campus_walkway_lamp_') && (item.origPos || item.pos)) {
+            if (/^(campus_walkway_lamp_|a_lamp_boulevard_|a_lamp_park_)/.test(item.name) && (item.origPos || item.pos)) {
               const wp = new T.Vector3();
               namedObj.getWorldPosition(wp);
               const ref = item.origPos || item.pos;
@@ -5036,6 +5041,10 @@ export async function createCampusEditor({
             obj.name === 'city_builder_custom_roads' ||
             obj.name === 'continuous-ground' ||
             obj.name === 'river-only' ||
+            obj.name === 'batched-static' ||
+            obj.name === 'hq-grand-stair-architecture' ||
+            obj.parent?.name === 'hq-grand-stair-architecture' ||
+            obj.userData?.isProtectedArchitecture ||
             obj.name.startsWith('native_walk_') ||
             obj.name.startsWith('smooth_court_')
           )) return;

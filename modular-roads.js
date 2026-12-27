@@ -20,7 +20,7 @@ import { cloneOutdoorAmenity } from './outdoor-amenities.js';
  *    - Biển báo giới hạn tốc độ 100 km/h (#146)
  *    - Vạch tim, vạch mép, vạch dừng và vạch qua đường (zebra) tự sinh ở mọi ngã ba / ngã tư (road-markings.js)
  */
-export async function createModularRoadSystem(scene, terrain, roads) {
+export async function createModularRoadSystem(scene, terrain, roads, circulation = null) {
   const roadRoot = new T.Group();
   roadRoot.name = 'anphim-modular-road-network';
   scene.add(roadRoot);
@@ -226,8 +226,9 @@ export async function createModularRoadSystem(scene, terrain, roads) {
     return group;
   }
 
-  // Dựng lại mặt đường + vạch khi danh sách đường thay đổi (Studio vẽ / xóa / undo một con đường xe chạy)
+  // Dựng lại mặt đường + vạch + hệ thống đèn đường tự động chuẩn Cities: Skylines / SimCity 4 khi mạng lưới đường thay đổi
   let lastExtra = [];
+  let rebuildStreetLampsFn = null;
   function syncRoadNetwork(extra = lastExtra, force = false) {
     lastExtra = extra;
     const defs = collectRoadDefs(extra);
@@ -240,6 +241,7 @@ export async function createModularRoadSystem(scene, terrain, roads) {
     }
     dynamicGroup = buildDynamic(defs);
     roadRoot.add(dynamicGroup);
+    if (typeof rebuildStreetLampsFn === 'function') rebuildStreetLampsFn(extra);
     return dynamicGroup;
   }
   syncRoadNetwork();
@@ -247,7 +249,6 @@ export async function createModularRoadSystem(scene, terrain, roads) {
     roads.syncRoadNetwork = syncRoadNetwork;
     roads.getJunctions = () => dynamicGroup?.userData.junctions || [];
   }
-  const ringPath = roads?.paths?.find(p => p.id === 'road:campus-ring');
 
   // =========================================================================
   // 2. LẮP ĐẶT TRỌN BỘ MODEL 3D TỪ BỘ ROAD_MODULAR CỦA SẾP
@@ -338,97 +339,159 @@ export async function createModularRoadSystem(scene, terrain, roads) {
     roadRoot.add(mb);
   }
 
-  // 2. HỆ THỐNG ĐÈN ĐƯỜNG ĐỐI XỨNG CAMPUS (SYMMETRIC PAIRED BOULEVARD LAMPS) DÙNG INSTANCEDMESH
-  // - Đặt đối xứng hai bên (mép trong & mép ngoài) dọc các tuyến thẳng của đường vành đai Campus,
-  //   kiểm tra hình học thực tế so với MỌI lòng đường, nhánh rẽ và giao lộ (junctions) để KHÔNG BAO GIỜ mọc giữa đường hay đè lên vạch ngựa vằn!
-  const lanternLampData = [];
-  const allRoadSamples = [];
-  for (const def of collectRoadDefs([])) {
-    if (!def?.curve) continue;
-    const len = def.curve.getLength();
-    const steps = Math.max(16, Math.ceil(len / 2.2));
-    const pts = [];
-    for (let s = 0; s <= steps; s++) pts.push(def.curve.getPointAt(s / steps));
-    allRoadSamples.push({ id: def.id, halfW: def.halfW || halfW, pts });
-  }
-  const activeJunctions = dynamicGroup?.userData?.junctions || [];
-  const isClearOfAllRoadsAndJunctions = (x, z, allowRingMargin = true) => {
-    // 1. Tránh vùng cổng chữ U HQ & tất cả tâm ngã ba/ngã tư thực tế (chừa sạch vạch ngựa vằn & bán kính cua!)
-    if (Math.abs(x) < 13.5 && z > 14.0 && z < 41.0) return false;
-    if (x < -44.0 && z > 2.0 && z < 28.0) return false; // Giao lộ nhánh Tây (Clevergroup/K87K)
-    if (x > 44.0 && z > -16.0 && z < 18.0) return false; // Giao lộ nhánh Đông (VistaX/9KOLOR)
-    if (Math.abs(x) < 12.0 && z < -34.0) return false; // Giao lộ nhánh Bắc
-    for (const j of activeJunctions) {
-      if (Math.hypot(x - j.x, z - j.z) < 12.5) return false;
-    }
-    // 2. Kiểm tra khoảng cách hình học thực tế tới MỌI tuyến đường nhựa (không bao giờ cắm cột lên lòng đường/bó vỉa!)
-    for (const rd of allRoadSamples) {
-      const clearR = rd.halfW + (allowRingMargin && rd.id === 'road:campus-ring' ? 0.95 : 1.55);
-      for (let k = 0; k < rd.pts.length - 1; k++) {
-        const a = rd.pts[k], b = rd.pts[k + 1];
-        const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1;
-        const t = T.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / l2, 0, 1);
-        if (Math.hypot(x - (a.x + t * dx), z - (a.z + t * dz)) < clearR) return false;
-      }
-    }
-    // 3. Kiểm tra đường nhánh/đường quận của world-landscape (nếu có)
-    if (terrain.world?.onRoad?.(x, z, 4.6)) return false;
-    // 4. Không đặt 2 cột đèn dính sát nhau (< 8.5m)
-    for (const prev of lanternLampData) {
-      if (Math.hypot(x - prev.x, z - prev.z) < 8.5) return false;
-    }
-    return true;
+  // 2. HỆ THỐNG ĐÈN ĐƯỜNG TỰ ĐỘNG CHUẨN QUY HOẠCH ĐÔ THỊ (CITIES: SKYLINES / SIMCITY 4 GRAMMAR)
+  // - Đại lộ / Vành đai (width >= 7.0m): Cặp đối xứng 2 bên (Opposite Paired) mỗi 20m, lùi ngoài vỉa hè (halfW + curbW + walkW + 0.35m = 5.66m)
+  // - Đường nhánh / Đường xe vẽ thêm trong Studio (width 4.0–7.0m): So le hai bên (Staggered Alternating) mỗi 18m, lùi ngoài bó vỉa (halfW + 1.15m)
+  // - Luật chống đụng tuyệt đối:
+  //     1) Né mọi ngã ba/ngã tư & vạch ngựa vằn (setback >= 11.5m tại junction, >= 6.0m tại đầu mút đường hở)
+  //     2) Né 100% mặt đường nhựa & bó vỉa của MỌI tuyến đường (kể cả đường Studio vẽ thêm & đường quận)
+  //     3) Né 100% đường đi bộ đá & bậc cửa tòa nhà qua circulation.clear(x, z, 0.58)
+  //     4) Khoảng cách tối thiểu giữa 2 cột đèn >= 9.0m để không bao giờ chồng cột ở khúc cua/giao lộ
+  //     5) Tự động dựng lại mỗi khi mạng lưới đường thay đổi (syncRoadNetwork) & xuất tọa độ cho hệ đèn đi bộ né!
+  const URBAN_LIGHTING_RULES = {
+    boulevardMinWidth: 7.0,
+    boulevardSpacing: 20.0,        // Cities: Skylines Avenue: 20m đối xứng 2 bên
+    collectorSpacing: 18.0,        // SimCity 4 / C:S 2-lane Collector: 18m so le 2 bên
+    junctionSetback: 11.5,         // Lùi khỏi tâm giao lộ để không đè vạch ngựa vằn & bán kính cua
+    endpointSetback: 6.0,          // Lùi khỏi đầu mút đường hở
+    minPoleSpacing: 9.0,           // Tối thiểu 9m giữa 2 cột đèn cao áp
+    walkwayClearRadius: 0.58,      // Không bao giờ đặt đèn xe đè lên đường đi bộ đá / cửa tòa nhà
+    boulevardVergeExtra: 0.35,     // Lùi ra ngoài mép vỉa hè 0.35m (nằm gọn trên mép cỏ)
+    collectorVergeExtra: 1.15
   };
-  if (ringPath && ringPath.curve) {
-    const curve = ringPath.curve;
-    const totalLen = curve.getLength();
-    const pairCount = Math.round(totalLen / 22); // Khoảng cách ~22m mỗi cặp đối xứng
-    const outerOffset = 5.55;
-    const innerOffset = 5.55;
 
-    for (let i = 0; i < pairCount; i++) {
-      const t = (i + 0.5) / pairCount;
-      const p = curve.getPointAt(t);
-      const d = curve.getTangentAt(Math.min(0.999999, t));
-      const nx = -d.z, nz = d.x;
+  const unifiedStreetFurniture = new T.Group();
+  unifiedStreetFurniture.name = 'campus-glb-lamps-and-traffic-lights';
+  unifiedStreetFurniture.userData.keepInArrivalZone = true;
+  roadRoot.add(unifiedStreetFurniture);
 
-      // Cột mép ngoài (-n) hướng vào lòng đường
-      const ox = p.x - nx * outerOffset;
-      const oz = p.z - nz * outerOffset;
-      if (isClearOfAllRoadsAndJunctions(ox, oz)) {
-        lanternLampData.push({ x: ox, y: terrain.height(ox, oz), z: oz, rotY: Math.atan2(nx, nz) });
+  let latestStreetLampPositions = [];
+
+  function rebuildStreetLamps(extra = lastExtra) {
+    while (unifiedStreetFurniture.children.length) {
+      const ch = unifiedStreetFurniture.children.pop();
+      unifiedStreetFurniture.remove(ch);
+      ch.traverse?.(o => {
+        if (o.isMesh && o.geometry && !o.userData?.sharedProtoGeo) o.geometry.dispose?.();
+      });
+    }
+
+    const activeDefs = collectRoadDefs(extra);
+    const lanternLampData = [];
+    const allRoadSamples = [];
+    for (const def of activeDefs) {
+      if (!def?.curve) continue;
+      const len = def.curve.getLength();
+      const steps = Math.max(16, Math.ceil(len / 2.0));
+      const pts = [];
+      for (let s = 0; s <= steps; s++) pts.push(def.curve.getPointAt(s / steps));
+      allRoadSamples.push({ id: def.id, halfW: def.halfW || halfW, closed: !!def.closed, pts });
+    }
+    const activeJunctions = dynamicGroup?.userData?.junctions || [];
+    const crossers = roads?.crossingRoads || [];
+
+    const isClearOfAllRoadsAndWalkways = (x, z, sourceRoadId = '') => {
+      // 1. Tránh vùng cổng chữ U HQ & các tâm ngã ba/ngã tư chính (chừa sạch vạch ngựa vằn & bán kính cua!)
+      if (Math.abs(x) < 13.5 && z > 14.0 && z < 41.0) return false;
+      if (x < -44.0 && z > 2.0 && z < 28.0) return false;  // Giao lộ nhánh Tây (Clevergroup/K87K)
+      if (x > 44.0 && z > -16.0 && z < 18.0) return false; // Giao lộ nhánh Đông (VistaX/9KOLOR)
+      if (Math.abs(x) < 12.0 && z < -34.0) return false;   // Giao lộ nhánh Bắc
+      for (const j of activeJunctions) {
+        if (Math.hypot(x - j.x, z - j.z) < URBAN_LIGHTING_RULES.junctionSetback) return false;
       }
-      // Cột mép trong (+n) đối xứng qua mặt đường
-      const ix = p.x + nx * innerOffset;
-      const iz = p.z + nz * innerOffset;
-      if (isClearOfAllRoadsAndJunctions(ix, iz)) {
-        lanternLampData.push({ x: ix, y: terrain.height(ix, iz), z: iz, rotY: Math.atan2(-nx, -nz) });
+      // 2. Kiểm tra khoảng cách hình học thực tế tới MỌI tuyến đường nhựa (không bao giờ cắm cột lên lòng đường, bó vỉa hay vỉa hè!)
+      for (const rd of allRoadSamples) {
+        const isSelfRing = rd.id === 'road:campus-ring' && sourceRoadId === 'road:campus-ring';
+        const clearR = rd.halfW + (isSelfRing ? (curbW + walkW + 0.10) : (rd.id === 'road:campus-ring' ? (curbW + walkW + 0.25) : 0.92));
+        for (let k = 0; k < rd.pts.length - 1; k++) {
+          const a = rd.pts[k], b = rd.pts[k + 1];
+          const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1;
+          const t = T.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / l2, 0, 1);
+          if (Math.hypot(x - (a.x + t * dx), z - (a.z + t * dz)) < clearR) return false;
+        }
+      }
+      // 3. Tránh mọi đường cắt ngang (đường nhánh nối quận) & đường world-landscape
+      for (const cr of crossers) {
+        for (let k = 0; k < cr.points.length - 1; k++) {
+          const [ax, az] = cr.points[k], [bx, bz] = cr.points[k + 1];
+          const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+          const u = T.MathUtils.clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1);
+          if (Math.hypot(x - ax - dx * u, z - az - dz * u) < (cr.halfW || 3.5) + 1.35) return false;
+        }
+      }
+      if (terrain.world?.onRoad?.(x, z, 4.6)) return false;
+      // 4. Tránh 100% đường đi bộ đá & bậc thềm cửa tòa nhà (dùng hệ circulation dùng chung!)
+      if (circulation && !circulation.clear(x, z, URBAN_LIGHTING_RULES.walkwayClearRadius)) return false;
+      // 5. Không đặt 2 cột đèn dính sát nhau (< 9.0m)
+      for (const prev of lanternLampData) {
+        if (Math.hypot(x - prev.x, z - prev.z) < URBAN_LIGHTING_RULES.minPoleSpacing) return false;
+      }
+      return true;
+    };
+
+    // Pass A: Đại lộ Vành đai (Campus Ring) & mọi đường xe rộng >= 7m -> Cặp đối xứng 2 bên mỗi 20m
+    // Pass B: Đường nhánh / Đường xe Studio vẽ thêm (4.0m .. 7.0m) -> So le 2 bên mỗi 18m
+    for (const def of activeDefs) {
+      if (!def?.curve || def.id === 'road:HQ-arrival' || def.noStreetLamps) continue;
+      const roadW = (def.halfW || halfW) * 2;
+      if (roadW < 4.0) continue;
+      const curve = def.curve;
+      const totalLen = curve.getLength();
+      const isBoulevard = def.id === 'road:campus-ring' || roadW >= URBAN_LIGHTING_RULES.boulevardMinWidth;
+      const spacing = isBoulevard ? URBAN_LIGHTING_RULES.boulevardSpacing : URBAN_LIGHTING_RULES.collectorSpacing;
+      const vergeOffset = def.id === 'road:campus-ring'
+        ? (halfW + curbW + walkW + URBAN_LIGHTING_RULES.boulevardVergeExtra)
+        : ((def.halfW || halfW) + (isBoulevard ? 1.55 : URBAN_LIGHTING_RULES.collectorVergeExtra));
+
+      const startDist = def.closed ? 0 : URBAN_LIGHTING_RULES.endpointSetback;
+      const endDist = def.closed ? totalLen : (totalLen - URBAN_LIGHTING_RULES.endpointSetback);
+      const usableLen = endDist - startDist;
+      if (usableLen < spacing * 0.5) continue;
+
+      const count = Math.max(1, Math.round(usableLen / spacing));
+      const amenityId = roadW < 5.0 ? 'a_lamp_park' : 'a_lamp_boulevard';
+
+      for (let i = 0; i < count; i++) {
+        const dist = startDist + ((i + 0.5) / count) * usableLen;
+        const t = T.MathUtils.clamp(dist / totalLen, 0.001, 0.999);
+        const p = curve.getPointAt(t);
+        const d = curve.getTangentAt(Math.min(0.999999, t));
+        const nx = -d.z, nz = d.x;
+
+        const sides = isBoulevard ? [-1, 1] : [i % 2 === 0 ? -1 : 1];
+        for (const side of sides) {
+          const lx = p.x + nx * side * vergeOffset;
+          const lz = p.z + nz * side * vergeOffset;
+          if (isClearOfAllRoadsAndWalkways(lx, lz, def.id)) {
+            lanternLampData.push({
+              x: lx,
+              y: terrain.height(lx, lz),
+              z: lz,
+              rotY: side < 0 ? Math.atan2(nx, nz) : Math.atan2(-nx, -nz),
+              amenityId
+            });
+          }
+        }
       }
     }
 
-    // Cặp đèn đối xứng hai bên lối vào chữ U HQ (đã gỡ 4 cột đèn tọa độ cứng cũ nằm giữa ngã ba Tây!)
+    // Cặp đèn cổng đối xứng hai bên lối vào chữ U HQ (luôn bám sát mặt đất & tôn trọng masterplan.json)
     const hqSymmetricLamps = [
-      { x: -13.2, z: 30.8, rotY: 0 },
-      { x:  13.2, z: 30.8, rotY: 0 },
-      { x: -11.4, z: 20.5, rotY: Math.PI / 2 },
-      { x:  11.4, z: 20.5, rotY: -Math.PI / 2 }
+      { x: -13.2, z: 30.8, rotY: 0, amenityId: 'a_lamp_park' },
+      { x:  13.2, z: 30.8, rotY: 0, amenityId: 'a_lamp_park' },
+      { x: -11.4, z: 20.5, rotY: Math.PI / 2, amenityId: 'a_lamp_park' },
+      { x:  11.4, z: 20.5, rotY: -Math.PI / 2, amenityId: 'a_lamp_park' }
     ];
     for (const vl of hqSymmetricLamps) {
-      lanternLampData.push({ x: vl.x, y: terrain.height(vl.x, vl.z), z: vl.z, rotY: vl.rotY });
+      lanternLampData.push({ x: vl.x, y: terrain.height(vl.x, vl.z), z: vl.z, rotY: vl.rotY, amenityId: vl.amenityId });
     }
-  }
 
-  if (lanternLampData.length > 0) {
+    latestStreetLampPositions = lanternLampData.map(l => ({ x: l.x, z: l.z, amenityId: l.amenityId }));
+
     // 100% Unified Outdoor Lighting & Traffic Lights from Xưởng Tiện Ích (outdoor-amenities.js + buildings_config/a_*.json)!
-    // Edits saved in Amenity Studio apply directly across every Campus boulevard lamp, HQ park lamp & traffic light!
-    const unifiedStreetFurniture = new T.Group();
-    unifiedStreetFurniture.name = 'campus-glb-lamps-and-traffic-lights';
-    roadRoot.add(unifiedStreetFurniture);
-
     for (let i = 0; i < lanternLampData.length; i++) {
       const l = lanternLampData[i];
-      const isHQGate = Math.abs(l.x) < 15.0 && l.z > 18.0 && l.z < 33.0;
-      const amenityId = isHQGate ? 'a_lamp_park' : 'a_lamp_boulevard';
+      const amenityId = l.amenityId || 'a_lamp_boulevard';
       const lamp = cloneOutdoorAmenity(amenityId);
       lamp.name = `${amenityId}_${i}`;
       lamp.position.set(l.x, l.y, l.z);
@@ -438,6 +501,7 @@ export async function createModularRoadSystem(scene, terrain, roads) {
       lamp.userData.amenityId = amenityId;
       lamp.userData.isProp = true;
       lamp.userData.assetType = amenityId;
+      lamp.userData.origWorldPos = [l.x, l.z];
       unifiedStreetFurniture.add(lamp);
     }
 
@@ -459,22 +523,34 @@ export async function createModularRoadSystem(scene, terrain, roads) {
       tl.userData.amenityId = 'a_traffic_light';
       tl.userData.isProp = true;
       tl.userData.assetType = 'a_traffic_light';
+      tl.userData.origWorldPos = [tp.x, tp.z];
       unifiedStreetFurniture.add(tl);
     }
 
-    // Protect all boulevard lamps, HQ park lamps & traffic lights (both per-instance merged poles and bulbs) from arrival-zone purge
+    // Protect all boulevard lamps, HQ park lamps & traffic lights from arrival-zone purge
     unifiedStreetFurniture.userData.keepInArrivalZone = true;
     unifiedStreetFurniture.traverse(o => {
       if (o.isMesh || o.isLight) o.userData.keepInArrivalZone = true;
     });
-
-    roadRoot.userData.startGlbUpgrade = () => {
-      if (roadRoot.userData._glbStarted) return;
-      roadRoot.userData._glbStarted = true;
-      // 4. Biển báo giới hạn tốc độ 100 km/h (#146) lùi an toàn ngoài vỉa hè (non-blocking post-first-frame!)
-      placeProp('#146', -9.0, 29.5, 0, 1.0).then(() => window.requestRender?.()).catch(() => {});
-    };
+    if (roads?.onStreetLampsRebuilt) roads.onStreetLampsRebuilt(latestStreetLampPositions);
+    return lanternLampData.length;
   }
+
+  rebuildStreetLampsFn = rebuildStreetLamps;
+  rebuildStreetLamps(lastExtra);
+
+  if (roads) {
+    roads.rebuildStreetLamps = rebuildStreetLamps;
+    roads.getBoulevardLampPositions = () => latestStreetLampPositions;
+    roads.urbanLightingRules = URBAN_LIGHTING_RULES;
+  }
+
+  roadRoot.userData.startGlbUpgrade = () => {
+    if (roadRoot.userData._glbStarted) return;
+    roadRoot.userData._glbStarted = true;
+    // 4. Biển báo giới hạn tốc độ 100 km/h (#146) lùi an toàn ngoài vỉa hè (non-blocking post-first-frame!)
+    placeProp('#146', -9.0, 29.5, 0, 1.0).then(() => window.requestRender?.()).catch(() => {});
+  };
 
   // =========================================================================
   // 3. HÀNG RÀO THẤP & HÀNG CÂY DỌC MÉP ĐƯỜNG ĐÔNG (EAST VERGE INSTANCED BUFFER)

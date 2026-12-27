@@ -399,6 +399,9 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
 
     const placedLamps = [];
     const MIN_LAMP_SPACING = 5.6;
+    const BOULEVARD_LAMP_CLEARANCE = 4.5; // Không đặt trụ đèn lùn trùng ngay dưới cột đèn đại lộ cao áp!
+    const ENDPOINT_SETBACK = 2.2;         // Chừa sạch đầu mút / ngã ba đường đi bộ (chuẩn đô thị)
+    const boulevardLamps = roads?.getBoulevardLampPositions?.() || [];
     const isLampSpotClear = (x, z) => {
       // 1. NEVER on ANY stone walkway, door apron, T-junction, or asphalt road!
       if (circulation && !circulation.clear(x, z, 0.45)) return false;
@@ -414,7 +417,11 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
       for (const d of disks) {
         if (d.walk && Math.hypot(x - d.x, z - d.z) < d.r + 0.25) return false;
       }
-      // 4. NEVER clump two lamps close together (even at intersecting walkways!)
+      // 4. NEVER clump right under tall boulevard/park streetlamps!
+      for (const bl of boulevardLamps) {
+        if (Math.hypot(x - bl.x, z - bl.z) < BOULEVARD_LAMP_CLEARANCE) return false;
+      }
+      // 5. NEVER clump two walkway lamps close together (even at intersecting walkways!)
       for (const pl of placedLamps) {
         if (Math.hypot(x - pl[0], z - pl[1]) < MIN_LAMP_SPACING) return false;
       }
@@ -425,11 +432,13 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
     for (const p of roads.paths) {
       if (p.hidden || p.class !== 1 || !p.curve || String(p.id || '').startsWith('door:')) continue;
       const len = p.curve.getLength();
-      const n = Math.floor(len / 8.0);
-      if (n < 1) continue;
+      const usableLen = len - ENDPOINT_SETBACK * 2;
+      if (usableLen < 3.6) continue;
+      const n = Math.max(1, Math.floor(usableLen / 8.0));
       const vergeOff = (p.width || 2) * 0.5 + 0.62; // 0.62m cleanly on grass verge outside stone curb!
       for (let i = 1; i <= n; i++) {
-        const t = (i - 0.5) / n;
+        const dist = ENDPOINT_SETBACK + ((i - 0.5) / n) * usableLen;
+        const t = T.MathUtils.clamp(dist / len, 0.02, 0.98);
         const q = p.curve.getPointAt(t);
         const tan = p.curve.getTangentAt(t);
         const preferredSide = i % 2 ? 1 : -1;
@@ -450,6 +459,7 @@ export async function createCampusGreenery(scene, L, terrain, roads, landscape, 
         inst.userData.amenityId = 'a_lamp_bollard';
         inst.userData.isProp = true;
         inst.userData.assetType = 'a_lamp_bollard';
+        inst.userData.origWorldPos = [lx, lz];
         walkwayLampsGroup.add(inst);
         lampCount++;
       }

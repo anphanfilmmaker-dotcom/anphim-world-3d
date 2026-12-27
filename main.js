@@ -1,4 +1,4 @@
-import {createModularRoadSystem} from './modular-roads.js?rev=19';
+import {createModularRoadSystem} from './modular-roads.js?rev=20';
 import {createHQGardens} from './hq-gardens.js?rev=67';
 import {createGamePostProcessing} from './game-postprocessing.js?rev=4';
 import {createCameraModes} from './camera-modes.js?rev=2';
@@ -19,7 +19,7 @@ import {createGroundDebug} from './ground-debug.js?rev=20';
 import {createPedestrianRouter} from './pedestrian-router.js?rev=20';
 // spatial-lint.js & capture.js are lazy-loaded only on ?lint=1 or photo export
 import * as T from 'three';
-import {createEcosystemDesign} from './ecosystem-design.js?rev=sep_master_plan_v13';
+import {createEcosystemDesign} from './ecosystem-design.js?rev=sep_master_plan_v14';
 import {createNetwork} from './network.js?rev=21';
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {createCameraDirector} from './camera-director.js?rev=6';
@@ -1815,7 +1815,7 @@ async function main() {
     createEcosystemDesign(scene, P, L, terrain, roads, registry, layers, report, A),
     createLandscapePolish(scene, P, L, terrain, roads, registry, layers, report, A),
     createHQGardens(scene, terrain, roads, L, report),
-    createModularRoadSystem(scene, terrain, roads)
+    createModularRoadSystem(scene, terrain, roads, circulation)
   ]);
   bootLoader.mark('5. Cảnh quan & Sân vườn HQ', 60, 'Đang trồng cây xanh, hồ Koi & ez-tree...');
   console.log('[STEP 6] ecosystem, polish, HQ gardens & modular roads created in parallel');
@@ -1871,7 +1871,7 @@ async function main() {
     }
     return turfLoadPromise;
   };
-  const editorOpts = { scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: () => { circulation.syncCampusWalks(); campusLife?.rebuildWalkways?.(); campusGreenery?.rebuildWalkwayLamps?.(); window.__ghibliMeadow?.invalidate?.(); }, nativeGreenerySources: campusGreenery.assetSources, cacheBundle: campusCache, initialMasterplan };
+  const editorOpts = { scene, camera, renderer, controls, terrain, L, P, buildingObjects, clickable, roads, report, sync, views, viewFn: view, registry, layers, router, network, onWalkwaysRebuilt: () => { circulation.syncCampusWalks(); campusLife?.rebuildWalkways?.(); roads?.rebuildStreetLamps?.(); campusGreenery?.rebuildWalkwayLamps?.(); window.__ghibliMeadow?.invalidate?.(); }, nativeGreenerySources: campusGreenery.assetSources, cacheBundle: campusCache, initialMasterplan };
   let realEditor = null;
   let editorLoadPromise = null;
   const lazyEditorAbort = new AbortController();
