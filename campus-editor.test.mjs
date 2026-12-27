@@ -74,11 +74,14 @@ function fixture({getStudioModelById, loadStudioCatalog, storedState = null, lan
       console, landKept, landOf: state => state.land, assetMaterials: {},
       selectCustomObject: obj => { context.selectedObject = obj; },
       updatePropsListUI: noop, updateFoliageListUI: noop, syncMasterPlanToDisk: noop,
+      savedNativeObjectTransforms: new Map(), isProtectedBuildingObject: () => false,
       saveStudioState: () => doActualSave()
   };
   const catalogFunctions = ['restoreStudioState', 'isCatalogAsset', 'loadCatalogAsset', 'showCatalogLoadError',
     'spawnAsset', 'placeSingleAsset', 'doActualSave', 'clearAllCustomAssets', 'clearPlantedFoliage',
-    'createEditableInstance', 'promoteNativeTargetToEditable', 'executeEyedropper'];
+    'createEditableInstance', 'promoteNativeTargetToEditable', 'executeEyedropper',
+    'isRoadOrSurfaceObject', 'isBulldozeContainerGroup', 'applyWorldTransformToNativeObject',
+    'applyDemolishedToScene', 'reapplyNativeObjectOverrides'];
   const {serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, spawnAsset, placeSingleAsset, doActualSave, clearPlantedFoliage, promoteNativeTargetToEditable, executeEyedropper} = runInNewContext(
     [...functions, ...catalogFunctions.map(functionSource), duplicateButton].join('\n') +
     '\n({serializeStudioState, loadStudioState, deleteSelectedAsset, restoreStudioState, spawnAsset, placeSingleAsset, doActualSave, clearPlantedFoliage, promoteNativeTargetToEditable, executeEyedropper})', context
@@ -1007,3 +1010,213 @@ for (const [label, el] of [['body', {tagName: 'BODY'}], ['canvas', {tagName: 'CA
     assert.equal(deleted.length, 2);
   });
 }
+
+test('deleting a promoted native grouped lamp persists across walkway-lamp rebuilds and fresh browser reloads', () => {
+  const scene = new T.Scene();
+  const lampsContainer = new T.Group();
+  lampsContainer.name = 'greenery:lamp|true';
+  scene.add(lampsContainer);
+
+  const makeGroupedLamp = (name, x, z) => {
+    const g = new T.Group();
+    g.name = name;
+    g.position.set(x, 0, z);
+    g.userData = { selectableGroup: true, amenityId: 'a_lamp_bollard', isProp: true, assetType: 'a_lamp_bollard' };
+    const pole = new T.Mesh(new T.CylinderGeometry(0.08, 0.1, 2.2, 6), new T.MeshBasicMaterial());
+    pole.position.y = 1.1;
+    const bulb = new T.Mesh(new T.SphereGeometry(0.16, 6, 6), new T.MeshBasicMaterial());
+    bulb.position.y = 2.25;
+    g.add(pole, bulb);
+    return g;
+  };
+
+  const lampA = makeGroupedLamp('campus_walkway_lamp_0', -10.5, 14.2);
+  const lampB = makeGroupedLamp('campus_walkway_lamp_1', 11.4, 15.8);
+  lampsContainer.add(lampA, lampB);
+
+  const pondGroup = new T.Group();
+  pondGroup.name = 'cozy-campus-koi-pond';
+  pondGroup.position.set(0, 1.0, -32.0);
+  scene.add(pondGroup);
+  const koiBench = makeGroupedLamp('koi_pond_bench_0', -11.2, -9.2);
+  koiBench.userData.amenityId = 'a_bench_park';
+  pondGroup.add(koiBench);
+
+  const customPlacedObjects = [];
+  const clickable = [];
+  const demolishedNativeItems = [];
+  const savedNativeObjectTransforms = new Map();
+  const _demolishedRuntimeSnapshots = [];
+  const undoStack = [];
+  let selectedObject = null;
+  let forceSaves = 0;
+
+  const ctx = {
+    T,
+    scene,
+    tMesh: null,
+    nativeWalkwaysGroup: new T.Group(),
+    nativeCourtsSmoothGroup: new T.Group(),
+    roadsGroup: new T.Group(),
+    layers: null,
+    terrain: { height: () => 0 },
+    buildingFootprints: new Map(),
+    deletedBuildings: new Map(),
+    customPlacedObjects,
+    clickable,
+    demolishedNativeItems,
+    savedNativeObjectTransforms,
+    _demolishedRuntimeSnapshots,
+    get selectedObject() { return selectedObject; },
+    set selectedObject(v) { selectedObject = v; },
+    selectCustomObject: o => { selectedObject = o; },
+    deselect: () => { selectedObject = null; },
+    pushUndo: entry => { undoStack.push(entry); },
+    updateHierarchyUI: () => {},
+    updatePropsListUI: () => {},
+    updateFoliageListUI: () => {},
+    updateBuildingsQuickList: () => {},
+    showToast: () => {},
+    saveStudioState: force => { if (force) forceSaves++; },
+    isProtectedBuildingObject: () => false,
+    setBuildingDeleted: () => {}
+  };
+
+  const fnNames = [
+    'isRoadOrSurfaceObject',
+    'isBulldozeContainerGroup',
+    'applyWorldTransformToNativeObject',
+    'applyDemolishedToScene',
+    'reapplyNativeObjectOverrides',
+    'deleteSelectedAsset'
+  ];
+  const api = runInNewContext(
+    fnNames.map(functionSource).join('\n') + `\n({ ${fnNames.join(', ')} })`,
+    ctx
+  );
+
+  // 1. Simulate Select [V] promoting lampA (pushed into customPlacedObjects with isPromotedNative=true)
+  lampA.userData.isCustomAsset = true;
+  lampA.userData.isPromotedNative = true;
+  lampA.userData.nativeName = 'campus_walkway_lamp_0';
+  lampA.userData.origWorldPos = [-10.5, 14.2];
+  customPlacedObjects.push(lampA);
+  clickable.push(lampA);
+  selectedObject = lampA;
+
+  // 2. Delete lampA via Delete key / button -> MUST record in demolishedNativeItems & immediate save!
+  assert.equal(api.deleteSelectedAsset(), true);
+  assert.equal(lampA.visible, false);
+  assert.equal(demolishedNativeItems.length, 1);
+  assert.equal(demolishedNativeItems[0].name, 'campus_walkway_lamp_0');
+  assert.equal(forceSaves, 1);
+
+  // 3. Simulate another browser loading fresh scene + rebuildWalkwayLamps() regenerating lamps (even with shifted index!)
+  lampsContainer.clear();
+  const freshLampShift = makeGroupedLamp('campus_walkway_lamp_9', -10.5, 14.2);
+  const freshLampKeep = makeGroupedLamp('campus_walkway_lamp_10', 11.4, 15.8);
+  lampsContainer.add(freshLampShift, freshLampKeep);
+
+  // Save a world-space move for koiBench inside pondGroup (z=-32)
+  savedNativeObjectTransforms.set('koi_pond_bench_0', {
+    position: [-8.0, 1.0, -39.5],
+    rotationY: 0.5,
+    scale: [1, 1, 1]
+  });
+
+  api.reapplyNativeObjectOverrides();
+  assert.equal(freshLampShift.visible, false, 'Deleted grouped lamp must stay hidden after rebuild & fresh reload');
+  assert.equal(freshLampKeep.visible, true, 'Other lamps must remain visible');
+
+  // Verify Koi Pond bench world->local restore precision (world z=-39.5 -> local z=-7.5 inside pondGroup at z=-32)
+  koiBench.updateMatrixWorld(true);
+  const benchWorld = new T.Vector3();
+  koiBench.getWorldPosition(benchWorld);
+  assert.ok(Math.abs(benchWorld.x - (-8.0)) < 0.01);
+  assert.ok(Math.abs(benchWorld.z - (-39.5)) < 0.01);
+
+  // 4. Verify Undo / Redo keeps demolishedNativeItems in sync
+  undoStack[0].undo();
+  assert.equal(demolishedNativeItems.length, 0);
+  assert.equal(lampA.visible, true);
+  undoStack[0].redo();
+  assert.equal(demolishedNativeItems.length, 1);
+  assert.equal(lampA.visible, false);
+});
+
+test('editor shortcuts stay inactive outside Edit Mode and Delete on nativeProxyObj hides the walkway instead of demolishing the proxy', () => {
+  // 1. Verify handleEditorKeydown is completely inert when editModeActive === false
+  let actions = 0;
+  const ctxClosed = {
+    document: { activeElement: { tagName: 'BODY' } },
+    editModeActive: false,
+    activeTab: 'select',
+    currentRoadPoints: [],
+    selectedRoad: null,
+    selectedObject: { name: 'lamp' },
+    nudgeSelectedObject: () => { actions++; },
+    deleteSelectedAsset: () => { actions++; },
+    executeUndo: () => { actions++; },
+    rotateSelectedObject: () => { actions++; },
+    saveStudioState: () => { actions++; }
+  };
+  const handler = runInNewContext(
+    ['isEditableElement', 'handleEditorKeydown'].map(functionSource).join('\n') + '\nhandleEditorKeydown',
+    ctxClosed
+  );
+  for (const ev of [
+    { key: 'Delete', code: 'Delete' },
+    { key: 'g', code: 'KeyG' },
+    { key: 'w', code: 'KeyW' },
+    { key: 'r', code: 'KeyR' },
+    { key: 'd', code: 'KeyD', ctrlKey: true }
+  ]) {
+    handler({ ...ev, target: { tagName: 'BODY' }, preventDefault() {} });
+  }
+  assert.equal(actions, 0, 'No transform/delete/grid shortcut may fire while Edit Mode is closed');
+
+  // 2. Verify Delete on nativeProxyObj hides the selected walkway with Undo + immediate save, keeping nativeProxyObj intact
+  const nativeProxyObj = new T.Group();
+  nativeProxyObj.name = 'native-transform-proxy';
+  const walkPath = { id: 'walk:test', hidden: false, points: [[0, 0], [5, 0]] };
+  let selectedObject = nativeProxyObj;
+  let selectedNativeWalk = { path: walkPath, pointIndex: 0 };
+  let rebuilds = 0;
+  let forceSaves = 0;
+  const demolishedNativeItems = [];
+  const undoStack = [];
+  const delCtx = {
+    T,
+    scene: new T.Scene(),
+    nativeProxyObj,
+    get selectedObject() { return selectedObject; },
+    set selectedObject(v) { selectedObject = v; },
+    get selectedNativeCourt() { return null; },
+    get selectedNativeWalk() { return selectedNativeWalk; },
+    set selectedNativeWalk(v) { selectedNativeWalk = v; },
+    deselect: () => { selectedObject = null; },
+    rebuildTerrainSurfaces: () => { rebuilds++; },
+    syncNativeSurfaceUI: () => {},
+    updateSelectTargetInfoUI: () => {},
+    saveStudioState: force => { if (force) forceSaves++; },
+    pushUndo: entry => { undoStack.push(entry); },
+    showToast: () => {},
+    buildingFootprints: new Map(),
+    customPlacedObjects: [],
+    clickable: [],
+    demolishedNativeItems,
+    savedNativeObjectTransforms: new Map(),
+    _demolishedRuntimeSnapshots: []
+  };
+  const deleteSelectedAsset = runInNewContext(functionSource('deleteSelectedAsset') + '\ndeleteSelectedAsset', delCtx);
+  assert.equal(deleteSelectedAsset(), true);
+  assert.equal(walkPath.hidden, true);
+  assert.equal(nativeProxyObj.visible, true, 'nativeProxyObj must NEVER be hidden');
+  assert.equal(demolishedNativeItems.length, 0, 'nativeProxyObj must NEVER pollute demolishedNativeItems');
+  assert.equal(rebuilds, 1);
+  assert.equal(forceSaves, 1);
+  assert.equal(undoStack.length, 1);
+  undoStack[0].undo();
+  assert.equal(walkPath.hidden, false);
+  assert.equal(forceSaves, 2);
+});

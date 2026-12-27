@@ -625,19 +625,21 @@ export function createCozyNature(scene, terrain, L, circulation, options = null)
   });
 
   // Two refined Japanese stone lanterns (`a_lantern_stone` from Xưởng Tiện Ích!) beside each bridge abutment
-  [[-2.55, -9.35], [2.55, 9.35]].forEach(([blx, blz]) => {
+  [[-2.55, -9.35], [2.55, 9.35]].forEach(([blx, blz], idx) => {
     const lx = blx * COS_BR + blz * SIN_BR;
     const lz = -blx * SIN_BR + blz * COS_BR;
     const ly = Math.max(0.72, terrain.height(POND.x + lx, POND.z + lz) - pondY);
     const lantern = cloneOutdoorAmenity('a_lantern_stone');
+    lantern.name = `koi_pond_lantern_${idx}`;
     lantern.position.set(lx, ly, lz);
     pondGroup.add(lantern);
   });
 
   // Two warm wooden park benches (`a_bench_park` from Xưởng Tiện Ích!) grounded cleanly on the wider lakeside lawn
-  [[-11.2, -9.2, 0.24], [11.6, -8.8, -0.26]].forEach(([bx, bz, rot]) => {
+  [[-11.2, -9.2, 0.24], [11.6, -8.8, -0.26]].forEach(([bx, bz, rot], idx) => {
     const by = terrain.height(POND.x + bx, POND.z + bz) - pondY;
     const bench = cloneOutdoorAmenity('a_bench_park');
+    bench.name = `koi_pond_bench_${idx}`;
     bench.position.set(bx, by, bz);
     bench.rotation.y = rot;
     pondGroup.add(bench);

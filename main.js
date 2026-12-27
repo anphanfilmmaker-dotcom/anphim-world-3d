@@ -1918,10 +1918,10 @@ async function main() {
       ensureCampusEditor().then(() => document.querySelector('#btn-toggle-editor-hud')?.click());
     }
   }, _sig);
-  // Restore masterplan.json (or newer localStorage draft) quietly after Frame 1 on EVERY browser — identical walkways, terrain & props everywhere!
+  // Restore masterplan.json (or newer localStorage draft) immediately after Frame 1 on EVERY browser — zero 1s pop-in flash!
   try {
     if (initialMasterplan || localStorage.getItem('ANPHIM_CAMPUS_STUDIO_STATE_V146')) {
-      setTimeout(() => { ensureCampusEditor(); }, 1000);
+      setTimeout(() => { ensureCampusEditor(); }, 60);
     }
   } catch {}
   bootLoader.mark('7. Mạng lưới & Khởi tạo nhanh', 78, 'Đang dựng các Quận khách hàng & Núi biển...');

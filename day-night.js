@@ -305,6 +305,13 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
     setQualityMode: mode => { clusteredLights.setQualityMode(mode); apply(); },
     setWebGPUSupported: flag => { clusteredLights.setWebGPUSupported(flag); apply(); },
     get clusteredLightCount() { return clusteredLights.lightCount; },
+    /** Force an immediate lamp/window rescan (e.g. right after deleting or moving a lamp in Campus Editor). */
+    rescanNow() {
+      lastScan = performance.now();
+      lastSceneChildren = scene.children.length;
+      scan();
+      apply();
+    },
     /** Call once per frame; true while the light is changing, so the frame must be drawn. */
     tick(now) {
       if (mode === 'auto' && now - lastAuto > AUTO_CHECK_MS) {
