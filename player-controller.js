@@ -15,6 +15,7 @@ import {districtPlan, slotFrame} from './district-layout.js';
 import {accessRoadAlignment} from './access-roads.js';
 import {autoRigStaticCharacter, mapExistingRiggedCharacter, animateAutoRiggedCharacter, poseCharacterOnBike, poseCharacterSwimming, amplifyWalkClipStride} from './auto-rig-character.js';
 import {createSwimmerWakeSystemTSL} from './tsl-shaders/tsl-water.js';
+import {createFootstepVfxTSL} from './footstep-vfx.js';
 import {createPlayerGroundHeight} from './ground-height.js';
 export {createPlayerGroundHeight};
 
@@ -87,6 +88,7 @@ export function createPlayerController({
   let isSwimming = false, swimBlend = 0, swimMoveBlend = 0, swimPhase = 0, swimTime = 0;
   let swimRipple = null;
   const swimmerWake = createSwimmerWakeSystemTSL(scene);
+  const footstepVfx = createFootstepVfxTSL(scene);
 
   // ---- Sunwind-Style Grand World Tour Auto-Cruise (Campus Ring + Bridges + All 7 Client Districts!) ----
   let autoRoutes = null;
@@ -1569,6 +1571,7 @@ export function createPlayerController({
     swimMoveBlend = 0;
     if (swimRipple) swimRipple.visible = false;
     swimmerWake.clear();
+    footstepVfx.clear();
     if (window.__waterUniforms?.uPlayerSwim) window.__waterUniforms.uPlayerSwim.value.set(0, 0, 0, 0);
     window.__waterUniforms?.resetPlayerRipples?.();
     controls.enabled = true;
@@ -2449,6 +2452,43 @@ export function createPlayerController({
       if (bikeObj) bikeObj.rotation.z = bikeLean;
       if (avatar) avatar.root.rotation.z = bikeLean;
       if (playerModel) playerModel.rotation.z = bikeLean;
+    }
+
+    // Update 2D Sand Footprints & 2D Running Step Dust Puffs every frame (so existing prints/puffs always fade smoothly even after remounting bike!)
+    {
+      const px = playerRoot.position.x, py = playerRoot.position.y, pz = playerRoot.position.z;
+      const worldRoad = Boolean(terrain?.world?.onRoad?.(px, pz, 2.6));
+      const rawGroundY = terrain?.height ? terrain.height(px, pz) : py;
+      const onPavedCampus = Math.abs(px) < 58 && Math.abs(pz) < 52 && (py - rawGroundY) > 0.025;
+      const onRoadNow = worldRoad || onPavedCampus;
+      const onSandNow = Boolean(
+        !worldRoad &&
+        !isSwimming &&
+        py > WATER_SURFACE_Y - 0.06 &&
+        py < 3.0 &&
+        terrain?.world?.onBeach?.(px, pz, py)
+      );
+      const snowInfo = terrain?.world?.snowZoneAt?.(px, pz);
+      const onSnowNow = Boolean(snowInfo && snowInfo.snowGround >= 0.30);
+      const wetSand = onSandNow ? T.MathUtils.clamp(1.0 - (py - WATER_SURFACE_Y) / 0.65, 0, 1) : 0;
+      const charH = playerModel?.userData?.targetH || 1.68;
+      footstepVfx.update(dt, {
+        active: playing && !cycling && !isSwimming && !activeRoomPose,
+        x: px,
+        y: py,
+        z: pz,
+        yaw,
+        speed: Math.abs(curSpeed),
+        running: isFootRunning,
+        sprinting: isFootSprint,
+        onSand: onSandNow,
+        onRoad: onRoadNow,
+        onSnow: onSnowNow,
+        wetSand,
+        charScale: charH / 1.68,
+        sampleHeight: (hx, hz) => sampleDriveSurfaceY(hx, hz),
+        camera: useChaseCam() ? chaseCam : camera
+      });
     }
 
     // Drive native GLB skeletal Idle/Walk/Sprint/Swim animation OR runtime auto-rigged Idle/Walk/Run/Bike/Swim animation!
