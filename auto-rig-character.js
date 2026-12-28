@@ -356,9 +356,17 @@ export function autoRigStaticCharacter(root) {
 
   return {
     bones,
+    allBones: boneList,
     skeleton,
     skinnedMeshes,
     height: H,
+    boxMinY: minY,
+    hipsRestLocalY: yHips - minY,
+    footSoleOffsetLocal: Math.max(0.03 * H, yKnee - minY - (yKnee - minY) * 0.86),
+    handTipLocalL: new T.Vector3(0, -(yElbow - (minY + H * (isChibi ? 0.30 : 0.42))), 0),
+    handTipLocalR: new T.Vector3(0, -(yElbow - (minY + H * (isChibi ? 0.30 : 0.42))), 0),
+    footTipLocalL: new T.Vector3(0, -(yKnee - minY) * 0.86, 0),
+    footTipLocalR: new T.Vector3(0, -(yKnee - minY) * 0.86, 0),
     isChibi,
     isMascot,
     animState: {
@@ -430,14 +438,18 @@ export function mapExistingRiggedCharacter(root) {
     Chest: find('mixamorigSpine2', 'mixamorigSpine1', 'Spine1', 'Chest', 'spine_03', 'spine_02'),
     Neck: find('mixamorigNeck', 'Neck', 'neck_01'),
     Head: find('mixamorigHead', 'Head'),
-    UpperArmL: find('mixamorigLeftArm', 'UpperArmL', 'upperarm_l'),
+    UpperArmL: find('mixamorigLeftArm', 'UpperArmL', 'UpperArm_L', 'upperarm_l'),
     ForearmL: find('mixamorigLeftForeArm', 'ForearmL', 'ForeArm_L', 'lowerarm_l'),
-    UpperArmR: find('mixamorigRightArm', 'UpperArmR', 'upperarm_r'),
+    HandL: find('mixamorigLeftHand', 'HandL', 'Hand_L', 'hand_l'),
+    UpperArmR: find('mixamorigRightArm', 'UpperArmR', 'UpperArm_R', 'upperarm_r'),
     ForearmR: find('mixamorigRightForeArm', 'ForearmR', 'ForeArm_R', 'lowerarm_r'),
-    ThighL: find('mixamorigLeftUpLeg', 'ThighL', 'thigh_l'),
-    ShinL: find('mixamorigLeftLeg', 'ShinL', 'calf_l'),
-    ThighR: find('mixamorigRightUpLeg', 'ThighR', 'thigh_r'),
-    ShinR: find('mixamorigRightLeg', 'ShinR', 'calf_r')
+    HandR: find('mixamorigRightHand', 'HandR', 'Hand_R', 'hand_r'),
+    ThighL: find('mixamorigLeftUpLeg', 'ThighL', 'Thigh_L', 'thigh_l'),
+    ShinL: find('mixamorigLeftLeg', 'ShinL', 'Calf_L', 'calf_l'),
+    FootL: find('mixamorigLeftFoot', 'FootL', 'Foot_L', 'foot_l'),
+    ThighR: find('mixamorigRightUpLeg', 'ThighR', 'Thigh_R', 'thigh_r'),
+    ShinR: find('mixamorigRightLeg', 'ShinR', 'Calf_R', 'calf_r'),
+    FootR: find('mixamorigRightFoot', 'FootR', 'Foot_R', 'foot_r')
   };
   if (!bones.Hips || !bones.ThighL || !bones.ThighR) return null;
 
@@ -455,22 +467,45 @@ export function mapExistingRiggedCharacter(root) {
     isTPose = Math.abs(b.x - a.x) > Math.abs(b.y - a.y) * 1.4;
   }
 
+  // Save rest transforms for EVERY bone in the skeleton (including clavicles/shoulders, spine_02, hands, feet!)
+  // so switching from mixer animation (Walk/Idle) to procedural bike/swim IK never leaves stale bone rotations!
+  const allBones = [];
+  root.traverse(o => {
+    if (!o.isBone) return;
+    allBones.push(o);
+    o.userData.restQuat = o.quaternion.clone();
+    o.userData.restPos = o.position.clone();
+  });
+
+  const rootWorldQ = new T.Quaternion();
+  root.getWorldQuaternion(rootWorldQ);
+  const parentWorldQ = new T.Quaternion();
   for (const b of Object.values(bones)) {
     if (!b) continue;
     b.userData.restQuat = b.quaternion.clone();
     b.userData.restPos = b.position.clone();
     // Cache rest-pose parent-world-to-root rotation so character-space rotations work identically on ANY rig axis convention!
-    const rootWorldQ = new T.Quaternion();
-    root.getWorldQuaternion(rootWorldQ);
-    const parentWorldQ = new T.Quaternion();
     if (b.parent) b.parent.getWorldQuaternion(parentWorldQ);
-    b.userData.charToParentQ = parentWorldQ.invert().multiply(rootWorldQ);
+    else parentWorldQ.identity();
+    b.userData.charToParentQ = parentWorldQ.clone().invert().multiply(rootWorldQ);
     b.userData.parentToCharQ = b.userData.charToParentQ.clone().invert();
+  }
+
+  // Measure foot-joint-to-sole vertical offset in world units at load scale (normalized by root.scale.y)
+  const rootScaleY = Math.max(1e-4, Math.abs(root.scale.y || 1));
+  let footSoleOffsetLocal = 0.08 / rootScaleY;
+  if (bones.FootL) {
+    const fPos = new T.Vector3();
+    bones.FootL.getWorldPosition(fPos);
+    const soleDistW = Math.max(0.025, fPos.y - box.min.y);
+    footSoleOffsetLocal = soleDistW / rootScaleY;
   }
 
   return {
     bones,
+    allBones,
     height,
+    footSoleOffsetLocal,
     isMixamo,
     isTPose,
     animState: {
@@ -480,6 +515,17 @@ export function mapExistingRiggedCharacter(root) {
       runBlend: 0
     }
   };
+}
+
+/** Restores every bone in the rig (including unmapped clavicles, mid-spine, hands & feet) to its clean rest pose. */
+export function resetRigToRestPose(rig) {
+  if (!rig) return;
+  const list = rig.allBones?.length ? rig.allBones : Object.values(rig.bones || {});
+  for (const b of list) {
+    if (!b) continue;
+    if (b.userData?.restQuat) b.quaternion.copy(b.userData.restQuat);
+    if (b.userData?.restPos) b.position.copy(b.userData.restPos);
+  }
 }
 
 export function animateAutoRiggedCharacter(rig, dt, {
@@ -787,96 +833,244 @@ export function animateAutoRiggedCharacter(rig, dt, {
 }
 
 
+// Reusable scratch objects for zero-GC 3D Analytical 2-Bone IK
+const _ikA = new T.Vector3();
+const _ikB = new T.Vector3();
+const _ikC = new T.Vector3();
+const _ikD = new T.Vector3();
+const _ikDir = new T.Vector3();
+const _ikBend = new T.Vector3();
+const _ikBTgt = new T.Vector3();
+const _ikOld = new T.Vector3();
+const _ikNew = new T.Vector3();
+const _ikQDelta = new T.Quaternion();
+const _ikQParent = new T.Quaternion();
+const _ikQCur = new T.Quaternion();
+
 /**
- * Poses ANY mapped humanoid skeleton (An Phan UAL1 T-Pose, Trâm Anh Mixamo T-Pose, or auto-rigged mesh)
- * seated squarely on the touring bicycle saddle, hands reaching forward to grip the steering handlebars,
- * and legs actively pedaling the rotating crank in Character Space (+X left, +Y up, +Z forward)!
+ * World-space 2-Bone Analytical Limb IK (Law of Cosines + minimum-twist swing quaternions).
+ * Works identically on ANY skeleton convention (UAL1, Mixamo, Blender Sonic, Auto-Rig) without
+ * hardcoded Euler guesses or T-Pose/A-Pose assumptions!
  */
-export function poseCharacterOnBike(rig, { pedalPhase = 0, steerAngle = 0, speed = 0, stopBlend = 0, idleTime = 0 } = {}) {
+function solveTwoBoneIK(upperBone, lowerBone, endBoneOrLocalTip, targetWorldPos, poleWorldDir) {
+  if (!upperBone || !lowerBone || !upperBone.parent || !lowerBone.parent) return;
+
+  upperBone.parent.updateMatrixWorld(true);
+  upperBone.getWorldPosition(_ikA);
+  lowerBone.getWorldPosition(_ikB);
+  if (endBoneOrLocalTip?.isObject3D) {
+    endBoneOrLocalTip.getWorldPosition(_ikC);
+  } else if (endBoneOrLocalTip?.isVector3) {
+    _ikC.copy(endBoneOrLocalTip);
+    lowerBone.localToWorld(_ikC);
+  } else {
+    return;
+  }
+
+  const L1 = _ikA.distanceTo(_ikB);
+  const L2 = _ikB.distanceTo(_ikC);
+  if (L1 < 1e-4 || L2 < 1e-4) return;
+
+  _ikD.subVectors(targetWorldPos, _ikA);
+  const rawDist = _ikD.length();
+  if (rawDist < 1e-5) return;
+
+  const minDist = Math.abs(L1 - L2) + 0.005;
+  const maxDist = (L1 + L2) * 0.996;
+  const dist = T.MathUtils.clamp(rawDist, minDist, maxDist);
+  _ikDir.copy(_ikD).multiplyScalar(1 / rawDist);
+
+  // Project pole direction perpendicular to root->target axis
+  _ikBend.copy(poleWorldDir).addScaledVector(_ikDir, -poleWorldDir.dot(_ikDir));
+  if (_ikBend.lengthSq() < 1e-6) {
+    _ikBend.set(0, 1, 0).addScaledVector(_ikDir, -_ikDir.y);
+    if (_ikBend.lengthSq() < 1e-6) _ikBend.set(1, 0, 0);
+  }
+  _ikBend.normalize();
+
+  const cosA = T.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1);
+  const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+  _ikBTgt.copy(_ikA).addScaledVector(_ikDir, L1 * cosA).addScaledVector(_ikBend, L1 * sinA);
+
+  // 1) Swing upperBone so A->B aligns with A->B_target
+  _ikOld.subVectors(_ikB, _ikA).normalize();
+  _ikNew.subVectors(_ikBTgt, _ikA).normalize();
+  _ikQDelta.setFromUnitVectors(_ikOld, _ikNew);
+  upperBone.parent.getWorldQuaternion(_ikQParent);
+  upperBone.getWorldQuaternion(_ikQCur);
+  upperBone.quaternion.copy(_ikQParent).invert().multiply(_ikQDelta).multiply(_ikQCur);
+  upperBone.updateMatrixWorld(true);
+
+  // 2) Swing lowerBone so B_new->C_new aligns with B_new->targetWorldPos
+  lowerBone.getWorldPosition(_ikB);
+  if (endBoneOrLocalTip?.isObject3D) {
+    endBoneOrLocalTip.getWorldPosition(_ikC);
+  } else {
+    _ikC.copy(endBoneOrLocalTip);
+    lowerBone.localToWorld(_ikC);
+  }
+  _ikOld.subVectors(_ikC, _ikB).normalize();
+  _ikNew.subVectors(targetWorldPos, _ikB);
+  if (_ikNew.lengthSq() > 1e-6) {
+    _ikNew.normalize();
+    _ikQDelta.setFromUnitVectors(_ikOld, _ikNew);
+    lowerBone.parent.getWorldQuaternion(_ikQParent);
+    lowerBone.getWorldQuaternion(_ikQCur);
+    lowerBone.quaternion.copy(_ikQParent).invert().multiply(_ikQDelta).multiply(_ikQCur);
+    lowerBone.updateMatrixWorld(true);
+  }
+}
+
+const _bkSaddleW = new T.Vector3();
+const _bkHipsW = new T.Vector3();
+const _bkGripLW = new T.Vector3();
+const _bkGripRW = new T.Vector3();
+const _bkPedLW = new T.Vector3();
+const _bkPedRW = new T.Vector3();
+const _bkGroundRW = new T.Vector3();
+const _bkUp = new T.Vector3();
+const _bkFwd = new T.Vector3();
+const _bkLeft = new T.Vector3();
+const _bkPole = new T.Vector3();
+const _bkDeltaW = new T.Vector3();
+const _bkDeltaLocal = new T.Vector3();
+const _bkRootQInv = new T.Quaternion();
+const _bkBikeQ = new T.Quaternion();
+const _bkRootW = new T.Vector3();
+const _bkTarget = new T.Vector3();
+
+/**
+ * Poses ANY mapped humanoid/mascot/chibi skeleton (An Phan UAL1, Chí Hải Sonic, Trâm Anh Mixamo,
+ * or auto-rigged mesh) with exact 3D Analytical 2-Bone IK directly onto the bicycle's live
+ * saddle, handlebar grips, and rotating pedals!
+ */
+export function poseCharacterOnBike(rig, {
+  bikeObj = null,
+  playerModel = null,
+  playerRoot = null,
+  bikeScale = 1.0,
+  pedalPhase = 0,
+  steerAngle = 0,
+  speed = 0,
+  stopBlend = 0,
+  idleTime = 0
+} = {}) {
   if (!rig?.bones) return;
   const {bones} = rig;
-  const steerReach = steerAngle * 0.22;
   const sb = T.MathUtils.clamp(stopBlend, 0, 1);
 
-  if (bones.Hips?.userData?.restPos) {
-    bones.Hips.position.copy(bones.Hips.userData.restPos);
+  // 1) Reset EVERY bone in the skeleton to clean rest pose so stale Walk/Idle clavicle/spine/foot keys never corrupt the bike pose!
+  resetRigToRestPose(rig);
+
+  // 2) Natural cycling torso lean, breathing, and lively stopped look-around
+  const breath = Math.sin(idleTime * 1.9) * 0.022 * sb;
+  const idleSway = Math.sin(idleTime * 0.85) * 0.016 * sb;
+  const lookYaw = (Math.sin(idleTime * 0.58) * 0.28 + Math.sin(idleTime * 0.24) * 0.14) * sb;
+  const lookPitch = Math.sin(idleTime * 0.41) * 0.055 * sb;
+
+  const pedalRock = Math.sin(pedalPhase) * 0.022 * Math.min(1, Math.abs(speed) / 4) * (1 - sb);
+  setBoneCharRot(bones.Hips, T.MathUtils.lerp(0.14, 0.08, sb), 0, pedalRock + idleSway);
+  setBoneCharRot(bones.Spine, T.MathUtils.lerp(0.16, 0.10, sb) + breath, lookYaw * 0.14, -idleSway * 0.4);
+  setBoneCharRot(bones.Chest, T.MathUtils.lerp(0.12, 0.07, sb) + breath * 1.1, lookYaw * 0.22, -idleSway * 0.3);
+  setBoneCharRot(bones.Neck, -0.16 + lookPitch * 0.45, lookYaw * 0.36, 0);
+  setBoneCharRot(bones.Head, -0.10 + lookPitch * 0.65, steerAngle * 0.22 * (1 - sb) + lookYaw * 0.58, 0);
+
+  // 3) Exact World-Space Saddle Seating + 2-Bone Analytical IK onto live bike anchors!
+  const anchors = bikeObj?.userData;
+  if (anchors?.saddleAnchor && anchors?.gripLeftAnchor && anchors?.gripRightAnchor && anchors?.pedalLeftAnchor && anchors?.pedalRightAnchor && playerModel && playerRoot) {
+    playerRoot.updateMatrixWorld(true);
+    bikeObj.getWorldQuaternion(_bkBikeQ);
+    _bkLeft.set(1, 0, 0).applyQuaternion(_bkBikeQ).normalize(); // +X = Rider's Left
+    _bkUp.set(0, 1, 0).applyQuaternion(_bkBikeQ).normalize();   // +Y = Bike Up
+    _bkFwd.set(0, 0, 1).applyQuaternion(_bkBikeQ).normalize();  // +Z = Bike Forward
+
+    // Seat bones.Hips squarely ON TOP of the brown leather saddle (zero clipping through top tube, zero floating behind saddle!)
+    anchors.saddleAnchor.getWorldPosition(_bkSaddleW);
+    bones.Hips.getWorldPosition(_bkHipsW);
+    const hipLift = (rig.isMascot ? 0.055 : 0.078) * bikeScale;
+    const hipBack = 0.012 * bikeScale;
+    _bkTarget.copy(_bkSaddleW).addScaledVector(_bkUp, hipLift).addScaledVector(_bkFwd, -hipBack);
+    _bkDeltaW.subVectors(_bkTarget, _bkHipsW);
+    playerRoot.getWorldQuaternion(_bkRootQInv).invert();
+    _bkDeltaLocal.copy(_bkDeltaW).applyQuaternion(_bkRootQInv);
+    playerModel.position.add(_bkDeltaLocal);
+    playerModel.updateMatrixWorld(true);
+
+    // 4) ARMS IK -> Lock BOTH hands squarely onto the brown handlebar grips (follows steering, leaning & hills 1:1!)
+    anchors.gripLeftAnchor.getWorldPosition(_bkGripLW);
+    anchors.gripRightAnchor.getWorldPosition(_bkGripRW);
+    const wristBack = 0.022 * bikeScale;
+    const endHandL = bones.HandL || rig.handTipLocalL;
+    const endHandR = bones.HandR || rig.handTipLocalR;
+
+    if (bones.UpperArmL && bones.ForearmL && endHandL) {
+      _bkTarget.copy(_bkGripLW).addScaledVector(_bkFwd, -wristBack).addScaledVector(_bkUp, 0.012 * bikeScale);
+      _bkPole.copy(_bkLeft).multiplyScalar(0.55).addScaledVector(_bkUp, -0.70).addScaledVector(_bkFwd, -0.45).normalize();
+      solveTwoBoneIK(bones.UpperArmL, bones.ForearmL, endHandL, _bkTarget, _bkPole);
+    }
+    if (bones.UpperArmR && bones.ForearmR && endHandR) {
+      _bkTarget.copy(_bkGripRW).addScaledVector(_bkFwd, -wristBack).addScaledVector(_bkUp, 0.012 * bikeScale);
+      _bkPole.copy(_bkLeft).multiplyScalar(-0.55).addScaledVector(_bkUp, -0.70).addScaledVector(_bkFwd, -0.45).normalize();
+      solveTwoBoneIK(bones.UpperArmR, bones.ForearmR, endHandR, _bkTarget, _bkPole);
+    }
+
+    // 5) LEGS IK -> Lock BOTH feet onto the rotating pedals while riding; plant Right foot beside bike when stopped!
+    anchors.pedalLeftAnchor.getWorldPosition(_bkPedLW);
+    anchors.pedalRightAnchor.getWorldPosition(_bkPedRW);
+    const scaleY = Math.max(1e-4, Math.abs(playerModel.scale?.y || 1));
+    const soleLift = T.MathUtils.clamp(
+      (rig.footSoleOffsetLocal || 0.06) * scaleY * (rig.isMascot ? 0.42 : 0.78),
+      0.022,
+      (rig.isMascot ? 0.052 : 0.095) * bikeScale
+    );
+    const endFootL = bones.FootL || rig.footTipLocalL;
+    const endFootR = bones.FootR || rig.footTipLocalR;
+
+    if (bones.ThighL && bones.ShinL && endFootL) {
+      _bkTarget.copy(_bkPedLW).addScaledVector(_bkUp, soleLift).addScaledVector(_bkFwd, -0.02 * bikeScale);
+      _bkPole.copy(_bkFwd).multiplyScalar(0.92).addScaledVector(_bkLeft, 0.28).addScaledVector(_bkUp, 0.14).normalize();
+      solveTwoBoneIK(bones.ThighL, bones.ShinL, endFootL, _bkTarget, _bkPole);
+    }
+    if (bones.ThighR && bones.ShinR && endFootR) {
+      _bkTarget.copy(_bkPedRW).addScaledVector(_bkUp, soleLift).addScaledVector(_bkFwd, -0.02 * bikeScale);
+      if (sb > 0.001) {
+        // Planted right foot resting beside the bike frame on the ground (never clipping through bottom bracket!)
+        playerRoot.getWorldPosition(_bkRootW);
+        _bkGroundRW.copy(_bkRootW)
+          .addScaledVector(_bkLeft, -0.26 * bikeScale)
+          .addScaledVector(_bkFwd, -0.04 * bikeScale);
+        _bkGroundRW.y = _bkRootW.y + soleLift;
+        _bkTarget.lerp(_bkGroundRW, sb);
+      }
+      _bkPole.copy(_bkFwd).multiplyScalar(0.92).addScaledVector(_bkLeft, -0.28).addScaledVector(_bkUp, 0.14).normalize();
+      solveTwoBoneIK(bones.ThighR, bones.ShinR, endFootR, _bkTarget, _bkPole);
+    }
+    return;
   }
 
-  // Lively Bike-Stopped Idle (breathing + looking around + occasional right-hand cap/head scratch!)
-  const breath = Math.sin(idleTime * 1.9) * 0.028 * sb;
-  const idleSway = Math.sin(idleTime * 0.85) * 0.022 * sb;
-  const lookYaw = (Math.sin(idleTime * 0.58) * 0.32 + Math.sin(idleTime * 0.24) * 0.16) * sb;
-  const lookPitch = (Math.sin(idleTime * 0.41) * 0.065) * sb;
-
-  // Periodic right-hand scratch-head gesture every 8.5s (window 3.2s -> 6.0s) while stopped
-  const cyc = ((idleTime % 8.5) + 8.5) % 8.5;
-  let scratchEnv = 0;
-  if (cyc > 3.2 && cyc < 6.0) {
-    const fadeIn = T.MathUtils.smoothstep(cyc, 3.2, 3.8);
-    const fadeOut = 1.0 - T.MathUtils.smoothstep(cyc, 5.4, 6.0);
-    scratchEnv = fadeIn * fadeOut;
-  }
-  const scratchW = scratchEnv * sb;
-  const scratchOsc = Math.sin(idleTime * 11.5) * 0.14 * scratchW;
-
-  // When stopped, rider shifts slightly upright & leans subtly with the bike while planting the right foot on the road
-  const stopRoll = sb * 0.08 + idleSway;
-  setBoneCharRot(bones.Hips, T.MathUtils.lerp(0.12, 0.05, sb), 0, Math.sin(pedalPhase) * 0.025 * Math.min(1, Math.abs(speed) / 4) * (1 - sb) + stopRoll);
-  setBoneCharRot(bones.Spine, T.MathUtils.lerp(0.18, 0.11, sb) + breath, lookYaw * 0.14, -stopRoll * 0.45);
-  setBoneCharRot(bones.Chest, T.MathUtils.lerp(0.14, 0.08, sb) + breath * 1.2, lookYaw * 0.22, -stopRoll * 0.35);
-  setBoneCharRot(bones.Neck, -0.16 + lookPitch * 0.5 + scratchW * 0.05, lookYaw * 0.38, -scratchW * 0.08);
-  setBoneCharRot(bones.Head, -0.10 + lookPitch + scratchW * 0.07, steerAngle * 0.25 * (1 - sb) + lookYaw * 0.62, -scratchW * 0.12);
-
-  // Arms aligned squarely ON TOP of the brown handlebar grips (x = +-0.27, y = 0.94, z = +0.28)
-  if (rig.isTPose) {
-    // Left arm always holds the left brown grip
-    setBoneCharRot(bones.UpperArmL, 0.06, -(1.14 + steerReach), -0.70);
-    setBoneCharRot(bones.ForearmL, -0.22, -0.44, 0.50);
-
-    // Right arm grips the right brown grip, smoothly lifting to scratch head/cap during stopped idle
-    const rUaX = T.MathUtils.lerp(0.06, -0.18, scratchW);
-    const rUaY = T.MathUtils.lerp(1.14 - steerReach, 0.72, scratchW);
-    const rUaZ = T.MathUtils.lerp(0.70, -0.48, scratchW);
-    const rFaX = T.MathUtils.lerp(-0.22, -0.35, scratchW);
-    const rFaY = T.MathUtils.lerp(0.44, 1.12, scratchW);
-    const rFaZ = T.MathUtils.lerp(-0.50, -1.42, scratchW) + scratchOsc;
-    setBoneCharRot(bones.UpperArmR, rUaX, rUaY, rUaZ);
-    setBoneCharRot(bones.ForearmR, rFaX, rFaY, rFaZ);
-  } else {
-    setBoneCharRot(bones.UpperArmL, -0.78 - steerReach, -0.10, 0.06);
-    setBoneCharRot(bones.ForearmL, -0.46, -0.15, 0);
-    setBoneCharRot(bones.UpperArmR, T.MathUtils.lerp(-0.78 + steerReach, -2.1, scratchW), 0.10, T.MathUtils.lerp(-0.06, -0.35, scratchW));
-    setBoneCharRot(bones.ForearmR, T.MathUtils.lerp(-0.46, -1.65, scratchW) + scratchOsc, 0.15, 0);
-  }
-
-  // True FORWARD 2-Bone Circular IK synced 1:1 with crankGroup.rotation.x = +pedalPhase!
+  // Fallback planar IK (used only if bike anchors aren't attached)
+  const steerReach = steerAngle * 0.22;
+  setBoneCharRot(bones.UpperArmL, -0.78 - steerReach, -0.10, 0.06);
+  setBoneCharRot(bones.ForearmL, -0.46, -0.15, 0);
+  setBoneCharRot(bones.UpperArmR, -0.78 + steerReach, 0.10, -0.06);
+  setBoneCharRot(bones.ForearmR, -0.46, 0.15, 0);
   const hipY = 0.84, hipZ = -0.25, bbY = 0.32, bbZ = -0.02, crankR = 0.135, L1 = 0.35, L2 = 0.35;
   const solveForwardPedal = (phase) => {
     const py = bbY + Math.cos(phase) * crankR;
     const pz = bbZ + Math.sin(phase) * crankR;
-    const dy = py - hipY;
-    const dz = pz - hipZ;
+    const dy = py - hipY, dz = pz - hipZ;
     const dist = T.MathUtils.clamp(Math.hypot(dy, dz), 0.18, L1 + L2 - 0.015);
     const baseAng = Math.atan2(dz, -dy);
     const cosA = T.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1);
     const cosB = T.MathUtils.clamp((L1 * L1 + L2 * L2 - dist * dist) / (2 * L1 * L2), -1, 1);
-    const hipFlex = baseAng + Math.acos(cosA);
-    const kneeBend = Math.PI - Math.acos(cosB);
-    return { hipFlex, kneeBend };
+    return { hipFlex: baseAng + Math.acos(cosA), kneeBend: Math.PI - Math.acos(cosB) };
   };
   const legL = solveForwardPedal(pedalPhase);
   const legR = solveForwardPedal(pedalPhase + Math.PI);
-
-  // Stopped launch-ready stance: Right leg extends straight down onto the asphalt (flush sole contact!), Left foot lifted HIGH on 11-o'clock pedal!
-  const lHipFlex = T.MathUtils.lerp(legL.hipFlex, legL.hipFlex + 0.14, sb);
-  const lKneeBend = T.MathUtils.lerp(legL.kneeBend, legL.kneeBend + 0.12, sb);
-  const rHipFlex = T.MathUtils.lerp(legR.hipFlex, 0.03, sb);
-  const rKneeBend = T.MathUtils.lerp(legR.kneeBend, 0.03, sb);
-  const rOutward = T.MathUtils.lerp(-0.15, -0.22, sb);
-  setBoneCharRot(bones.ThighL, -lHipFlex, 0, 0.15);
-  setBoneCharRot(bones.ShinL, lKneeBend, 0, -0.06);
-  setBoneCharRot(bones.ThighR, -rHipFlex, 0, rOutward);
-  setBoneCharRot(bones.ShinR, rKneeBend, 0, T.MathUtils.lerp(0.06, 0.02, sb));
+  setBoneCharRot(bones.ThighL, -legL.hipFlex, 0, 0.15);
+  setBoneCharRot(bones.ShinL, legL.kneeBend, 0, -0.06);
+  setBoneCharRot(bones.ThighR, -T.MathUtils.lerp(legR.hipFlex, 0.03, sb), 0, T.MathUtils.lerp(-0.15, -0.22, sb));
+  setBoneCharRot(bones.ShinR, T.MathUtils.lerp(legR.kneeBend, 0.03, sb), 0, 0.04);
 }
 
 /**

@@ -13,7 +13,7 @@ import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {MeshBVH, acceleratedRaycast} from './vendor/three-mesh-bvh.module.js';
 import {districtPlan, slotFrame} from './district-layout.js';
 import {accessRoadAlignment} from './access-roads.js';
-import {autoRigStaticCharacter, mapExistingRiggedCharacter, animateAutoRiggedCharacter, poseCharacterOnBike, poseCharacterSwimming, amplifyWalkClipStride} from './auto-rig-character.js';
+import {autoRigStaticCharacter, mapExistingRiggedCharacter, animateAutoRiggedCharacter, poseCharacterOnBike, poseCharacterSwimming, amplifyWalkClipStride, resetRigToRestPose} from './auto-rig-character.js';
 import {createSwimmerWakeSystemTSL} from './tsl-shaders/tsl-water.js';
 import {createFootstepVfxTSL} from './footstep-vfx.js';
 import {createPlayerGroundHeight} from './ground-height.js';
@@ -875,9 +875,9 @@ export function createPlayerController({
     const bikeScale = playerModel.userData.bikeScale || 1.0;
     if (bikeObj) bikeObj.scale.setScalar(bikeScale);
     if (cycling && !activeRoomPose) {
-      // Seat character hips squarely ON TOP of the leather saddle (scaled cleanly for compact characters like Sonic!)
-      playerModel.position.set(base.x, base.y + 0.07 * bikeScale, base.z - 0.25 * bikeScale);
-      playerModel.rotation.set(bikePitch, 0, 0);
+      playerModel.position.set(base.x, base.y + 0.07 * bikeScale, base.z - 0.24 * bikeScale);
+      playerModel.rotation.set(bikePitch, 0, bikeLean * 0.72);
+      poseGlbOnBike();
     } else {
       playerModel.position.copy(base);
       playerModel.rotation.set(0, 0, 0);
@@ -886,16 +886,29 @@ export function createPlayerController({
   }
 
   function resetGlbRestPose() {
+    if (bikeRig) resetRigToRestPose(bikeRig);
     if (!glbBones) return;
     for (const b of Object.values(glbBones)) {
       if (b?.userData?.restQuat) b.quaternion.copy(b.userData.restQuat);
+      if (b?.userData?.restPos) b.position.copy(b.userData.restPos);
     }
   }
 
-  /** Poses ANY rigged GLB character (An Phan UAL1, Trâm Anh Mixamo, or hiker_round3) onto the bicycle saddle & rotating pedals! */
+  /** Poses ANY rigged GLB character (An Phan UAL1, Chí Hải Sonic, Trâm Anh Mixamo, or auto-rigged) onto live bike anchors! */
   function poseGlbOnBike() {
     if (bikeRig) {
-      poseCharacterOnBike(bikeRig, { pedalPhase, steerAngle, speed: curSpeed, stopBlend: bikeStopBlend, idleTime: bikeIdleTime });
+      const bikeScale = playerModel?.userData?.bikeScale || 1.0;
+      poseCharacterOnBike(bikeRig, {
+        bikeObj,
+        playerModel,
+        playerRoot,
+        bikeScale,
+        pedalPhase,
+        steerAngle,
+        speed: curSpeed,
+        stopBlend: bikeStopBlend,
+        idleTime: bikeIdleTime
+      });
       return;
     }
     if (!glbBones) return;
@@ -1116,6 +1129,12 @@ export function createPlayerController({
       grip.position.set(sx, barY, barZ);
       steerGroup.add(grip);
     }
+    // Exact 3D IK grip anchors (+X = Rider's Left, -X = Rider's Right) following live handlebar steering!
+    const gripLeftAnchor = new T.Object3D();
+    gripLeftAnchor.position.set(0.27, barY, barZ);
+    const gripRightAnchor = new T.Object3D();
+    gripRightAnchor.position.set(-0.27, barY, barZ);
+    steerGroup.add(gripLeftAnchor, gripRightAnchor);
     // Classic brass headlight welded via bracket directly onto front stem
     tube(steerGroup, [0, 0.05, -0.02], [0, 0.05, 0.045], 0.008, rimMat);
     const lamp = new T.Mesh(new T.CylinderGeometry(0.030, 0.024, 0.055, 10).rotateX(Math.PI / 2), brassMat);
@@ -1139,16 +1158,23 @@ export function createPlayerController({
     crankGroup.add(chainring);
     tube(crankGroup, [-0.09, -0.13, 0], [-0.09, 0, 0], 0.010, rimMat);
     tube(crankGroup, [ 0.09,  0.13, 0], [ 0.09, 0, 0], 0.010, rimMat);
-    const pLeft = new T.Mesh(new T.BoxGeometry(0.07, 0.018, 0.06), tireMat);
-    pLeft.position.set(-0.12, -0.13, 0);
     const pRight = new T.Mesh(new T.BoxGeometry(0.07, 0.018, 0.06), tireMat);
-    pRight.position.set(0.12, 0.13, 0);
-    crankGroup.add(pLeft, pRight);
+    pRight.position.set(-0.12, -0.13, 0);
+    const pLeft = new T.Mesh(new T.BoxGeometry(0.07, 0.018, 0.06), tireMat);
+    pLeft.position.set(0.12, 0.13, 0);
+    // Exact 3D IK pedal anchors (+X = Rider's Left, -X = Rider's Right) rotating 1:1 with crankGroup!
+    const pedalLeftAnchor = new T.Object3D();
+    pedalLeftAnchor.position.set(0.12, 0.13, 0);
+    const pedalRightAnchor = new T.Object3D();
+    pedalRightAnchor.position.set(-0.12, -0.13, 0);
+    crankGroup.add(pLeft, pRight, pedalLeftAnchor, pedalRightAnchor);
 
     // Sculpted brown leather saddle welded directly atop seat tube at [0, 0.79, -0.24]
     const saddle = new T.Mesh(new T.BoxGeometry(0.16, 0.055, 0.26), leatherMat);
     saddle.position.set(0, 0.79, -0.24);
-    bikeBody.add(saddle);
+    const saddleAnchor = new T.Object3D();
+    saddleAnchor.position.set(0, 0.818, -0.24); // exact top surface of the leather saddle
+    bikeBody.add(saddle, saddleAnchor);
 
     // Rear luggage rack + struts + twin leather touring saddlebags + rolled bedroll (all welded!)
     const rack = new T.Mesh(new T.BoxGeometry(0.17, 0.025, 0.38), rimMat);
@@ -1172,7 +1198,17 @@ export function createPlayerController({
     tail.position.set(0, 0.66, -0.70);
     bikeBody.add(tail);
 
-    g.userData = {wheels: [frontWheel, rearWheel], steerGroup, crankGroup, wheelR};
+    g.userData = {
+      wheels: [frontWheel, rearWheel],
+      steerGroup,
+      crankGroup,
+      wheelR,
+      saddleAnchor,
+      gripLeftAnchor,
+      gripRightAnchor,
+      pedalLeftAnchor,
+      pedalRightAnchor
+    };
     return g;
   }
 
@@ -1462,7 +1498,7 @@ export function createPlayerController({
       // Seat Sonic soles dead-flush on pavement (+0.006m); keep slight +0.05m lift for taller adult rigs
       playerModel.scale.setScalar(s);
       playerModel.userData.targetH = targetH;
-      playerModel.userData.bikeScale = isSonicChar ? 0.72 : 1.0;
+      playerModel.userData.bikeScale = isSonicChar ? 0.66 : 1.0;
       playerModel.userData.basePos = new T.Vector3(-center.x * s, -box.min.y * s + (isSonicChar ? 0.006 : 0.05), -center.z * s);
       // Cache named skeleton bones from hiker_round3.glb (GLTFLoader strips dots: 'UpperArm.L' -> 'UpperArmL'!)
       const findBone = n => playerModel.getObjectByName(n) || playerModel.getObjectByName(n.replace(/\./g, ''));
@@ -1488,9 +1524,11 @@ export function createPlayerController({
       playerRoot.add(playerModel);
 
       const realClips = (gltf.animations || []).filter(a => /idle|walk|run|jog|sprint/i.test(a.name));
-      // Always map the skeleton for seated bike pedaling (works for An Phan UAL1, Trâm Anh Mixamo, and hiker_round3!)
+      // Always map the skeleton for seated bike pedaling (works for An Phan UAL1, Chí Hải Sonic, Trâm Anh Mixamo, and auto-rigged!)
       bikeRig = mapExistingRiggedCharacter(playerModel);
+      if (bikeRig && isSonicChar) bikeRig.isMascot = true;
       if (bikeRig?.bones) glbBones = bikeRig.bones;
+      syncGlbBikeMount();
 
       if (realClips.length) {
         mixer = new T.AnimationMixer(playerModel);
@@ -1531,6 +1569,7 @@ export function createPlayerController({
         // Either an existing skeleton without clips OR static mesh: auto-rig into a real 13-bone SkinnedMesh!
         autoRig = bikeRig || autoRigStaticCharacter(playerModel);
         bikeRig = autoRig;
+        if (autoRig?.isChibi) playerModel.userData.bikeScale = 0.80;
         if (autoRig?.bones) {
           glbBones = autoRig.bones;
           syncGlbBikeMount();
@@ -2336,7 +2375,7 @@ export function createPlayerController({
         bikeObj.userData.crankGroup.rotation.x = pedalPhase;
       }
       const rideLean = T.MathUtils.clamp(-turnIn * Math.min(1, Math.abs(curSpeed) / 10) * 0.22, -0.24, 0.24);
-      const targetLean = T.MathUtils.lerp(rideLean, 0.25, bikeStopBlend); // +Z tilt leans bicycle ~14 deg toward rider's Right (-X) onto planted right foot!
+      const targetLean = T.MathUtils.lerp(rideLean, 0.13, bikeStopBlend); // gentle natural ~7.5 deg lean onto planted right foot when stopped!
       bikeLean += (targetLean - bikeLean) * Math.min(1, dt * 7);
       const finalBikePitch = bikePitch + bikeSuspPitch;
       if (bikeObj) {
@@ -2345,11 +2384,11 @@ export function createPlayerController({
       }
       if (avatar) {
         avatar.root.rotation.x = finalBikePitch;
-        avatar.root.rotation.z = bikeLean * 0.58;
+        avatar.root.rotation.z = bikeLean * 0.72;
       }
       if (playerModel) {
         playerModel.rotation.x = finalBikePitch;
-        playerModel.rotation.z = bikeLean * 0.58;
+        playerModel.rotation.z = bikeLean * 0.72;
       }
 
       // Gently glide chase camera behind bike unless user is dragging to orbit
@@ -2500,11 +2539,12 @@ export function createPlayerController({
         }
         poseCharacterSwimming(bikeRig, { swimPhase, swimTime, moveBlend: swimMoveBlend });
       } else if (cycling && !activeRoomPose) {
-        // On bicycle: pose bones directly onto saddle, handlebars & rotating pedals (do NOT let Idle_Loop overwrite legs!)
+        // On bicycle: pose bones directly via 3D Analytical IK onto live saddle, handlebar grips & rotating pedals!
         if (playerModel?.userData?.basePos) {
           const base = playerModel.userData.basePos;
-          playerModel.position.set(base.x - 0.045 * bikeStopBlend, base.y + 0.07 - 0.08 * bikeStopBlend, base.z - 0.25);
-          playerModel.rotation.x = bikePitch;
+          const bScale = playerModel.userData.bikeScale || 1.0;
+          if (bikeObj) bikeObj.scale.setScalar(bScale);
+          playerModel.position.set(base.x, base.y + 0.07 * bScale, base.z - 0.24 * bScale);
           poseGlbOnBike();
         }
       } else {
@@ -2543,8 +2583,9 @@ export function createPlayerController({
           poseCharacterSwimming(autoRig, { swimPhase, swimTime, moveBlend: swimMoveBlend });
         } else if (cycling && !activeRoomPose) {
           const base = playerModel.userData.basePos;
-          playerModel.position.set(base.x - 0.045 * bikeStopBlend, base.y + 0.08 - 0.08 * bikeStopBlend, base.z - 0.22);
-          playerModel.rotation.x = bikePitch;
+          const bScale = playerModel.userData.bikeScale || 1.0;
+          if (bikeObj) bikeObj.scale.setScalar(bScale);
+          playerModel.position.set(base.x, base.y + 0.08 * bScale, base.z - 0.24 * bScale);
           poseGlbOnBike();
         } else {
           playerModel.position.copy(playerModel.userData.basePos);
