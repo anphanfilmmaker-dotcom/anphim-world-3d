@@ -837,9 +837,11 @@ export function createPlayerController({
     if (!playerModel) return;
     const base = playerModel.userData.basePos;
     if (!base) return;
+    const bikeScale = playerModel.userData.bikeScale || 1.0;
+    if (bikeObj) bikeObj.scale.setScalar(bikeScale);
     if (cycling && !activeRoomPose) {
-      // Seat 1.68m character hips squarely ON TOP of the leather saddle (y=0.79, z=-0.24)
-      playerModel.position.set(base.x, base.y + 0.07, base.z - 0.25);
+      // Seat character hips squarely ON TOP of the leather saddle (scaled cleanly for compact characters like Sonic!)
+      playerModel.position.set(base.x, base.y + 0.07 * bikeScale, base.z - 0.25 * bikeScale);
       playerModel.rotation.set(bikePitch, 0, 0);
     } else {
       playerModel.position.copy(base);
@@ -1419,10 +1421,13 @@ export function createPlayerController({
       const size = box.getSize(new T.Vector3());
       const center = box.getCenter(new T.Vector3());
       const srcUrl = String(character.modelUrl || '');
-      const targetH = /chi_hai_sonic/i.test(srcUrl) ? 1.54 : ((size.x / (size.y || 1)) > 0.50 ? 1.44 : 1.68);
+      const isSonicChar = /chi_hai_sonic/i.test(srcUrl);
+      const targetH = isSonicChar ? 0.77 : ((size.x / (size.y || 1)) > 0.50 ? 1.44 : 1.68);
       const s = targetH / (size.y || 1.75);
       // Lift by +0.05m so shoe soles sit crisply ON TOP of raised asphalt roads & stone walkways (never sunk into pavement!)
       playerModel.scale.setScalar(s);
+      playerModel.userData.targetH = targetH;
+      playerModel.userData.bikeScale = isSonicChar ? 0.52 : 1.0;
       playerModel.userData.basePos = new T.Vector3(-center.x * s, -box.min.y * s + 0.05, -center.z * s);
       // Cache named skeleton bones from hiker_round3.glb (GLTFLoader strips dots: 'UpperArm.L' -> 'UpperArmL'!)
       const findBone = n => playerModel.getObjectByName(n) || playerModel.getObjectByName(n.replace(/\./g, ''));

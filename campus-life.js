@@ -702,16 +702,17 @@ function loadWalkerCharProto(url) {
       const box = new T.Box3().setFromObject(gltf.scene);
       const size = box.getSize(new T.Vector3());
       const center = box.getCenter(new T.Vector3());
-      const targetH = /chi_hai_sonic/i.test(url) ? 1.54 : ((size.x / (size.y || 1)) > 0.50 ? 1.44 : 1.68);
+      const targetH = /chi_hai_sonic/i.test(url) ? 0.77 : ((size.x / (size.y || 1)) > 0.50 ? 1.44 : 1.68);
       const normScale = targetH / (size.y || 1.72);
       const clips = (gltf.animations || []).filter(a => /idle|walk|jog|run/i.test(a.name));
       const idleClip = clips.find(a => /^idle_loop$/i.test(a.name)) || clips.find(a => /idle/i.test(a.name)) || clips[0] || null;
       let walkClip = clips.find(a => /^walk_loop$/i.test(a.name)) || clips.find(a => /walk/i.test(a.name)) || idleClip;
       // Measure EXACT planted-foot backward velocity directly from the GLB skeleton (ZERO guessed constants, ZERO skating!)
       let walkNativeSpeed = measureClipPlantedFootSpeed(gltf.scene, walkClip, normScale);
-      // If a mocap walk clip has a cramped baby-step stride (< 0.95 m/s, e.g. hiker_anphim_mocap.glb = 0.65 m/s),
-      // amplify leg/arm swing cleanly into a confident adult stride (~0.72m / ~1.22 m/s) so cadence stays calm & unhurried!
-      if (walkClip && walkClip !== idleClip && walkNativeSpeed < 0.95) {
+      // If a mocap walk clip has a cramped baby-step stride (< 0.95 m/s normalized to adult 1.68m height),
+      // amplify leg/arm swing cleanly into a confident stride (skip Sonic whose Walk_Loop is already stride-tuned in Blender!)
+      const normFootSpeed = walkNativeSpeed / Math.max(0.35, targetH / 1.68);
+      if (walkClip && walkClip !== idleClip && !/chi_hai_sonic/i.test(url) && normFootSpeed < 0.95) {
         walkClip = amplifyWalkClipStride(walkClip, { thighGain: 1.70, calfGain: 1.24, armGain: 1.38, pelvisGain: 1.18 });
         walkNativeSpeed = measureClipPlantedFootSpeed(gltf.scene, walkClip, normScale);
       }
@@ -1795,7 +1796,7 @@ function buildCampusWalkers(terrain, L, roads) {
       accent,
       isDefaultModel: !bespokeUrl,
       modelUrl: bespokeUrl,
-      worldHeight: isQuocBao ? 1.44 : (isSonic ? 1.54 : 1.68),
+      worldHeight: isQuocBao ? 1.44 : (isSonic ? 0.77 : 1.68),
       pauseActionCfg,
       actionIcons: [],
       actionSpawnAcc: 0,
@@ -1805,8 +1806,8 @@ function buildCampusWalkers(terrain, L, roads) {
       legs,
       legIdx: startLegIdx,
       s: effStartS,
-      // Sturdy, ground-locked pace for chibi Quốc Bảo (1.02 m/s -> ~2 steps/s, ZERO sliding!); brisk natural pace for adult/Sonic walkers
-      speed: isQuocBao ? 1.02 : (preset?.speed ?? (1.62 + (idx % 3) * 0.06)),
+      // Sturdy, ground-locked pace for chibi Quốc Bảo (1.02 m/s) & half-size Sonic (1.12 m/s); brisk natural pace for adult walkers
+      speed: isQuocBao ? 1.02 : (isSonic ? 1.12 : (preset?.speed ?? (1.62 + (idx % 3) * 0.06))),
       walkNativeSpeed: 1.25,
       curSpeed: 0,
       pauseTimer: 0,
