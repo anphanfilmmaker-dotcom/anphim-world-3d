@@ -707,6 +707,13 @@ function loadWalkerCharProto(url) {
       const clips = (gltf.animations || []).filter(a => /idle|walk|jog|run/i.test(a.name));
       const idleClip = clips.find(a => /^idle_loop$/i.test(a.name)) || clips.find(a => /idle/i.test(a.name)) || clips[0] || null;
       let walkClip = clips.find(a => /^walk_loop$/i.test(a.name)) || clips.find(a => /walk/i.test(a.name)) || idleClip;
+      // Collect all expressive UAL1 life clips (Dance, Talking, Interact, Fixing, PickUp, Roll, Formal Walk)
+      const extraClips = {};
+      for (const a of (gltf.animations || [])) {
+        if (/^(Dance_Loop|Idle_Talking_Loop|Interact|Fixing_Kneeling|PickUp_Table|Roll|Walk_Formal_Loop)$/i.test(a.name)) {
+          extraClips[a.name] = a;
+        }
+      }
       // Measure EXACT planted-foot backward velocity directly from the GLB skeleton (ZERO guessed constants, ZERO skating!)
       let walkNativeSpeed = measureClipPlantedFootSpeed(gltf.scene, walkClip, normScale);
       // If a mocap walk clip has a cramped baby-step stride (< 0.95 m/s normalized to adult 1.68m height),
@@ -716,7 +723,7 @@ function loadWalkerCharProto(url) {
         walkClip = amplifyWalkClipStride(walkClip, { thighGain: 1.70, calfGain: 1.24, armGain: 1.38, pelvisGain: 1.18 });
         walkNativeSpeed = measureClipPlantedFootSpeed(gltf.scene, walkClip, normScale);
       }
-      resolve({ scene: gltf.scene, normScale, minY: box.min.y, cx: center.x, cz: center.z, walkClip, idleClip, walkNativeSpeed });
+      resolve({ scene: gltf.scene, normScale, minY: box.min.y, cx: center.x, cz: center.z, walkClip, idleClip, extraClips, walkNativeSpeed });
     }, undefined, () => resolve(null));
   });
   _walkerCharCache.set(url, p);
@@ -750,10 +757,10 @@ function resolveBespokeStaffModelUrl(agent) {
   if (agent?.modelUrl) return agent.modelUrl;
   const key = `${agent?.id || ''} ${agent?.name || ''}`
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
-  if (key.includes('tramanh') || key.includes('tram anh')) return './assets/tram_anh_ch03.glb?v=5';
-  if (key.includes('director') || key.includes('an phan') || key.includes('anphan')) return './assets/hiker_anphim_mocap.glb?v=3';
+  if (key.includes('tramanh') || key.includes('tram anh')) return './assets/tram_anh_ch03.glb?v=6';
+  if (key.includes('director') || key.includes('an phan') || key.includes('anphan')) return './assets/hiker_anphim_mocap.glb?v=4';
   if (key.includes('quocbao') || key.includes('quoc bao')) return './assets/quoc_bao_robot.glb?v=2';
-  if (key.includes('chihai') || key.includes('chi hai')) return './assets/chi_hai_sonic.glb?v=5';
+  if (key.includes('chihai') || key.includes('chi hai')) return './assets/chi_hai_sonic.glb?v=6';
   return null; // No bespoke model yet -> cleanly uses Default Staff Model!
 }
 
@@ -1006,76 +1013,149 @@ function solveTwoBoneLegIK(leg, dz, dyDown, solePitch = 0) {
 }
 
 /**
- * Returns each staff character's signature 3.4-4.0s building-front action & floating 2D icon burst theme.
+ * Rich, non-repeating building-front action presets (real UAL1 mocap clips + procedural fallbacks)
+ * with matching box-free floating 2D icon bursts!
  */
-function resolveStaffPauseAction(id, name, role) {
-  const key = `${id || ''} ${name || ''}`
-    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
-  const r = String(role || '').toLowerCase();
-  if (key.includes('quocbao') || key.includes('quoc bao')) {
-    return {
-      action: 'dance',
-      icons: [
-        { glyph: '♪', color: '#ff6b35', bg: '#fff5ee' },
-        { glyph: '♫', color: '#f59e0b', bg: '#fffbeb' },
-        { glyph: '♬', color: '#0ea5e9', bg: '#f0f9ff' },
-        { glyph: '♪', color: '#ec4899', bg: '#fdf2f8' }
-      ]
-    };
-  }
-  if (key.includes('chihai') || key.includes('chi hai')) {
-    return {
-      action: 'sonic-tap',
-      icons: [
-        { glyph: '⚡', color: '#f59e0b', bg: '#fffbeb' },
-        { glyph: '</>', color: '#2563eb', bg: '#eff6ff' },
-        { glyph: '★', color: '#0ea5e9', bg: '#f0f9ff' }
-      ]
-    };
-  }
-  if (key === 'director' || key.includes('an phan') || key.includes('anphan')) {
-    return {
-      action: 'direct',
-      icons: [
-        { glyph: '★', color: '#f59e0b', bg: '#fffbeb' },
-        { glyph: '▶', color: '#ea580c', bg: '#fff7ed' }
-      ]
-    };
-  }
-  if (key.includes('tramanh') || key.includes('tram anh') || r.includes('pm') || r.includes('project')) {
-    return {
-      action: 'cheer',
-      icons: [
-        { glyph: '✓', color: '#10b981', bg: '#ecfdf5' },
-        { glyph: '★', color: '#f59e0b', bg: '#fffbeb' }
-      ]
-    };
-  }
-  if (key.includes('minhdan') || key.includes('minh dan') || r.includes('cmo') || r.includes('marketing')) {
-    return {
-      action: 'wave',
-      icons: [
-        { glyph: '✦', color: '#f97316', bg: '#fff7ed' },
-        { glyph: '♥', color: '#ec4899', bg: '#fdf2f8' }
-      ]
-    };
-  }
-  if (key.includes('minhthu') || key.includes('minh thu') || r.includes('kế toán') || r.includes('finance')) {
-    return {
-      action: 'wave',
-      icons: [
-        { glyph: '₫', color: '#0d9488', bg: '#f0fdfa' },
-        { glyph: '✓', color: '#10b981', bg: '#ecfdf5' }
-      ]
-    };
-  }
-  return {
-    action: 'wave',
+const MOCAP_ACTION_LIBRARY = {
+  Dance_Loop: {
+    clip: 'Dance_Loop',
+    action: 'dance',
+    loop: true,
     icons: [
-      { glyph: '✦', color: '#f59e0b', bg: '#fffbeb' },
-      { glyph: '✓', color: '#14b8a6', bg: '#f0fdfa' }
+      { glyph: '♪', color: '#ff6b35' },
+      { glyph: '♫', color: '#f59e0b' },
+      { glyph: '♬', color: '#0ea5e9' },
+      { glyph: '♪', color: '#ec4899' }
     ]
-  };
+  },
+  Idle_Talking_Loop: {
+    clip: 'Idle_Talking_Loop',
+    action: 'direct',
+    loop: true,
+    icons: [
+      { glyph: '✦', color: '#f59e0b' },
+      { glyph: '★', color: '#ea580c' },
+      { glyph: '✓', color: '#10b981' }
+    ]
+  },
+  Interact: {
+    clip: 'Interact',
+    action: 'wave',
+    loop: true,
+    icons: [
+      { glyph: '✓', color: '#10b981' },
+      { glyph: '✦', color: '#0ea5e9' },
+      { glyph: '★', color: '#f59e0b' }
+    ]
+  },
+  Fixing_Kneeling: {
+    clip: 'Fixing_Kneeling',
+    action: 'sonic-tap',
+    loop: true,
+    icons: [
+      { glyph: '</>', color: '#2563eb' },
+      { glyph: '⚡', color: '#f59e0b' },
+      { glyph: '✓', color: '#10b981' }
+    ]
+  },
+  PickUp_Table: {
+    clip: 'PickUp_Table',
+    action: 'cheer',
+    loop: true,
+    icons: [
+      { glyph: '✓', color: '#0d9488' },
+      { glyph: '★', color: '#f59e0b' },
+      { glyph: '✦', color: '#6366f1' }
+    ]
+  },
+  Roll: {
+    clip: 'Roll',
+    action: 'sonic-tap',
+    loop: true,
+    icons: [
+      { glyph: '⚡', color: '#f59e0b' },
+      { glyph: '★', color: '#2563eb' },
+      { glyph: '✦', color: '#0ea5e9' }
+    ]
+  }
+};
+
+function pickNextStaffPauseAction(w, bldId = '') {
+  const key = `${w.id || ''} ${w.name || ''}`
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+  const r = String(w.role || '').toLowerCase();
+  const b = String(bldId || '').toLowerCase();
+  const isTechBld = /ai|hermes|supabase|oracle|google|telegram|schedule/.test(b);
+  const isDocBld  = /documents|drive|bank|reserve/.test(b);
+
+  // 1. Real 13-clip mocap characters (Sonic, An Phan, Trâm Anh) -> rotate real UAL1 clips, NEVER repeat twice in a row!
+  const availClips = w.extraActs ? Object.keys(w.extraActs).filter(k => MOCAP_ACTION_LIBRARY[k]) : [];
+  if (availClips.length > 0) {
+    let pool;
+    if (key.includes('chihai') || key.includes('chi hai')) {
+      pool = isTechBld
+        ? ['Fixing_Kneeling', 'Dance_Loop', 'Roll', 'Interact', 'Idle_Talking_Loop']
+        : ['Dance_Loop', 'Roll', 'Idle_Talking_Loop', 'Interact', 'Fixing_Kneeling'];
+    } else if (key.includes('director') || key.includes('an phan') || key.includes('anphan')) {
+      pool = isDocBld
+        ? ['PickUp_Table', 'Idle_Talking_Loop', 'Interact', 'Dance_Loop']
+        : ['Idle_Talking_Loop', 'Interact', 'Dance_Loop', 'PickUp_Table', 'Fixing_Kneeling'];
+    } else if (key.includes('tramanh') || key.includes('tram anh') || r.includes('pm')) {
+      pool = isDocBld
+        ? ['PickUp_Table', 'Interact', 'Idle_Talking_Loop', 'Dance_Loop']
+        : ['Idle_Talking_Loop', 'PickUp_Table', 'Dance_Loop', 'Interact'];
+    } else {
+      pool = isTechBld
+        ? ['Fixing_Kneeling', 'Interact', 'Idle_Talking_Loop', 'Dance_Loop']
+        : isDocBld
+          ? ['PickUp_Table', 'Interact', 'Idle_Talking_Loop', 'Dance_Loop']
+          : ['Idle_Talking_Loop', 'Dance_Loop', 'Interact', 'PickUp_Table'];
+    }
+    const valid = pool.filter(c => w.extraActs[c]);
+    const nonRepeat = valid.filter(c => c !== w.lastPauseClip);
+    const choices = nonRepeat.length ? nonRepeat : valid;
+    if (choices.length) {
+      w.pauseCycleCount = (w.pauseCycleCount || 0) + 1;
+      const picked = choices[Math.floor(Math.random() * choices.length)];
+      w.lastPauseClip = picked;
+      return MOCAP_ACTION_LIBRARY[picked];
+    }
+  }
+
+  // 2. Procedural / Chibi characters (Quốc Bảo & Default Staff) -> rotate 4 distinct procedural gestures so nobody repeats!
+  const procPool = (key.includes('quocbao') || key.includes('quoc bao'))
+    ? [
+        { action: 'dance', icons: [{ glyph: '♪', color: '#ff6b35' }, { glyph: '♫', color: '#f59e0b' }, { glyph: '♬', color: '#0ea5e9' }, { glyph: '♪', color: '#ec4899' }] },
+        { action: 'cheer', icons: [{ glyph: '♬', color: '#f59e0b' }, { glyph: '★', color: '#ff6b35' }, { glyph: '♪', color: '#10b981' }] },
+        { action: 'direct', icons: [{ glyph: '▶', color: '#ea580c' }, { glyph: '♫', color: '#0ea5e9' }, { glyph: '★', color: '#f59e0b' }] }
+      ]
+    : (key.includes('minhdan') || key.includes('minh dan') || r.includes('marketing'))
+      ? [
+          { action: 'wave',  icons: [{ glyph: '✦', color: '#f97316' }, { glyph: '♥', color: '#ec4899' }] },
+          { action: 'cheer', icons: [{ glyph: '★', color: '#f59e0b' }, { glyph: '♥', color: '#ec4899' }] },
+          { action: 'dance', icons: [{ glyph: '♪', color: '#ec4899' }, { glyph: '♫', color: '#f97316' }] },
+          { action: 'direct', icons: [{ glyph: '▶', color: '#f97316' }, { glyph: '✦', color: '#0ea5e9' }] }
+        ]
+      : (key.includes('minhthu') || key.includes('minh thu') || r.includes('finance') || r.includes('ke toan'))
+        ? [
+            { action: 'direct', icons: [{ glyph: '₫', color: '#0d9488' }, { glyph: '✓', color: '#10b981' }] },
+            { action: 'wave',   icons: [{ glyph: '✓', color: '#10b981' }, { glyph: '★', color: '#f59e0b' }] },
+            { action: 'cheer',  icons: [{ glyph: '₫', color: '#0d9488' }, { glyph: '✦', color: '#f59e0b' }] }
+          ]
+        : [
+            { action: 'wave',   icons: [{ glyph: '✦', color: '#f59e0b' }, { glyph: '✓', color: '#14b8a6' }] },
+            { action: 'cheer',  icons: [{ glyph: '★', color: '#f59e0b' }, { glyph: '✓', color: '#10b981' }] },
+            { action: 'direct', icons: [{ glyph: '▶', color: '#0ea5e9' }, { glyph: '✦', color: '#f59e0b' }] },
+            { action: 'dance',  icons: [{ glyph: '♪', color: '#ff6b35' }, { glyph: '♫', color: '#14b8a6' }] }
+          ];
+  const nonRep = procPool.filter(p => p.action !== w.lastPauseClip);
+  const picked = (nonRep.length ? nonRep : procPool)[Math.floor(Math.random() * (nonRep.length ? nonRep.length : procPool.length))];
+  w.lastPauseClip = picked.action;
+  return picked;
+}
+
+function resolveStaffPauseAction(id, name, role) {
+  return pickNextStaffPauseAction({ id, name, role, extraActs: null, lastPauseClip: null });
 }
 
 const _actionIconTexCache = new Map();
@@ -1919,6 +1999,17 @@ function buildCampusWalkers(terrain, L, roads) {
             w.idleAct.setEffectiveWeight(0);
             w.idleAct.play();
           }
+          // Pre-bind all UAL1 expressive life clips (Dance, Talking, Interact, Fixing, PickUp, Roll) at weight 0 for zero-stall blending!
+          w.extraActs = {};
+          if (proto.extraClips) {
+            for (const [cname, clip] of Object.entries(proto.extraClips)) {
+              const act = w.mixer.clipAction(clip);
+              act.setLoop(T.LoopRepeat, Infinity);
+              act.setEffectiveWeight(0);
+              act.play();
+              w.extraActs[cname] = act;
+            }
+          }
         } else {
           // Static bespoke GLB (e.g. Quốc Bảo PixelLabs robot) -> auto-rig into a real SkinnedMesh!
           w.autoRig = autoRigStaticCharacter(clone);
@@ -2112,13 +2203,7 @@ function buildCampusWalkers(terrain, L, roads) {
 
         const doingSpecial = w.curSpeed < 0.08;
         const actName = doingSpecial ? (w.pauseActionCfg?.action || null) : null;
-        // Subtle celebratory bounce for mocap characters (An Phan / Trâm Anh) during building-front pause
-        let mocapHopY = 0;
-        if (doingSpecial && w.mixer && !w.autoRig && !w.defaultRig) {
-          const fIn = T.MathUtils.smoothstep(w.pauseElapsed, 0, 0.3);
-          const fOut = 1.0 - T.MathUtils.smoothstep(w.pauseElapsed, Math.max(0.4, w.pauseDuration - 0.35), w.pauseDuration);
-          mocapHopY = Math.abs(Math.sin(w.pauseElapsed * 5.6)) * 0.045 * fIn * fOut;
-        }
+        const hasRealPauseAct = Boolean(w.activePauseAct);
 
         // Still move gently forward during final coast-to-stop (zero instant brake!)
         if (w.curSpeed > 0.01) {
@@ -2126,7 +2211,7 @@ function buildCampusWalkers(terrain, L, roads) {
           w.wz += Math.cos(w.yaw) * w.curSpeed * clampDt;
           w.wy = groundY(w.wx, w.wz);
         }
-        w.root.position.set(w.wx, w.wy + mocapHopY, w.wz);
+        w.root.position.set(w.wx, w.wy, w.wz);
         w.fx = Math.sin(w.yaw);
         w.fz = Math.cos(w.yaw);
         w.root.rotation.set(0, w.yaw, w.bodyBank, 'YXZ');
@@ -2135,7 +2220,16 @@ function buildCampusWalkers(terrain, L, roads) {
         if (w.walkAct && w.idleAct) {
           const ww = Math.max(T.MathUtils.smoothstep(w.curSpeed, 0.05, 0.42), pivotSpin ? 0.28 : 0);
           w.walkAct.setEffectiveWeight(ww);
-          w.idleAct.setEffectiveWeight(1 - ww);
+          if (hasRealPauseAct) {
+            // Smoothly blend into the chosen UAL1 mocap clip (Dance / Talking / Interact / Fixing / PickUp / Roll!)
+            const fadeIn = T.MathUtils.smoothstep(w.pauseElapsed, 0.0, 0.28);
+            const fadeOut = 1.0 - T.MathUtils.smoothstep(w.pauseElapsed, Math.max(0.5, w.pauseDuration - 0.32), w.pauseDuration);
+            const pw = (1 - ww) * fadeIn * fadeOut;
+            w.activePauseAct.setEffectiveWeight(pw);
+            w.idleAct.setEffectiveWeight((1 - ww) * (1 - fadeIn * fadeOut));
+          } else {
+            w.idleAct.setEffectiveWeight(1 - ww);
+          }
           w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(Math.max(w.curSpeed, pivotSpin ? 0.58 : 0) / clipNativeSpeed, 0.35, 2.55));
         }
         if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, clampDt, w.curSpeed, w.curSpeed < 0.06, dy, w.yawRate, actName, w.pauseElapsed, w.pauseDuration);
@@ -2151,6 +2245,10 @@ function buildCampusWalkers(terrain, L, roads) {
         updateWalkerActionIcons(w, clampDt, doingSpecial);
 
         if (w.pauseTimer <= 0) {
+          if (w.activePauseAct) {
+            w.activePauseAct.setEffectiveWeight(0);
+            w.activePauseAct = null;
+          }
           w.pauseElapsed = 0;
           w.actionSpawnAcc = 0;
           w.root.position.set(w.wx, w.wy, w.wz);
@@ -2197,10 +2295,23 @@ function buildCampusWalkers(terrain, L, roads) {
         w.passHoldTimer = 0;
         w.yielding = false;
         w.yieldHoldTimer = 0;
-        w.pauseDuration = 3.4 + ((w.legIdx * 0.35 + walkers.indexOf(w) * 0.25) % 0.6);
+        w.pauseDuration = 3.8 + ((w.legIdx * 0.35 + walkers.indexOf(w) * 0.25) % 0.8);
         w.pauseTimer = w.pauseDuration;
         w.pauseElapsed = 0;
         w.actionSpawnAcc = 0.28; // First icon pops right as character settles into their action!
+        // Pick a fresh, context-aware non-repeating UAL1 action for this building stop!
+        const destBldId = cur?.toStop?.bld || '';
+        w.pauseActionCfg = pickNextStaffPauseAction(w, destBldId);
+        if (w.extraActs) {
+          for (const act of Object.values(w.extraActs)) act.setEffectiveWeight(0);
+          const nextAct = w.pauseActionCfg?.clip ? w.extraActs[w.pauseActionCfg.clip] : null;
+          if (nextAct) {
+            nextAct.reset().play();
+            w.activePauseAct = nextAct;
+          } else {
+            w.activePauseAct = null;
+          }
+        }
         continue;
       }
 

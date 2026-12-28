@@ -60,6 +60,9 @@ export function createPlayerController({
   let jogAction = null;
   let runAction = null;
   let activeAction = null;
+  let emoteActions = [];
+  let emoteIdx = -1;
+  let activeEmoteAction = null;
   let avatar = null; // fallback procedural rig if GLB fails
   let capeObj = null;
   let bikeObj = null;
@@ -564,10 +567,10 @@ export function createPlayerController({
   // ---- Character Roster ----
   function resolveCharacterModelUrl(name) {
     const norm = String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    if (norm.includes('tram anh')) return './assets/tram_anh_ch03.glb?v=5';
+    if (norm.includes('tram anh')) return './assets/tram_anh_ch03.glb?v=6';
     if (norm.includes('quoc bao') || norm.includes('quocbao')) return './assets/quoc_bao_robot.glb?v=2';
-    if (norm.includes('chi hai') || norm.includes('chihai')) return './assets/chi_hai_sonic.glb?v=5';
-    return './assets/hiker_anphim_mocap.glb?v=3';
+    if (norm.includes('chi hai') || norm.includes('chihai')) return './assets/chi_hai_sonic.glb?v=6';
+    return './assets/hiker_anphim_mocap.glb?v=4';
   }
 
   function getRoster() {
@@ -586,7 +589,7 @@ export function createPlayerController({
       role: 'Đạo diễn · Nhà thám hiểm',
       status: 'active',
       color: PALETTE[0],
-      modelUrl: './assets/hiker_anphim_mocap.glb?v=3',
+      modelUrl: './assets/hiker_anphim_mocap.glb?v=4',
       source: 'Source'
     };
     return [directorLead, ...dbAgents];
@@ -687,6 +690,7 @@ export function createPlayerController({
       <span id="ap-ctrl-who" style="font-weight:700;color:#ffb84d"></span>
       <span class="ap-ctrl-speed" id="ap-ctrl-speed">0 km/h</span>
       <button class="ap-ctrl-btn" id="ap-bike-btn" type="button" title="Đổi đi bộ / đạp xe (phím B)">🚲 Đạp xe <kbd>B</kbd></button>
+      <button class="ap-ctrl-btn" id="ap-emote-btn" type="button" title="Đổi hành động: Nhảy / Lộn vòng / Nói chuyện / Kiểm tra (phím G)">🕺 Nhảy <kbd>G</kbd></button>
       <button class="ap-ctrl-btn" id="ap-cruise-btn" type="button" title="Bật/tắt tự chạy">▶ Tự chạy</button>
       <button class="ap-ctrl-btn" id="ap-cam-btn" type="button" title="Đổi góc máy (phím C)">🎥 Gần <kbd>C</kbd></button>
       <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> · <kbd>Space</kbd> Phanh</span>
@@ -699,11 +703,13 @@ export function createPlayerController({
   const whoEl = playHud.querySelector('#ap-ctrl-who');
   const speedEl = playHud.querySelector('#ap-ctrl-speed');
   const bikeBtn = playHud.querySelector('#ap-bike-btn');
+  const emoteBtn = playHud.querySelector('#ap-emote-btn');
   const cruiseBtn = playHud.querySelector('#ap-cruise-btn');
   const camBtn = playHud.querySelector('#ap-cam-btn');
 
   playHud.querySelector('#ap-exit-btn').addEventListener('click', e => { e.currentTarget.blur(); exitPlayMode(); });
   bikeBtn.addEventListener('click', e => { e.currentTarget.blur(); toggleBike(); });
+  emoteBtn.addEventListener('click', e => { e.currentTarget.blur(); cycleEmote(); });
   cruiseBtn.addEventListener('click', e => { e.currentTarget.blur(); toggleCruise(); });
   camBtn.addEventListener('click', e => { e.currentTarget.blur(); cycleCameraPreset(); });
   actionPill.addEventListener('click', e => {
@@ -801,6 +807,13 @@ export function createPlayerController({
         ? '🏊 Đang bơi'
         : (cycling ? '🚶 Đi bộ <kbd>B</kbd>' : '🚲 Đạp xe <kbd>B</kbd>');
     }
+    if (emoteBtn) {
+      emoteBtn.classList.toggle('on', !!activeEmoteAction);
+      const curEm = emoteIdx >= 0 && emoteActions[emoteIdx] ? emoteActions[emoteIdx] : null;
+      emoteBtn.innerHTML = activeEmoteAction && curEm
+        ? `${curEm.label} <kbd>G</kbd>`
+        : '🕺 Nhảy <kbd>G</kbd>';
+    }
     if (cruiseBtn) {
       cruiseBtn.classList.toggle('on', cruise);
       cruiseBtn.innerHTML = cruise
@@ -813,9 +826,29 @@ export function createPlayerController({
     }
   }
 
+  function clearEmote() {
+    if (!activeEmoteAction) return;
+    activeEmoteAction = null;
+    syncHudButtons();
+  }
+
+  function cycleEmote() {
+    if (isSwimming || !emoteActions.length) return;
+    if (cycling) toggleBike(false);
+    emoteIdx = (emoteIdx + 1) % emoteActions.length;
+    const entry = emoteActions[emoteIdx];
+    activeEmoteAction = entry.action;
+    if (activeAction && activeAction !== activeEmoteAction) activeAction.fadeOut(0.20);
+    activeEmoteAction.reset().fadeIn(0.20).play();
+    activeAction = activeEmoteAction;
+    syncHudButtons();
+    window.requestRender?.();
+  }
+
   function toggleBike(forceVal) {
     const nextCycle = typeof forceVal === 'boolean' ? forceVal : !cycling;
     if (nextCycle && isSwimming) return; // Cannot mount bicycle while swimming in deep water!
+    if (nextCycle) clearEmote();
     cycling = nextCycle;
     cruise = false; // ALWAYS cancel auto-cruise when switching between bike & walking!
     curSpeed = 0;
@@ -1471,6 +1504,25 @@ export function createPlayerController({
         walkAction = mixer.clipAction(walkClip);
         jogAction = mixer.clipAction(jogClip);
         runAction = mixer.clipAction(runClip);
+        const EMOTE_SPECS = [
+          { name: 'Dance_Loop',        label: '🕺 Nhảy' },
+          { name: 'Roll',              label: '🌀 Lộn vòng' },
+          { name: 'Idle_Talking_Loop', label: '💬 Trò chuyện' },
+          { name: 'Fixing_Kneeling',   label: '🔧 Kiểm tra' },
+          { name: 'Interact',          label: '✋ Tương tác' },
+          { name: 'PickUp_Table',      label: '📋 Nhận đồ' }
+        ];
+        emoteActions = [];
+        emoteIdx = -1;
+        activeEmoteAction = null;
+        for (const sp of EMOTE_SPECS) {
+          const cl = (gltf.animations || []).find(a => a.name.toLowerCase() === sp.name.toLowerCase());
+          if (cl) {
+            const act = mixer.clipAction(cl);
+            act.setLoop(T.LoopRepeat, Infinity);
+            emoteActions.push({ name: sp.name, label: sp.label, action: act });
+          }
+        }
         idleAction.play();
         activeAction = idleAction;
       } else {
@@ -1538,6 +1590,9 @@ export function createPlayerController({
       mixer = null;
       idleAction = null;
       walkAction = null;
+      emoteActions = [];
+      emoteIdx = -1;
+      activeEmoteAction = null;
       jogAction = null;
       runAction = null;
       activeAction = null;
@@ -2414,9 +2469,10 @@ export function createPlayerController({
         }
       } else {
         const wantMove = movingNow && Math.abs(curSpeed) > 0.16;
+        if (wantMove && activeEmoteAction) clearEmote();
         // Use the super-smooth Jog_Fwd_Loop for BOTH >4s auto-run and Shift fast-run (faster cadence on Shift, ZERO stiff Sprint_Loop jitter!)
         const targetAct = !wantMove
-          ? idleAction
+          ? (activeEmoteAction || idleAction)
           : (isFootSprint || isFootJog)
             ? (jogAction || runAction || walkAction)
             : walkAction;
@@ -2540,6 +2596,9 @@ export function createPlayerController({
     } else if (e.code === 'KeyB') {
       e.preventDefault(); e.stopImmediatePropagation();
       if (!e.repeat) toggleBike();
+    } else if (e.code === 'KeyG') {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (!e.repeat) cycleEmote();
     } else if (e.code === 'KeyC') {
       e.preventDefault(); e.stopImmediatePropagation();
       if (!e.repeat) cycleCameraPreset();
