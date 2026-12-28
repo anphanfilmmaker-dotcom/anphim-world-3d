@@ -5370,17 +5370,22 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         .ap-staff-act-icon {
           position: fixed;
           left: 0; top: 0;
-          width: 28px; height: 28px;
-          border-radius: 50%;
-          border: 2px solid #18222d;
-          background: #fffdf8;
+          padding: 0;
+          border: none;
+          border-radius: 0;
+          background: transparent;
           color: #ff6b35;
           font-family: "Segoe UI Symbol", "Segoe UI", system-ui, sans-serif;
           font-weight: 900;
-          font-size: 15px;
-          line-height: 24px;
+          font-size: 21px;
+          line-height: 1;
           text-align: center;
-          box-shadow: 0 2px 6px rgba(24, 34, 45, 0.32);
+          text-shadow:
+            0 1.2px 0 rgba(255, 253, 248, 0.94),
+            0 -1.2px 0 rgba(255, 253, 248, 0.94),
+            1.2px 0 0 rgba(255, 253, 248, 0.94),
+            -1.2px 0 0 rgba(255, 253, 248, 0.94),
+            0 2.5px 6px rgba(18, 28, 40, 0.42);
           z-index: 938;
           pointer-events: none;
           display: none;
@@ -5388,7 +5393,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
           user-select: none;
         }
         .ap-staff-act-icon.wide {
-          font-size: 10px;
+          font-size: 14px;
           letter-spacing: -0.5px;
         }
       `;
@@ -5448,7 +5453,6 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         slot.el.classList.toggle('wide', p.glyph.length > 1);
       }
       if (slot.lastColor !== p.color) { slot.lastColor = p.color; slot.el.style.color = p.color; }
-      if (slot.lastBg !== p.bg) { slot.lastBg = p.bg; slot.el.style.background = p.bg; }
       const sc = p.scale * (0.76 + 0.24 * zoomVis);
       slot.el.style.opacity = (p.opacity * zoomVis).toFixed(2);
       slot.el.style.display = 'block';
