@@ -1422,12 +1422,12 @@ export function createPlayerController({
       const center = box.getCenter(new T.Vector3());
       const srcUrl = String(character.modelUrl || '');
       const isSonicChar = /chi_hai_sonic/i.test(srcUrl);
-      const targetH = isSonicChar ? 0.77 : ((size.x / (size.y || 1)) > 0.50 ? 1.44 : 1.68);
+      const targetH = isSonicChar ? 1.10 : ((size.x / (size.y || 1)) > 0.50 ? 1.44 : 1.68);
       const s = targetH / (size.y || 1.75);
       // Lift by +0.05m so shoe soles sit crisply ON TOP of raised asphalt roads & stone walkways (never sunk into pavement!)
       playerModel.scale.setScalar(s);
       playerModel.userData.targetH = targetH;
-      playerModel.userData.bikeScale = isSonicChar ? 0.52 : 1.0;
+      playerModel.userData.bikeScale = isSonicChar ? 0.72 : 1.0;
       playerModel.userData.basePos = new T.Vector3(-center.x * s, -box.min.y * s + 0.05, -center.z * s);
       // Cache named skeleton bones from hiker_round3.glb (GLTFLoader strips dots: 'UpperArm.L' -> 'UpperArmL'!)
       const findBone = n => playerModel.getObjectByName(n) || playerModel.getObjectByName(n.replace(/\./g, ''));

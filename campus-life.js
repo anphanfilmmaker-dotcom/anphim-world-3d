@@ -702,7 +702,7 @@ function loadWalkerCharProto(url) {
       const box = new T.Box3().setFromObject(gltf.scene);
       const size = box.getSize(new T.Vector3());
       const center = box.getCenter(new T.Vector3());
-      const targetH = /chi_hai_sonic/i.test(url) ? 0.77 : ((size.x / (size.y || 1)) > 0.50 ? 1.44 : 1.68);
+      const targetH = /chi_hai_sonic/i.test(url) ? 1.10 : ((size.x / (size.y || 1)) > 0.50 ? 1.44 : 1.68);
       const normScale = targetH / (size.y || 1.72);
       const clips = (gltf.animations || []).filter(a => /idle|walk|jog|run/i.test(a.name));
       const idleClip = clips.find(a => /^idle_loop$/i.test(a.name)) || clips.find(a => /idle/i.test(a.name)) || clips[0] || null;
@@ -1796,7 +1796,7 @@ function buildCampusWalkers(terrain, L, roads) {
       accent,
       isDefaultModel: !bespokeUrl,
       modelUrl: bespokeUrl,
-      worldHeight: isQuocBao ? 1.44 : (isSonic ? 0.77 : 1.68),
+      worldHeight: isQuocBao ? 1.44 : (isSonic ? 1.10 : 1.68),
       pauseActionCfg,
       actionIcons: [],
       actionSpawnAcc: 0,
@@ -1806,8 +1806,8 @@ function buildCampusWalkers(terrain, L, roads) {
       legs,
       legIdx: startLegIdx,
       s: effStartS,
-      // Sturdy, ground-locked pace for chibi Quốc Bảo (1.02 m/s) & half-size Sonic (1.12 m/s); brisk natural pace for adult walkers
-      speed: isQuocBao ? 1.02 : (isSonic ? 1.12 : (preset?.speed ?? (1.62 + (idx % 3) * 0.06))),
+      // Sturdy, ground-locked pace for chibi Quốc Bảo (1.02 m/s) & 1.10m Sonic (1.32 m/s); brisk natural pace for adult walkers
+      speed: isQuocBao ? 1.02 : (isSonic ? 1.32 : (preset?.speed ?? (1.62 + (idx % 3) * 0.06))),
       walkNativeSpeed: 1.25,
       curSpeed: 0,
       pauseTimer: 0,
