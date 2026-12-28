@@ -753,7 +753,7 @@ function resolveBespokeStaffModelUrl(agent) {
   if (key.includes('tramanh') || key.includes('tram anh')) return './assets/tram_anh_ch03.glb?v=5';
   if (key.includes('director') || key.includes('an phan') || key.includes('anphan')) return './assets/hiker_anphim_mocap.glb?v=3';
   if (key.includes('quocbao') || key.includes('quoc bao')) return './assets/quoc_bao_robot.glb?v=2';
-  if (key.includes('chihai') || key.includes('chi hai')) return './assets/chi_hai_sonic.glb?v=4';
+  if (key.includes('chihai') || key.includes('chi hai')) return './assets/chi_hai_sonic.glb?v=5';
   return null; // No bespoke model yet -> cleanly uses Default Staff Model!
 }
 
@@ -1764,7 +1764,8 @@ function buildCampusWalkers(terrain, L, roads) {
     if (shadowMat) {
       const sh = new T.Mesh(shadowGeo, shadowMat);
       sh.rotation.x = -Math.PI / 2;
-      sh.position.y = 0.02;
+      sh.position.y = 0.006;
+      sh.renderOrder = 3;
       sh.userData.keepInArrivalZone = true;
       sh.userData.notLamp = true;
       root.add(sh);
@@ -1874,18 +1875,23 @@ function buildCampusWalkers(terrain, L, roads) {
         }
         const clone = cloneSkinned(proto.scene);
         clone.scale.setScalar(proto.normScale);
-        clone.position.set(-proto.cx * proto.normScale, -proto.minY * proto.normScale + 0.02, -proto.cz * proto.normScale);
+        // Seat shoe soles dead-flush on top of the walkway surface (0 hover gap!)
+        const isSonicModel = /chi_hai_sonic/i.test(bespokeUrl || '');
+        clone.position.set(-proto.cx * proto.normScale, -proto.minY * proto.normScale + (isSonicModel ? 0.0 : 0.008), -proto.cz * proto.normScale);
+        if (root.userData.shadow && isSonicModel) {
+          root.userData.shadow.scale.set(0.76, 0.76, 1);
+        }
         clone.traverse(o => {
           o.userData.keepInArrivalZone = true;
           o.userData.notLamp = true;
           o.userData.noDedup = true;
           o.userData.dynamicMaterial = true;
           if (!o.isMesh) return;
-          o.castShadow = false;
+          const isBespokePbr = /chi_hai_sonic|quoc_bao_robot/i.test(bespokeUrl || '');
+          o.castShadow = isBespokePbr;
           o.receiveShadow = true;
           o.frustumCulled = false;
           const mats = Array.isArray(o.material) ? o.material : [o.material];
-          const isBespokePbr = /chi_hai_sonic|quoc_bao_robot/i.test(bespokeUrl || '');
           const nextMats = mats.map(m => {
             if (!m) return m;
             m.userData = { ...(m.userData || {}), notLamp: true, noDedup: true, dynamicMaterial: true };
