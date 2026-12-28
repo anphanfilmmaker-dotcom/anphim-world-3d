@@ -752,7 +752,7 @@ function resolveBespokeStaffModelUrl(agent) {
   if (key.includes('tramanh') || key.includes('tram anh')) return './assets/tram_anh_ch03.glb?v=5';
   if (key.includes('director') || key.includes('an phan') || key.includes('anphan')) return './assets/hiker_anphim_mocap.glb?v=3';
   if (key.includes('quocbao') || key.includes('quoc bao')) return './assets/quoc_bao_robot.glb?v=2';
-  if (key.includes('chihai') || key.includes('chi hai')) return './assets/chi_hai_sonic.glb?v=3';
+  if (key.includes('chihai') || key.includes('chi hai')) return './assets/chi_hai_sonic.glb?v=4';
   return null; // No bespoke model yet -> cleanly uses Default Staff Model!
 }
 

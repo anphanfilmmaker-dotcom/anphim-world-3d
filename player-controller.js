@@ -566,7 +566,7 @@ export function createPlayerController({
     const norm = String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     if (norm.includes('tram anh')) return './assets/tram_anh_ch03.glb?v=5';
     if (norm.includes('quoc bao') || norm.includes('quocbao')) return './assets/quoc_bao_robot.glb?v=2';
-    if (norm.includes('chi hai') || norm.includes('chihai')) return './assets/chi_hai_sonic.glb?v=3';
+    if (norm.includes('chi hai') || norm.includes('chihai')) return './assets/chi_hai_sonic.glb?v=4';
     return './assets/hiker_anphim_mocap.glb?v=3';
   }
 
