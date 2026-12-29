@@ -13,7 +13,7 @@ import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {MeshBVH, acceleratedRaycast} from './vendor/three-mesh-bvh.module.js';
 import {districtPlan, slotFrame} from './district-layout.js';
 import {accessRoadAlignment} from './access-roads.js';
-import {autoRigStaticCharacter, mapExistingRiggedCharacter, animateAutoRiggedCharacter, poseCharacterOnBike, poseCharacterSwimming, amplifyWalkClipStride, resetRigToRestPose, applySonicLocomotionPose, fixSonicEyeMaterials} from './auto-rig-character.js';
+import {autoRigStaticCharacter, mapExistingRiggedCharacter, animateAutoRiggedCharacter, poseCharacterOnBike, poseCharacterSwimming, amplifyWalkClipStride, resetRigToRestPose, applySonicLocomotionPose, restoreSonicPrePose, fixSonicEyeMaterials} from './auto-rig-character.js';
 import {createSwimmerWakeSystemTSL} from './tsl-shaders/tsl-water.js';
 import {createFootstepVfxTSL} from './footstep-vfx.js';
 import {getSharedSonicFlashVfx} from './sonic-flash-vfx.js';
@@ -2441,6 +2441,7 @@ export function createPlayerController({
             targetAct.reset().fadeIn(0.16).play();
             activeAction = targetAct;
           }
+          if (playerModel?.userData?.isSonic) restoreSonicPrePose(playerModel);
           mixer.update(dt * (movingNow ? 1.2 : 1.0));
           if (playerModel?.userData?.basePos) {
             playerModel.position.copy(playerModel.userData.basePos);
@@ -2818,31 +2819,32 @@ export function createPlayerController({
       } else {
         const wantMove = movingNow && Math.abs(curSpeed) > 0.16;
         if (wantMove && activeEmoteAction) clearEmote();
-        // Use the super-smooth Jog_Fwd_Loop for standard characters; use high-cadence Sprint/Jog for Sonic!
+        // Always use the super-smooth upright Jog_Fwd_Loop for running (NEVER Sprint_Loop which can roll/hunch!)
         const targetAct = !wantMove
           ? (activeEmoteAction || idleAction)
           : (isFootSprint || isFootJog)
-            ? (isSonicPlayer ? (runAction || jogAction || walkAction) : (jogAction || runAction || walkAction))
+            ? (jogAction || walkAction)
             : walkAction;
         if (targetAct && targetAct !== activeAction) {
           activeAction?.fadeOut(0.16);
           targetAct.reset().fadeIn(0.16).play();
           activeAction = targetAct;
         }
-        // Exact 1:1 stride-length speed sync (Sonic ramps leg cadence up to 3.1x at supersonic sprint!)
+        // Exact 1:1 stride-length speed sync (Sonic ramps leg cadence cleanly up to 3.0x on upright Jog_Fwd_Loop!)
         const animRate = !wantMove
           ? 1.0
           : isSonicPlayer
             ? (isFootSprint
-                ? T.MathUtils.clamp(Math.abs(curSpeed) / 3.25, 1.85, 3.15)
+                ? T.MathUtils.clamp(Math.abs(curSpeed) / 3.45, 1.75, 2.95)
                 : isFootJog
-                  ? T.MathUtils.clamp(Math.abs(curSpeed) / 2.75, 1.35, 2.35)
+                  ? T.MathUtils.clamp(Math.abs(curSpeed) / 2.85, 1.30, 2.20)
                   : T.MathUtils.clamp(Math.abs(curSpeed) / 1.32, 0.72, 1.55))
             : isFootSprint
               ? T.MathUtils.clamp(Math.abs(curSpeed) / 2.95, 1.05, 1.48)
               : isFootJog
                 ? T.MathUtils.clamp(Math.abs(curSpeed) / 2.45, 0.85, 1.35)
                 : T.MathUtils.clamp(Math.abs(curSpeed) / 1.22, 0.65, 1.45);
+        if (isSonicPlayer && playerModel) restoreSonicPrePose(playerModel);
         mixer.update(dt * animRate);
         if (playerModel?.userData?.basePos) {
           playerModel.position.copy(playerModel.userData.basePos);

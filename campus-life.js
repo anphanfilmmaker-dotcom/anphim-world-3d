@@ -30,7 +30,7 @@ import { accessRoadAlignment } from './access-roads.js';
 import { districtPlan, slotFrame, slotLots } from './district-layout.js';
 import { ghibliWindTSL } from './tsl-shaders/tsl-nature.js';
 import { tslNoise2, tslFbm3 } from './tsl-shaders/tsl-utils.js';
-import { amplifyWalkClipStride, autoRigStaticCharacter, animateAutoRiggedCharacter, applySonicLocomotionPose, fixSonicEyeMaterials } from './auto-rig-character.js';
+import { amplifyWalkClipStride, autoRigStaticCharacter, animateAutoRiggedCharacter, applySonicLocomotionPose, restoreSonicPrePose, fixSonicEyeMaterials } from './auto-rig-character.js';
 import { getSharedSonicFlashVfx } from './sonic-flash-vfx.js';
 
 function mulberry32(seed) {
@@ -708,7 +708,7 @@ function loadWalkerCharProto(url) {
       const clips = (gltf.animations || []).filter(a => /idle|walk|jog|run|sprint/i.test(a.name));
       const idleClip = clips.find(a => /^idle_loop$/i.test(a.name)) || clips.find(a => /idle/i.test(a.name)) || clips[0] || null;
       let walkClip = clips.find(a => /^walk_loop$/i.test(a.name)) || clips.find(a => /walk/i.test(a.name)) || idleClip;
-      const runClip = clips.find(a => /^sprint_loop$/i.test(a.name)) || clips.find(a => /^jog_fwd_loop$/i.test(a.name)) || clips.find(a => /sprint|jog|run/i.test(a.name)) || null;
+      const runClip = clips.find(a => /^jog_fwd_loop$/i.test(a.name)) || clips.find(a => /jog|run/i.test(a.name)) || null;
       // Collect all expressive UAL1 life clips (Dance, Talking, Interact, Fixing, PickUp, Roll, Formal Walk)
       const extraClips = {};
       for (const a of (gltf.animations || [])) {
@@ -1096,8 +1096,8 @@ function pickNextStaffPauseAction(w, bldId = '') {
     let pool;
     if (key.includes('chihai') || key.includes('chi hai')) {
       pool = isTechBld
-        ? ['Fixing_Kneeling', 'Dance_Loop', 'Roll', 'Interact', 'Idle_Talking_Loop']
-        : ['Dance_Loop', 'Roll', 'Idle_Talking_Loop', 'Interact', 'Fixing_Kneeling'];
+        ? ['Fixing_Kneeling', 'Dance_Loop', 'Interact', 'Idle_Talking_Loop']
+        : ['Dance_Loop', 'Idle_Talking_Loop', 'Interact', 'Fixing_Kneeling'];
     } else if (key.includes('director') || key.includes('an phan') || key.includes('anphan')) {
       pool = isDocBld
         ? ['PickUp_Table', 'Idle_Talking_Loop', 'Interact', 'Dance_Loop']
@@ -2186,6 +2186,7 @@ function buildCampusWalkers(terrain, L, roads) {
     const clampDt = Math.min(dt, 0.08);
     for (const w of walkers) {
       if (!w.ready || !w.root.visible) continue;
+      if (w.isSonic && w.model) restoreSonicPrePose(w.model);
       if (w.mixer) w.mixer.update(clampDt);
 
       const cur = w.legs[w.legIdx];
@@ -2250,6 +2251,7 @@ function buildCampusWalkers(terrain, L, roads) {
           w.sonicTime += clampDt;
           w.sonicRunBlend += (0 - w.sonicRunBlend) * Math.min(1, clampDt * 12);
           applySonicLocomotionPose(w.model, { runBlend: w.sonicRunBlend, emoteBlend: hasRealPauseAct ? 0.85 : 0, time: w.sonicTime });
+          getSharedSonicFlashVfx(scene)?.emit(w, clampDt, { active: false, x: w.wx, y: w.wy, z: w.wz, yaw: w.yaw, speed: 0 });
         }
         if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, clampDt, w.curSpeed, w.curSpeed < 0.06, dy, w.yawRate, actName, w.pauseElapsed, w.pauseDuration);
         if (w.autoRig) animateAutoRiggedCharacter(w.autoRig, clampDt, {
