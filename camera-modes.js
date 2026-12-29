@@ -70,7 +70,23 @@ export function createCameraModes({
     body.ap-walking.ap-looking canvas { cursor: grabbing; }
     body.ap-panning canvas { cursor: grab; }
     body.ap-panning.ap-pan-dragging canvas { cursor: grabbing; }
-    @media (max-width: 680px) { .apc-mode { padding: 6px 9px; font-size: 12px; } .apc-pill { padding: 6px 10px 6px 8px; font-size: 12px; } }
+    @media (max-width: 768px) {
+      #ap-cam-controls {
+        top: calc(env(safe-area-inset-top, 0px) + 56px);
+        left: 50%;
+        transform: translateX(-50%);
+        max-width: calc(100vw - 16px);
+        gap: 4px;
+      }
+      #ap-cam-controls .apc-mode[data-mode="walk"] { display: none; }
+      #ap-cam-controls .apc-group { padding: 2px; background: rgba(16, 25, 32, .84); border: 1px solid rgba(255,255,255,.16); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+      #ap-cam-controls .apc-mode { padding: 5px 9px; min-height: 30px; font-size: 11px; color: #b8ccc5; gap: 4px; }
+      #ap-cam-controls .apc-mode.on { background: linear-gradient(155deg,#ffae42 0%,#f08214 100%); color: #172125; }
+      #ap-cam-controls .apc-pill { padding: 5px 9px 5px 7px; min-height: 34px; font-size: 11px; background: rgba(16, 25, 32, .84); color: #f7fbf9; border: 1px solid rgba(255,255,255,.16); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+      #ap-cam-controls .apc-pill.on { background: linear-gradient(155deg,#ffae42 0%,#f08214 100%); color: #172125; border-color: rgba(255,255,255,.35); }
+      #ap-cam-controls .apc-icon { width: 13px; height: 13px; }
+      body.ap-exploring #ap-cam-controls { display: none !important; }
+    }
   `;
   document.head.append(style);
 

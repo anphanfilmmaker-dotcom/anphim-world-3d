@@ -410,7 +410,86 @@ body.cf-clean-showcase #ap-walk-hint{display:none!important}
 @media (max-width:1280px){--cf-side:276px}
 @media (max-width:1100px){.cf-brand>div:last-child{display:none}.cf-brand{padding:0 5px}.cf-res{padding-right:11px;height:36px}.cf-res strong{font-size:13px}}
 @media (max-width:900px){.cf-tile{width:46px;height:46px}.cf-tile>span{display:none}.cf-place .cf-lbl{max-width:110px}}
-@media (max-width:640px){.cf-top{gap:5px}.cf-res{padding:0 9px 0 4px;gap:5px}.cf-res-ico{width:24px;height:24px}.cf-place .cf-lbl{display:none}.cf-tiles{bottom:calc(var(--cf-pad) + 58px);gap:4px;padding:4px}.cf-tile{width:38px;height:38px;flex:none}}
+@media (max-width:768px){
+  --cf-pad:10px;--cf-top:40px;
+  .cf-top{
+    top:calc(var(--cf-pad) + env(safe-area-inset-top,0px));
+    left:var(--cf-pad);right:var(--cf-pad);
+    gap:5px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;
+  }
+  .cf-top::-webkit-scrollbar{display:none}
+  .cf-brand{padding:0 3px;height:38px}
+  .cf-brand-mark{width:32px;height:32px;font-size:13px}
+  .cf-gap{min-width:4px}
+  .cf-res{height:34px;padding:0 9px 0 4px;gap:5px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+  .cf-res-ico{width:24px;height:24px}
+  .cf-res-ico .cf-ico{width:13px;height:13px}
+  .cf-res strong{font-size:12px}
+  .cf-data{height:30px;padding:0 9px 0 7px;font-size:10.5px}
+
+  /* Slim frosted glass side rails tucked cleanly below the camera bar */
+  .cf-dock{
+    top:calc(env(safe-area-inset-top,0px) + 100px);
+    left:var(--cf-pad);padding:4px;gap:4px;border-radius:16px;
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  }
+  .cf-right{
+    top:calc(env(safe-area-inset-top,0px) + 100px);
+    right:var(--cf-pad);
+  }
+  .cf-rail{padding:4px;gap:4px;border-radius:16px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+  .cf-ib{width:38px;height:38px;border-radius:11px}
+  .cf-ib .cf-ico{width:17px;height:17px}
+
+  /* Bottom-sheet drawers for Left/Right panels & popout menus (keeps upper 3D campus open!) */
+  .cf-side.cf-left{
+    position:fixed;top:auto;left:10px;right:10px;width:auto;
+    bottom:calc(env(safe-area-inset-bottom,0px) + 124px);
+    max-height:48dvh;z-index:92;
+    transform:translateY(16px);
+  }
+  .cf-side.cf-left.cf-open{transform:translateY(0)}
+  .cf-right .cf-panes{
+    position:fixed;top:auto;left:10px;right:10px;width:auto;
+    bottom:calc(env(safe-area-inset-bottom,0px) + 124px);
+    max-height:48dvh;z-index:92;
+  }
+  .cf-right .cf-panel{width:100%}
+  .cf-dock .cf-menu-list{
+    position:fixed;top:auto;left:10px;right:10px;
+    bottom:calc(env(safe-area-inset-bottom,0px) + 124px);
+    min-width:0;max-width:none;width:auto;max-height:54dvh;z-index:94;
+  }
+  .cf-pop-search{width:auto;max-width:none}
+  .cf-place .cf-menu-list{
+    position:fixed;left:10px;right:10px;
+    bottom:calc(env(safe-area-inset-bottom,0px) + 124px);
+    min-width:0;max-width:none;width:auto;max-height:52dvh;
+  }
+
+  /* Unified 2-Row Collision-Free Mobile Bottom Navigation */
+  .cf-place{
+    left:10px;right:10px;
+    bottom:calc(var(--cf-pad) + env(safe-area-inset-bottom,0px) + 64px);
+    justify-content:center;gap:6px;
+  }
+  .cf-place .cf-btn{height:40px;padding:0 13px 0 11px;font-size:11.5px;gap:6px;letter-spacing:.05em}
+  .cf-place .cf-lbl{display:inline;max-width:116px}
+  .cf-tiles{
+    left:10px;right:10px;
+    bottom:calc(var(--cf-pad) + env(safe-area-inset-bottom,0px));
+    padding:5px;gap:5px;border-radius:16px;
+    justify-content:flex-start;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  }
+  .cf-tiles::-webkit-scrollbar{display:none}
+  .cf-tile{width:62px;height:46px;flex:none;border-radius:12px;gap:2px}
+  .cf-tile>span{display:block;font-size:7.5px;max-width:58px}
+  .cf-tile .cf-ico{width:16px;height:16px}
+
+  /* World-anchored hover card compact on mobile */
+  .cf-anchor{min-width:188px;max-width:calc(100vw - 24px)}
+}
 }
 
 /* Builder tools (old top nav) only show in "Công cụ" mode; Graphics TSL v3 dock now lives inside Settings (⚙️). */
@@ -440,6 +519,29 @@ body.cf-frame #cockpit-hud-root>header,body.cf-frame #cockpit-hud-root aside:fir
 body.cf-frame #cockpit-hud-root>div{display:block!important;height:100%;overflow:visible!important}
 body.cf-hide-money #cockpit-hud-root .font-mono.font-bold{filter:blur(7px)}
 body.cf-frame #cockpit-hud-root aside{position:static;width:auto;padding:0;max-height:100%}
+/* Mobile global overrides: clean Explorer takeover + bottom-sheet inside-building HUD + hide debug pills on phone */
+@media (max-width:768px){
+  #ap-debug-pill-dock{display:none!important}
+  body.ap-exploring #cockpit-frame-root .cf-dock,
+  body.ap-exploring #cockpit-frame-root .cf-right,
+  body.ap-exploring #cockpit-frame-root .cf-left,
+  body.ap-exploring #cockpit-frame-root .cf-place,
+  body.ap-exploring #cockpit-frame-root .cf-tiles,
+  body.ap-exploring #cockpit-frame-root .cf-top{
+    opacity:0!important;pointer-events:none!important;
+  }
+  body.ap-exploring #cockpit-frame-root .cf-dock *,
+  body.ap-exploring #cockpit-frame-root .cf-right *,
+  body.ap-exploring #cockpit-frame-root .cf-place *,
+  body.ap-exploring #cockpit-frame-root .cf-tiles *,
+  body.ap-exploring #cockpit-frame-root .cf-top *{
+    pointer-events:none!important;
+  }
+  body.cf-frame #cockpit-hud-root{
+    inset:auto 10px calc(env(safe-area-inset-bottom,0px) + 10px) 10px!important;
+    width:auto!important;max-height:46dvh!important;padding:0!important;overflow-y:auto!important;
+  }
+}
 `;
 
 export class CockpitFrame {

@@ -80,6 +80,10 @@ export function createPlayerController({
   let camPreset = 0;
   let chaseYaw = 0, chasePitch = 0.20, chaseDistBoost = 0;
   let chaseDragging = false, chaseLastX = 0, chaseLastY = 0;
+  const chasePointers = new Map();
+  let pinchLastDist = 0;
+  const touchJoy = { active: false, pointerId: null, x: 0, y: 0, mag: 0 };
+  let touchSprintOn = false;
   const chasePos = new T.Vector3(), chaseLook = new T.Vector3();
   let cycling = true, cruise = false;
   let wheelSpin = 0, pedalPhase = 0, walkPhase = 0, capeTime = 0, bikeIdleTime = 0, curSpeed = 0, bikeLean = 0, bikePitch = 0, bikeStopBlend = 1, steerAngle = 0, holdMoveTime = 0;
@@ -601,7 +605,7 @@ export function createPlayerController({
   const style = document.createElement('style');
   style.textContent = `
     #ap-lobby {
-      position: fixed; top: 74px; left: 74px; z-index: 60; width: 278px;
+      position: fixed; top: 74px; left: 74px; z-index: 95; width: 278px;
       background: rgba(14, 19, 27, 0.88); color: #eef3f8;
       border: 1px solid rgba(255,255,255,0.14); border-radius: 16px;
       padding: 14px;
@@ -677,6 +681,110 @@ export function createPlayerController({
       font-weight: 700; cursor: pointer;
     }
     .ap-ctrl-exit:hover { background: rgba(239,68,68,0.35); color: #fff; }
+
+    /* ---- Mobile Explorer Dual-Thumb Game HUD (<= 900px or coarse touch screen) ---- */
+    #ap-mob-hud {
+      position: fixed; inset: 0; z-index: 96; display: none; pointer-events: none;
+      font-family: "Be Vietnam Pro", system-ui, sans-serif; user-select: none; -webkit-user-select: none;
+    }
+    .ap-mob-top {
+      position: fixed; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 50%; transform: translateX(-50%);
+      pointer-events: auto; display: flex; align-items: center; gap: 8px;
+      background: rgba(14, 21, 28, 0.86); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255,255,255,0.16); border-radius: 999px;
+      padding: 6px 8px 6px 14px; color: #f1f5f9; font-size: 12px;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.42); white-space: nowrap;
+    }
+    .ap-mob-top .ap-ctrl-exit { min-height: 30px; padding: 4px 12px; font-size: 12px; }
+    #ap-touch-joy {
+      position: fixed;
+      left: max(18px, env(safe-area-inset-left, 0px));
+      bottom: max(22px, env(safe-area-inset-bottom, 0px));
+      width: 126px; height: 126px; border-radius: 50%;
+      pointer-events: auto; touch-action: none;
+      background: radial-gradient(circle at 50% 50%, rgba(255,255,255,0.06) 0%, rgba(14,22,29,0.58) 72%, rgba(14,22,29,0.78) 100%);
+      border: 1.5px solid rgba(255,255,255,0.22);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.24), 0 12px 30px rgba(0,0,0,0.38);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      display: grid; place-items: center;
+    }
+    #ap-touch-joy::before {
+      content: '▲'; position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+      font-size: 9px; color: rgba(255,255,255,0.34); pointer-events: none;
+    }
+    #ap-touch-joy::after {
+      content: '▼'; position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+      font-size: 9px; color: rgba(255,255,255,0.34); pointer-events: none;
+    }
+    .ap-joy-lr {
+      position: absolute; inset: 0; pointer-events: none; display: flex; align-items: center; justify-content: space-between;
+      padding: 0 9px; font-size: 9px; color: rgba(255,255,255,0.34);
+    }
+    #ap-touch-knob {
+      width: 52px; height: 52px; border-radius: 50%; pointer-events: none;
+      background: radial-gradient(circle at 35% 30%, #ffd080 0%, #f7941d 68%, #c96a08 100%);
+      border: 2px solid rgba(255,255,255,0.78);
+      box-shadow: 0 6px 18px rgba(247,148,29,0.48), inset 0 2px 4px rgba(255,255,255,0.55);
+      transform: translate3d(0,0,0); transition: transform 0.08s ease-out;
+    }
+    #ap-touch-joy.dragging #ap-touch-knob { transition: none; box-shadow: 0 0 0 6px rgba(247,148,29,0.25), 0 8px 22px rgba(247,148,29,0.6); }
+
+    #ap-touch-actions {
+      position: fixed;
+      right: max(14px, env(safe-area-inset-right, 0px));
+      bottom: max(22px, env(safe-area-inset-bottom, 0px));
+      pointer-events: none; display: grid;
+      grid-template-columns: repeat(3, 48px);
+      grid-template-rows: 48px 56px;
+      gap: 8px; align-items: center; justify-items: center;
+    }
+    .ap-mob-btn {
+      pointer-events: auto; touch-action: manipulation;
+      width: 46px; height: 46px; border-radius: 50%;
+      background: rgba(14, 22, 29, 0.82); color: #f1f5f9;
+      border: 1.5px solid rgba(255,255,255,0.20);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 8px 20px rgba(0,0,0,0.38);
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+      font-size: 16px; line-height: 1; cursor: pointer;
+      transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+    .ap-mob-btn span { font-size: 8px; font-weight: 800; letter-spacing: 0.02em; color: #cbd5e1; }
+    .ap-mob-btn:active { transform: scale(0.92); }
+    .ap-mob-btn.on {
+      background: rgba(45, 212, 191, 0.30); border-color: #2dd4bf; color: #ccfbf1;
+      box-shadow: 0 0 0 3px rgba(45,212,191,0.22), 0 8px 20px rgba(0,0,0,0.38);
+    }
+    .ap-mob-btn.on span { color: #99f6e4; }
+    .ap-mob-btn.sprint-on {
+      background: linear-gradient(155deg, #ffae42 0%, #f08214 100%); border-color: rgba(255,255,255,0.65); color: #172125;
+    }
+    .ap-mob-btn.sprint-on span { color: #172125; }
+    .ap-mob-btn.primary {
+      width: 56px; height: 56px; font-size: 20px;
+      border-color: rgba(255, 184, 77, 0.55);
+    }
+    .ap-mob-btn.primary span { font-size: 8.5px; }
+
+    @media (max-width: 768px) {
+      #ap-lobby {
+        top: auto; left: 12px; right: 12px; width: auto;
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+        max-height: 64dvh; border-radius: 20px; padding: 14px 14px 16px;
+        backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      }
+      .ap-lb-list { max-height: 36dvh; gap: 7px; }
+      .ap-lb-card { padding: 10px 12px; min-height: 48px; }
+      .ap-lb-start { min-height: 46px; font-size: 14px; border-radius: 13px; }
+    }
+    @media (max-width: 900px), (pointer: coarse) {
+      #ap-play-hud {
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 162px);
+      }
+      #ap-play-hud .ap-ctrl-bar { display: none; }
+      #ap-play-hud.active + #ap-mob-hud { display: block; }
+      #ap-action-pill { padding: 10px 20px; font-size: 13.5px; border-width: 1.5px; }
+    }
   `;
   document.head.appendChild(style);
 
@@ -701,6 +809,31 @@ export function createPlayerController({
     </div>
   `;
   document.body.appendChild(playHud);
+
+  // Mobile Dual-Thumb Explorer Overlay (Analog Joystick + Right Action Cluster + Clean Top Status Pill)
+  const mobHud = document.createElement('div');
+  mobHud.id = 'ap-mob-hud';
+  mobHud.innerHTML = `
+    <div class="ap-mob-top">
+      <span id="ap-mob-who" style="font-weight:800;color:#ffb84d"></span>
+      <span class="ap-ctrl-speed" id="ap-mob-speed">0 km/h</span>
+      <button class="ap-ctrl-exit" id="ap-mob-exit" type="button">✕ Thoát</button>
+    </div>
+    <div id="ap-touch-joy" aria-label="Cần điều khiển di chuyển">
+      <div class="ap-joy-lr"><span>◄</span><span>►</span></div>
+      <div id="ap-touch-knob"></div>
+    </div>
+    <div id="ap-touch-actions" aria-label="Nút hành động">
+      <button class="ap-mob-btn" id="ap-mob-cam" type="button" title="Đổi góc máy">🎥<span>Gần</span></button>
+      <button class="ap-mob-btn" id="ap-mob-cruise" type="button" title="Tự chạy">▶<span>Tự chạy</span></button>
+      <button class="ap-mob-btn" id="ap-mob-emote" type="button" title="Nhảy / Hành động">🕺<span>Nhảy</span></button>
+      <button class="ap-mob-btn" id="ap-mob-brake" type="button" title="Phanh dừng">🛑<span>Phanh</span></button>
+      <button class="ap-mob-btn" id="ap-mob-sprint" type="button" title="Chạy nhanh / Tăng tốc">⚡<span>Nhanh</span></button>
+      <button class="ap-mob-btn primary" id="ap-mob-bike" type="button" title="Đổi đi bộ / đạp xe">🚲<span>Xe</span></button>
+    </div>
+  `;
+  document.body.appendChild(mobHud);
+
   const actionPill = playHud.querySelector('#ap-action-pill');
   const whoEl = playHud.querySelector('#ap-ctrl-who');
   const speedEl = playHud.querySelector('#ap-ctrl-speed');
@@ -709,11 +842,101 @@ export function createPlayerController({
   const cruiseBtn = playHud.querySelector('#ap-cruise-btn');
   const camBtn = playHud.querySelector('#ap-cam-btn');
 
+  const mobWhoEl = mobHud.querySelector('#ap-mob-who');
+  const mobSpeedEl = mobHud.querySelector('#ap-mob-speed');
+  const mobBikeBtn = mobHud.querySelector('#ap-mob-bike');
+  const mobSprintBtn = mobHud.querySelector('#ap-mob-sprint');
+  const mobEmoteBtn = mobHud.querySelector('#ap-mob-emote');
+  const mobCruiseBtn = mobHud.querySelector('#ap-mob-cruise');
+  const mobCamBtn = mobHud.querySelector('#ap-mob-cam');
+  const mobBrakeBtn = mobHud.querySelector('#ap-mob-brake');
+  const joyEl = mobHud.querySelector('#ap-touch-joy');
+  const knobEl = mobHud.querySelector('#ap-touch-knob');
+
   playHud.querySelector('#ap-exit-btn').addEventListener('click', e => { e.currentTarget.blur(); exitPlayMode(); });
   bikeBtn.addEventListener('click', e => { e.currentTarget.blur(); toggleBike(); });
   emoteBtn.addEventListener('click', e => { e.currentTarget.blur(); cycleEmote(); });
   cruiseBtn.addEventListener('click', e => { e.currentTarget.blur(); toggleCruise(); });
   camBtn.addEventListener('click', e => { e.currentTarget.blur(); cycleCameraPreset(); });
+
+  mobHud.querySelector('#ap-mob-exit').addEventListener('click', e => { e.currentTarget.blur(); exitPlayMode(); });
+  mobBikeBtn.addEventListener('click', e => { e.currentTarget.blur(); toggleBike(); });
+  mobEmoteBtn.addEventListener('click', e => { e.currentTarget.blur(); cycleEmote(); });
+  mobCruiseBtn.addEventListener('click', e => { e.currentTarget.blur(); toggleCruise(); });
+  mobCamBtn.addEventListener('click', e => { e.currentTarget.blur(); cycleCameraPreset(); });
+  mobSprintBtn.addEventListener('click', e => {
+    e.currentTarget.blur();
+    touchSprintOn = !touchSprintOn;
+    syncHudButtons();
+    window.requestRender?.();
+  });
+  mobBrakeBtn.addEventListener('click', e => {
+    e.currentTarget.blur();
+    cruise = false;
+    curSpeed = 0;
+    touchSprintOn = false;
+    clearInputs();
+    syncHudButtons();
+    window.requestRender?.();
+  });
+
+  // Independent Left-Thumb Analog Virtual Joystick (zero conflict with right-thumb canvas orbit!)
+  const JOY_MAX_R = 42;
+  const resetTouchJoy = () => {
+    touchJoy.active = false;
+    touchJoy.pointerId = null;
+    touchJoy.x = 0;
+    touchJoy.y = 0;
+    touchJoy.mag = 0;
+    joyEl?.classList.remove('dragging');
+    if (knobEl) knobEl.style.transform = 'translate3d(0,0,0)';
+  };
+  const updateTouchJoyFromClient = (clientX, clientY) => {
+    const rect = joyEl.getBoundingClientRect();
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > JOY_MAX_R) {
+      dx = (dx / dist) * JOY_MAX_R;
+      dy = (dy / dist) * JOY_MAX_R;
+    }
+    const nx = dx / JOY_MAX_R;
+    const ny = -dy / JOY_MAX_R; // push UP => +1 forward
+    const mag = Math.min(1, dist / JOY_MAX_R);
+    touchJoy.x = mag > 0.12 ? nx : 0;
+    touchJoy.y = mag > 0.12 ? ny : 0;
+    touchJoy.mag = mag > 0.12 ? mag : 0;
+    if (knobEl) knobEl.style.transform = `translate3d(${dx.toFixed(1)}px,${dy.toFixed(1)}px,0)`;
+    if (touchJoy.mag > 0.12 && cruise) { cruise = false; cruiseRoute = null; syncHudButtons(); }
+    window.requestRender?.();
+  };
+  if (joyEl) {
+    joyEl.addEventListener('pointerdown', e => {
+      if (!playing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      touchJoy.active = true;
+      touchJoy.pointerId = e.pointerId;
+      joyEl.classList.add('dragging');
+      try { joyEl.setPointerCapture(e.pointerId); } catch {}
+      updateTouchJoyFromClient(e.clientX, e.clientY);
+    }, { passive: false });
+    joyEl.addEventListener('pointermove', e => {
+      if (!touchJoy.active || e.pointerId !== touchJoy.pointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      updateTouchJoyFromClient(e.clientX, e.clientY);
+    }, { passive: false });
+    const endJoy = e => {
+      if (!touchJoy.active || e.pointerId !== touchJoy.pointerId) return;
+      e.stopPropagation();
+      resetTouchJoy();
+    };
+    joyEl.addEventListener('pointerup', endJoy);
+    joyEl.addEventListener('pointercancel', endJoy);
+  }
   actionPill.addEventListener('click', e => {
     e.currentTarget.blur();
     if (cutawayAnimator?.isInspecting && cutawayAnimator.staged && !nearestRoomFocus) onExitBuilding?.();
@@ -825,6 +1048,22 @@ export function createPlayerController({
     if (camBtn) {
       const p = CHASE_PRESETS[camPreset];
       camBtn.innerHTML = `🎥 ${p.label} <kbd>C</kbd>`;
+    }
+    if (mobBikeBtn) {
+      mobBikeBtn.classList.toggle('on', cycling || isSwimming);
+      mobBikeBtn.innerHTML = isSwimming
+        ? '🏊<span>Bơi</span>'
+        : (cycling ? '🚶<span>Đi bộ</span>' : '🚲<span>Xe</span>');
+    }
+    if (mobSprintBtn) mobSprintBtn.classList.toggle('sprint-on', touchSprintOn);
+    if (mobEmoteBtn) mobEmoteBtn.classList.toggle('on', !!activeEmoteAction);
+    if (mobCruiseBtn) {
+      mobCruiseBtn.classList.toggle('on', cruise);
+      mobCruiseBtn.innerHTML = cruise ? '⏸<span>Dừng</span>' : '▶<span>Tự chạy</span>';
+    }
+    if (mobCamBtn) {
+      const p = CHASE_PRESETS[camPreset];
+      mobCamBtn.innerHTML = `🎥<span>${p.label}</span>`;
     }
   }
 
@@ -1398,6 +1637,7 @@ export function createPlayerController({
 
   function clearInputs() {
     input.fwd = input.back = input.left = input.right = input.sprint = false;
+    resetTouchJoy();
   }
 
   function enterPlayMode(character) {
@@ -1409,9 +1649,12 @@ export function createPlayerController({
     window.focus?.();
     playing = true;
     cruise = false;
+    touchSprintOn = false;
     clearInputs();
+    document.body?.classList?.add('ap-exploring');
     playHud.classList.add('active');
     whoEl.textContent = `● ${character.name}`;
+    if (mobWhoEl) mobWhoEl.textContent = `● ${character.name}`;
     window.__campusLife?.setHiddenAgentId?.(character?.id || null);
 
     // Spawn cleanly on HQ Forecourt plaza facing south down the sunny boulevard
@@ -1615,12 +1858,16 @@ export function createPlayerController({
     window.__waterUniforms?.resetPlayerRipples?.();
     controls.enabled = true;
     chaseDragging = false;
+    chasePointers.clear();
+    pinchLastDist = 0;
+    touchSprintOn = false;
     activeRoomPose = null;
     outsideReturnPos = null;
     clearInputs();
     nearestTarget = null;
     actionPill.classList.remove('show');
     playHud.classList.remove('active');
+    document.body?.classList?.remove('ap-exploring');
     window.__campusLife?.setHiddenAgentId?.(null);
     if (playerRoot) {
       scene.remove(playerRoot);
@@ -2147,16 +2394,17 @@ export function createPlayerController({
         if (capeObj) capeObj.visible = false;
         controls.enabled = true;
         playerRoot.position.y = activeRoomPose.floorY;
-        const f = (input.fwd ? 1 : 0) - (input.back ? 1 : 0);
-        const s = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-        movingNow = f !== 0 || s !== 0;
+        const f = T.MathUtils.clamp(((input.fwd ? 1 : 0) - (input.back ? 1 : 0)) + touchJoy.y, -1, 1);
+        const s = T.MathUtils.clamp(((input.right ? 1 : 0) - (input.left ? 1 : 0)) + touchJoy.x, -1, 1);
+        const roomSprint = !!input.sprint || touchSprintOn || touchJoy.mag > 0.90;
+        movingNow = Math.hypot(f, s) > 0.12;
         if (movingNow) {
           camera.getWorldDirection(_fwd);
           _fwd.y = 0;
           if (_fwd.lengthSq() < 1e-4) _fwd.set(0, 0, -1); else _fwd.normalize();
           _right.crossVectors(_fwd, camera.up).normalize();
           _move.set(0, 0, 0).addScaledVector(_fwd, f).addScaledVector(_right, s).normalize();
-          curSpeed = input.sprint ? 6.2 : 3.8;
+          curSpeed = roomSprint ? 6.2 : 3.8;
           const nx = playerRoot.position.x + _move.x * curSpeed * dt;
           const nz = playerRoot.position.z + _move.z * curSpeed * dt;
           const {pos: rPos, rot: rRot} = activeRoomPose.section;
@@ -2235,21 +2483,24 @@ export function createPlayerController({
     }
     if (cutawayAnimator?.isInspecting) { movingNow = false; return true; }
 
-    // ---- Outdoor Movement (Manual Bike/Foot + Sunwind-Style Main-Road Auto-Cruise!) ----
-    const manualInput = input.fwd || input.back || input.left || input.right;
+    // ---- Outdoor Movement (Manual Bike/Foot + Mobile Analog Joystick + Sunwind-Style Auto-Cruise!) ----
+    const joyManual = touchJoy.mag > 0.12;
+    const manualInput = input.fwd || input.back || input.left || input.right || joyManual;
     if (manualInput && cruise) { cruise = false; cruiseRoute = null; syncHudButtons(); }
-    const throttle = (input.fwd || cruise ? 1 : 0) - (input.back ? 1 : 0);
-    let turnIn = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+    const keyThrottle = (input.fwd || cruise ? 1 : 0) - (input.back ? 1 : 0);
+    const throttle = joyManual ? T.MathUtils.clamp(keyThrottle + touchJoy.y, -1, 1) : keyThrottle;
+    let turnIn = T.MathUtils.clamp(((input.left ? 1 : 0) - (input.right ? 1 : 0)) - touchJoy.x, -1, 1);
+    const sprintActive = !!input.sprint || touchSprintOn || (!cycling && touchJoy.mag > 0.92);
 
     const isChase = useChaseCam();
     // 3-tier grounded locomotion (zero ice-skating!):
     //  - 0..4s: Walk_Loop at 1.55 m/s (stride-matched to 1.33s clip)
     //  - > 4s continuous hold: Jog_Fwd_Loop at 3.15 m/s (clear rhythmic running stride)
-    //  - Shift held: Sprint_Loop at 4.60 m/s
-    const wantFootMove = !cycling && (throttle !== 0 || turnIn !== 0);
+    //  - Shift / Mobile Sprint / Full-stick push: Sprint_Loop at 4.25 m/s
+    const wantFootMove = !cycling && (Math.abs(throttle) > 0.08 || Math.abs(turnIn) > 0.08);
     if (wantFootMove) holdMoveTime += dt;
     else holdMoveTime = 0;
-    const isFootSprint = !cycling && !!input.sprint;
+    const isFootSprint = !cycling && sprintActive;
     const isFootJog = !cycling && !isFootSprint && holdMoveTime >= 4.0;
     const isFootRunning = isFootSprint || isFootJog;
     // Check ocean water depth at current position: trigger Swimming once water reaches waist-deep (~0.85m)!
@@ -2267,9 +2518,9 @@ export function createPlayerController({
 
     const shallowWading = !isSwimming && curWaterDepth > 0.22;
     let maxSpeed = isSwimming
-      ? (input.sprint ? 3.85 : 2.55)
+      ? (sprintActive ? 3.85 : 2.55)
       : cycling
-        ? (input.sprint ? 16.5 : 10.5)
+        ? (sprintActive ? 16.5 : 10.5)
         : (isFootSprint ? 4.25 : isFootJog ? 3.15 : 1.55) * (shallowWading ? 0.80 : 1.0);
 
     if (cycling && isChase) {
@@ -2302,11 +2553,13 @@ export function createPlayerController({
       steerAngle += (targetSteer - steerAngle) * Math.min(1, dt * 12);
       if (bikeObj?.userData?.steerGroup) bikeObj.userData.steerGroup.rotation.y = steerAngle;
 
-      const targetSpeed = throttle > 0 ? maxSpeed : (throttle < 0 ? -4.2 : 0);
+      const targetSpeed = throttle > 0.08
+        ? maxSpeed * Math.min(1, 0.35 + throttle * 0.65)
+        : (throttle < -0.18 ? -4.2 * Math.abs(throttle) : 0);
       // Gentle, realistic bicycle pedal-up acceleration from standstill (builds momentum smoothly instead of launching instantly!)
-      const rate = throttle > 0 ? (cruise ? 1.8 : 2.0) : (throttle < 0 ? 10.0 : 5.5);
+      const rate = throttle > 0.08 ? (cruise ? 1.8 : 2.0) : (throttle < -0.18 ? 10.0 : 5.5);
       curSpeed += (targetSpeed - curSpeed) * Math.min(1, dt * rate);
-      if (throttle === 0 && Math.abs(curSpeed) < 0.08) curSpeed = 0;
+      if (Math.abs(throttle) <= 0.08 && Math.abs(curSpeed) < 0.08) curSpeed = 0;
       movingNow = Math.abs(curSpeed) > 0.12 || Math.abs(turnIn) > 0.02;
 
       // Turn yaw smoothly (tighter radius during sharp cruise turns/U-turns so cul-de-sac turns fit inside 5.2m asphalt!)
@@ -2361,7 +2614,7 @@ export function createPlayerController({
 
       playerRoot.rotation.y = yaw;
       // Smooth stopped right-foot kickstand lean + launch-ready high left crank arm (11 o'clock) vs dynamic corner banking while riding!
-      const isStoppedOnBike = Math.abs(curSpeed) < 0.25 && throttle === 0 && !cruise;
+      const isStoppedOnBike = Math.abs(curSpeed) < 0.25 && Math.abs(throttle) <= 0.08 && !cruise;
       bikeStopBlend += ((isStoppedOnBike ? 1 : 0) - bikeStopBlend) * Math.min(1, dt * 7);
       if (isStoppedOnBike) {
         bikeIdleTime += dt;
@@ -2401,7 +2654,7 @@ export function createPlayerController({
       // Camera-relative on-foot movement (or Classic Ortho Map follow)
       const f = throttle;
       const s = -turnIn;
-      movingNow = f !== 0 || s !== 0;
+      movingNow = Math.hypot(f, s) > 0.08;
       const activeCam = isChase ? chaseCam : camera;
       if (movingNow) {
         activeCam.getWorldDirection(_fwd);
@@ -2602,7 +2855,9 @@ export function createPlayerController({
       poseCharacter(dt);
       updateCape(dt, Math.min(1, Math.abs(curSpeed) / 15));
     }
-    if (speedEl) speedEl.textContent = `${Math.round(Math.abs(curSpeed) * 2.4)} km/h`;
+    const kmhText = `${Math.round(Math.abs(curSpeed) * 2.4)} km/h`;
+    if (speedEl) speedEl.textContent = kmhText;
+    if (mobSpeedEl) mobSpeedEl.textContent = kmhText;
 
     // Smooth Perspective Chase Camera follow with ground-clearance guard
     if (isChase) {
@@ -2701,30 +2956,57 @@ export function createPlayerController({
     }
   }, {capture: true});
 
-  window.addEventListener('blur', () => { clearInputs(); chaseDragging = false; });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { clearInputs(); chaseDragging = false; } });
+  window.addEventListener('blur', () => { clearInputs(); chaseDragging = false; chasePointers.clear(); pinchLastDist = 0; });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { clearInputs(); chaseDragging = false; chasePointers.clear(); pinchLastDist = 0; } });
   window.addEventListener('resize', () => { chaseCam.aspect = innerWidth / innerHeight; chaseCam.updateProjectionMatrix(); });
 
-  // Pointer-drag orbit & wheel zoom around character while in Perspective Chase mode
+  // Multi-touch pointer-drag orbit & 2-finger pinch zoom around character while in Perspective Chase mode
   const dom = controls?.domElement;
   if (dom) {
     dom.addEventListener('pointerdown', e => {
       if (!useChaseCam()) return;
+      if (touchJoy.active && e.pointerId === touchJoy.pointerId) return;
       e.stopImmediatePropagation();
       document.activeElement?.blur?.();
-      chaseDragging = true; chaseLastX = e.clientX; chaseLastY = e.clientY;
+      chasePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      chaseDragging = chasePointers.size > 0;
+      if (chasePointers.size === 1) {
+        chaseLastX = e.clientX; chaseLastY = e.clientY;
+        pinchLastDist = 0;
+      } else if (chasePointers.size === 2) {
+        const pts = [...chasePointers.values()];
+        pinchLastDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      }
     }, {capture: true});
     dom.addEventListener('pointermove', e => {
-      if (!useChaseCam() || !chaseDragging) return;
+      if (!useChaseCam() || !chasePointers.has(e.pointerId)) return;
       e.stopImmediatePropagation();
-      chaseYaw -= (e.clientX - chaseLastX) * 0.0055;
-      chasePitch = T.MathUtils.clamp(chasePitch + (e.clientY - chaseLastY) * 0.0045, 0.04, 0.92);
-      chaseLastX = e.clientX; chaseLastY = e.clientY;
-      window.requestRender?.();
+      const prev = chasePointers.get(e.pointerId);
+      chasePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (chasePointers.size === 1) {
+        chaseYaw -= (e.clientX - prev.x) * 0.0055;
+        chasePitch = T.MathUtils.clamp(chasePitch + (e.clientY - prev.y) * 0.0045, 0.04, 0.92);
+        chaseLastX = e.clientX; chaseLastY = e.clientY;
+        window.requestRender?.();
+      } else if (chasePointers.size === 2) {
+        const pts = [...chasePointers.values()];
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (pinchLastDist > 0) {
+          chaseDistBoost = T.MathUtils.clamp(chaseDistBoost + (pinchLastDist - dist) * 0.025, -1.6, 8);
+          window.requestRender?.();
+        }
+        pinchLastDist = dist;
+      }
     }, {capture: true});
     const endChaseDrag = e => {
-      if (!chaseDragging) return;
-      chaseDragging = false;
+      if (!chasePointers.has(e.pointerId)) return;
+      chasePointers.delete(e.pointerId);
+      chaseDragging = chasePointers.size > 0;
+      pinchLastDist = 0;
+      if (chasePointers.size === 1) {
+        const [rem] = chasePointers.values();
+        chaseLastX = rem.x; chaseLastY = rem.y;
+      }
       if (useChaseCam()) e.stopImmediatePropagation();
     };
     dom.addEventListener('pointerup', endChaseDrag, {capture: true});
