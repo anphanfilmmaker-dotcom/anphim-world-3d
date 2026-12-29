@@ -324,7 +324,11 @@ async function main() {
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
     || new URLSearchParams(window.location.search).get('mobile') === '1';
   const pixelRatioCap = isMobileOrTablet ? 1.0 : (window.innerWidth >= 1440 ? 1.0 : 1.15);
-  const forceWebGL = new URLSearchParams(window.location.search).get('forceWebGL') === '1';
+  const urlParams = new URLSearchParams(window.location.search);
+  // Default mobile phones/tablets to battle-tested WebGL2 (avoids partial/blank mobile WebGPU swapchains on iOS Safari & Android Chrome; pass ?webgpu=1 to opt in!)
+  const forceWebGL = isMobileOrTablet
+    ? (urlParams.get('webgpu') !== '1')
+    : (urlParams.get('forceWebGL') === '1');
 
   const makeRenderer = (useWebGL) => {
     const r = new T.WebGPURenderer({
@@ -433,33 +437,37 @@ async function main() {
   };
   window.markShadowsDirty = markShadowsDirty;
 
-  // AAA Outdoor Sky + Sun IBL (1 PMREM bake at startup after WebGPURenderer.init(), zero per-frame cost).
-  {
-    const pmrem = new T.PMREMGenerator(renderer);
-    const envScene = new T.Scene();
-    envScene.background = new T.Color(0x9ecae8);
-    const skyPanel = new T.Mesh(
-      new T.SphereGeometry(40, 16, 12),
-      new T.MeshBasicNodeMaterial({color: 0xdceef8, side: T.BackSide})
-    );
-    const sunCard = new T.Mesh(
-      new T.PlaneGeometry(16, 16),
-      new T.MeshBasicNodeMaterial({color: 0xfff5dc})
-    );
-    sunCard.position.set(-18, 28, 16);
-    sunCard.lookAt(0, 0, 0);
-    const groundBounce = new T.Mesh(
-      new T.PlaneGeometry(80, 80).rotateX(-Math.PI / 2),
-      new T.MeshBasicNodeMaterial({color: 0x6f9658})
-    );
-    groundBounce.position.y = -12;
-    envScene.add(skyPanel, sunCard, groundBounce);
-    scene.environment = pmrem.fromScene(envScene, 0.04).texture;
-    scene.environmentIntensity = 0.34;
-    skyPanel.geometry.dispose(); skyPanel.material.dispose();
-    sunCard.geometry.dispose(); sunCard.material.dispose();
-    groundBounce.geometry.dispose(); groundBounce.material.dispose();
-    pmrem.dispose();
+  // AAA Outdoor Sky + Sun IBL (1 PMREM bake at startup on Desktop; skipped on Mobile to avoid iOS Safari HalfFloat FBO hazards!)
+  if (!isMobileOrTablet) {
+    try {
+      const pmrem = new T.PMREMGenerator(renderer);
+      const envScene = new T.Scene();
+      envScene.background = new T.Color(0x9ecae8);
+      const skyPanel = new T.Mesh(
+        new T.SphereGeometry(40, 16, 12),
+        new T.MeshBasicNodeMaterial({color: 0xdceef8, side: T.BackSide})
+      );
+      const sunCard = new T.Mesh(
+        new T.PlaneGeometry(16, 16),
+        new T.MeshBasicNodeMaterial({color: 0xfff5dc})
+      );
+      sunCard.position.set(-18, 28, 16);
+      sunCard.lookAt(0, 0, 0);
+      const groundBounce = new T.Mesh(
+        new T.PlaneGeometry(80, 80).rotateX(-Math.PI / 2),
+        new T.MeshBasicNodeMaterial({color: 0x6f9658})
+      );
+      groundBounce.position.y = -12;
+      envScene.add(skyPanel, sunCard, groundBounce);
+      scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+      scene.environmentIntensity = 0.34;
+      skyPanel.geometry.dispose(); skyPanel.material.dispose();
+      sunCard.geometry.dispose(); sunCard.material.dispose();
+      groundBounce.geometry.dispose(); groundBounce.material.dispose();
+      pmrem.dispose();
+    } catch (envErr) {
+      console.warn('[BOOT] PMREM skipped:', envErr);
+    }
   }
 
   // Real 4K CC0 360° Day & Night Pure Sky Panoramas in TSL (WGSL + WebGL2 fallback)
@@ -525,7 +533,7 @@ async function main() {
   // Ánh sáng lấy từ campus-palette.json (lighting): hemisphere trời xanh nhạt / đất ấm + sun ấm.
   // Cân chỉnh để cỏ ngoài nắng ra ~#74ab47 và cỏ trong bóng ~#3c6944 (ảnh tham chiếu) với NeutralToneMapping exposure 1.0
   const LR = P.lighting, lightColor = k => new T.Color(P.colors[k] || k);
-  const hemi = new T.HemisphereLight(lightColor(LR.skyColor), lightColor(LR.groundColor), LR.hemisphereIntensity);
+  const hemi = new T.HemisphereLight(lightColor(LR.skyColor), lightColor(LR.groundColor), LR.hemisphereIntensity * (isMobileOrTablet ? 1.18 : 1.0));
   scene.add(hemi);
   const sun = new T.DirectionalLight(lightColor(LR.sunColor), LR.sunIntensity);
 
@@ -3310,6 +3318,20 @@ async function main() {
 
   const frameTimes = [];
   let previous = performance.now();
+  const showRuntimeGpuBanner = (msg) => {
+    if (typeof document === 'undefined' || document.getElementById('ap-gpu-err-banner')) return;
+    const b = document.createElement('div');
+    b.id = 'ap-gpu-err-banner';
+    b.style.cssText = 'position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:99999;max-width:min(92vw,420px);background:rgba(15,23,42,.95);color:#fecaca;border:1.5px solid #f87171;border-radius:14px;padding:10px 14px;font:600 12px/1.4 system-ui;box-shadow:0 12px 30px rgba(0,0,0,.45);display:flex;align-items:center;gap:10px;';
+    b.innerHTML = `<span style="flex:1;word-break:break-word">⚠️ ${String(msg).replace(/[<>&]/g, '')}</span><button onclick="location.reload()" style="background:#f59e0b;color:#111;border:0;border-radius:8px;padding:6px 10px;font-weight:800;cursor:pointer;flex:none">Tải lại</button>`;
+    document.body.appendChild(b);
+  };
+  renderer.domElement?.addEventListener?.('webglcontextlost', e => {
+    e.preventDefault();
+    report.errors.push('webglcontextlost');
+    showRuntimeGpuBanner('Trình duyệt tạm ngắt ngữ cảnh đồ họa WebGL (thiếu RAM GPU). Bấm Tải lại.');
+  });
+  let renderErrorLogged = false;
   const drawCampus = () => {
     const cam = playerController?.activeCamera?.() || (cameraModes ? cameraModes.activeCamera() : camera);
     if (postPipeline && usePostPipeline) {
@@ -3322,10 +3344,22 @@ async function main() {
           document.body.dataset.renderError = (renderErr?.stack || renderErr?.message || String(renderErr)).slice(0, 600);
           report.errors.push('pipeline: ' + (renderErr?.message || String(renderErr)));
         }
-        renderer.render(scene, cam);
+        try { renderer.render(scene, cam); } catch (e2) {
+          if (!renderErrorLogged) { renderErrorLogged = true; showRuntimeGpuBanner('Lỗi vẽ 3D: ' + (e2?.message || e2)); }
+        }
       }
     } else {
-      renderer.render(scene, cam);
+      try {
+        renderer.render(scene, cam);
+      } catch (renderErr) {
+        if (!renderErrorLogged) {
+          renderErrorLogged = true;
+          console.error('[ANPHIM DIRECT RENDER ERROR]', renderErr);
+          document.body.dataset.renderError = (renderErr?.stack || renderErr?.message || String(renderErr)).slice(0, 600);
+          report.errors.push('render: ' + (renderErr?.message || String(renderErr)));
+          showRuntimeGpuBanner(`Lỗi đồ họa (${report.backend}): ${renderErr?.message || renderErr}`);
+        }
+      }
     }
   };
   // While a building is open the animator draws the frame: the campus as a sketch, the room on top

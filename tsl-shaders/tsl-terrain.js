@@ -86,6 +86,23 @@ export function attachTerrainTSL(groundMat, initialUniforms, maxAoPads = 24) {
     uSnowNor: snowNorNode
   };
 
+  // Mobile Lite Terrain Shader: zero extra texture units & zero 24-loop uniformArray!
+  // Uses rich baked terrain vertex colors (campus lawn, golden sand, alpine snow, canyon) + soft world noise
+  // so iPhone Safari & Android WebGL2 GPUs never exceed MAX_TEXTURE_IMAGE_UNITS or fragment register limits!
+  if (globalThis.__ANPHIM_MOBILE__) {
+    mat.colorNode = Fn(() => {
+      const vCol = attribute('color', 'vec3');
+      const nSoft = tslNoise2(positionWorld.xz.mul(0.11));
+      const nFine = tslNoise2(positionWorld.xz.mul(0.45));
+      const tint = float(0.93).add(nSoft.mul(0.10)).add(nFine.mul(0.04));
+      return materialColor.rgb.mul(vCol).mul(tint);
+    })();
+    mat.roughness = 0.90;
+    mat.metalness = 0.0;
+    mat.needsUpdate = true;
+    return { mat, terrainShaderUniforms };
+  }
+
   // Shared computation function returning vec4(albedo.rgb, roughness) + writing world bump?
   // Compute color + bump cleanly in a modular TSL graph.
   const evaluateTerrain = Fn(() => {

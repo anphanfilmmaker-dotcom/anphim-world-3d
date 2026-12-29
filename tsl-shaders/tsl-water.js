@@ -14,8 +14,8 @@ import {
   Fn, If, float, vec2, vec3, vec4, mat2, uniform, attribute, texture, frameGroup, renderGroup,
   positionLocal, positionWorld, positionView, normalWorldGeometry, cameraPosition, uv,
   screenUV, viewportSharedTexture, viewportDepthTexture, linearDepth,
-  sin, cos, atan, exp, pow, abs, min, max, dot, length, normalize, reflect,
-  clamp, mix, smoothstep, step, materialRoughness, output
+  sin, cos, atan, exp, pow, abs, min, max, dot, cross, length, normalize, reflect, fract,
+  clamp, mix, smoothstep, step, select, materialRoughness, output
 } from 'three/tsl';
 import { tslNoise2, tslFbm4, tslRiverZ, tslRiverR, tslWaterCaustic } from './tsl-utils.js';
 
@@ -35,6 +35,27 @@ export function createKoiPondWaterTSL(uTime, uNight = uniform(0.0).setGroup(rend
     depthWrite: false
   });
   mat.userData.uNight = uNight;
+
+  // Mobile-safe translucent Koi Pond water (ZERO viewportDepthTexture / viewportSharedTexture FBO blit!
+  // Prevents iOS Safari WebKit blank-blue framebuffer invalidation while keeping Koi fish clearly visible!)
+  if (globalThis.__ANPHIM_MOBILE__) {
+    const mobilePondShade = Fn(() => {
+      const lp = positionLocal;
+      const ang = atan(lp.z, lp.x);
+      const edgeDist = length(vec2(lp.x.div(13.8), lp.z.div(7.8)));
+      const dayScale = mix(float(1.0), float(0.20), uNight);
+      const ripple = sin(lp.x.mul(2.2).add(uTime.mul(1.1))).mul(cos(lp.z.mul(2.4).sub(uTime.mul(0.9))));
+      const deepJade = vec3(0.04, 0.24, 0.22).mul(dayScale);
+      const edgeJade = vec3(0.14, 0.42, 0.36).mul(dayScale);
+      const baseCol = mix(deepJade, edgeJade, smoothstep(0.35, 0.95, edgeDist));
+      const glint = smoothstep(0.65, 0.98, ripple).mul(0.22).mul(float(1.0).sub(uNight));
+      const col = baseCol.add(vec3(0.85, 0.98, 0.95).mul(glint));
+      return vec4(col, mix(float(0.68), float(0.82), smoothstep(0.25, 0.95, edgeDist)));
+    });
+    mat.outputNode = mobilePondShade();
+    mat.needsUpdate = true;
+    return mat;
+  }
 
   const pondRefractAndShade = Fn(() => {
     const lp = positionLocal;
@@ -581,15 +602,19 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const cloudReflCol = mix(vec3(0.72, 0.80, 0.88), vec3(0.16, 0.22, 0.34), uNight);
     const skyReflCol = mix(baseSkyRefl, cloudReflCol, cloudSoft.mul(mix(0.08, 0.36, riverMask)));
 
-    // Depth-Gated Screen-Space Underwater Refraction (NEVER pulls above-water boats/rocks into the water!)
-    const surfDepth = linearDepth();
-    const rawBgDepth = linearDepth(viewportDepthTexture(screenUV));
-    const refrStrength = mix(0.016, 0.006, riverMask).mul(float(1.0).sub(smoothstep(0.5, 5.5, waterDepth))).mul(detailW);
-    const candUV = clamp(screenUV.add(waveN.xz.mul(refrStrength)), vec2(0.002), vec2(0.998));
-    const candDepth = linearDepth(viewportDepthTexture(candUV));
-    const validRefr = step(surfDepth, candDepth);
-    const refrUV = mix(screenUV, candUV, validRefr);
-    const refrBg = viewportSharedTexture(refrUV).rgb;
+    // Depth-Gated Screen-Space Underwater Refraction on Desktop ONLY!
+    // Mobile skips viewportDepthTexture/viewportSharedTexture (prevents iOS Safari WebGL2 framebuffer invalidation!)
+    let refrBg = vec3(0.08, 0.32, 0.38).mul(mix(float(1.0), float(0.18), uNight));
+    if (!globalThis.__ANPHIM_MOBILE__) {
+      const surfDepth = linearDepth();
+      const rawBgDepth = linearDepth(viewportDepthTexture(screenUV));
+      const refrStrength = mix(0.016, 0.006, riverMask).mul(float(1.0).sub(smoothstep(0.5, 5.5, waterDepth))).mul(detailW);
+      const candUV = clamp(screenUV.add(waveN.xz.mul(refrStrength)), vec2(0.002), vec2(0.998));
+      const candDepth = linearDepth(viewportDepthTexture(candUV));
+      const validRefr = step(surfDepth, candDepth);
+      const refrUV = mix(screenUV, candUV, validRefr);
+      refrBg = viewportSharedTexture(refrUV).rgb;
+    }
 
     // Continuous C-infinity Exponential Beer-Lambert Depth Gradient (ZERO stepped bands or sharp depth cutoffs!)
     const beerAbsorb = vec3(
@@ -1322,7 +1347,7 @@ export function createBoatWakeSystemTSL(parent) {
  * Uses `colorNode` + `opacityNode` (NEVER overrides `outputNode`) so WebGPU applies `scene.fog`
  * naturally into the distant mountain haze. 0 texture files, ultra-lightweight (~5 draw calls total).
  */
-export function createWaterfallTSL(uTime, uNight, uWaveTex = null, uSunDir = null) {
+export function createWaterfallTSL(uTime, uNight, uWaveTex = null, uSunDir = null, seaLevel = 0.18) {
   const sunDirNode = uSunDir || uniform(new T.Vector3(-80, 130, 70).normalize()).setGroup(renderGroup);
   const cascadeMat = new T.MeshBasicNodeMaterial({
     transparent: true,
@@ -1420,14 +1445,14 @@ export function createWaterfallTSL(uTime, uNight, uWaveTex = null, uSunDir = nul
     const em = attribute('aEmitter', 'vec4'); // (ox, oy, oz, baseSize)
     const mo = attribute('aMotion', 'vec4');  // (vx, vy, vz, seed)
     const age = uTime.mul(float(0.10).add(mo.w.mul(0.06))).add(mo.w.mul(7.3)).fract();
-    const rise = age.mul(float(10.5).add(mo.y.mul(6.5)));
-    const sway = sin(uTime.mul(0.45).add(mo.w.mul(12.0))).mul(2.4).mul(age);
+    const rise = age.mul(float(7.2).add(mo.y.mul(4.5)));
+    const sway = sin(uTime.mul(0.45).add(mo.w.mul(12.0))).mul(1.8).mul(age);
     const centerW = vec3(
-      em.x.add(mo.x.mul(age).mul(14.0)),
+      em.x.add(mo.x.mul(age).mul(11.0)),
       em.y.add(rise),
-      em.z.add(mo.z.mul(age).mul(6.5)).add(sway)
+      em.z.add(mo.z.mul(age).mul(5.0)).add(sway)
     );
-    const sz = em.w.mul(mix(float(0.70), float(1.90), age));
+    const sz = em.w.mul(mix(float(0.65), float(1.45), age));
     const toCam = normalize(cameraPosition.sub(centerW));
     const camRight = normalize(vec3(toCam.z, 0.0, toCam.x.negate()).add(vec3(1e-5, 0.0, 0.0)));
     const camUp = normalize(vec3(
@@ -1446,13 +1471,111 @@ export function createWaterfallTSL(uTime, uNight, uWaveTex = null, uSunDir = nul
     const softGauss = exp(d.mul(d).mul(-3.2));
     const wisp = tslFbm4(v.mul(2.6).add(vec2(mo.w.mul(9.1), age.mul(-0.9))));
     const lifeAlpha = smoothstep(0.0, 0.25, age).mul(float(1.0).sub(smoothstep(0.40, 1.0, age)));
-    const alpha = softGauss.mul(mix(float(0.55), float(1.0), wisp)).mul(lifeAlpha).mul(0.22);
+    const alpha = softGauss.mul(mix(float(0.55), float(1.0), wisp)).mul(lifeAlpha).mul(0.11);
     const col = mix(vec3(0.86, 0.94, 0.98), vec3(0.98, 0.995, 1.0), smoothstep(0.25, 0.85, v.y))
       .mul(mix(float(1.0), float(0.28), uNight));
     return vec4(col, alpha);
   })();
   mistParticleMat.colorNode = _mpCol.xyz;
   mistParticleMat.opacityNode = _mpCol.w;
+
+  // Ballistic Velocity-Stretched Waterfall Splash Arcs & 2-Tone Boiling Impact Crowns (1 draw call, 0ms CPU!)
+  // - aEmitter.w > 0: high-energy sparkling splash droplets & velocity-stretched water arcs soaring 6-14m high
+  // - aEmitter.w < 0: 2-tone shaded (sunlit white crest + cool aqua underside) boiling splash-foam plumes
+  //   erupting along the horseshoe foot to give crisp 3D volume even over bright plunge whitewater!
+  const splashParticleMat = new T.MeshBasicNodeMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    fog: true
+  });
+  splashParticleMat.userData = {
+    noDedup: true,
+    dynamicMaterial: true,
+    notLamp: true,
+    uTime,
+    uNight
+  };
+  const aSplashEm = attribute('aEmitter', 'vec4'); // (ox, oy, oz, signedRadius)
+  const aSplashMo = attribute('aMotion', 'vec4');  // (vx, vy, vz, phase0)
+  const fSeaLevel = float(seaLevel);
+  splashParticleMat.positionNode = Fn(() => {
+    const lp = positionLocal;
+    const isBurst = step(aSplashEm.w, float(0.0));
+    const effG = mix(float(15.2), float(8.5), isBurst);
+    const vy0 = aSplashMo.y;
+    const h0 = max(float(0.0), aSplashEm.y.sub(fSeaLevel));
+    const disc = max(float(0.01), vy0.mul(vy0).add(effG.mul(2.0).mul(h0)));
+    const flightT = max(float(0.50), vy0.add(pow(disc, 0.5)).div(effG));
+    const life = fract(uTime.div(flightT).add(aSplashMo.w.mul(7.13)));
+    const t = life.mul(flightT);
+
+    const cx = aSplashEm.x.add(aSplashMo.x.mul(t));
+    const cy = max(fSeaLevel.add(0.08), aSplashEm.y.add(vy0.mul(t)).sub(effG.mul(0.5).mul(t).mul(t)));
+    const cz = aSplashEm.z.add(aSplashMo.z.mul(t));
+    const centerW = vec3(cx, cy, cz);
+
+    const vyCur = vy0.sub(effG.mul(t));
+    const velVec = vec3(aSplashMo.x, vyCur.add(0.001), aSplashMo.z);
+    const speed = length(velVec);
+    const velDir = normalize(velVec);
+
+    const camVec = cameraPosition.sub(centerW);
+    const camDist = length(camVec);
+    const toCam = camVec.div(max(camDist, float(0.001)));
+    const crossAxis = cross(toCam, velDir);
+    const useVel = length(crossAxis).greaterThan(0.08);
+    const fallbackUp = select(abs(toCam.y).greaterThan(0.96), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0));
+    const bbRight = normalize(select(useVel, crossAxis, cross(fallbackUp, toCam)));
+    const bbUp = normalize(cross(bbRight, toCam));
+
+    const baseR = abs(aSplashEm.w);
+    const distBoost = mix(clamp(camDist.div(85.0), 1.0, 1.38), float(1.0), isBurst);
+    const pop = smoothstep(0.0, 0.08, life).mul(float(1.0).sub(smoothstep(0.84, 1.0, life)));
+    const dropW = baseR.mul(float(0.72).add(pop.mul(0.36))).mul(distBoost);
+    const dropStretch = clamp(float(1.15).add(speed.mul(0.14)), 1.15, 2.35);
+    const burstW = baseR.mul(mix(float(0.60), float(1.45), life));
+
+    const radW = mix(dropW, burstW, isBurst);
+    const radH = mix(dropW.mul(dropStretch), burstW.mul(1.18), isBurst);
+
+    return centerW
+      .add(bbRight.mul(lp.x.mul(2.0).mul(radW)))
+      .add(bbUp.mul(lp.y.mul(2.0).mul(radH)));
+  })();
+  const _spCol = Fn(() => {
+    const v = uv();
+    const isBurst = step(aSplashEm.w, float(0.0));
+    const effG = mix(float(15.2), float(8.5), isBurst);
+    const vy0 = aSplashMo.y;
+    const h0 = max(float(0.0), aSplashEm.y.sub(fSeaLevel));
+    const disc = max(float(0.01), vy0.mul(vy0).add(effG.mul(2.0).mul(h0)));
+    const flightT = max(float(0.50), vy0.add(pow(disc, 0.5)).div(effG));
+    const life = fract(uTime.div(flightT).add(aSplashMo.w.mul(7.13)));
+
+    const d = length(v.sub(vec2(0.5, 0.5))).mul(2.0);
+    // 1) Crisp fine sparkling water-spray droplets & velocity-stretched arcs
+    const chop = tslNoise2(v.mul(4.5).add(vec2(aSplashMo.w.mul(13.7), life.mul(-2.2))));
+    const dropMask = smoothstep(1.0, 0.42, d.add(chop.sub(0.5).mul(0.20)));
+    const dropLife = smoothstep(0.0, 0.07, life).mul(float(1.0).sub(smoothstep(0.82, 1.0, life)));
+    const dropAlpha = dropMask.mul(dropLife).mul(0.88);
+
+    // 2) Airy 2-tone boiling plunge-base spray crowns hugging the waterfall foot
+    const fbmLace = tslFbm4(v.mul(3.4).add(vec2(aSplashMo.w.mul(11.3), life.mul(-1.6))));
+    const burstMask = exp(d.mul(d).mul(-2.6)).mul(smoothstep(0.28, 0.78, fbmLace));
+    const burstLife = smoothstep(0.0, 0.14, life).mul(float(1.0).sub(smoothstep(0.48, 1.0, life)));
+    const burstAlpha = burstMask.mul(burstLife).mul(0.42);
+
+    const alpha = mix(dropAlpha, burstAlpha, isBurst);
+    const crestLit = smoothstep(0.20, 0.80, v.y.add(fbmLace.sub(0.5).mul(0.24)));
+    const dropCol = mix(vec3(0.62, 0.90, 0.96), vec3(1.0, 1.0, 1.0), smoothstep(0.18, 0.72, v.y));
+    const burstCol = mix(vec3(0.58, 0.86, 0.90), vec3(0.99, 1.0, 1.0), crestLit);
+    const dayCol = mix(dropCol, burstCol, isBurst);
+    const col = dayCol.mul(mix(float(1.0), float(0.36), uNight));
+    return vec4(col, alpha);
+  })();
+  splashParticleMat.colorNode = _spCol.xyz;
+  splashParticleMat.opacityNode = _spCol.w;
 
   // Upper Highland Lake Surface Material — IDENTICAL optical water shading to the lower freshwater river!
   // Uses the real 1024px `waternormals.jpg` (`uWaveTex`), Schlick Fresnel sky/cloud reflections, GGX sun glints & brink rapid foam!
@@ -1517,7 +1640,7 @@ export function createWaterfallTSL(uTime, uNight, uWaveTex = null, uSunDir = nul
   upperLakeMat.colorNode = _ulCol.xyz;
   upperLakeMat.opacityNode = _ulCol.w;
 
-  return { cascadeMat, rapidFoamMat, mistParticleMat, upperLakeMat };
+  return { cascadeMat, rapidFoamMat, mistParticleMat, splashParticleMat, upperLakeMat };
 }
 
 /**
