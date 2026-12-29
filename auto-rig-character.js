@@ -1344,3 +1344,64 @@ export function applySonicLocomotionPose(model, {
     aimSonicBoneDir(b.ForeArmR, b.HandR, _snTgtDir, rb);
   }
 }
+
+/**
+ * Restores Sonic's missing emerald-green irises & black pupils (`offical_sonic_the_hedghog_eye_texture_brent`):
+ * `chi_hai_sonic.glb` exported primitive `matName === 'new'` (50 iris verts: 25 left, 25 right) with its
+ * eye texture attached but `TEXCOORD_0` stripped, causing the shader to sample white corner pixel `(0, 0)`.
+ * Projects clean per-eye planar UVs directly onto the iris bounds (`u: [0.405..0.595]`, `v: [0.668..0.320]`)
+ * with subtle depth polygonOffset so both glossy emerald-green Sonic eyes render crisply on Explorer & NPC!
+ */
+export function fixSonicEyeMaterials(model) {
+  if (!model || model.userData?._sonicEyesFixed) return;
+  model.userData._sonicEyesFixed = true;
+  model.traverse(o => {
+    if (!o.isMesh || !o.geometry) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const eyeMat = mats.find(m => m && (m.name === 'new' || /eye/i.test(m.map?.name || '')));
+    if (!eyeMat) return;
+    const geo = o.geometry;
+    const pos = geo.attributes?.position;
+    if (!pos || pos.count === 0) return;
+
+    // Only synthesize UVs if missing (preserves any already-authored UVs)
+    if (!geo.attributes.uv) {
+      // Split left (x < 0) and right (x >= 0) iris patches and compute tight per-eye XY bounds
+      let lx0 = Infinity, lx1 = -Infinity, ly0 = Infinity, ly1 = -Infinity;
+      let rx0 = Infinity, rx1 = -Infinity, ry0 = Infinity, ry1 = -Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i);
+        if (x < 0) {
+          if (x < lx0) lx0 = x; if (x > lx1) lx1 = x;
+          if (y < ly0) ly0 = y; if (y > ly1) ly1 = y;
+        } else {
+          if (x < rx0) rx0 = x; if (x > rx1) rx1 = x;
+          if (y < ry0) ry0 = y; if (y > ry1) ry1 = y;
+        }
+      }
+      const ldx = Math.max(1e-4, lx1 - lx0), ldy = Math.max(1e-4, ly1 - ly0);
+      const rdx = Math.max(1e-4, rx1 - rx0), rdy = Math.max(1e-4, ry1 - ry0);
+      const uvArr = new Float32Array(pos.count * 2);
+      // Exact iris bounding box inside `offical_sonic_the_hedghog_eye_texture_brent` (flipY = false: v=0 top, v=1 bottom)
+      const uMin = 0.405, uMax = 0.595;
+      const vTop = 0.318, vBot = 0.672;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i);
+        const isL = x < 0;
+        const nx = isL ? (x - lx0) / ldx : (x - rx0) / rdx;
+        const ny = isL ? (y - ly0) / ldy : (y - ry0) / rdy;
+        uvArr[i * 2]     = uMin + nx * (uMax - uMin);
+        uvArr[i * 2 + 1] = vBot - ny * (vBot - vTop);
+      }
+      geo.setAttribute('uv', new T.BufferAttribute(uvArr, 2));
+    }
+
+    // Crisp glossy iris sitting slightly proud of the white sclera (zero Z-fighting!)
+    eyeMat.roughness = 0.14;
+    eyeMat.metalness = 0.0;
+    eyeMat.polygonOffset = true;
+    eyeMat.polygonOffsetFactor = -2;
+    eyeMat.polygonOffsetUnits = -2;
+    eyeMat.needsUpdate = true;
+  });
+}

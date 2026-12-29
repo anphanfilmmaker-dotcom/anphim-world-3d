@@ -13,7 +13,7 @@ import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {MeshBVH, acceleratedRaycast} from './vendor/three-mesh-bvh.module.js';
 import {districtPlan, slotFrame} from './district-layout.js';
 import {accessRoadAlignment} from './access-roads.js';
-import {autoRigStaticCharacter, mapExistingRiggedCharacter, animateAutoRiggedCharacter, poseCharacterOnBike, poseCharacterSwimming, amplifyWalkClipStride, resetRigToRestPose, applySonicLocomotionPose} from './auto-rig-character.js';
+import {autoRigStaticCharacter, mapExistingRiggedCharacter, animateAutoRiggedCharacter, poseCharacterOnBike, poseCharacterSwimming, amplifyWalkClipStride, resetRigToRestPose, applySonicLocomotionPose, fixSonicEyeMaterials} from './auto-rig-character.js';
 import {createSwimmerWakeSystemTSL} from './tsl-shaders/tsl-water.js';
 import {createFootstepVfxTSL} from './footstep-vfx.js';
 import {getSharedSonicFlashVfx} from './sonic-flash-vfx.js';
@@ -1744,6 +1744,7 @@ export function createPlayerController({
       playerModel.scale.setScalar(s);
       playerModel.userData.targetH = targetH;
       playerModel.userData.isSonic = isSonicChar;
+      if (isSonicChar) fixSonicEyeMaterials(playerModel);
       playerModel.userData.bikeScale = isSonicChar ? 0.66 : 1.0;
       playerModel.userData.basePos = new T.Vector3(-center.x * s, -box.min.y * s + (isSonicChar ? 0.006 : 0.05), -center.z * s);
       // Cache named skeleton bones from hiker_round3.glb (GLTFLoader strips dots: 'UpperArm.L' -> 'UpperArmL'!)

@@ -410,8 +410,10 @@ async function main() {
   document.body.dataset.backend = report.backend;
   document.body.dataset.initMs = String(report.initMs);
   document.body.dataset.liveDb = String(report.liveDatabaseConnections || 0);
-  // Keep Forward+ ClusteredLighting strictly opt-in (?clustered=1 on Desktop WebGPU) so mobile & daytime boot stay ultra-fast & within mobile GPU storage-buffer limits!
-  const hasClusteredLighting = !isMobileOrTablet && isWebGPU && new URLSearchParams(window.location.search).get('clustered') === '1';
+  // Real Forward+ ClusteredLighting enabled by default on Desktop WebGPU (pass ?clustered=0 to disable).
+  // Prevents DXC from unrolling 150+ streetlamp/car PointLights+SpotLights into all 290 WGSL shaders (slashes F1 from 38s -> ~4-6s!).
+  // Kept OFF on Mobile/iPad WebGL2 (which also disables per-lamp/car PointLights so WebGL2 stays lightweight!).
+  const hasClusteredLighting = !isMobileOrTablet && isWebGPU && new URLSearchParams(window.location.search).get('clustered') !== '0';
   if (hasClusteredLighting) {
     renderer.lighting = new ClusteredLighting(256, 32, 16, 32);
   }

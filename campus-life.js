@@ -30,7 +30,7 @@ import { accessRoadAlignment } from './access-roads.js';
 import { districtPlan, slotFrame, slotLots } from './district-layout.js';
 import { ghibliWindTSL } from './tsl-shaders/tsl-nature.js';
 import { tslNoise2, tslFbm3 } from './tsl-shaders/tsl-utils.js';
-import { amplifyWalkClipStride, autoRigStaticCharacter, animateAutoRiggedCharacter, applySonicLocomotionPose } from './auto-rig-character.js';
+import { amplifyWalkClipStride, autoRigStaticCharacter, animateAutoRiggedCharacter, applySonicLocomotionPose, fixSonicEyeMaterials } from './auto-rig-character.js';
 import { getSharedSonicFlashVfx } from './sonic-flash-vfx.js';
 
 function mulberry32(seed) {
@@ -1963,6 +1963,7 @@ function buildCampusWalkers(terrain, L, roads) {
         clone.scale.setScalar(proto.normScale);
         // Seat shoe soles dead-flush on top of the walkway surface (0 hover gap!)
         const isSonicModel = /chi_hai_sonic/i.test(bespokeUrl || '');
+        if (isSonicModel) fixSonicEyeMaterials(clone);
         clone.position.set(-proto.cx * proto.normScale, -proto.minY * proto.normScale + (isSonicModel ? 0.0 : 0.008), -proto.cz * proto.normScale);
         if (root.userData.shadow && isSonicModel) {
           root.userData.shadow.scale.set(0.76, 0.76, 1);

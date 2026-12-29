@@ -382,6 +382,7 @@ export function applyOutdoorAmenityConfig(group, config) {
  */
 export function registerOutdoorStudioLights(root, { castPointLight = true } = {}) {
   if (!root || typeof root.traverse !== 'function') return 0;
+  const allowPt = castPointLight && !globalThis.__ANPHIM_MOBILE__;
   const nf = _getNightFactor();
   let count = 0;
   root.traverse(c => {
@@ -392,7 +393,7 @@ export function registerOutdoorStudioLights(root, { castPointLight = true } = {}
     if (c.material && !Array.isArray(c.material)) {
       c.material.userData = { ...(c.material.userData || {}), noDedup: true, dynamicMaterial: true, isStudioLightMat: true };
     }
-    if (!castPointLight) c.userData.studioLight.castRadius = 0;
+    if (!allowPt) c.userData.studioLight.castRadius = 0;
     applyStudioLightState(c, nf);
     if (_studioLightsSink && !_studioLightsSink.includes(c)) {
       _studioLightsSink.push(c);
@@ -457,7 +458,9 @@ export function getConfiguredOutdoorAmenity(id) {
   return g;
 }
 
+const _sharedStudioLampMats = new Map();
 export function cloneOutdoorAmenity(id, { castPointLight = true } = {}) {
+  const allowPt = castPointLight && !globalThis.__ANPHIM_MOBILE__;
   const proto = getConfiguredOutdoorAmenity(id);
   const clone = proto.clone(true);
   clone.userData = {
@@ -468,7 +471,7 @@ export function cloneOutdoorAmenity(id, { castPointLight = true } = {}) {
     assetType: id
   };
   const nf = _getNightFactor();
-  // Preserve `userData.nightLamp`, `noBatch`, and properly rebind cloned `isStudioLight` PointLights & register with day-night!
+  // Preserve `userData.nightLamp`, `noBatch`, and share lamp bulb materials across identical fixtures to slash unique materials & pipelines!
   clone.traverse(c => {
     if (!c.isMesh) return;
     if (c.userData?.isStudioLight && c.userData?.studioLight) {
@@ -478,10 +481,19 @@ export function cloneOutdoorAmenity(id, { castPointLight = true } = {}) {
         noBatch: true,
         nightLamp: true
       };
-      // Clone material so each fixture or night update stays clean, and rebind cloned child PointLight!
-      if (c.material && !Array.isArray(c.material)) c.material = c.material.clone();
+      if (c.material && !Array.isArray(c.material)) {
+        const sl = c.userData.studioLight;
+        const mKey = `${sl.color || '#ffe4b5'}|${sl.intensity ?? 1.8}|${sl.nightOnly !== false ? 1 : 0}|${c.material.type}`;
+        let sharedM = _sharedStudioLampMats.get(mKey);
+        if (!sharedM) {
+          sharedM = c.material.clone();
+          sharedM.userData = { ...(sharedM.userData || {}), noDedup: true, dynamicMaterial: true, isStudioLightMat: true };
+          _sharedStudioLampMats.set(mKey, sharedM);
+        }
+        c.material = sharedM;
+      }
       const childLight = c.children.find(ch => ch.isPointLight) || null;
-      if (castPointLight) {
+      if (allowPt) {
         c.userData.fixturePointLight = childLight;
       } else {
         if (childLight) c.remove(childLight);
