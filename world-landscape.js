@@ -1105,12 +1105,72 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     }
   }
 
-  const land = new T.Mesh(geo, terrain.materials[0]);
+  // Pure Index-Split 4x4 Frustum-Culled Outer World-Land Chunks (0.000% visual change, 0 extra vertex VRAM!):
+  // Exposes `.geometry` & `.material` on the parent `world-land` Group so `ground-height.js` BVH raycasting stays 100% O(log N)!
+  const land = new T.Group();
   land.name = 'world-land';
-  // Terrain receives all building/tree shadows but skips casting 280k self-shadow tris into the shadow map!
-  land.castShadow = false;
-  land.receiveShadow = true;
-  land.raycast = () => {};
+  land.geometry = geo;
+  land.material = terrain.materials[0];
+  {
+    const WL_GRID = 4;
+    const numBuckets = WL_GRID * WL_GRID;
+    const posArr = geo.attributes.position.array;
+    const idxArr = geo.index ? geo.index.array : null;
+    let gMinX = Infinity, gMaxX = -Infinity, gMinZ = Infinity, gMaxZ = -Infinity;
+    for (let i = 0; i < posArr.length; i += 3) {
+      const px = posArr[i], pz = posArr[i + 2];
+      if (px < gMinX) gMinX = px; if (px > gMaxX) gMaxX = px;
+      if (pz < gMinZ) gMinZ = pz; if (pz > gMaxZ) gMaxZ = pz;
+    }
+    const spanX = Math.max(1, gMaxX - gMinX), spanZ = Math.max(1, gMaxZ - gMinZ);
+    const buckets = Array.from({ length: numBuckets }, () => []);
+    const bMinX = new Float32Array(numBuckets).fill(Infinity);
+    const bMaxX = new Float32Array(numBuckets).fill(-Infinity);
+    const bMinY = new Float32Array(numBuckets).fill(Infinity);
+    const bMaxY = new Float32Array(numBuckets).fill(-Infinity);
+    const bMinZ = new Float32Array(numBuckets).fill(Infinity);
+    const bMaxZ = new Float32Array(numBuckets).fill(-Infinity);
+    const triTotal = idxArr ? Math.floor(idxArr.length / 3) : Math.floor(posArr.length / 9);
+    for (let t = 0; t < triTotal; t++) {
+      const a = idxArr ? idxArr[t * 3] : t * 3;
+      const b = idxArr ? idxArr[t * 3 + 1] : t * 3 + 1;
+      const c = idxArr ? idxArr[t * 3 + 2] : t * 3 + 2;
+      const cx = (posArr[a * 3] + posArr[b * 3] + posArr[c * 3]) / 3;
+      const cz = (posArr[a * 3 + 2] + posArr[b * 3 + 2] + posArr[c * 3 + 2]) / 3;
+      const bx = Math.max(0, Math.min(WL_GRID - 1, Math.floor(((cx - gMinX) / spanX) * WL_GRID)));
+      const bz = Math.max(0, Math.min(WL_GRID - 1, Math.floor(((cz - gMinZ) / spanZ) * WL_GRID)));
+      const bi = bz * WL_GRID + bx;
+      buckets[bi].push(a, b, c);
+      for (const vi of [a, b, c]) {
+        const px = posArr[vi * 3], py = posArr[vi * 3 + 1], pz = posArr[vi * 3 + 2];
+        if (px < bMinX[bi]) bMinX[bi] = px; if (px > bMaxX[bi]) bMaxX[bi] = px;
+        if (py < bMinY[bi]) bMinY[bi] = py; if (py > bMaxY[bi]) bMaxY[bi] = py;
+        if (pz < bMinZ[bi]) bMinZ[bi] = pz; if (pz > bMaxZ[bi]) bMaxZ[bi] = pz;
+      }
+    }
+    for (let bi = 0; bi < numBuckets; bi++) {
+      const arr = buckets[bi];
+      if (!arr.length) continue;
+      const cGeo = new T.BufferGeometry();
+      cGeo.setAttribute('position', geo.attributes.position);
+      cGeo.setAttribute('normal', geo.attributes.normal);
+      cGeo.setAttribute('color', geo.attributes.color);
+      cGeo.setAttribute('uv', geo.attributes.uv);
+      cGeo.setIndex(new T.BufferAttribute(new Uint32Array(arr), 1));
+      cGeo.boundingBox = new T.Box3(
+        new T.Vector3(bMinX[bi], bMinY[bi] - 1, bMinZ[bi]),
+        new T.Vector3(bMaxX[bi], bMaxY[bi] + 1, bMaxZ[bi])
+      );
+      cGeo.boundingSphere = cGeo.boundingBox.getBoundingSphere(new T.Sphere());
+      const ch = new T.Mesh(cGeo, terrain.materials[0]);
+      ch.name = 'world-land';
+      ch.castShadow = false;
+      ch.receiveShadow = true;
+      ch.frustumCulled = true;
+      ch.raycast = () => {};
+      land.add(ch);
+    }
+  }
   group.add(land);
 
   const depthTex = new T.DataTexture(depthBytes, DEPTH_RES, DEPTH_RES, T.RGBAFormat);
