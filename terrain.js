@@ -272,8 +272,9 @@ export function createTerrain(scene,P,L,cacheBundle=null){
      const snapC = new Float32Array(baseColorArray);
      const snapN = new Float32Array(geo.attributes.normal.array);
      const snapS = new Uint8Array(bakedSplat.texture.image.data);
+     const terrainKey = globalThis.__ANPHIM_MOBILE__ ? `terrain:mob:${cacheBundle.fingerprint}` : `terrain:${cacheBundle.fingerprint}`;
      setTimeout(() => {
-       idbPutBlob(`terrain:${cacheBundle.fingerprint}`, {
+       idbPutBlob(terrainKey, {
          baseCount,
          origHeights: snapH,
          baseColorArray: snapC,
@@ -382,7 +383,7 @@ export function createTerrain(scene,P,L,cacheBundle=null){
   for(let i=1;i<otherIndex.length;i++){const arr=otherIndex[i];geo.addGroup(offset,arr.length,i);if(arr.length)data.set(arr,offset);offset+=arr.length;surfStats.push({material:i,triangles:arr.length/3});}
   geo.setIndex(new T.BufferAttribute(data,1));shade();surfaces.splice(0,surfaces.length,...surfStats);
  }
- const wg=new T.PlaneGeometry(GW,1,320,1);wg.rotateX(-Math.PI/2);const wp=wg.attributes.position;for(let i=0;i<wp.count;i++){let x=wp.getX(i)+(GX0+GX1)/2,s=wp.getZ(i)>0?1:-1;wp.setXYZ(i,x,.18,riverZ(x)+s*riverR(x));}wg.computeVertexNormals();const water=new T.Mesh(wg,new T.MeshStandardMaterial({color:P.colors.water,roughness:0.04,metalness:0.25,transparent:true,opacity:0.90}));water.name='river-only';scene.add(water);
+ const wg=new T.PlaneGeometry(GW,1,320,1);wg.rotateX(-Math.PI/2);const wp=wg.attributes.position;for(let i=0;i<wp.count;i++){let x=wp.getX(i)+(GX0+GX1)/2,s=wp.getZ(i)>0?1:-1;wp.setXYZ(i,x,.18,riverZ(x)+s*riverR(x));}wg.computeVertexNormals();const water=new T.Mesh(wg,new T.MeshStandardNodeMaterial({color:P.colors.water,roughness:0.04,metalness:0.25,transparent:true,opacity:0.90}));water.name='river-only';scene.add(water);
  return {world,seam,grid:{x0:GX0,z0:GZ0,nx,nz,stepX,stepZ,legacy:[506,453],land:15,kept:(rev,x,z,channel)=>landKept(rev,Math.round((x-GX0)/stepX),Math.round((z-GZ0)/stepZ),channel)},designColorArray,designHeight,height,surfaceHeight,stairs,stairDefs,pads,zones,terrain,courts,rebuild,surfaces,riverZ,riverR,waterNormalY:1,riverWidth:[4.6,8.2],materials,baseCount,basePosArray,origHeights,baseColorArray,syncLiveBuffers,tick(t){terrainShaderUniforms.uTime.value=t;},setSunPosition(sx,sz){const l=Math.hypot(sx,sz)||1;terrainShaderUniforms.uSunXZ.value.set(sx/l,sz/l);},onHeightSync(listener){heightSyncListeners.push(listener);}};
 }
 export function ribbon(){throw Error('Art C surfaces must be part of continuous ground');}

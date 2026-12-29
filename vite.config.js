@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { cpSync, existsSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,6 +64,21 @@ function copyRuntimeAssets() {
           });
         }
       }
+      // Pack all buildings_config/*.json into ONE single buildings_config_bundle.json so production/mobile
+      // loads 1 cached HTTP request instead of ~40 uncached requests (-1.5s to -4s on GitHub Pages / 4G!)
+      try {
+        const cfgDir = resolve(root, 'buildings_config');
+        if (existsSync(cfgDir)) {
+          const bundle = {};
+          for (const fname of readdirSync(cfgDir)) {
+            if (!fname.endsWith('.json') || /backup/i.test(fname)) continue;
+            try {
+              bundle[fname.slice(0, -5)] = JSON.parse(readFileSync(resolve(cfgDir, fname), 'utf8'));
+            } catch {}
+          }
+          writeFileSync(resolve(outDir, 'buildings_config_bundle.json'), JSON.stringify(bundle));
+        }
+      } catch {}
     }
   };
 }

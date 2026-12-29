@@ -114,8 +114,9 @@ export async function preloadCampusBinaryCache(L, P) {
     return { fingerprint, terrain: null, backdrop: null, scatter: null, walkSdf: null, juncSdf: null, bypassed: true };
   }
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+  const terrainKey = globalThis.__ANPHIM_MOBILE__ ? `terrain:mob:${fingerprint}` : `terrain:${fingerprint}`;
   const [terrain, backdrop, scatter, walkSdf, juncSdf] = await Promise.all([
-    idbGetBlob(`terrain:${fingerprint}`, 450),
+    idbGetBlob(terrainKey, 450),
     idbGetBlob(`backdrop:${fingerprint}`, 450),
     idbGetBlob(`scatter:${fingerprint}`, 450),
     idbGetBlob(`walkSdf:${fingerprint}`, 450),

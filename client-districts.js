@@ -3497,6 +3497,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     dressBranches();
     buildEastIslandParkTrees();
     clearLand();
+    if (globalThis.__ANPHIM_MOBILE__) {
+      root.traverse(o => { if (o.isMesh) o.castShadow = false; });
+    }
     const ms = Math.round(performance.now() - t0);
     console.log(`[client-districts] Progressive stream hydrated ${districts.size} districts in ${ms}ms`);
     onDistrictsReady?.(ms);

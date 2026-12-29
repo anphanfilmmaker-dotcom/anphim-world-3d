@@ -371,18 +371,39 @@ async function main() {
     }
     step1Times.rendererInitMs = Math.round(performance.now() - tS1);
   };
-  const [, , [L, P, opGraph, sysGraph, diskMasterplan]] = await Promise.all([
-    initRendererSafe(),
-    Promise.all(['hq', 'telegram', 'bank', 'vault', 'hermes', 'database', 'oracle', 'documents', 'drive', 'google', 'ai', 'trees', ...ALL_AMENITY_IDS].map(async b => {
+  const isLocalDevHost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+  const loadBuildingConfigs = async () => {
+    // Production / GitHub Pages / Mobile: load ONE single cached bundle (~40x fewer HTTP requests!)
+    if (!isLocalDevHost) {
       try {
-        const res = await fetch(`./buildings_config/${b}.json?t=${Date.now()}`, { cache: 'no-store' });
+        const res = await fetch('./buildings_config_bundle.json');
+        if (res.ok) {
+          const bundled = await res.json();
+          if (bundled && typeof bundled === 'object') {
+            Object.assign(staticBuildingConfigs, bundled);
+            if (staticBuildingConfigs.trees) applyTreeStudioConfig(staticBuildingConfigs.trees);
+            setOutdoorAmenityConfigs(staticBuildingConfigs);
+            step1Times.buildingCfgMs = Math.round(performance.now() - tS1);
+            return;
+          }
+        }
+      } catch (_) {}
+    }
+    // Localhost dev (live Building Studio / Amenity Studio edits) or bundle fallback
+    await Promise.all(['hq', 'telegram', 'bank', 'vault', 'hermes', 'database', 'oracle', 'documents', 'drive', 'google', 'ai', 'trees', ...ALL_AMENITY_IDS].map(async b => {
+      try {
+        const url = isLocalDevHost ? `./buildings_config/${b}.json?t=${Date.now()}` : `./buildings_config/${b}.json`;
+        const res = await fetch(url, isLocalDevHost ? { cache: 'no-store' } : undefined);
         if (res.ok) staticBuildingConfigs[b] = await res.json();
       } catch (_) {}
-    })).then(() => {
-      if (staticBuildingConfigs.trees) applyTreeStudioConfig(staticBuildingConfigs.trees);
-      setOutdoorAmenityConfigs(staticBuildingConfigs);
-      step1Times.buildingCfgMs = Math.round(performance.now() - tS1);
-    }),
+    }));
+    if (staticBuildingConfigs.trees) applyTreeStudioConfig(staticBuildingConfigs.trees);
+    setOutdoorAmenityConfigs(staticBuildingConfigs);
+    step1Times.buildingCfgMs = Math.round(performance.now() - tS1);
+  };
+  const [, , [L, P, opGraph, sysGraph, diskMasterplan]] = await Promise.all([
+    initRendererSafe(),
+    loadBuildingConfigs(),
     Promise.all([
       fetchJSON('./physical-topology.json?rev=sep_master_plan_v28'),
       fetchJSON('./campus-palette.json?rev=finalPaletteV10'),
@@ -1992,6 +2013,7 @@ async function main() {
       optimizeSceneMaterialsAndPipelines(clientDistricts.root);
       if (isMobileOrTablet) clientDistricts.updateLOD?.(camera.position, true);
       syncDistrictRoadsRef?.();
+      syncProjectTraffic?.();
       urbanEngine.enforceUrbanSpatialClearance(scene);
       freezeStaticGroup(scene.getObjectByName('client-district-access'));
       markShadowsDirty();
@@ -2989,34 +3011,15 @@ async function main() {
   ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'click', 'input', 'change', 'resize']
     .forEach(type => addEventListener(type, keepRendering, {capture: true, passive: true}));
   window.requestRender = keepRendering;
-  // Tải trọn vẹn 11 quận, rừng/đá cảnh quan xa & bộ module nội thất/Cutaway NGAY TRONG MÀN HÌNH LOADING
-  // để vào Campus là xoay mượt 60 FPS và bấm mở tòa nhà phản hồi tức thì!
+  // True O(1) Progressive Boot:
+  // Render HQ Campus Core on Frame 1 FIRST so Desktop & Mobile open in seconds; stream distant world forests,
+  // 11 client districts, 4K baked tree shadows, and lazy Cutaway interiors right AFTER Frame 1 paints!
   try {
-    clientDistricts.ensureHydrated?.();
     syncProjectTraffic();
-  } catch (e) { console.warn('[BOOT] ensureHydrated warning:', e); }
-  await Promise.all([
-    Promise.resolve(worldBackdrop?.userData?.startScatterStream?.()).catch(e => console.warn('[BOOT] startScatterStream warning:', e)),
-    Promise.resolve(ensureCutawayAnimator()).catch(e => console.warn('[BOOT] ensureCutawayAnimator warning:', e))
-  ]);
+  } catch (e) { console.warn('[BOOT] initial syncProjectTraffic warning:', e); }
 
-  // Final WebGPU material dedup pass (catches overlookExplorer/playerController/ghibliMeadow + hydrated districts) BEFORE static batching!
+  // WebGPU material dedup pass for the HQ Campus Core BEFORE static batching & Frame 1!
   report.sceneAudit = optimizeSceneMaterialsAndPipelines(scene);
-  // Attach zero-cost Baked Real-Leaf Tree Shadow lookup on Desktop WebGPU only
-  // (skipped on Mobile & WebGL2 Fallback to avoid extra 2048x2048 RT & shader-permutation explosion on Frame 1!)
-  if (!globalThis.__ANPHIM_LITE_SHADERS__) {
-    try {
-      report.bakedTreeShadowReceivers = applyBakedTreeShadowsToScene(scene, terrain);
-      report.bakedTreeShadows = bakeStaticTreeShadows(renderer, scene, CINEMATIC_SUN_DIR);
-      bakedTreeShadowReady = true;
-      window.rebakeTreeShadows = () => {
-        applyBakedTreeShadowsToScene(scene, terrain);
-        const res = bakeStaticTreeShadows(renderer, scene, CINEMATIC_SUN_DIR);
-        window.requestRender?.();
-        return res;
-      };
-    } catch (e) { console.warn('[BOOT] bakeStaticTreeShadows warning:', e); }
-  }
   // Static geometry merge (`useBatchedMesh: false`) avoids creating separate WebGPU BatchedMesh pipelines
   // per prop bucket (three.webgpu.js hashes `_matricesTexture.uuid`), slashing first-frame shader compiles!
   {
@@ -3734,6 +3737,40 @@ async function main() {
             totalMeshes: meshTotal,
             pipelineAudit: auditObj
           });
+          // Progressive Post-Frame-1 Streaming (O(1) boot):
+          // 1) Stream distant mountain/island forests + 11 client districts cleanly after Frame 1 paints!
+          // 2) Bake 4K real-leaf static tree shadows on Desktop WebGPU right after stream settles.
+          // 3) Preload Cutaway interiors quietly when idle (or immediately if user clicks a building).
+          setTimeout(() => {
+            try {
+              Promise.resolve(worldBackdrop?.userData?.startScatterStream?.())
+                .catch(e => console.warn('[STREAM] startScatterStream warning:', e));
+            } catch {}
+            try {
+              clientDistricts?.startDistrictStream?.();
+            } catch (e) { console.warn('[STREAM] startDistrictStream warning:', e); }
+          }, 90);
+          if (!globalThis.__ANPHIM_LITE_SHADERS__) {
+            setTimeout(() => {
+              try {
+                report.bakedTreeShadowReceivers = applyBakedTreeShadowsToScene(scene, terrain);
+                report.bakedTreeShadows = bakeStaticTreeShadows(renderer, scene, CINEMATIC_SUN_DIR);
+                bakedTreeShadowReady = true;
+                window.rebakeTreeShadows = () => {
+                  applyBakedTreeShadowsToScene(scene, terrain);
+                  const res = bakeStaticTreeShadows(renderer, scene, CINEMATIC_SUN_DIR);
+                  window.requestRender?.();
+                  return res;
+                };
+                window.requestRender?.();
+              } catch (e) { console.warn('[STREAM] bakeStaticTreeShadows warning:', e); }
+            }, 320);
+          }
+          setTimeout(() => {
+            if (!isMobileOrTablet) {
+              ensureCutawayAnimator().catch(() => {});
+            }
+          }, 2600);
           // Chỉ còn các tác vụ nền cực nhẹ (BVH raycast & nâng cấp đèn GLB) chạy lúc rảnh — không còn đơ chuột!
           modularRoadRoot?.userData?.startGlbUpgrade?.();
           scheduleBuildingBVH();
