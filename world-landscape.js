@@ -1285,16 +1285,16 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       wfGroup.add(rapidMesh);
     }
 
-    // 4. Ballistic Velocity-Stretched Splash Arcs & Plunge Spray Bursts (880 GPU particles, 1 draw call, 0ms CPU!)
+    // 4. Ballistic Velocity-Stretched Splash Arcs & 2-Tone Boiling Impact Crowns (1,000 GPU particles, 1 draw call, 0ms CPU!)
     {
-      const curtainCounts = [255, 375, 250];
+      const curtainCounts = [300, 400, 300];
       const SPLASH_COUNT = curtainCounts.reduce((a, b) => a + b, 0);
       const sGeo = new T.PlaneGeometry(1.0, 1.0);
       const emArr = new Float32Array(SPLASH_COUNT * 4);
       const moArr = new Float32Array(SPLASH_COUNT * 4);
       let si = 0;
       for (let ci = 0; ci < mainCurtains.length; ci++) {
-        const [zc, width, reachD] = mainCurtains[ci];
+        const [zc, width, reachD, bulge] = mainCurtains[ci];
         const count = curtainCounts[ci];
         for (let k = 0; k < count; k++) {
           const id = si + 1;
@@ -1304,39 +1304,41 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
           const r4 = hash(id * 59 + 11, ci * 73 + 37);
           const r5 = hash(id * 71 + 13, ci * 89 + 41);
 
-          const rz = zc + (r1 - 0.5) * width * 0.96;
+          const uSpan = r1;
+          const rz = zc + (uSpan - 0.5) * width * 0.98;
+          const archFront = Math.sin(uSpan * Math.PI) * bulge;
           const impactX = brinkXAt(rz) + 0.6 + reachD;
-          const role = k % 25;
+          const role = k % 20;
           let ox, oy, oz, vx, vy, vz, signedRadius;
 
-          if (role >= 18) {
-            // 28%: Boiling plunge-impact spray bursts (negative radius -> lacy whitewater eruption along waterfall foot)
-            ox = impactX - 1.2 + r2 * 4.4;
-            oy = SEA_LEVEL + 0.25 + r3 * 1.1;
+          if (role >= 14) {
+            // 30%: Airy 2-tone boiling plunge-impact foam crowns hugging the waterfall foot (1-3.5m high)
+            ox = impactX - 0.6 + r2 * 3.8;
+            oy = SEA_LEVEL + 0.25 + r3 * 0.85;
             oz = wfZ + rz + (r4 - 0.5) * 1.6;
-            vx = 1.6 + r3 * 4.2;
-            vy = 3.8 + r4 * 4.4;
-            vz = (r5 - 0.5) * 4.2;
-            signedRadius = -(0.85 + r2 * 0.95);
-          } else if (role >= 14) {
-            // 16%: Mid-fall wind-sheared spray droplets breaking off the 18m torrent curtain
-            const fallFrac = 0.28 + r2 * 0.52;
-            ox = brinkXAt(rz) + 0.8 + reachD * Math.pow(fallFrac, 0.72) + (r3 - 0.5) * 1.4;
-            oy = (UPPER_LAKE_Y - 1.1) + ((SEA_LEVEL + 1.0) - (UPPER_LAKE_Y - 1.1)) * Math.pow(fallFrac, 1.35);
+            vx = 1.0 + r3 * 2.6;
+            vy = 2.8 + r4 * 3.2;
+            vz = (r5 - 0.5) * 2.6;
+            signedRadius = -(0.65 + r2 * 0.70);
+          } else if (role >= 11) {
+            // 15%: Fine spray droplets shedding gently off the front face of the 18m torrent curtains
+            const fallFrac = 0.25 + r2 * 0.60;
+            ox = brinkXAt(rz) + 1.4 + reachD * Math.pow(fallFrac, 0.72) + archFront * Math.sin(fallFrac * Math.PI) + r3 * 0.8;
+            oy = (UPPER_LAKE_Y - 0.8) + ((SEA_LEVEL + 1.5) - (UPPER_LAKE_Y - 0.8)) * Math.pow(fallFrac, 1.35);
             oz = wfZ + rz;
-            vx = 4.2 + r3 * 5.0;
-            vy = 1.0 + r4 * 3.8;
-            vz = (r5 - 0.5) * 3.6;
-            signedRadius = 0.18 + r2 * 0.22;
+            vx = 1.8 + r3 * 2.8;
+            vy = 0.4 + r4 * 2.0;
+            vz = (r5 - 0.5) * 2.2;
+            signedRadius = 0.08 + r2 * 0.09;
           } else {
-            // 56%: High-energy ballistic splash arcs & foam droplets leaping from the horseshoe plunge trench
-            ox = impactX - 0.8 + r2 * 3.6;
-            oy = SEA_LEVEL + 0.20 + r3 * 0.9;
-            oz = wfZ + rz + (r4 - 0.5) * 1.4;
-            vx = 3.4 + r3 * 8.2;
-            vy = 5.4 + r4 * 8.4;
-            vz = (r5 - 0.5) * 7.2;
-            signedRadius = 0.22 + r2 * 0.28;
+            // 55%: Crisp ballistic splash arcs & sparkling water droplets leaping 1.5-5.2m off the plunge foot
+            ox = impactX - 0.3 + r2 * 3.2;
+            oy = SEA_LEVEL + 0.20 + r3 * 0.75;
+            oz = wfZ + rz + (r4 - 0.5) * 1.5;
+            vx = 2.2 + r3 * 5.2;
+            vy = 5.4 + r4 * 5.8;
+            vz = (r5 - 0.5) * 4.4;
+            signedRadius = 0.09 + r2 * 0.11;
           }
 
           emArr[si * 4]     = ox;
@@ -1361,6 +1363,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       splashInst.castShadow = false;
       splashInst.receiveShadow = false;
       splashInst.name = 'waterfall-gpu-splash-arcs';
+      splashInst.userData.isGpuParticles = true;
       splashInst.renderOrder = 5;
       splashInst.raycast = () => {};
       wfGroup.add(splashInst);
@@ -1378,7 +1381,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
         const ox = brinkXAt(rz) + 12.0 + hash(i, 17) * 8.0;
         const oy = SEA_LEVEL + 1.0 + hash(i, 29) * 2.5;
         const oz = wfZ + rz;
-        const sz = 14.0 + hash(i, 31) * 12.0;
+        const sz = 10.0 + hash(i, 31) * 8.0;
         emArr[i * 4] = ox; emArr[i * 4 + 1] = oy; emArr[i * 4 + 2] = oz; emArr[i * 4 + 3] = sz;
         moArr[i * 4] = 0.85 + hash(i, 43) * 1.1;
         moArr[i * 4 + 1] = 0.45 + hash(i, 47) * 0.65;
@@ -1393,6 +1396,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       mistInst.instanceMatrix.needsUpdate = true;
       mistInst.frustumCulled = false;
       mistInst.name = 'waterfall-gpu-mist-cloud';
+      mistInst.userData.isGpuParticles = true;
       mistInst.renderOrder = 6;
       mistInst.raycast = () => {};
       wfGroup.add(mistInst);
@@ -1528,14 +1532,14 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   const mountForestAndRocks = (spots, rocks) => {
     if (scatterMounted) return;
     scatterMounted = true;
-    // Mobile RAM & GPU guard: thin distant background mountain forests to 25% density & lightweight LOD2 so iPhone/Android stays well under Safari's tab memory cap!
+    // Mobile RAM & GPU guard: thin distant background mountain forests to 10% density so iPhone/Android stays well under Safari's WebGL VRAM cap!
     if (globalThis.__ANPHIM_MOBILE__ && spots && typeof spots === 'object') {
       const liteSpots = {};
       for (const [k, arr] of Object.entries(spots)) {
-        liteSpots[k] = Array.isArray(arr) ? arr.filter((_, idx) => idx % 4 === 0) : arr;
+        liteSpots[k] = Array.isArray(arr) ? arr.filter((_, idx) => idx % 10 === 0) : arr;
       }
       spots = liteSpots;
-      if (Array.isArray(rocks)) rocks = rocks.filter((_, idx) => idx % 2 === 0);
+      if (Array.isArray(rocks)) rocks = rocks.filter((_, idx) => idx % 4 === 0);
     }
     const dummy = new T.Object3D(), c = new T.Color();
     const barkMat = getGhibliBarkMaterial();

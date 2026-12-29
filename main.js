@@ -560,7 +560,7 @@ async function main() {
   sun.position.set(...LR.sunPosition);
   ghibliWind.uSunDir.value.set(...LR.sunPosition).normalize();
   sun.castShadow = true;
-  const shadowRes = isMobileOrTablet ? Math.min(LR.shadowMapSize, 1024) : LR.shadowMapSize;
+  const shadowRes = isMobileOrTablet ? 512 : LR.shadowMapSize;
   // Default 1-tier Dynamic Shadow Frustum (follows controls.target smoothly at ANY zoom distance — zero shadow loss on close/far zoom,
   // 50% fewer shadow passes & lighter DXC shader compiles; opt-in 2-cascade CSM via ?csm=1)
   const useCSM = new URLSearchParams(window.location.search).get('csm') === '1';
@@ -602,8 +602,9 @@ async function main() {
     });
     csmShadowNode.fade = true;
     sun.shadow.shadowNode = csmShadowNode;
-  } else {
+  } else if (!globalThis.__ANPHIM_LITE_SHADERS__) {
     // Composite native ShadowNode: dynamic building/character shadows + 1-shot 4K GPU-baked real-leaf tree shadows!
+    // (Skipped on Mobile & WebGL2 Lite to avoid allocating 4096x4096 + 2048x2048 DepthTextures -> saves 80MB GPU VRAM!)
     sun.shadow.shadowNode = createBakedTreeShadowNode(sun);
   }
   scene.add(sun);
@@ -840,19 +841,22 @@ async function main() {
   addEventListener('resize', size);
 
   let dayNightRef = null;
-  postPipeline = createGamePostProcessing(renderer, scene, camera, {
-    shadowsDefault: cinematicShadowsOn,
-    gtaoDefault: false,
-    aaDefault: 'fxaa',
-    nightQualityDefault: isWebGPU ? 'high' : 'medium',
-    distanceBlurDefault: false,
-    distanceBlurStrength: 1.05,
-    onShadowsChange: (on) => setCinematicShadows(on),
-    onNightQualityChange: (q) => dayNightRef?.setQualityMode?.(q)
-  });
-  postPipeline.buildHUDControls();
-  window.__postPipeline = postPipeline;
-  if (isMobileOrTablet) console.info('[Perf] Mobile/iPad profile active (shadow 1024, pixelRatio <= 1.25, direct render)');
+  if (!isMobileOrTablet) {
+    postPipeline = createGamePostProcessing(renderer, scene, camera, {
+      shadowsDefault: cinematicShadowsOn,
+      gtaoDefault: false,
+      aaDefault: 'fxaa',
+      nightQualityDefault: isWebGPU ? 'high' : 'medium',
+      distanceBlurDefault: false,
+      distanceBlurStrength: 1.05,
+      onShadowsChange: (on) => setCinematicShadows(on),
+      onNightQualityChange: (q) => dayNightRef?.setQualityMode?.(q)
+    });
+    postPipeline.buildHUDControls();
+    window.__postPipeline = postPipeline;
+  } else {
+    console.info('[Perf] Mobile/iPad Ultra-Lite VRAM profile active (WebGL2, shadow 512, pixelRatio <= 1.0, 0 MRT/4K-RT/CubeRT)');
+  }
 
   function setSpan(newSpan) {
     span = newSpan;
@@ -3653,57 +3657,59 @@ async function main() {
             };
             document.body.dataset.pipelineAudit = JSON.stringify(auditObj);
           } catch {}
-          // Fast one-shot 360° Sky + 4K Clouds + Ground + EZ-Tree reflection probe (~80ms instead of 6,000ms freeze!):
-          // Keeps skyDome, continuous-ground, ez-tree-hero-groves, worldBackdrop & lights visible -> rich jade-teal glass with clouds + green foliage!
-          let activeGlassCubeRT = null;
-          const bakeGlassCubeProbe = () => {
-            try {
-              const CubeRTClass = T.CubeRenderTarget;
-              if (!CubeRTClass || !T.CubeCamera) return;
-              const prevRT = activeGlassCubeRT;
-              const glassCubeRT = new CubeRTClass(192, {
-                generateMipmaps: true,
-                minFilter: T.LinearMipmapLinearFilter,
-                magFilter: T.LinearFilter
-              });
-              const glassCubeCam = new T.CubeCamera(1.5, 2500, glassCubeRT);
-              glassCubeCam.position.set(0, 14.5, 2.0);
-              const keepNames = new Set(['continuous-ground', 'ez-tree-hero-groves', 'world-land', 'world-backdrop']);
-              const keepObjs = new Set([skyDome, ezTreeGroves?.root, worldBackdrop].filter(Boolean));
-              const hiddenRestore = [];
-              for (const ch of scene.children) {
-                if (ch.isLight || keepObjs.has(ch) || keepNames.has(ch.name)) continue;
-                if (ch.visible) {
-                  ch.visible = false;
-                  hiddenRestore.push(ch);
+          // Fast one-shot 360° Sky + 4K Clouds + Ground + EZ-Tree reflection probe (Desktop WebGPU only;
+          // skipped on Mobile & WebGL2 Lite to prevent 6x full-scene CubeCamera VRAM spikes / webglcontextlost!)
+          if (!globalThis.__ANPHIM_LITE_SHADERS__) {
+            let activeGlassCubeRT = null;
+            const bakeGlassCubeProbe = () => {
+              try {
+                const CubeRTClass = T.CubeRenderTarget;
+                if (!CubeRTClass || !T.CubeCamera) return;
+                const prevRT = activeGlassCubeRT;
+                const glassCubeRT = new CubeRTClass(192, {
+                  generateMipmaps: true,
+                  minFilter: T.LinearMipmapLinearFilter,
+                  magFilter: T.LinearFilter
+                });
+                const glassCubeCam = new T.CubeCamera(1.5, 2500, glassCubeRT);
+                glassCubeCam.position.set(0, 14.5, 2.0);
+                const keepNames = new Set(['continuous-ground', 'ez-tree-hero-groves', 'world-land', 'world-backdrop']);
+                const keepObjs = new Set([skyDome, ezTreeGroves?.root, worldBackdrop].filter(Boolean));
+                const hiddenRestore = [];
+                for (const ch of scene.children) {
+                  if (ch.isLight || keepObjs.has(ch) || keepNames.has(ch.name)) continue;
+                  if (ch.visible) {
+                    ch.visible = false;
+                    hiddenRestore.push(ch);
+                  }
                 }
+                glassCubeCam.update(renderer, scene);
+                for (const ch of hiddenRestore) ch.visible = true;
+                archGlassUniforms.uGlassEnvCube.value = glassCubeRT.texture;
+                archGlassUniforms.uGlassEnvCubeReady.value = 1.0;
+                activeGlassCubeRT = glassCubeRT;
+                if (prevRT) prevRT.dispose();
+                requestRender();
+              } catch (e) {
+                console.warn('[GlassProbe] CubeCamera fallback:', e);
               }
-              glassCubeCam.update(renderer, scene);
-              for (const ch of hiddenRestore) ch.visible = true;
-              archGlassUniforms.uGlassEnvCube.value = glassCubeRT.texture;
-              archGlassUniforms.uGlassEnvCubeReady.value = 1.0;
-              activeGlassCubeRT = glassCubeRT;
-              if (prevRT) prevRT.dispose();
-              requestRender();
-            } catch (e) {
-              console.warn('[GlassProbe] CubeCamera fallback:', e);
+            };
+            if (skyDomeUniforms.uSkyLoaded.value >= 0.5) {
+              bakeGlassCubeProbe();
+            } else {
+              let bakedOnce = false;
+              const waitSky = setInterval(() => {
+                if (skyDomeUniforms.uSkyLoaded.value >= 0.5) {
+                  clearInterval(waitSky);
+                  bakedOnce = true;
+                  bakeGlassCubeProbe();
+                }
+              }, 150);
+              setTimeout(() => {
+                if (!bakedOnce) bakeGlassCubeProbe();
+              }, 1200);
+              setTimeout(() => clearInterval(waitSky), 12000);
             }
-          };
-          if (skyDomeUniforms.uSkyLoaded.value >= 0.5) {
-            bakeGlassCubeProbe();
-          } else {
-            let bakedOnce = false;
-            const waitSky = setInterval(() => {
-              if (skyDomeUniforms.uSkyLoaded.value >= 0.5) {
-                clearInterval(waitSky);
-                bakedOnce = true;
-                bakeGlassCubeProbe();
-              }
-            }, 150);
-            setTimeout(() => {
-              if (!bakedOnce) bakeGlassCubeProbe();
-            }, 1200);
-            setTimeout(() => clearInterval(waitSky), 12000);
           }
           bootLoader.finishFirstFrame({
             backend: report.backend,

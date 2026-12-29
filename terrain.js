@@ -235,7 +235,7 @@ export function createTerrain(scene,P,L,cacheBundle=null){
    uSnowDiff: makeSolidTex(228, 232, 236, true),
    uSnowNor: makeSolidTex(128, 128, 255, false)
  }, MAX_AO_PADS);
- if (typeof document !== 'undefined') {
+ if (typeof document !== 'undefined' && !globalThis.__ANPHIM_MOBILE__) {
    const pbrLoader = new T.TextureLoader();
    const loadPbr = (file, uniformKey, isSRGB) => {
      pbrLoader.load('./assets/textures/terrain/' + file, (tex) => {
