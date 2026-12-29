@@ -481,25 +481,28 @@ function buildSpecGeometry(spec) {
       br.length[1] = br.length[1] * spec.branchSpread;
     }
   }
+  const isMobileLite = !!globalThis.__ANPHIM_MOBILE__;
   for (let lvl = 0; lvl <= 3; lvl++) {
     if (br.sections && br.sections[lvl] != null) {
-      br.sections[lvl] = Math.min(br.sections[lvl], spec.sectionsCap[lvl] ?? 3);
+      br.sections[lvl] = Math.min(br.sections[lvl], isMobileLite ? Math.min(spec.sectionsCap[lvl] ?? 3, 2) : (spec.sectionsCap[lvl] ?? 3));
     }
     if (br.segments && br.segments[lvl] != null) {
-      br.segments[lvl] = Math.min(br.segments[lvl], spec.segmentsCap[lvl] ?? 2);
+      br.segments[lvl] = Math.min(br.segments[lvl], isMobileLite ? Math.min(spec.segmentsCap[lvl] ?? 2, 2) : (spec.segmentsCap[lvl] ?? 2));
     }
     if (br.children && br.children[lvl] != null && spec.childrenCap[lvl] != null) {
-      br.children[lvl] = Math.min(br.children[lvl], spec.childrenCap[lvl]);
+      const cap = isMobileLite ? Math.max(2, Math.round(spec.childrenCap[lvl] * (lvl === 0 ? 0.55 : 0.65))) : spec.childrenCap[lvl];
+      br.children[lvl] = Math.min(br.children[lvl], cap);
     }
   }
   const lv = tree.options.leaves;
+  const effLeafCap = isMobileLite ? Math.max(4, Math.min(spec.leafCountCap ?? 12, 8)) : (spec.leafCountCap ?? 14);
   if (spec.pineLush) {
     lv.start = 0.0;
-    lv.count = Math.max(1, Math.round(spec.leafCountCap ?? 14));
+    lv.count = Math.max(1, Math.round(effLeafCap));
   } else {
-    lv.count = Math.min(Math.max(Math.round((lv.count ?? 10) * 1.24), spec.leafCountCap - 3), spec.leafCountCap);
+    lv.count = Math.min(Math.max(Math.round((lv.count ?? 10) * (isMobileLite ? 0.85 : 1.24)), Math.max(3, effLeafCap - 3)), effLeafCap);
   }
-  lv.size = (lv.size ?? 2.2) * spec.leafSizeMult;
+  lv.size = (lv.size ?? 2.2) * spec.leafSizeMult * (isMobileLite ? 1.22 : 1.0);
   lv.billboard = 'double';
 
   tree.generate();

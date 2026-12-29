@@ -32,6 +32,7 @@ export function applyPavingTilesTSL(material, tile = 1.5, strength = 0.2) {
   mat.userData.pavingTiles = true;
   mat.userData.tslPaveTile = tile;
   mat.userData.tslPaveStrength = strength;
+  if (globalThis.__ANPHIM_LITE_SHADERS__) return mat;
 
   composeColorNodeCached(mat, 'paving:tiles', (baseCol) => Fn(() => {
     const pv = positionWorld.xz.div(max(_refPaveTile, 0.01));
@@ -52,6 +53,7 @@ export function applyWalkwayRibbonPavingTSL(material, borderColor = '#f2eee0', p
   if (!material || material.userData?.walkwayRibbonPaving) return material;
   const mat = ensureNodeMaterial(material);
   mat.userData.walkwayRibbonPaving = true;
+  if (globalThis.__ANPHIM_LITE_SHADERS__) return mat;
   const borderKey = String(borderColor ?? '#f2eee0');
 
   composeColorNodeCached(mat, `paving:ribbon:${borderKey}`, (baseCol) => {
@@ -109,6 +111,7 @@ export function applyStoneGrainTSL(material, strength = 1.0) {
   const mat = ensureNodeMaterial(material);
   mat.userData.stoneGrain = true;
   mat.userData.tslGrainStrength = strength;
+  if (globalThis.__ANPHIM_LITE_SHADERS__) return mat;
 
   composeColorNodeCached(mat, 'paving:stoneGrain', (baseCol) => Fn(() => {
     const wp = positionWorld.xz.add(positionWorld.y.mul(0.37));

@@ -2,7 +2,13 @@
 <html lang="vi">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<script>window.__tHtmlStart = performance.now();</script>
+<script>
+window.__tHtmlStart = performance.now();
+window.__ANPHIM_MOBILE__ = /iPad|iPhone|iPod|Android/i.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  || location.search.includes('mobile=1');
+window.__ANPHIM_LITE_SHADERS__ = window.__ANPHIM_MOBILE__ || location.search.includes('forceWebGL=1') || !navigator.gpu;
+</script>
 <title>AN PHIM V2.5 · Connected Campus Cockpit</title>
 <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
 <style>

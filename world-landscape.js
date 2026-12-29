@@ -1180,11 +1180,12 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       const crz = Math.min(Math.abs(rz), 34.0);
       return -552.0 + 0.0185 * crz * crz + 2.6 * Math.sin(rz * 0.12 + 0.5);
     };
-    const { cascadeMat, rapidFoamMat, mistParticleMat, upperLakeMat } = createWaterfallTSL(
+    const { cascadeMat, rapidFoamMat, mistParticleMat, splashParticleMat, upperLakeMat } = createWaterfallTSL(
       waterUniforms.uTime,
       waterUniforms.uNight,
       waterUniforms.uWaveTex,
-      waterUniforms.uSunDir
+      waterUniforms.uSunDir,
+      SEA_LEVEL
     );
 
     // 1. Upper Highland Lake Water Sheet (y = 18.0m) tucked cleanly INSIDE the flanking cliffs (ZERO floating side water ears!)
@@ -1284,7 +1285,88 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       wfGroup.add(rapidMesh);
     }
 
-    // 4. Soft Gaussian Volumetric Rising Vapor Mist drifting gently across the plunge basin (NO fake polka-dot spray blobs!)
+    // 4. Ballistic Velocity-Stretched Splash Arcs & Plunge Spray Bursts (880 GPU particles, 1 draw call, 0ms CPU!)
+    {
+      const curtainCounts = [255, 375, 250];
+      const SPLASH_COUNT = curtainCounts.reduce((a, b) => a + b, 0);
+      const sGeo = new T.PlaneGeometry(1.0, 1.0);
+      const emArr = new Float32Array(SPLASH_COUNT * 4);
+      const moArr = new Float32Array(SPLASH_COUNT * 4);
+      let si = 0;
+      for (let ci = 0; ci < mainCurtains.length; ci++) {
+        const [zc, width, reachD] = mainCurtains[ci];
+        const count = curtainCounts[ci];
+        for (let k = 0; k < count; k++) {
+          const id = si + 1;
+          const r1 = hash(id * 17 + 3, ci * 31 + 11);
+          const r2 = hash(id * 29 + 5, ci * 47 + 19);
+          const r3 = hash(id * 43 + 7, ci * 61 + 23);
+          const r4 = hash(id * 59 + 11, ci * 73 + 37);
+          const r5 = hash(id * 71 + 13, ci * 89 + 41);
+
+          const rz = zc + (r1 - 0.5) * width * 0.96;
+          const impactX = brinkXAt(rz) + 0.6 + reachD;
+          const role = k % 25;
+          let ox, oy, oz, vx, vy, vz, signedRadius;
+
+          if (role >= 18) {
+            // 28%: Boiling plunge-impact spray bursts (negative radius -> lacy whitewater eruption along waterfall foot)
+            ox = impactX - 1.2 + r2 * 4.4;
+            oy = SEA_LEVEL + 0.25 + r3 * 1.1;
+            oz = wfZ + rz + (r4 - 0.5) * 1.6;
+            vx = 1.6 + r3 * 4.2;
+            vy = 3.8 + r4 * 4.4;
+            vz = (r5 - 0.5) * 4.2;
+            signedRadius = -(0.85 + r2 * 0.95);
+          } else if (role >= 14) {
+            // 16%: Mid-fall wind-sheared spray droplets breaking off the 18m torrent curtain
+            const fallFrac = 0.28 + r2 * 0.52;
+            ox = brinkXAt(rz) + 0.8 + reachD * Math.pow(fallFrac, 0.72) + (r3 - 0.5) * 1.4;
+            oy = (UPPER_LAKE_Y - 1.1) + ((SEA_LEVEL + 1.0) - (UPPER_LAKE_Y - 1.1)) * Math.pow(fallFrac, 1.35);
+            oz = wfZ + rz;
+            vx = 4.2 + r3 * 5.0;
+            vy = 1.0 + r4 * 3.8;
+            vz = (r5 - 0.5) * 3.6;
+            signedRadius = 0.18 + r2 * 0.22;
+          } else {
+            // 56%: High-energy ballistic splash arcs & foam droplets leaping from the horseshoe plunge trench
+            ox = impactX - 0.8 + r2 * 3.6;
+            oy = SEA_LEVEL + 0.20 + r3 * 0.9;
+            oz = wfZ + rz + (r4 - 0.5) * 1.4;
+            vx = 3.4 + r3 * 8.2;
+            vy = 5.4 + r4 * 8.4;
+            vz = (r5 - 0.5) * 7.2;
+            signedRadius = 0.22 + r2 * 0.28;
+          }
+
+          emArr[si * 4]     = ox;
+          emArr[si * 4 + 1] = oy;
+          emArr[si * 4 + 2] = oz;
+          emArr[si * 4 + 3] = signedRadius;
+
+          moArr[si * 4]     = vx;
+          moArr[si * 4 + 1] = vy;
+          moArr[si * 4 + 2] = vz;
+          moArr[si * 4 + 3] = hash(id * 97 + 19, ci * 103 + 7);
+          si++;
+        }
+      }
+      sGeo.setAttribute('aEmitter', new T.InstancedBufferAttribute(emArr, 4));
+      sGeo.setAttribute('aMotion', new T.InstancedBufferAttribute(moArr, 4));
+      const splashInst = new T.InstancedMesh(sGeo, splashParticleMat, SPLASH_COUNT);
+      const idS = new T.Matrix4();
+      for (let i = 0; i < SPLASH_COUNT; i++) splashInst.setMatrixAt(i, idS);
+      splashInst.instanceMatrix.needsUpdate = true;
+      splashInst.frustumCulled = false;
+      splashInst.castShadow = false;
+      splashInst.receiveShadow = false;
+      splashInst.name = 'waterfall-gpu-splash-arcs';
+      splashInst.renderOrder = 5;
+      splashInst.raycast = () => {};
+      wfGroup.add(splashInst);
+    }
+
+    // 4B. Soft Gaussian Volumetric Rising Vapor Mist drifting gently across the plunge basin (NO fake polka-dot spray blobs!)
     {
       const MIST_COUNT = 52;
       const mGeo = new T.PlaneGeometry(1.0, 1.0);
@@ -1446,6 +1528,15 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   const mountForestAndRocks = (spots, rocks) => {
     if (scatterMounted) return;
     scatterMounted = true;
+    // Mobile RAM & GPU guard: thin distant background mountain forests to 25% density & lightweight LOD2 so iPhone/Android stays well under Safari's tab memory cap!
+    if (globalThis.__ANPHIM_MOBILE__ && spots && typeof spots === 'object') {
+      const liteSpots = {};
+      for (const [k, arr] of Object.entries(spots)) {
+        liteSpots[k] = Array.isArray(arr) ? arr.filter((_, idx) => idx % 4 === 0) : arr;
+      }
+      spots = liteSpots;
+      if (Array.isArray(rocks)) rocks = rocks.filter((_, idx) => idx % 2 === 0);
+    }
     const dummy = new T.Object3D(), c = new T.Color();
     const barkMat = getGhibliBarkMaterial();
     const whiteCol = new T.Color(0xffffff);

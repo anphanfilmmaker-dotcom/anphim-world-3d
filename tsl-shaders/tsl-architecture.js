@@ -340,6 +340,10 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
     }
   }
 
+  // Mobile & WebGL2 Lite Profile: skip 24 heavy triplanar PBR texture uploads & FBM shader permutations
+  // so all buildings share lightweight built-in PBR pipelines and boot in seconds on iPhone/Android!
+  if (globalThis.__ANPHIM_LITE_SHADERS__) return mat;
+
   if (kind === 'travertine') {
     const { diff, rough, nor } = getTravertinePbrTextures();
     const diffNode = texture(diff);
@@ -666,6 +670,7 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
  * (ZERO per-draw UBO updates -> solid 60 FPS!).
  */
 export function applyPaintedWashTSL(material, washCfg, sunDirVec) {
+  if (globalThis.__ANPHIM_LITE_SHADERS__) return material;
   // Bỏ qua lớp nhuộm vàng/kem paintedWash cho các vật liệu PBR thật!
   const kKind = material?.userData?.archSurfaceApplied;
   if (!material || !(washCfg?.strength > 0) || kKind === 'concrete' || kKind === 'travertine' || kKind === 'anodized' || kKind === 'rooftiles' || kKind === 'fabric' || kKind === 'stucco' || kKind === 'rock' || kKind === 'burlap') return material;

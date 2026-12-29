@@ -4638,6 +4638,8 @@ export async function createCampusEditor({
   }
 
   async function syncMasterPlanToDisk(state, showSuccessToast) {
+    // Only POST to Vite dev middleware on localhost — skip on static hosts like GitHub Pages (prevents HTTP 405!)
+    if (typeof location !== 'undefined' && !/^(localhost|127\.0\.0\.1)$/i.test(location.hostname)) return;
     try {
       const res = await fetch('/api/save-masterplan', {
         method: 'POST',

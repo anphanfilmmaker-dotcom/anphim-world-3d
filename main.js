@@ -294,9 +294,12 @@ catch(e) {
   report.errors.push(e?.message || String(e));
   document.body.dataset.bootError = msg.slice(0, 600);
   const loaderStep = document.getElementById('ap-boot-step');
-  if (loaderStep) loaderStep.textContent = 'LỖI KHỞI TẠO: ' + (e?.message || e);
-  document.getElementById('ap-boot-loader')?.remove();
-  status.textContent = 'Không dựng được Campus: ' + (e?.message || e);
+  if (loaderStep) {
+    loaderStep.innerHTML = `<div style="color:#fca5a5;margin-bottom:10px">Lỗi khởi tạo 3D: ${String(e?.message || e).replace(/[<>&]/g, '')}</div>`
+      + `<button onclick="location.search='?forceWebGL=1'" style="background:#f59e0b;color:#111;border:0;border-radius:99px;padding:8px 16px;font-weight:800;cursor:pointer">🔄 Thử lại ở chế độ WebGL nhẹ</button>`;
+  } else {
+    status.textContent = 'Không dựng được Campus: ' + (e?.message || e);
+  }
   sync();
   console.error('[ANPHIM BOOT ERROR]', e);
 }
@@ -318,33 +321,53 @@ async function main() {
   });
 
   const isMobileOrTablet = /iPad|iPhone|iPod|Android/i.test(navigator.userAgent)
-    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const pixelRatioCap = window.innerWidth >= 1440 ? 1.0 : 1.15;
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    || new URLSearchParams(window.location.search).get('mobile') === '1';
+  const pixelRatioCap = isMobileOrTablet ? 1.0 : (window.innerWidth >= 1440 ? 1.0 : 1.15);
   const forceWebGL = new URLSearchParams(window.location.search).get('forceWebGL') === '1';
 
-  const renderer = new T.WebGPURenderer({
-    antialias: isMobileOrTablet,
-    powerPreference: 'high-performance',
-    forceWebGL
-  });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.autoUpdate = false;
-  const urlShadow = new URLSearchParams(window.location.search).get('shadow') || 'pcf';
-  renderer.shadowMap.type = urlShadow === 'vsm' ? T.VSMShadowMap : T.PCFShadowMap;
-  renderer.outputColorSpace = T.SRGBColorSpace;
-  renderer.localClippingEnabled = true;
-  document.querySelector('#scene').append(renderer.domElement);
+  const makeRenderer = (useWebGL) => {
+    const r = new T.WebGPURenderer({
+      antialias: false,
+      powerPreference: isMobileOrTablet ? 'default' : 'high-performance',
+      forceWebGL: useWebGL
+    });
+    r.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap));
+    r.shadowMap.enabled = true;
+    r.shadowMap.autoUpdate = false;
+    const urlShadow = new URLSearchParams(window.location.search).get('shadow') || 'pcf';
+    r.shadowMap.type = (!isMobileOrTablet && urlShadow === 'vsm') ? T.VSMShadowMap : T.PCFShadowMap;
+    r.outputColorSpace = T.SRGBColorSpace;
+    r.localClippingEnabled = true;
+    return r;
+  };
 
-  bootLoader.setProgress(22, 'Khởi tạo WebGPU & tải dữ liệu Supabase song song...');
+  let renderer = makeRenderer(forceWebGL);
+  const sceneHost = document.querySelector('#scene');
+  sceneHost.append(renderer.domElement);
 
-  // Nạp song song WebGPURenderer.init() + JSON + IndexedDB Binary Cache + Supabase Live DB ngay từ t=0 (0 waterfall!)
+  bootLoader.setProgress(22, 'Khởi tạo đồ họa & tải dữ liệu song song...');
+
+  // Nạp song song WebGPURenderer.init() (có fallback tự động sang WebGL2 nếu WebGPU mobile lỗi!) + JSON + IndexedDB Cache + Supabase Live DB
   const staticBuildingConfigs = {};
   const step1Times = {};
   const tS1 = performance.now();
   let campusCache = null;
+  const initRendererSafe = async () => {
+    try {
+      await renderer.init();
+    } catch (gpuErr) {
+      if (forceWebGL) throw gpuErr;
+      console.warn('[BOOT] WebGPU init failed, falling back to WebGL2:', gpuErr);
+      try { renderer.domElement?.remove(); renderer.dispose?.(); } catch {}
+      renderer = makeRenderer(true);
+      sceneHost.append(renderer.domElement);
+      await renderer.init();
+    }
+    step1Times.rendererInitMs = Math.round(performance.now() - tS1);
+  };
   const [, , [L, P, opGraph, sysGraph, diskMasterplan]] = await Promise.all([
-    renderer.init().then(r => { step1Times.rendererInitMs = Math.round(performance.now() - tS1); return r; }),
+    initRendererSafe(),
     Promise.all(['hq', 'telegram', 'bank', 'vault', 'hermes', 'database', 'oracle', 'documents', 'drive', 'google', 'ai', 'trees', ...ALL_AMENITY_IDS].map(async b => {
       try {
         const res = await fetch(`./buildings_config/${b}.json?t=${Date.now()}`, { cache: 'no-store' });
@@ -374,14 +397,16 @@ async function main() {
 
   const tInitDone = performance.now();
   const isWebGPU = !!(renderer.backend && renderer.backend.isWebGPUBackend);
+  // Mobile & WebGL2 Fallback Lite Shader Profile:
+  // Avoids compiling 200+ heavy triplanar-FBM GLSL shaders & uploading 24 uncompressed PBR textures (fixes 78s WebGL2 freeze & iOS Safari OOM crash!)
+  globalThis.__ANPHIM_LITE_SHADERS__ = isMobileOrTablet || !isWebGPU;
   report.backend = isWebGPU ? 'webgpu' : 'webgl2-fallback';
   report.initMs = Math.round(tInitDone - tBoot0);
   document.body.dataset.backend = report.backend;
   document.body.dataset.initMs = String(report.initMs);
   document.body.dataset.liveDb = String(report.liveDatabaseConnections || 0);
-  // Real Forward+ ClusteredLighting enabled by default on WebGPU (pass ?clustered=0 to disable)
-  // Powers up to 220 real warm streetlamp PointLights at night with zero fake ground decals & 60 FPS!
-  const hasClusteredLighting = isWebGPU && new URLSearchParams(window.location.search).get('clustered') !== '0';
+  // Keep Forward+ ClusteredLighting strictly opt-in (?clustered=1 on Desktop WebGPU) so mobile & daytime boot stay ultra-fast & within mobile GPU storage-buffer limits!
+  const hasClusteredLighting = !isMobileOrTablet && isWebGPU && new URLSearchParams(window.location.search).get('clustered') === '1';
   if (hasClusteredLighting) {
     renderer.lighting = new ClusteredLighting(256, 32, 16, 32);
   }
@@ -449,21 +474,23 @@ async function main() {
     tex.magFilter = T.LinearFilter;
     return tex;
   };
-  skyLoader.load('./assets/sky_day_puresky.webp', tex => {
-    const t = configureSkyTex(tex);
-    skyDomeUniforms.uSkyMap.value = t;
-    skyDomeUniforms.uSkyLoaded.value = 1;
-    archGlassUniforms.uGlassSky.value = t;
-    archGlassUniforms.uGlassSkyLoaded.value = 1;
-    window.requestRender?.();
-  });
-  skyLoader.load('./assets/sky_night_milkyway.webp?v=aaa3', tex => {
-    const t = configureSkyTex(tex);
-    t.colorSpace = T.SRGBColorSpace;
-    skyDomeUniforms.uNightMap.value = t;
-    skyDomeUniforms.uNightLoaded.value = 1;
-    window.requestRender?.();
-  });
+  if (!isMobileOrTablet) {
+    skyLoader.load('./assets/sky_day_puresky.webp', tex => {
+      const t = configureSkyTex(tex);
+      skyDomeUniforms.uSkyMap.value = t;
+      skyDomeUniforms.uSkyLoaded.value = 1;
+      archGlassUniforms.uGlassSky.value = t;
+      archGlassUniforms.uGlassSkyLoaded.value = 1;
+      window.requestRender?.();
+    });
+    skyLoader.load('./assets/sky_night_milkyway.webp?v=aaa3', tex => {
+      const t = configureSkyTex(tex);
+      t.colorSpace = T.SRGBColorSpace;
+      skyDomeUniforms.uNightMap.value = t;
+      skyDomeUniforms.uNightLoaded.value = 1;
+      window.requestRender?.();
+    });
+  }
   skyLoader.load('./assets/moon_full.webp?v=aaa3', tex => {
     tex.colorSpace = T.SRGBColorSpace;
     tex.wrapS = T.ClampToEdgeWrapping;
@@ -749,7 +776,7 @@ async function main() {
   });
 
   let postPipeline = null;
-  let usePostPipeline = !isMobileOrTablet;
+  let usePostPipeline = isWebGPU && !isMobileOrTablet;
   window.__setPostProcessing = v => { usePostPipeline = !!v; window.requestRender?.(); };
   let span = 95, currentView = 'overview';
   const _camDir = new T.Vector3();
@@ -2405,7 +2432,7 @@ async function main() {
     onChange: mode => { if (mode === 'walk') { cockpitFrame.setHovered(null); clientDistricts.setHoveredPlot?.(null); setHoveredBuildingOutline(null); } }
   });
   window.__cameraModes = cameraModes;
-  const ghibliMeadow = createGhibliMeadow({
+  const ghibliMeadow = isMobileOrTablet ? null : createGhibliMeadow({
     scene, terrain, L, circulation, clientDistricts, buildingObjects,
     backdropLand: worldBackdrop.getObjectByName('world-land'),
     getGroundHeight: createPlayerGroundHeight({terrain, clientDistricts, backdropLand: worldBackdrop.getObjectByName('world-land')})
@@ -2952,19 +2979,21 @@ async function main() {
 
   // Final WebGPU material dedup pass (catches overlookExplorer/playerController/ghibliMeadow + hydrated districts) BEFORE static batching!
   report.sceneAudit = optimizeSceneMaterialsAndPipelines(scene);
-  // Attach zero-cost Baked Real-Leaf Tree Shadow lookup onto terrain, roads, sidewalks, plazas & exterior walls,
-  // then bake ALL real alpha-test ez-tree leaf + trunk shadows ONCE at load (~50ms, 0ms runtime lag!).
-  try {
-    report.bakedTreeShadowReceivers = applyBakedTreeShadowsToScene(scene, terrain);
-    report.bakedTreeShadows = bakeStaticTreeShadows(renderer, scene, CINEMATIC_SUN_DIR);
-    bakedTreeShadowReady = true;
-    window.rebakeTreeShadows = () => {
-      applyBakedTreeShadowsToScene(scene, terrain);
-      const res = bakeStaticTreeShadows(renderer, scene, CINEMATIC_SUN_DIR);
-      window.requestRender?.();
-      return res;
-    };
-  } catch (e) { console.warn('[BOOT] bakeStaticTreeShadows warning:', e); }
+  // Attach zero-cost Baked Real-Leaf Tree Shadow lookup on Desktop WebGPU only
+  // (skipped on Mobile & WebGL2 Fallback to avoid extra 2048x2048 RT & shader-permutation explosion on Frame 1!)
+  if (!globalThis.__ANPHIM_LITE_SHADERS__) {
+    try {
+      report.bakedTreeShadowReceivers = applyBakedTreeShadowsToScene(scene, terrain);
+      report.bakedTreeShadows = bakeStaticTreeShadows(renderer, scene, CINEMATIC_SUN_DIR);
+      bakedTreeShadowReady = true;
+      window.rebakeTreeShadows = () => {
+        applyBakedTreeShadowsToScene(scene, terrain);
+        const res = bakeStaticTreeShadows(renderer, scene, CINEMATIC_SUN_DIR);
+        window.requestRender?.();
+        return res;
+      };
+    } catch (e) { console.warn('[BOOT] bakeStaticTreeShadows warning:', e); }
+  }
   // Static geometry merge (`useBatchedMesh: false`) avoids creating separate WebGPU BatchedMesh pipelines
   // per prop bucket (three.webgpu.js hashes `_matricesTexture.uuid`), slashing first-frame shader compiles!
   {
