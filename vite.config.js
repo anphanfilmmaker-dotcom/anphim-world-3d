@@ -20,6 +20,7 @@ const runtimeAssets = [
   'catalog-146.json',
   'catalog-extra.json',
   'assets-manifest.json',
+  'manifest.json',
   'masterplan.json',
   'TERRAIN_INTEGRATION.md',
   'GROUND_PLANE_CHANGES.md'

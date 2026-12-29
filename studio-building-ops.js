@@ -296,7 +296,7 @@ export function applyStudioLightState(mesh, nightFactor = 1.0) {
   }
 
   let ptLight = mesh.userData.fixturePointLight || null;
-  if (castRadius > 0.1) {
+  if (!globalThis.__ANPHIM_MOBILE__ && castRadius > 0.1) {
     if (!ptLight) {
       ptLight = new T.PointLight(_tmpLightColor.getHex(), 0, castRadius, 1.45);
       ptLight.name = 'studio-fixture-light';

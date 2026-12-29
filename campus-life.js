@@ -3242,16 +3242,19 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
     lensMeshes.push(tl);
 
     // Mount SpotLight strictly IN FRONT of the front bumper (spec.spotZ * s)
-    // so light projects cleanly FORWARD onto the asphalt (ZERO light leaking onto hood, windshield, or underbody!)
-    const sx = sign * hlX * s;
-    const sz = spec.spotZ * s;
-    const spot = new T.SpotLight(0xfff4d6, 0, 22, 0.68, 0.76, 1.45);
-    spot.name = sign < 0 ? 'campus-ev-spot-left' : 'campus-ev-spot-right';
-    spot.castShadow = false;
-    spot.position.set(sx, hlY * s, sz);
-    spot.target.position.set(sx * 1.15, -0.55, sz + 5.8);
-    root.add(spot, spot.target);
-    spotLights.push(spot);
+    // so light projects cleanly FORWARD onto the asphalt (ZERO light leaking onto hood, windshield, or underbody!).
+    // Mobile Edition: skip 24+ per-car SpotLights to avoid WebGL2 unrolled shader bloat & 50s boot stalls (emissive lenses stay!).
+    if (!globalThis.__ANPHIM_MOBILE__) {
+      const sx = sign * hlX * s;
+      const sz = spec.spotZ * s;
+      const spot = new T.SpotLight(0xfff4d6, 0, 22, 0.68, 0.76, 1.45);
+      spot.name = sign < 0 ? 'campus-ev-spot-left' : 'campus-ev-spot-right';
+      spot.castShadow = false;
+      spot.position.set(sx, hlY * s, sz);
+      spot.target.position.set(sx * 1.15, -0.55, sz + 5.8);
+      root.add(spot, spot.target);
+      spotLights.push(spot);
+    }
   }
 
   const rig = {

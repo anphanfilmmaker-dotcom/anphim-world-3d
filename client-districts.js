@@ -3242,7 +3242,8 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
     const taken = (x, z, wet = false, placed = false) => zones.some(inside => inside(x, z)) || (!placed && signs.some(inside => inside(x, z))) || (!placed && !wet && circulation?.clearOfBuildings && !circulation.clearOfBuildings(x, z, 3.6)) || onRoad(x, z) || onCulDeSac(x, z) || (!wet && terrain.world?.isSea(x, z) && terrain.height(x, z) < 0.6);
     const m = new T.Matrix4(), w = new T.Matrix4(), p = new T.Vector3(), gone = new T.Matrix4().makeScale(0, 0, 0);
     const mine = o => {
-      for (let q = o; q; q = q.parent) if (q === root || q.name === 'state-visuals' || q.name === 'anphim-campus-life' || q.userData.binding || q.userData.isTrafficVehicle) return true;
+      if (o.userData?.isGpuParticles) return true;
+      for (let q = o; q; q = q.parent) if (q === root || q.name === 'state-visuals' || q.name === 'anphim-campus-life' || q.name === 'world-headwater-waterfall' || q.name === 'hq-arrival-fountain' || q.userData.binding || q.userData.isTrafficVehicle) return true;
       return false;
     };
     const placed = o => {
@@ -3762,6 +3763,28 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       })());
       if (!ctr) continue;
       const dist = Math.hypot(camPos.x - ctr[0], camPos.z - (ctr.length === 3 ? ctr[2] : ctr[1]));
+      // Mobile Edition: hide far off-screen client districts (> 165m) and permanently disable district shadow
+      // casters so iPhone/Android only renders the active Campus/District in view (instant -550 meshes, -463 shadows!).
+      if (globalThis.__ANPHIM_MOBILE__) {
+        const wantVis = dist < 165;
+        if (grp.visible !== wantVis) grp.visible = wantVis;
+        if (!d._mobileShadowStripped) {
+          grp.traverse(o => { if (o.isMesh) o.castShadow = false; });
+          d._mobileShadowStripped = true;
+          d._lodShadowCulled = true;
+        }
+        if (!wantVis) continue;
+        if (d._lodDetails.length) {
+          if (!d._lodHidden && dist > LOD_HIDE_DIST) {
+            for (const ch of d._lodDetails) ch.visible = false;
+            d._lodHidden = true;
+          } else if (d._lodHidden && dist < LOD_SHOW_DIST) {
+            for (const ch of d._lodDetails) ch.visible = true;
+            d._lodHidden = false;
+          }
+        }
+        continue;
+      }
       // Disable dynamic shadow casting on far off-frustum districts (> 285m) to slash shadow-rebuild cost during pans!
       if (d._lodCasters?.length) {
         if (!d._lodShadowCulled && dist > 285) {

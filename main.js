@@ -323,7 +323,8 @@ async function main() {
   const isMobileOrTablet = /iPad|iPhone|iPod|Android/i.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
     || new URLSearchParams(window.location.search).get('mobile') === '1';
-  const pixelRatioCap = isMobileOrTablet ? 1.0 : (window.innerWidth >= 1440 ? 1.0 : 1.15);
+  // Sharp Retina clarity on iPhone 14 OLED (1.5x, auto-steps down to 1.0x if FPS ever dips below 45!)
+  const pixelRatioCap = isMobileOrTablet ? 1.5 : (window.innerWidth >= 1440 ? 1.0 : 1.15);
   const urlParams = new URLSearchParams(window.location.search);
   // Default mobile phones/tablets to battle-tested WebGL2 (avoids partial/blank mobile WebGPU swapchains on iOS Safari & Android Chrome; pass ?webgpu=1 to opt in!)
   const forceWebGL = isMobileOrTablet
@@ -547,7 +548,7 @@ async function main() {
       renderer.toneMappingExposure = 1.00; // Cùng exposure 1.0 với Neutral để so sánh công bằng
     } else if (mode === 'B') {
       renderer.toneMapping = T.NeutralToneMapping;
-      renderer.toneMappingExposure = 1.00;
+      renderer.toneMappingExposure = isMobileOrTablet ? 1.06 : 1.00;
     } else if (mode === 'C') {
       renderer.toneMapping = T.NeutralToneMapping;
       renderer.toneMappingExposure = 1.08;
@@ -560,7 +561,7 @@ async function main() {
   sun.position.set(...LR.sunPosition);
   ghibliWind.uSunDir.value.set(...LR.sunPosition).normalize();
   sun.castShadow = true;
-  const shadowRes = isMobileOrTablet ? 512 : LR.shadowMapSize;
+  const shadowRes = isMobileOrTablet ? 1024 : LR.shadowMapSize;
   // Default 1-tier Dynamic Shadow Frustum (follows controls.target smoothly at ANY zoom distance — zero shadow loss on close/far zoom,
   // 50% fewer shadow passes & lighter DXC shader compiles; opt-in 2-cascade CSM via ?csm=1)
   const useCSM = new URLSearchParams(window.location.search).get('csm') === '1';
@@ -644,7 +645,9 @@ async function main() {
       cx = viewCam.position.x + _shadowForward.x * 20;
       cz = viewCam.position.z + _shadowForward.z * 20;
     }
-    const targetR = (walking || chaseCam) ? 42 : T.MathUtils.clamp(span * 1.42, 74, 215);
+    const targetR = isMobileOrTablet
+      ? ((walking || chaseCam) ? 34 : T.MathUtils.clamp(span * 0.92, 58, 115))
+      : ((walking || chaseCam) ? 42 : T.MathUtils.clamp(span * 1.42, 74, 215));
     // Tighter shadow bias in close 3rd-person/walk mode eliminates Peter-Panning gap under An Phan's boots!
     sun.shadow.normalBias = (walking || chaseCam) ? 0.012 : 0.048;
     sun.shadow.bias = (walking || chaseCam) ? -0.00010 : -0.00022;
@@ -1860,6 +1863,11 @@ async function main() {
   console.log('[STEP 6] ecosystem, polish, HQ gardens & modular roads created in parallel');
   const cozyNature = createCozyNature(scene, terrain, L, circulation);
   const hqFountain = createHqFountain(scene, terrain, { editable: false });
+  if (isMobileOrTablet) {
+    // Keep WebGL2 light count invariant across Day/Night toggles (prevents 30s full shader recompile on iPhone/Android!)
+    const fLight = hqFountain?.group?.getObjectByName?.('hq-fountain-night-uplight');
+    if (fLight && fLight.parent) fLight.parent.remove(fLight);
+  }
   const campusLife = createCampusLife(scene, terrain, L, roads);
   const campusGreenery = await createCampusGreenery(scene, L, terrain, roads, landscape, report, circulation, registry);
   const ezTreeGroves = createEzTreeHeroGroves(scene, terrain, L, roads, circulation, buildingObjects, [
@@ -1980,6 +1988,7 @@ async function main() {
     deferBuild: true,
     onDistrictsReady: () => {
       optimizeSceneMaterialsAndPipelines(clientDistricts.root);
+      if (isMobileOrTablet) clientDistricts.updateLOD?.(camera.position, true);
       syncDistrictRoadsRef?.();
       urbanEngine.enforceUrbanSpatialClearance(scene);
       freezeStaticGroup(scene.getObjectByName('client-district-access'));
@@ -3128,6 +3137,8 @@ async function main() {
   }
 
   function syncHqNightShowcaseCampus(force = false) {
+    // Mobile Edition uses opaque stylized golden-amber night glass (zero invisible 3D interior rooms or extra lights!)
+    if (isMobileOrTablet) return;
     const wantNight = !!(dayNight && dayNight.amount > 0.45);
     const activeCam = playerController?.activeCamera?.() || (cameraModes ? cameraModes.activeCamera() : camera);
     const host = buildingObjects.get('bld:facility:hq');

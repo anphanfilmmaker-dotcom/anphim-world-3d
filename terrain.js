@@ -26,7 +26,12 @@ export function createTerrain(scene,P,L,cacheBundle=null){
  // 15 feathers the Winterland snow paint without changing the ground heights.
  // `grid.kept(r,x,z)` tells whether the ground at (x,z) is still as it was at
  // revision r (land-kept.js); the rest of the land is new since then.
- const CELL=[380/506,340/453],nx=632,nz=557,GROUND=[-190,-170,-190+nx*CELL[0],-170+nz*CELL[1]],[GX0,GZ0,GX1,GZ1]=GROUND,GW=GX1-GX0,GD=GZ1-GZ0,world=createWorldLandform(L,{riverZ,fine:GROUND});
+ const _mobDiv = globalThis.__ANPHIM_MOBILE__ ? 2 : 1;
+ const _baseCell = [380/506, 340/453], _baseNx = 632, _baseNz = 557;
+ const GROUND = [-190, -170, -190 + _baseNx * _baseCell[0], -170 + _baseNz * _baseCell[1]], [GX0, GZ0, GX1, GZ1] = GROUND, GW = GX1 - GX0, GD = GZ1 - GZ0;
+ const nx = Math.round(_baseNx / _mobDiv), nz = Math.round(_baseNz / _mobDiv);
+ const CELL = [GW / nx, GD / nz];
+ const world = createWorldLandform(L, {riverZ, fine: GROUND});
  const stairDefs=[{id:'HQ arrival stair',axis:'z',cross:0,start:10,end:13.5,high:6.8,low:5.2,count:8,width:5.0}];
  const zones=[{id:'forecourt',x:0,z:6,hx:10.5,hz:4,y:6.8},{id:'commons',x:0,z:-21,hx:10,hz:4,y:5.2},{id:'admin',x:-26,z:-21,hx:12.5,hz:11.5,y:4},{id:'finance',x:-28.5,z:14,hx:11.5,hz:13.5,y:4},{id:'it',x:33.5,z:11.5,hx:13.5,hz:11.5,y:3.8},...pads];
  const reserveBld=L.buildings.find(b=>b.id==='bld:facility:reserve')||null;

@@ -10,6 +10,12 @@ window.__ANPHIM_MOBILE__ = /iPad|iPhone|iPod|Android/i.test(navigator.userAgent)
 window.__ANPHIM_LITE_SHADERS__ = window.__ANPHIM_MOBILE__ || location.search.includes('forceWebGL=1') || !navigator.gpu;
 </script>
 <title>AN PHIM V2.5 · Connected Campus Cockpit</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AN PHIM 3D">
+<meta name="theme-color" content="#0e161d">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./assets/favicon.svg">
 <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
 <style>
 *{box-sizing:border-box}

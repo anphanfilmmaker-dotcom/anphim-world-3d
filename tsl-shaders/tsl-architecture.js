@@ -341,8 +341,24 @@ export function applyArchSurfaceTSL(material, kind = 'plaster') {
   }
 
   // Mobile & WebGL2 Lite Profile: skip 24 heavy triplanar PBR texture uploads & FBM shader permutations
-  // so all buildings share lightweight built-in PBR pipelines and boot in seconds on iPhone/Android!
-  if (globalThis.__ANPHIM_LITE_SHADERS__) return mat;
+  // while keeping crisp stylized gleaming sky-reflection glass + warm night glow on all windows (0 textures, 1 shared pipeline)!
+  if (globalThis.__ANPHIM_LITE_SHADERS__) {
+    if (kind === 'glass' || kind === 'glass-hq' || kind === 'glass-bank' || kind === 'glass-campus') {
+      mat.roughness = 0.14;
+      mat.metalness = 0.28;
+      composeColorNodeCached(mat, 'arch:mobile:glass', (baseCol) => Fn(() => {
+        const dayF = smoothstep(0.08, 0.24, _uGlassSunStrength);
+        const nightF = float(1.0).sub(dayF);
+        const skyT = smoothstep(0.08, 0.92, normalViewGeometry.y.mul(0.5).add(0.5));
+        const diagSheen = smoothstep(0.48, 0.88, normalViewGeometry.x.mul(0.45).add(normalViewGeometry.y.mul(0.75)).add(0.38));
+        const dayGlass = mix(baseCol.mul(0.82), baseCol.mul(1.38).add(vec3(0.08, 0.22, 0.24)), skyT)
+          .add(vec3(0.28, 0.42, 0.44).mul(diagSheen).mul(0.42));
+        const nightWarm = vec3(1.0, 0.78, 0.44).mul(mix(0.68, 1.0, skyT));
+        return mix(nightWarm, dayGlass, dayF);
+      })());
+    }
+    return mat;
+  }
 
   if (kind === 'travertine') {
     const { diff, rough, nor } = getTravertinePbrTextures();
