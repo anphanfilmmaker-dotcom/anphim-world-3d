@@ -1209,3 +1209,138 @@ export function amplifyWalkClipStride(
   }
   return cloned;
 }
+
+// ============================================================================
+// SONIC THE HEDGEHOG DEDICATED KINEMATIC POST-PROCESSOR (Walk Clearance + Iconic Arms-Back Run)
+// Coordinate-system-independent world-space solver — works on Explorer Sonic & Campus NPC Sonic!
+// ============================================================================
+const _snRootQ = new T.Quaternion();
+const _snRootQInv = new T.Quaternion();
+const _snParentQ = new T.Quaternion();
+const _snParentQInv = new T.Quaternion();
+const _snBoneQ = new T.Quaternion();
+const _snDeltaChar = new T.Quaternion();
+const _snDeltaWorld = new T.Quaternion();
+const _snAlign = new T.Quaternion();
+const _snId = new T.Quaternion();
+const _snAxisX = new T.Vector3(1, 0, 0);
+const _snAxisZ = new T.Vector3(0, 0, 1);
+const _snPosA = new T.Vector3();
+const _snPosB = new T.Vector3();
+const _snCurDir = new T.Vector3();
+const _snTgtDir = new T.Vector3();
+
+function getSonicBoneHandles(model) {
+  if (!model) return null;
+  if (model.userData._sonicBones) return model.userData._sonicBones;
+  const pick = (...names) => {
+    for (const n of names) {
+      const f = model.getObjectByName(n);
+      if (f) return f;
+    }
+    return null;
+  };
+  const b = {
+    Spine:      pick('Spine', 'spine'),
+    Spine1:     pick('Spine1', 'Chest', 'Spine2'),
+    Neck:       pick('Neck', 'neck'),
+    ShoulderL:  pick('Shoulder_L', 'Shoulder.L', 'ShoulderL'),
+    UpperArmL:  pick('UpperArm_L', 'UpperArm.L', 'UpperArmL'),
+    ForeArmL:   pick('ForeArm_L', 'Forearm_L', 'ForeArm.L', 'Forearm.L', 'ForeArmL'),
+    HandL:      pick('Hand_L', 'Hand.L', 'HandL'),
+    ShoulderR:  pick('Shoulder_R', 'Shoulder.R', 'ShoulderR'),
+    UpperArmR:  pick('UpperArm_R', 'UpperArm.R', 'UpperArmR'),
+    ForeArmR:   pick('ForeArm_R', 'Forearm_R', 'ForeArm.R', 'Forearm.R', 'ForeArmR'),
+    HandR:      pick('Hand_R', 'Hand.R', 'HandR')
+  };
+  model.userData._sonicBones = b;
+  return b;
+}
+
+function applyCharAxisDelta(bone, rootQ, rootQInv, axisChar, angleRad) {
+  if (!bone || !bone.parent || Math.abs(angleRad) < 1e-4) return;
+  _snDeltaChar.setFromAxisAngle(axisChar, angleRad);
+  _snDeltaWorld.copy(rootQ).multiply(_snDeltaChar).multiply(rootQInv);
+  bone.parent.getWorldQuaternion(_snParentQ);
+  _snParentQInv.copy(_snParentQ).invert();
+  bone.getWorldQuaternion(_snBoneQ);
+  bone.quaternion.copy(_snParentQInv).multiply(_snDeltaWorld).multiply(_snBoneQ).normalize();
+  bone.updateMatrixWorld(true);
+}
+
+function aimSonicBoneDir(bone, childBone, targetWorldDir, blend) {
+  if (!bone || !childBone || !bone.parent || blend < 0.004) return;
+  bone.getWorldPosition(_snPosA);
+  childBone.getWorldPosition(_snPosB);
+  _snCurDir.subVectors(_snPosB, _snPosA);
+  if (_snCurDir.lengthSq() < 1e-8) return;
+  _snCurDir.normalize();
+  _snAlign.setFromUnitVectors(_snCurDir, targetWorldDir);
+  if (blend < 0.999) _snAlign.slerp(_snId, 1 - blend);
+  bone.parent.getWorldQuaternion(_snParentQ);
+  _snParentQInv.copy(_snParentQ).invert();
+  bone.getWorldQuaternion(_snBoneQ);
+  bone.quaternion.copy(_snParentQInv).multiply(_snAlign).multiply(_snBoneQ).normalize();
+  bone.updateMatrixWorld(true);
+}
+
+/**
+ * Post-mixer kinematic adjustment specifically engineered for Chí Hải (Sonic the Hedgehog):
+ *  1) Walk & Idle Arm Clearance: cleanly abducts Shoulder + UpperArm + ForeArm outward away from
+ *     Sonic's cartoon torso & oversized white gloves so his hands NEVER clip his body while walking.
+ *  2) Iconic Sonic High-Speed Run (`runBlend` 0..1): aggressive forward aerodynamic torso lean (~26°),
+ *     eyes-forward counter-pitched neck, and signature swept-back "Sonic Airplane Arms" angled cleanly
+ *     behind & outward from his torso with live high-speed wind flutter.
+ */
+export function applySonicLocomotionPose(model, {
+  runBlend = 0,
+  emoteBlend = 0,
+  time = 0
+} = {}) {
+  const b = getSonicBoneHandles(model);
+  if (!b || !b.UpperArmL || !b.UpperArmR) return;
+  const rb = T.MathUtils.clamp(runBlend, 0, 1);
+  const eb = T.MathUtils.clamp(emoteBlend, 0, 1);
+
+  model.updateMatrixWorld(true);
+  model.getWorldQuaternion(_snRootQ);
+  _snRootQInv.copy(_snRootQ).invert();
+
+  // 1) Torso-clearance arm abduction during Walk / Idle (eliminates glove & forearm body-clipping!)
+  const clearW = (1 - rb) * (1 - eb * 0.72);
+  if (clearW > 0.01) {
+    // Character +Z = Forward; right-hand +angle around +Z swings downward Left arm outward (+X), -angle swings Right arm outward (-X)
+    applyCharAxisDelta(b.ShoulderL, _snRootQ, _snRootQInv, _snAxisZ, +0.16 * clearW);
+    applyCharAxisDelta(b.UpperArmL, _snRootQ, _snRootQInv, _snAxisZ, +0.44 * clearW);
+    applyCharAxisDelta(b.ForeArmL,  _snRootQ, _snRootQInv, _snAxisZ, +0.16 * clearW);
+
+    applyCharAxisDelta(b.ShoulderR, _snRootQ, _snRootQInv, _snAxisZ, -0.16 * clearW);
+    applyCharAxisDelta(b.UpperArmR, _snRootQ, _snRootQInv, _snAxisZ, -0.44 * clearW);
+    applyCharAxisDelta(b.ForeArmR,  _snRootQ, _snRootQInv, _snAxisZ, -0.16 * clearW);
+  }
+
+  // 2) Iconic Sonic Adventure / Sonic Frontiers Aerodynamic Run (Forward Lean + Swept-Back Airplane Arms!)
+  if (rb > 0.005) {
+    // Character +X = Left; right-hand +angle around +X pitches upright torso forward toward +Z!
+    const speedBob = Math.sin(time * 24.0) * 0.03 * rb;
+    applyCharAxisDelta(b.Spine,  _snRootQ, _snRootQInv, _snAxisX, (0.21 + speedBob) * rb);
+    applyCharAxisDelta(b.Spine1, _snRootQ, _snRootQInv, _snAxisX, (0.24 + speedBob) * rb);
+    applyCharAxisDelta(b.Neck,   _snRootQ, _snRootQInv, _snAxisX, -0.32 * rb);
+
+    // Subtle high-speed aerodynamic wind flutter on swept-back arms
+    const flutterL = Math.sin(time * 26.0) * 0.055;
+    const flutterR = Math.sin(time * 26.0 + 1.1) * 0.055;
+
+    // Left arm swept straight back (-Z) & cleanly outward (+X) to clear torso & back quills
+    _snTgtDir.set(0.42, -0.10 + flutterL, -0.90).normalize().applyQuaternion(_snRootQ);
+    aimSonicBoneDir(b.UpperArmL, b.ForeArmL, _snTgtDir, rb);
+    _snTgtDir.set(0.36, 0.12 + flutterL * 1.4, -0.92).normalize().applyQuaternion(_snRootQ);
+    aimSonicBoneDir(b.ForeArmL, b.HandL, _snTgtDir, rb);
+
+    // Right arm mirrored cleanly (-X, -Z)
+    _snTgtDir.set(-0.42, -0.10 + flutterR, -0.90).normalize().applyQuaternion(_snRootQ);
+    aimSonicBoneDir(b.UpperArmR, b.ForeArmR, _snTgtDir, rb);
+    _snTgtDir.set(-0.36, 0.12 + flutterR * 1.4, -0.92).normalize().applyQuaternion(_snRootQ);
+    aimSonicBoneDir(b.ForeArmR, b.HandR, _snTgtDir, rb);
+  }
+}

@@ -30,7 +30,8 @@ import { accessRoadAlignment } from './access-roads.js';
 import { districtPlan, slotFrame, slotLots } from './district-layout.js';
 import { ghibliWindTSL } from './tsl-shaders/tsl-nature.js';
 import { tslNoise2, tslFbm3 } from './tsl-shaders/tsl-utils.js';
-import { amplifyWalkClipStride, autoRigStaticCharacter, animateAutoRiggedCharacter } from './auto-rig-character.js';
+import { amplifyWalkClipStride, autoRigStaticCharacter, animateAutoRiggedCharacter, applySonicLocomotionPose } from './auto-rig-character.js';
+import { getSharedSonicFlashVfx } from './sonic-flash-vfx.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -704,9 +705,10 @@ function loadWalkerCharProto(url) {
       const center = box.getCenter(new T.Vector3());
       const targetH = /chi_hai_sonic/i.test(url) ? 1.10 : ((size.x / (size.y || 1)) > 0.50 ? 1.44 : 1.68);
       const normScale = targetH / (size.y || 1.72);
-      const clips = (gltf.animations || []).filter(a => /idle|walk|jog|run/i.test(a.name));
+      const clips = (gltf.animations || []).filter(a => /idle|walk|jog|run|sprint/i.test(a.name));
       const idleClip = clips.find(a => /^idle_loop$/i.test(a.name)) || clips.find(a => /idle/i.test(a.name)) || clips[0] || null;
       let walkClip = clips.find(a => /^walk_loop$/i.test(a.name)) || clips.find(a => /walk/i.test(a.name)) || idleClip;
+      const runClip = clips.find(a => /^sprint_loop$/i.test(a.name)) || clips.find(a => /^jog_fwd_loop$/i.test(a.name)) || clips.find(a => /sprint|jog|run/i.test(a.name)) || null;
       // Collect all expressive UAL1 life clips (Dance, Talking, Interact, Fixing, PickUp, Roll, Formal Walk)
       const extraClips = {};
       for (const a of (gltf.animations || [])) {
@@ -723,7 +725,7 @@ function loadWalkerCharProto(url) {
         walkClip = amplifyWalkClipStride(walkClip, { thighGain: 1.70, calfGain: 1.24, armGain: 1.38, pelvisGain: 1.18 });
         walkNativeSpeed = measureClipPlantedFootSpeed(gltf.scene, walkClip, normScale);
       }
-      resolve({ scene: gltf.scene, normScale, minY: box.min.y, cx: center.x, cz: center.z, walkClip, idleClip, extraClips, walkNativeSpeed });
+      resolve({ scene: gltf.scene, normScale, minY: box.min.y, cx: center.x, cz: center.z, walkClip, idleClip, runClip, extraClips, walkNativeSpeed });
     }, undefined, () => resolve(null));
   });
   _walkerCharCache.set(url, p);
@@ -1876,7 +1878,9 @@ function buildCampusWalkers(terrain, L, roads) {
       status: agent.status || 'active',
       accent,
       isDefaultModel: !bespokeUrl,
+      isSonic,
       modelUrl: bespokeUrl,
+      model: null,
       worldHeight: isQuocBao ? 1.44 : (isSonic ? 1.10 : 1.68),
       pauseActionCfg,
       actionIcons: [],
@@ -1887,8 +1891,10 @@ function buildCampusWalkers(terrain, L, roads) {
       legs,
       legIdx: startLegIdx,
       s: effStartS,
-      // Sturdy, ground-locked pace for chibi Quốc Bảo (1.02 m/s) & 1.10m Sonic (1.32 m/s); brisk natural pace for adult walkers
-      speed: isQuocBao ? 1.02 : (isSonic ? 1.32 : (preset?.speed ?? (1.62 + (idx % 3) * 0.06))),
+      // Sturdy pace for chibi Quốc Bảo (1.02 m/s), brisk walk (1.72 m/s) + supersonic 4.35 m/s dash for Sonic, natural pace for adult walkers
+      speed: isQuocBao ? 1.02 : (isSonic ? 1.72 : (preset?.speed ?? (1.62 + (idx % 3) * 0.06))),
+      sonicRunBlend: 0,
+      sonicTime: 0,
       walkNativeSpeed: 1.25,
       curSpeed: 0,
       pauseTimer: 0,
@@ -1984,6 +1990,7 @@ function buildCampusWalkers(terrain, L, roads) {
           o.material = Array.isArray(o.material) ? nextMats : nextMats[0];
         });
         root.add(clone);
+        w.model = clone;
         if (root.userData.shadow) root.userData.shadow.visible = true;
 
         if (proto.walkClip || proto.idleClip) {
@@ -1993,6 +2000,11 @@ function buildCampusWalkers(terrain, L, roads) {
             w.walkAct = w.mixer.clipAction(proto.walkClip);
             w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(w.speed / w.walkNativeSpeed, 0.5, 2.55));
             w.walkAct.play();
+          }
+          if (proto.runClip && proto.runClip !== proto.walkClip) {
+            w.runAct = w.mixer.clipAction(proto.runClip);
+            w.runAct.setEffectiveWeight(0);
+            w.runAct.play();
           }
           if (proto.idleClip && proto.idleClip !== proto.walkClip) {
             w.idleAct = w.mixer.clipAction(proto.idleClip);
@@ -2217,6 +2229,7 @@ function buildCampusWalkers(terrain, L, roads) {
         w.root.rotation.set(0, w.yaw, w.bodyBank, 'YXZ');
 
         const pivotSpin = w.curSpeed < 0.14 && Math.abs(w.yawRate) > 0.35;
+        if (w.runAct) w.runAct.setEffectiveWeight(0);
         if (w.walkAct && w.idleAct) {
           const ww = Math.max(T.MathUtils.smoothstep(w.curSpeed, 0.05, 0.42), pivotSpin ? 0.28 : 0);
           w.walkAct.setEffectiveWeight(ww);
@@ -2231,6 +2244,11 @@ function buildCampusWalkers(terrain, L, roads) {
             w.idleAct.setEffectiveWeight(1 - ww);
           }
           w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(Math.max(w.curSpeed, pivotSpin ? 0.58 : 0) / clipNativeSpeed, 0.35, 2.55));
+        }
+        if (w.isSonic && w.model) {
+          w.sonicTime += clampDt;
+          w.sonicRunBlend += (0 - w.sonicRunBlend) * Math.min(1, clampDt * 12);
+          applySonicLocomotionPose(w.model, { runBlend: w.sonicRunBlend, emoteBlend: hasRealPauseAct ? 0.85 : 0, time: w.sonicTime });
         }
         if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, clampDt, w.curSpeed, w.curSpeed < 0.06, dy, w.yawRate, actName, w.pauseElapsed, w.pauseDuration);
         if (w.autoRig) animateAutoRiggedCharacter(w.autoRig, clampDt, {
@@ -2533,14 +2551,16 @@ function buildCampusWalkers(terrain, L, roads) {
       while (w.yaw > Math.PI) w.yaw -= Math.PI * 2;
       while (w.yaw < -Math.PI) w.yaw += Math.PI * 2;
 
-      // 5. Biomechanical Speed Modulation (Two-Thirds Power Law + Calm Yield Wait + Doorway Alignment)
+      // 5. Biomechanical Speed Modulation (Two-Thirds Power Law + Calm Yield Wait + Doorway Alignment + Sonic Speed Dash!)
       const alignFactor = Math.abs(yawErr) > 1.10
         ? 0.08
         : smooth01((Math.cos(yawErr) + 0.14) / 0.94);
       const curveSlow = 1.0 / (1.0 + Math.abs(w.yawRate) * 0.18);
       const arriveSlow = remain < 1.65 ? Math.max(0.24, smooth01(remain / 1.65)) : 1.0;
-      const targetSpeed = w.yielding ? 0 : (w.speed * alignFactor * curveSlow * arriveSlow);
-      const accelRate = targetSpeed > w.curSpeed ? 2.8 : (w.yielding ? 9.5 : 5.8);
+      const sonicDash = !!(w.isSonic && !w.yielding && remain > 2.6 && leg.len > 4.5 && Math.abs(yawErr) < 0.45 && !threatAhead);
+      const baseMaxSpd = sonicDash ? 4.35 : w.speed;
+      const targetSpeed = w.yielding ? 0 : (baseMaxSpd * alignFactor * curveSlow * arriveSlow);
+      const accelRate = targetSpeed > w.curSpeed ? (sonicDash ? 5.2 : 2.8) : (w.yielding ? 9.5 : 5.8);
       w.curSpeed += (targetSpeed - w.curSpeed) * (1 - Math.exp(-accelRate * clampDt));
 
       // 6. PURE NON-HOLONOMIC FORWARD INTEGRATION — Character ONLY moves along [sin(yaw), cos(yaw)] (0% sideways sliding!)
@@ -2557,7 +2577,7 @@ function buildCampusWalkers(terrain, L, roads) {
       // Compute exact forward ground speed actually traveled (100% locked to animation — ZERO foot-skating!)
       const stepDx = nextX - w.wx, stepDz = nextZ - w.wz;
       const forwardTravel = Math.max(0, stepDx * fwdX + stepDz * fwdZ);
-      const actualSpeed = clampDt > 1e-4 ? Math.min(w.speed * 1.35, forwardTravel / clampDt) : w.curSpeed;
+      const actualSpeed = clampDt > 1e-4 ? Math.min(baseMaxSpd * 1.35, forwardTravel / clampDt) : w.curSpeed;
 
       w.wx = nextX;
       w.wz = nextZ;
@@ -2573,18 +2593,41 @@ function buildCampusWalkers(terrain, L, roads) {
       w.root.position.set(w.wx, w.wy, w.wz);
       w.root.rotation.set(0, w.yaw, w.bodyBank, 'YXZ');
 
-      // 7. 100% Foot-Locked Animation Sync (Calm Idle when waiting, brisk foot-locked Walk when moving!)
+      // 7. 100% Foot-Locked Animation Sync (Calm Idle when waiting, brisk Walk, or Sonic Supersonic Dash + 2D Flash!)
       const isCalmWait = w.yielding && actualSpeed < 0.08;
       const pivotSpin = !isCalmWait && actualSpeed < 0.14 && Math.abs(w.yawRate) > 0.35;
+      if (w.isSonic) {
+        w.sonicTime += clampDt;
+        const wantRun = !isCalmWait && actualSpeed > 2.25;
+        w.sonicRunBlend += ((wantRun ? 1 : 0) - w.sonicRunBlend) * Math.min(1, clampDt * 10.0);
+      }
       if (w.walkAct && w.idleAct) {
-        const ww = isCalmWait ? 0 : Math.max(T.MathUtils.smoothstep(actualSpeed, 0.06, 0.42), pivotSpin ? 0.28 : 0);
-        w.walkAct.setEffectiveWeight(ww);
-        w.idleAct.setEffectiveWeight(1 - ww);
+        const moveW = isCalmWait ? 0 : Math.max(T.MathUtils.smoothstep(actualSpeed, 0.06, 0.42), pivotSpin ? 0.28 : 0);
+        const runW = (w.isSonic && w.runAct) ? (moveW * w.sonicRunBlend) : 0;
+        const walkW = Math.max(0, moveW - runW);
+        w.walkAct.setEffectiveWeight(walkW);
+        if (w.runAct) {
+          w.runAct.setEffectiveWeight(runW);
+          w.runAct.setEffectiveTimeScale(T.MathUtils.clamp(actualSpeed / 2.25, 1.35, 2.75));
+        }
+        w.idleAct.setEffectiveWeight(Math.max(0, 1 - moveW));
         w.walkAct.setEffectiveTimeScale(
           T.MathUtils.clamp(Math.max(actualSpeed, pivotSpin ? 0.60 : 0) / clipNativeSpeed, 0.35, 2.55)
         );
       } else if (w.walkAct) {
         w.walkAct.setEffectiveTimeScale(T.MathUtils.clamp(actualSpeed / clipNativeSpeed, 0.35, 2.55));
+      }
+      if (w.isSonic && w.model) {
+        applySonicLocomotionPose(w.model, { runBlend: w.sonicRunBlend, emoteBlend: 0, time: w.sonicTime });
+        getSharedSonicFlashVfx(scene)?.emit(w, clampDt, {
+          active: !isCalmWait && w.sonicRunBlend > 0.25 && actualSpeed > 2.4,
+          x: w.wx,
+          y: w.wy,
+          z: w.wz,
+          yaw: w.yaw,
+          speed: actualSpeed,
+          intensity: 0.90
+        });
       }
       if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, clampDt, actualSpeed, isCalmWait, yawErr, w.yawRate);
       if (w.autoRig) animateAutoRiggedCharacter(w.autoRig, clampDt, {
@@ -4159,11 +4202,15 @@ export function createCampusLife(scene, terrain, L, roads = null) {
 
   const isCarReady = (car) => !!(car.rig?.ready || car.ready || car.root?.userData?.glbReady);
 
+  let _lastViewCam = null;
+  const sonicFlashVfx = getSharedSonicFlashVfx(scene);
+
   function tick(elapsedSec, dtSec, nightAmount = 0, playerPos = null) {
     fireflies.setNight(nightAmount);
     hqBeacon.setNight(nightAmount);
     const dt = Math.min(Math.max(dtSec || 0.016, 0), 0.05);
     walkers.tick(dt);
+    sonicFlashVfx?.update(dt, _lastViewCam);
     routeOverlay.tick(elapsedSec);
     if (!cars.length) return false;
     const nightOn = T.MathUtils.smoothstep(nightAmount, 0.35, 0.80);
@@ -5583,6 +5630,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
   }
 
   function updateSpeechBubble(viewCam, domElement, zoomOpts = null) {
+    if (viewCam) _lastViewCam = viewCam;
     const anyRing = updateHqStopRings(viewCam, domElement, zoomOpts);
     const anyStaffIcon = updateStaffActionIcons(viewCam, domElement, zoomOpts);
     if (!activeBubbleCar || !bubbleEl || !viewCam || !domElement) {

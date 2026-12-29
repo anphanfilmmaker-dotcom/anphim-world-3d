@@ -13,9 +13,10 @@ import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {MeshBVH, acceleratedRaycast} from './vendor/three-mesh-bvh.module.js';
 import {districtPlan, slotFrame} from './district-layout.js';
 import {accessRoadAlignment} from './access-roads.js';
-import {autoRigStaticCharacter, mapExistingRiggedCharacter, animateAutoRiggedCharacter, poseCharacterOnBike, poseCharacterSwimming, amplifyWalkClipStride, resetRigToRestPose} from './auto-rig-character.js';
+import {autoRigStaticCharacter, mapExistingRiggedCharacter, animateAutoRiggedCharacter, poseCharacterOnBike, poseCharacterSwimming, amplifyWalkClipStride, resetRigToRestPose, applySonicLocomotionPose} from './auto-rig-character.js';
 import {createSwimmerWakeSystemTSL} from './tsl-shaders/tsl-water.js';
 import {createFootstepVfxTSL} from './footstep-vfx.js';
+import {getSharedSonicFlashVfx} from './sonic-flash-vfx.js';
 import {createPlayerGroundHeight} from './ground-height.js';
 export {createPlayerGroundHeight};
 
@@ -86,13 +87,14 @@ export function createPlayerController({
   let touchSprintOn = false;
   const chasePos = new T.Vector3(), chaseLook = new T.Vector3();
   let cycling = true, cruise = false;
-  let wheelSpin = 0, pedalPhase = 0, walkPhase = 0, capeTime = 0, bikeIdleTime = 0, curSpeed = 0, bikeLean = 0, bikePitch = 0, bikeStopBlend = 1, steerAngle = 0, holdMoveTime = 0;
+  let wheelSpin = 0, pedalPhase = 0, walkPhase = 0, capeTime = 0, bikeIdleTime = 0, curSpeed = 0, bikeLean = 0, bikePitch = 0, bikeStopBlend = 1, steerAngle = 0, holdMoveTime = 0, sonicRunBlend = 0, sonicTime = 0;
   const WATER_SURFACE_Y = 0.18; // exact SEA_LEVEL from world-landscape.js
   const SWIM_DEPTH_THRESHOLD = 0.85; // ~nửa người (waist-deep trigger for swimming!)
   let isSwimming = false, swimBlend = 0, swimMoveBlend = 0, swimPhase = 0, swimTime = 0;
   let swimRipple = null;
   const swimmerWake = createSwimmerWakeSystemTSL(scene);
   const footstepVfx = createFootstepVfxTSL(scene);
+  const sonicFlashVfx = getSharedSonicFlashVfx(scene);
 
   // ---- Sunwind-Style Grand World Tour Auto-Cruise (Campus Ring + Bridges + All 7 Client Districts!) ----
   let autoRoutes = null;
@@ -1741,6 +1743,7 @@ export function createPlayerController({
       // Seat Sonic soles dead-flush on pavement (+0.006m); keep slight +0.05m lift for taller adult rigs
       playerModel.scale.setScalar(s);
       playerModel.userData.targetH = targetH;
+      playerModel.userData.isSonic = isSonicChar;
       playerModel.userData.bikeScale = isSonicChar ? 0.66 : 1.0;
       playerModel.userData.basePos = new T.Vector3(-center.x * s, -box.min.y * s + (isSonicChar ? 0.006 : 0.05), -center.z * s);
       // Cache named skeleton bones from hiker_round3.glb (GLTFLoader strips dots: 'UpperArm.L' -> 'UpperArmL'!)
@@ -1854,6 +1857,9 @@ export function createPlayerController({
     if (swimRipple) swimRipple.visible = false;
     swimmerWake.clear();
     footstepVfx.clear();
+    sonicFlashVfx?.clear();
+    sonicRunBlend = 0;
+    sonicTime = 0;
     if (window.__waterUniforms?.uPlayerSwim) window.__waterUniforms.uPlayerSwim.value.set(0, 0, 0, 0);
     window.__waterUniforms?.resetPlayerRipples?.();
     controls.enabled = true;
@@ -2439,6 +2445,12 @@ export function createPlayerController({
             playerModel.position.copy(playerModel.userData.basePos);
             playerModel.rotation.set(0, 0, 0);
           }
+          if (playerModel?.userData?.isSonic) {
+            sonicTime += dt;
+            const targetRb = (movingNow && roomSprint) ? 1 : 0;
+            sonicRunBlend += (targetRb - sonicRunBlend) * Math.min(1, dt * 10);
+            applySonicLocomotionPose(playerModel, { runBlend: sonicRunBlend, emoteBlend: 0, time: sonicTime });
+          }
         } else if (autoRig) {
           if (playerModel?.userData?.basePos) {
             playerModel.position.copy(playerModel.userData.basePos);
@@ -2493,15 +2505,15 @@ export function createPlayerController({
     const sprintActive = !!input.sprint || touchSprintOn || (!cycling && touchJoy.mag > 0.92);
 
     const isChase = useChaseCam();
+    const isSonicPlayer = !!playerModel?.userData?.isSonic;
     // 3-tier grounded locomotion (zero ice-skating!):
-    //  - 0..4s: Walk_Loop at 1.55 m/s (stride-matched to 1.33s clip)
-    //  - > 4s continuous hold: Jog_Fwd_Loop at 3.15 m/s (clear rhythmic running stride)
-    //  - Shift / Mobile Sprint / Full-stick push: Sprint_Loop at 4.25 m/s
+    //  - Standard characters: Walk 1.55 m/s -> Auto-Jog (>4s) 3.15 m/s -> Shift Sprint 4.25 m/s
+    //  - Sonic (Chí Hải):     Walk 1.85 m/s -> Auto-Run (>1.5s) 6.40 m/s -> Shift Supersonic 11.5 m/s (arms back + 2D Flash!)
     const wantFootMove = !cycling && (Math.abs(throttle) > 0.08 || Math.abs(turnIn) > 0.08);
     if (wantFootMove) holdMoveTime += dt;
     else holdMoveTime = 0;
     const isFootSprint = !cycling && sprintActive;
-    const isFootJog = !cycling && !isFootSprint && holdMoveTime >= 4.0;
+    const isFootJog = !cycling && !isFootSprint && holdMoveTime >= (isSonicPlayer ? 1.5 : 4.0);
     const isFootRunning = isFootSprint || isFootJog;
     // Check ocean water depth at current position: trigger Swimming once water reaches waist-deep (~0.85m)!
     const curSeabedY = sampleDriveSurfaceY(playerRoot.position.x, playerRoot.position.z);
@@ -2517,11 +2529,13 @@ export function createPlayerController({
     if (isSwimming) swimTime += dt;
 
     const shallowWading = !isSwimming && curWaterDepth > 0.22;
+    const sonicFootSpeed = isFootSprint ? 11.5 : isFootJog ? 6.4 : 1.85;
+    const stdFootSpeed = isFootSprint ? 4.25 : isFootJog ? 3.15 : 1.55;
     let maxSpeed = isSwimming
       ? (sprintActive ? 3.85 : 2.55)
       : cycling
         ? (sprintActive ? 16.5 : 10.5)
-        : (isFootSprint ? 4.25 : isFootJog ? 3.15 : 1.55) * (shallowWading ? 0.80 : 1.0);
+        : (isSonicPlayer ? sonicFootSpeed : stdFootSpeed) * (shallowWading ? 0.80 : 1.0);
 
     if (cycling && isChase) {
       // When Auto-Cruise is ON, lock dead-center in the right-hand lane with Stanley cross-track control (ZERO corner cutting!)
@@ -2803,31 +2817,60 @@ export function createPlayerController({
       } else {
         const wantMove = movingNow && Math.abs(curSpeed) > 0.16;
         if (wantMove && activeEmoteAction) clearEmote();
-        // Use the super-smooth Jog_Fwd_Loop for BOTH >4s auto-run and Shift fast-run (faster cadence on Shift, ZERO stiff Sprint_Loop jitter!)
+        // Use the super-smooth Jog_Fwd_Loop for standard characters; use high-cadence Sprint/Jog for Sonic!
         const targetAct = !wantMove
           ? (activeEmoteAction || idleAction)
           : (isFootSprint || isFootJog)
-            ? (jogAction || runAction || walkAction)
+            ? (isSonicPlayer ? (runAction || jogAction || walkAction) : (jogAction || runAction || walkAction))
             : walkAction;
         if (targetAct && targetAct !== activeAction) {
-          activeAction?.fadeOut(0.20);
-          targetAct.reset().fadeIn(0.20).play();
+          activeAction?.fadeOut(0.16);
+          targetAct.reset().fadeIn(0.16).play();
           activeAction = targetAct;
         }
-        // Exact 1:1 stride-length speed sync (Walk ~1.22 m/s @1x after stride boost, Jog ~2.45 m/s @1x, Shift fast jog ~3.05 m/s @1.38x)
+        // Exact 1:1 stride-length speed sync (Sonic ramps leg cadence up to 3.1x at supersonic sprint!)
         const animRate = !wantMove
           ? 1.0
-          : isFootSprint
-            ? T.MathUtils.clamp(Math.abs(curSpeed) / 2.95, 1.05, 1.48)
-            : isFootJog
-              ? T.MathUtils.clamp(Math.abs(curSpeed) / 2.45, 0.85, 1.35)
-              : T.MathUtils.clamp(Math.abs(curSpeed) / 1.22, 0.65, 1.45);
+          : isSonicPlayer
+            ? (isFootSprint
+                ? T.MathUtils.clamp(Math.abs(curSpeed) / 3.25, 1.85, 3.15)
+                : isFootJog
+                  ? T.MathUtils.clamp(Math.abs(curSpeed) / 2.75, 1.35, 2.35)
+                  : T.MathUtils.clamp(Math.abs(curSpeed) / 1.32, 0.72, 1.55))
+            : isFootSprint
+              ? T.MathUtils.clamp(Math.abs(curSpeed) / 2.95, 1.05, 1.48)
+              : isFootJog
+                ? T.MathUtils.clamp(Math.abs(curSpeed) / 2.45, 0.85, 1.35)
+                : T.MathUtils.clamp(Math.abs(curSpeed) / 1.22, 0.65, 1.45);
         mixer.update(dt * animRate);
         if (playerModel?.userData?.basePos) {
           playerModel.position.copy(playerModel.userData.basePos);
           playerModel.rotation.x = 0;
         }
+        if (isSonicPlayer && playerModel) {
+          sonicTime += dt;
+          const wantSonicRun = wantMove && (isFootSprint || isFootJog) && Math.abs(curSpeed) > 2.1;
+          sonicRunBlend += ((wantSonicRun ? 1 : 0) - sonicRunBlend) * Math.min(1, dt * 11.5);
+          applySonicLocomotionPose(playerModel, {
+            runBlend: sonicRunBlend,
+            emoteBlend: activeEmoteAction ? 1 : 0,
+            time: sonicTime
+          });
+        } else {
+          sonicRunBlend = 0;
+        }
       }
+      // Update Iconic 2D Sonic Electric-Blue Flash VFX (streaks, lightning bolts & sonic-boom rings!)
+      sonicFlashVfx?.emit(playerRoot, dt, {
+        active: playing && isSonicPlayer && !cycling && !isSwimming && !activeRoomPose && sonicRunBlend > 0.25 && Math.abs(curSpeed) > 2.4,
+        x: playerRoot.position.x,
+        y: playerRoot.position.y,
+        z: playerRoot.position.z,
+        yaw,
+        speed: Math.abs(curSpeed),
+        intensity: isFootSprint ? 1.0 : 0.72
+      });
+      sonicFlashVfx?.update(dt, useChaseCam() ? chaseCam : camera);
     } else if (autoRig) {
       if (playerModel?.userData?.basePos) {
         if (isSwimming && !activeRoomPose) {
