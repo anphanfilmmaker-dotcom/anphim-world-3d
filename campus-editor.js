@@ -1147,6 +1147,38 @@ export async function createCampusEditor({
   brushMarker.visible = false;
   scene.add(brushMarker);
 
+  const BRUSH_TOOL_COLORS = {
+    raise:   0x22c55e, // Xanh lá: Nâng địa hình
+    lower:   0xf97316, // Cam ấm: Hạ địa hình
+    flatten: 0x38bdf8, // Xanh lam: San phẳng
+    smooth:  0xa78bfa, // Tím: Làm mịn
+    grass:   0x4ade80, // Xanh cỏ
+    dirt:    0xfb923c, // Đất đỏ
+    gravel:  0xfacc15, // Cát vàng
+    stone:   0xe2e8f0, // Đá sỏi kem
+    foliage: 0x10b981  // Cọ rải cây
+  };
+  let lastBrushX = 0, lastBrushZ = 0, hasLastBrush = false;
+
+  function resolveTerrainBrushColor(useSculpt, isFoliageBrush = false) {
+    if (isFoliageBrush) return BRUSH_TOOL_COLORS.foliage;
+    return useSculpt
+      ? (BRUSH_TOOL_COLORS[sculptMode] || 0x22c55e)
+      : (BRUSH_TOOL_COLORS[paintMaterialType] || 0x4ade80);
+  }
+
+  function setTerrainConformingBrush(visible, x = lastBrushX, z = lastBrushZ, radius = sculptRadius, colorHex = 0x22c55e) {
+    if (visible) {
+      lastBrushX = x; lastBrushZ = z; hasLastBrush = true;
+    }
+    if (typeof terrain.setBrushHighlight === 'function') {
+      terrain.setBrushHighlight(x, z, radius, visible && hasLastBrush, colorHex);
+      brushMarker.visible = false; // GPU terrain-hugging projection replaces the flat clipping ring!
+    } else {
+      brushMarker.visible = visible;
+    }
+  }
+
   function updateBrushMarkerGeometry(r) {
     brushMarker.geometry.dispose();
     const g = new T.RingGeometry(Math.max(0.2, r - 0.25), r + 0.15, 48);
@@ -1330,7 +1362,7 @@ export async function createCampusEditor({
     }
 
     if (modifiedCount > 0) {
-      if (terrain.syncLiveBuffers) terrain.syncLiveBuffers(false, true);
+      if (terrain.syncLiveBuffers) terrain.syncLiveBuffers(false, true, { x: xc, z: zc, radius });
     }
 
     return { affectedVertices: modifiedCount, prevColors };
@@ -4978,7 +5010,7 @@ export async function createCampusEditor({
     for (const item of demolishedNativeItems) {
       if (item.kind === 'instanced' && item.pos) {
         scene.traverse(obj => {
-          if (obj.isInstancedMesh) {
+          if (obj.isInstancedMesh && !obj.userData?.isGpuParticles) {
             let updated = false;
             for (let i = 0; i < obj.count; i++) {
               obj.getMatrixAt(i, m);
@@ -7496,7 +7528,7 @@ export async function createCampusEditor({
 
     // 1. BULLDOZER MODE HOVER & DRAG-DEMOLISH
     if (activeTab === 'bulldoze') {
-      brushMarker.visible = false;
+      setTerrainConformingBrush(false);
       linePreviewMesh.visible = false;
       const target = findBulldozeTarget(raycaster, hp);
 
@@ -7564,15 +7596,16 @@ export async function createCampusEditor({
         linePreviewMesh.visible = false;
         const useSculpt = isShiftDown || terrainSubMode === 'sculpt';
         const rad = useSculpt ? sculptRadius : paintRadius;
+        const bCol = resolveTerrainBrushColor(useSculpt, false);
         updateBrushMarkerGeometry(rad);
         brushMarker.position.set(hp.x, hp.y + 0.08, hp.z);
-        brushMarker.visible = true;
+        setTerrainConformingBrush(true, hp.x, hp.z, rad, bCol);
         if (isPointerDown) {
           if (useSculpt) applySculpt(hp);
           else applyPaint(hp);
         }
       } else if (activeTab === 'roads') {
-        brushMarker.visible = false;
+        setTerrainConformingBrush(false);
         ghostGroup.visible = false;
         linePreviewMesh.visible = false;
         const roadMode = document.querySelector('input[name="road-draw-mode"]:checked')?.value || 'grid';
@@ -7661,14 +7694,14 @@ export async function createCampusEditor({
           ghostGroup.visible = false;
           tileCursorGroup.visible = false;
           brushMarker.position.set(hp.x, hp.y + 0.08, hp.z);
-          brushMarker.visible = true;
+          setTerrainConformingBrush(true, hp.x, hp.z, 6.0, BRUSH_TOOL_COLORS.foliage);
           if (isPointerDown && Date.now() - lastSprayTime > 180) {
             const selType = document.querySelector('#sel-foliage-type')?.value || 'tree_round';
             paintVegetation(selType, hp.x, hp.z, true);
             lastSprayTime = Date.now();
           }
         } else {
-          brushMarker.visible = false;
+          setTerrainConformingBrush(false);
           updateTileCursor(gx, gz, 0x10b981, true);
           ghostGroup.visible = true;
           ghostGroup.position.set(sx, sy + 0.05, sz);
@@ -7681,13 +7714,13 @@ export async function createCampusEditor({
           ghostBoxMat.color.setHex(col.safe ? 0x34d399 : 0xf87171);
         }
       } else {
-        brushMarker.visible = false;
+        setTerrainConformingBrush(false);
         ghostGroup.visible = false;
         linePreviewMesh.visible = false;
         updateTileCursor(gx, gz, 0x10b981, gridVisible);
       }
     } else {
-      brushMarker.visible = false;
+      setTerrainConformingBrush(false);
       ghostGroup.visible = false;
       tileCursorGroup.visible = false;
       linePreviewMesh.visible = false;
@@ -8194,18 +8227,28 @@ export async function createCampusEditor({
     controls.mouseButtons.RIGHT = T.MOUSE.PAN;
 
     if (targetTab === 'terrain') {
-      const rad = terrainSubMode === 'sculpt' ? sculptRadius : paintRadius;
+      const useSculpt = terrainSubMode === 'sculpt';
+      const rad = useSculpt ? sculptRadius : paintRadius;
       updateBrushMarkerGeometry(rad);
-      brushMarker.visible = true;
+      if (typeof setTerrainConformingBrush === 'function') {
+        setTerrainConformingBrush(hasLastBrush, lastBrushX, lastBrushZ, rad, resolveTerrainBrushColor(useSculpt, false));
+      } else if (brushMarker) {
+        brushMarker.visible = true;
+      }
       transformControls.detach();
       helper.visible = false;
     } else if (targetTab === 'foliage') {
       updateFoliageListUI();
       if (folMode === 'brush') {
         updateBrushMarkerGeometry(6.0);
-        brushMarker.visible = true;
+        if (typeof setTerrainConformingBrush === 'function') {
+          setTerrainConformingBrush(hasLastBrush, lastBrushX, lastBrushZ, 6.0, BRUSH_TOOL_COLORS.foliage);
+        } else if (brushMarker) {
+          brushMarker.visible = true;
+        }
       } else {
-        brushMarker.visible = false;
+        if (typeof setTerrainConformingBrush === 'function') setTerrainConformingBrush(false);
+        else if (brushMarker) brushMarker.visible = false;
       }
       if (selectedObject && selectedObject.userData?.isFoliage) {
         transformControls.attach(selectedObject);
@@ -8213,7 +8256,8 @@ export async function createCampusEditor({
         helper.visible = true;
       }
     } else if (targetTab === 'props') {
-      brushMarker.visible = false;
+      if (typeof setTerrainConformingBrush === 'function') setTerrainConformingBrush(false);
+      else if (brushMarker) brushMarker.visible = false;
       updatePropsListUI();
       if (selectedObject && selectedObject.userData?.isProp) {
         transformControls.attach(selectedObject);
@@ -8221,7 +8265,8 @@ export async function createCampusEditor({
         helper.visible = true;
       }
     } else if (targetTab === 'buildings') {
-      brushMarker.visible = false;
+      if (typeof setTerrainConformingBrush === 'function') setTerrainConformingBrush(false);
+      else if (brushMarker) brushMarker.visible = false;
       updateBuildingsQuickList();
       if (selectedObject && selectedObject.group) {
         transformControls.attach(selectedObject.group);
@@ -8230,7 +8275,8 @@ export async function createCampusEditor({
         helper.visible = true;
       }
     } else {
-      brushMarker.visible = false;
+      if (typeof setTerrainConformingBrush === 'function') setTerrainConformingBrush(false);
+      else if (brushMarker) brushMarker.visible = false;
       if (selectedObject) {
         transformControls.attach(selectedObject.group || selectedObject);
         syncTransformGizmoAxes();
@@ -8267,7 +8313,9 @@ export async function createCampusEditor({
       showPlacementStatus('');
       deselect();
       setEyedropperMode(false);
-      brushMarker.visible = false;
+      if (typeof setTerrainConformingBrush === 'function') setTerrainConformingBrush(false);
+      else if (brushMarker) brushMarker.visible = false;
+      if (typeof hasLastBrush !== 'undefined') hasLastBrush = false;
       ghostGroup.visible = false;
       tileCursorGroup.visible = false;
       linePreviewMesh.visible = false;

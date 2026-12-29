@@ -58,6 +58,9 @@ export function attachTerrainTSL(groundMat, initialUniforms, maxAoPads = 24) {
   const padArr = initialUniforms.uPadRects || Array.from({ length: maxAoPads }, () => new T.Vector4(9999, 9999, 0, 0));
   const uPadRects = uniformArray(padArr, 'vec4');
   const uSplatRange = uniform(initialUniforms.uSplatRange ?? 480.0).setGroup(renderGroup);
+  // GPU Terrain-Conforming Editor Brush Highlight: uBrushRing = (cx, cz, radius, activeAlpha 0..1)
+  const uBrushRing = uniform(new T.Vector4(0, 0, 1, 0)).setGroup(renderGroup);
+  const uBrushColor = uniform(new T.Color(0x22c55e)).setGroup(renderGroup);
 
   const splatTexNode = texture(initialUniforms.uSplatMap);
   const grassDiffNode = texture(initialUniforms.uGrassDiff);
@@ -75,6 +78,8 @@ export function attachTerrainTSL(groundMat, initialUniforms, maxAoPads = 24) {
     uPadCount,
     uPadRects: { value: padArr },
     uSplatRange,
+    uBrushRing,
+    uBrushColor,
     uSplatMap: splatTexNode,
     uGrassDiff: grassDiffNode,
     uGrassNor: grassNorNode,
@@ -86,6 +91,31 @@ export function attachTerrainTSL(groundMat, initialUniforms, maxAoPads = 24) {
     uSnowNor: snowNorNode
   };
 
+  // Drapes a crisp Unreal/Blender-style projected brush highlight directly onto the 3D terrain surface:
+  // follows EVERY slope, hill, cliff & valley pixel-perfectly with 0 extra draw calls & 0 cost when inactive!
+  const applyTerrainBrushHighlight = (baseCol) => {
+    const active = uBrushRing.w;
+    const r = max(uBrushRing.z, float(0.25));
+    const d = length(positionWorld.xz.sub(uBrushRing.xy));
+    const nd = d.div(r);
+    // Soft luminous falloff fill inside brush circle showing exact sculpted/painted footprint
+    const inside = float(1.0).sub(smoothstep(0.96, 1.0, nd));
+    const falloff = pow(clamp(float(1.0).sub(nd), 0.0, 1.0), 1.45);
+    const fillAmt = inside.mul(mix(float(0.18), float(0.46), falloff)).mul(active);
+    // Crisp glowing outer boundary ring conforming 100% to terrain slopes
+    const outerW = clamp(r.mul(0.036), float(0.12), float(0.30));
+    const outerRing = float(1.0).sub(smoothstep(outerW.mul(0.35), outerW, abs(d.sub(r)))).mul(active);
+    // Subtle inner core-falloff ring at 50% radius + crisp center crosshair dot
+    const innerW = outerW.mul(0.55);
+    const innerRing = float(1.0).sub(smoothstep(innerW.mul(0.35), innerW, abs(d.sub(r.mul(0.5))))).mul(0.42).mul(active);
+    const centerDot = float(1.0).sub(smoothstep(0.10, 0.24, d)).mul(0.85).mul(active);
+
+    const ringGlow = clamp(max(outerRing, max(innerRing, centerDot)), 0.0, 1.0);
+    const tinted = mix(baseCol, uBrushColor, fillAmt);
+    const highlightCol = mix(uBrushColor.mul(1.35), vec3(1.0, 1.0, 1.0), outerRing.mul(0.42).add(centerDot.mul(0.5)));
+    return mix(tinted, highlightCol, clamp(ringGlow.mul(0.92), 0.0, 0.95));
+  };
+
   // Mobile Lite Terrain Shader: zero extra texture units & zero 24-loop uniformArray!
   // Uses rich baked terrain vertex colors (campus lawn, golden sand, alpine snow, canyon) + soft world noise
   // so iPhone Safari & Android WebGL2 GPUs never exceed MAX_TEXTURE_IMAGE_UNITS or fragment register limits!
@@ -95,7 +125,7 @@ export function attachTerrainTSL(groundMat, initialUniforms, maxAoPads = 24) {
       const nSoft = tslNoise2(positionWorld.xz.mul(0.11));
       const nFine = tslNoise2(positionWorld.xz.mul(0.45));
       const tint = float(0.93).add(nSoft.mul(0.10)).add(nFine.mul(0.04));
-      return materialColor.rgb.mul(vCol).mul(tint);
+      return applyTerrainBrushHighlight(materialColor.rgb.mul(vCol).mul(tint));
     })();
     mat.roughness = 0.90;
     mat.metalness = 0.0;
@@ -335,7 +365,8 @@ export function attachTerrainTSL(groundMat, initialUniforms, maxAoPads = 24) {
       .mul(float(1.0).sub(smoothstep(0.2, 2.8, rivDist)))
       .mul(inlandRiverMask);
     const wetMossBank = mix(vec3(0.19, 0.20, 0.13), vec3(0.27, 0.24, 0.16), nMid);
-    return max(mix(colFoam, wetMossBank, wetRiverEdge.mul(0.72)), vec3(0.0));
+    const finalGround = max(mix(colFoam, wetMossBank, wetRiverEdge.mul(0.72)), vec3(0.0));
+    return applyTerrainBrushHighlight(finalGround);
   });
 
   // Biome-specific 3D view-space normal relief
