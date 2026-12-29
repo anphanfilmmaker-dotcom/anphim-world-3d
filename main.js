@@ -1948,9 +1948,11 @@ async function main() {
   const ensureCampusEditor = () => {
     if (realEditor) return Promise.resolve(realEditor);
     if (!editorLoadPromise) {
-      lazyEditorAbort.abort();
       editorLoadPromise = Promise.all([ensureTurfLoaded(), import('./campus-editor.js?rev=140')])
-        .then(([, m]) => m.createCampusEditor(editorOpts))
+        .then(([, m]) => {
+          lazyEditorAbort.abort();
+          return m.createCampusEditor(editorOpts);
+        })
         .then(inst => {
           realEditor = inst;
           window.__campusEditor = inst;
@@ -1984,7 +1986,7 @@ async function main() {
     btn.addEventListener('click', () => view(btn.dataset.quickView), _sig);
   });
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'e' || e.key === 'E') {
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'KeyE' || e.key === 'e' || e.key === 'E')) {
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
       if (window.__playerController?.isPlaying?.()) return;
       ensureCampusEditor().then(() => document.querySelector('#btn-toggle-editor-hud')?.click());

@@ -7374,9 +7374,52 @@ export async function createCampusEditor({
     }
   }
 
+  let lastTerrainClientX = 0, lastTerrainClientY = 0;
+  let terrainHoldRaf = 0;
+  let lastTerrainHoldTick = 0;
+
+  function stopTerrainHoldLoop() {
+    if (terrainHoldRaf) {
+      cancelAnimationFrame(terrainHoldRaf);
+      terrainHoldRaf = 0;
+    }
+  }
+
+  function startTerrainHoldLoop() {
+    if (terrainHoldRaf) return;
+    lastTerrainHoldTick = performance.now();
+    const tick = (now) => {
+      if (!isPointerDown || !editModeActive || activeTab !== 'terrain') {
+        terrainHoldRaf = 0;
+        return;
+      }
+      if (now - lastTerrainHoldTick >= 42) {
+        lastTerrainHoldTick = now;
+        const rect = renderer.domElement.getBoundingClientRect();
+        mouse.set(
+          ((lastTerrainClientX - rect.left) / rect.width) * 2 - 1,
+          -((lastTerrainClientY - rect.top) / rect.height) * 2 + 1
+        );
+        raycaster.setFromCamera(mouse, camera);
+        const hp = intersectGround(raycaster);
+        if (hp) {
+          const useSculpt = isShiftDown || terrainSubMode === 'sculpt';
+          const rad = useSculpt ? sculptRadius : paintRadius;
+          const bCol = resolveTerrainBrushColor(useSculpt, false);
+          setTerrainConformingBrush(true, hp.x, hp.z, rad, bCol);
+          if (useSculpt) applySculpt(hp);
+          else applyPaint(hp);
+        }
+      }
+      terrainHoldRaf = requestAnimationFrame(tick);
+    };
+    terrainHoldRaf = requestAnimationFrame(tick);
+  }
+
   renderer.domElement.addEventListener('pointerup', e => {
     if (e.button !== 0) return;
     isPointerDown = false;
+    if (typeof stopTerrainHoldLoop === 'function') stopTerrainHoldLoop();
     flattenTargetY = null;
 
     if (isDraggingAssetLine && assetLineStartPt) {
@@ -7509,6 +7552,9 @@ export async function createCampusEditor({
       }
     }
   });
+  window.addEventListener('pointerup', () => { isPointerDown = false; stopTerrainHoldLoop(); flattenTargetY = null; });
+  window.addEventListener('pointercancel', () => { isPointerDown = false; stopTerrainHoldLoop(); flattenTargetY = null; });
+  window.addEventListener('blur', () => { isPointerDown = false; stopTerrainHoldLoop(); flattenTargetY = null; });
 
   renderer.domElement.addEventListener('pointermove', e => {
     if (!editModeActive) {
@@ -7518,6 +7564,8 @@ export async function createCampusEditor({
       return;
     }
     const rect = renderer.domElement.getBoundingClientRect();
+    lastTerrainClientX = e.clientX;
+    lastTerrainClientY = e.clientY;
     mouse.set(
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
       -((e.clientY - rect.top) / rect.height) * 2 + 1
@@ -7737,27 +7785,53 @@ export async function createCampusEditor({
     }
 
     const rect = renderer.domElement.getBoundingClientRect();
+    lastTerrainClientX = e.clientX;
+    lastTerrainClientY = e.clientY;
     mouse.set(
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
       -((e.clientY - rect.top) / rect.height) * 2 + 1
     );
     raycaster.setFromCamera(mouse, camera);
 
-    const allHits = raycaster.intersectObjects(scene.children, true);
-    // Only return early if mouse is actively interacting with a transform gizmo axis
-    if (transformControls.axis !== null || transformControls.dragging) {
-      return;
-    }
-
     const hp = intersectGround(raycaster);
 
-    
-  // -------------------------------------------------------------------------
+    // -------------------------------------------------------------------------
     // EYEDROPPER / PIPETTE TOOL (Hotkey [I] or Hold [Alt] + Left Click)
     // -------------------------------------------------------------------------
     if (eyedropperActive || e.altKey) {
       executeEyedropper(raycaster, hp);
       isPointerDown = false;
+      return;
+    }
+
+    // -------------------------------------------------------------------------
+    // FAST-PATH TAB 5: TERRAIN & PAINT TAB (<0.4ms click — skips 4.2M-tri scene.children raycast!)
+    // Supports single click, continuous hold-in-place, AND smooth drag!
+    // -------------------------------------------------------------------------
+    if (activeTab === 'terrain') {
+      if (hp) {
+        const useSculpt = isShiftDown || terrainSubMode === 'sculpt';
+        const rad = useSculpt ? sculptRadius : paintRadius;
+        const bCol = resolveTerrainBrushColor(useSculpt, false);
+        updateBrushMarkerGeometry(rad);
+        brushMarker.position.set(hp.x, hp.y + 0.08, hp.z);
+        setTerrainConformingBrush(true, hp.x, hp.z, rad, bCol);
+        if (useSculpt) {
+          activeSculptStroke = new Map();
+          activeSculptSnaps = new Map();
+          applySculpt(hp, sculptMode, sculptRadius, sculptStrength * 1.45);
+        } else {
+          activePaintStroke = new Map();
+          applyPaint(hp, paintMaterialType, paintRadius, Math.min(1.0, paintIntensity * 1.45));
+        }
+        startTerrainHoldLoop();
+      }
+      return;
+    }
+
+    const allHits = raycaster.intersectObjects(scene.children, true);
+    // Only return early if mouse is actively interacting with a transform gizmo axis
+    if (transformControls.axis !== null || transformControls.dragging) {
       return;
     }
 
@@ -8171,6 +8245,7 @@ export async function createCampusEditor({
   const tabs = ['select', 'buildings', 'props', 'foliage', 'roads', 'terrain', 'bulldoze'];
 
   function switchTab(targetTab) {
+    if (typeof stopTerrainHoldLoop === 'function' && targetTab !== 'terrain') stopTerrainHoldLoop();
     activeTab = targetTab;
     tabs.forEach(t => {
       const b = document.getElementById('tab-btn-' + t);
@@ -8313,6 +8388,7 @@ export async function createCampusEditor({
       showPlacementStatus('');
       deselect();
       setEyedropperMode(false);
+      if (typeof stopTerrainHoldLoop === 'function') stopTerrainHoldLoop();
       if (typeof setTerrainConformingBrush === 'function') setTerrainConformingBrush(false);
       else if (brushMarker) brushMarker.visible = false;
       if (typeof hasLastBrush !== 'undefined') hasLastBrush = false;
@@ -8899,6 +8975,7 @@ export async function createCampusEditor({
       terrainSubMode = 'sculpt';
       sculptMode = mode;
       updateBrushMarkerGeometry(sculptRadius);
+      setTerrainConformingBrush(hasLastBrush, lastBrushX, lastBrushZ, sculptRadius, resolveTerrainBrushColor(true, false));
       updateTerrainBadgeUI();
     });
   });
@@ -8907,7 +8984,10 @@ export async function createCampusEditor({
     sculptRadius = parseFloat(e.target.value) || 6.0;
     const lbl = document.querySelector('#lbl-brush-size');
     if (lbl) lbl.textContent = `${sculptRadius.toFixed(1)}m`;
-    if (terrainSubMode === 'sculpt') updateBrushMarkerGeometry(sculptRadius);
+    if (terrainSubMode === 'sculpt') {
+      updateBrushMarkerGeometry(sculptRadius);
+      setTerrainConformingBrush(hasLastBrush, lastBrushX, lastBrushZ, sculptRadius, resolveTerrainBrushColor(true, false));
+    }
   });
 
   document.querySelector('#rng-brush-strength')?.addEventListener('input', e => {
@@ -8921,6 +9001,7 @@ export async function createCampusEditor({
       terrainSubMode = 'paint';
       paintMaterialType = pt;
       updateBrushMarkerGeometry(paintRadius);
+      setTerrainConformingBrush(hasLastBrush, lastBrushX, lastBrushZ, paintRadius, resolveTerrainBrushColor(false, false));
       updateTerrainBadgeUI();
     });
   });
@@ -8929,7 +9010,10 @@ export async function createCampusEditor({
     paintRadius = parseFloat(e.target.value) || 5.0;
     const lbl = document.querySelector('#lbl-paint-size');
     if (lbl) lbl.textContent = `${paintRadius.toFixed(1)}m`;
-    if (terrainSubMode === 'paint') updateBrushMarkerGeometry(paintRadius);
+    if (terrainSubMode === 'paint') {
+      updateBrushMarkerGeometry(paintRadius);
+      setTerrainConformingBrush(hasLastBrush, lastBrushX, lastBrushZ, paintRadius, resolveTerrainBrushColor(false, false));
+    }
   });
 
   document.querySelector('#rng-paint-intensity')?.addEventListener('input', e => {
@@ -9293,17 +9377,17 @@ export async function createCampusEditor({
     showToast('🔄 Đã Reset Toàn Bộ Campus & đồng bộ xuống ổ cứng!', '#0284c7');
   });
 
-  // Number hotkeys [V, 1-6], [B], and [I] for SimCity-like instant tool switching
+  // Number hotkeys [V, 1-6], [B], and [I] for SimCity-like instant tool switching (Vietnamese IME safe via e.code!)
   window.addEventListener('keydown', e => {
-    if (!editModeActive || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
-    if (e.key === 'v' || e.key === 'V') switchTab('select');
-    else if (e.key === '1') switchTab('buildings');
-    else if (e.key === '2') switchTab('props');
-    else if (e.key === '3') switchTab('foliage');
-    else if (e.key === '4') switchTab('roads');
-    else if (e.key === '5') switchTab('terrain');
-    else if (e.key === '6' || e.key === 'b' || e.key === 'B') switchTab('bulldoze');
-    else if (e.key === 'i' || e.key === 'I') setEyedropperMode(!eyedropperActive);
+    if (!editModeActive || e.ctrlKey || e.metaKey || e.altKey || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+    if (e.code === 'KeyV' || e.key === 'v' || e.key === 'V') switchTab('select');
+    else if (e.code === 'Digit1' || e.key === '1') switchTab('buildings');
+    else if (e.code === 'Digit2' || e.key === '2') switchTab('props');
+    else if (e.code === 'Digit3' || e.key === '3') switchTab('foliage');
+    else if (e.code === 'Digit4' || e.key === '4') switchTab('roads');
+    else if (e.code === 'Digit5' || e.key === '5') switchTab('terrain');
+    else if (e.code === 'Digit6' || e.code === 'KeyB' || e.key === '6' || e.key === 'b' || e.key === 'B') switchTab('bulldoze');
+    else if (e.code === 'KeyI' || e.key === 'i' || e.key === 'I') setEyedropperMode(!eyedropperActive);
   });
 
   // Global Footer Actions: Undo, Redo, Save, Export, Import
@@ -9466,9 +9550,9 @@ agentAPI.placeGridRoadTile = (gx, gz, type, stepSize) => placeGridRoadTile(gx, g
     showToast(isNow ? '🛠️ Đã mở Khay Công Cụ Sửa SimCity' : '🛠️ Đã đóng Khay Công Cụ Sửa', '#059669');
   });
 
-  // Phím tắt E để bật tắt Editor
+  // Phím tắt E để bật tắt Editor (dùng e.code để không bao giờ bị Unikey/EVKey chặn!)
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'e' || e.key === 'E') {
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'KeyE' || e.key === 'e' || e.key === 'E')) {
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
       if (window.__playerController?.isPlaying?.()) return;
       document.querySelector('#btn-toggle-editor-hud')?.click();

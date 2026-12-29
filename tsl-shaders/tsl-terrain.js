@@ -100,15 +100,17 @@ export function attachTerrainTSL(groundMat, initialUniforms, maxAoPads = 24) {
     const nd = d.div(r);
     // Soft luminous falloff fill inside brush circle showing exact sculpted/painted footprint
     const inside = float(1.0).sub(smoothstep(0.96, 1.0, nd));
-    const falloff = pow(clamp(float(1.0).sub(nd), 0.0, 1.0), 1.45);
-    const fillAmt = inside.mul(mix(float(0.18), float(0.46), falloff)).mul(active);
-    // Crisp glowing outer boundary ring conforming 100% to terrain slopes
-    const outerW = clamp(r.mul(0.036), float(0.12), float(0.30));
-    const outerRing = float(1.0).sub(smoothstep(outerW.mul(0.35), outerW, abs(d.sub(r)))).mul(active);
+    const falloff = pow(clamp(float(1.0).sub(nd), 0.0, 1.0), 1.35);
+    const fillAmt = inside.mul(mix(float(0.20), float(0.50), falloff)).mul(active);
+    // Crisp glowing outer boundary ring conforming 100% to terrain slopes (distance-adaptive thickness so never thin from far orbit!)
+    const camDistBrush = length(positionView);
+    const outerW = clamp(max(r.mul(0.044), camDistBrush.mul(0.0024)), float(0.14), float(0.55));
+    const outerRing = float(1.0).sub(smoothstep(outerW.mul(0.32), outerW, abs(d.sub(r)))).mul(active);
     // Subtle inner core-falloff ring at 50% radius + crisp center crosshair dot
     const innerW = outerW.mul(0.55);
-    const innerRing = float(1.0).sub(smoothstep(innerW.mul(0.35), innerW, abs(d.sub(r.mul(0.5))))).mul(0.42).mul(active);
-    const centerDot = float(1.0).sub(smoothstep(0.10, 0.24, d)).mul(0.85).mul(active);
+    const innerRing = float(1.0).sub(smoothstep(innerW.mul(0.35), innerW, abs(d.sub(r.mul(0.5))))).mul(0.45).mul(active);
+    const dotR = clamp(camDistBrush.mul(0.0032), float(0.16), float(0.42));
+    const centerDot = float(1.0).sub(smoothstep(dotR.mul(0.45), dotR, d)).mul(0.88).mul(active);
 
     const ringGlow = clamp(max(outerRing, max(innerRing, centerDot)), 0.0, 1.0);
     const tinted = mix(baseCol, uBrushColor, fillAmt);
