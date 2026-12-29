@@ -162,9 +162,22 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     scenePass = pass(scene, camera, { samples: useHardwareMSAA ? 4 : 0 });
     if (needGtao || needVelocity) {
       const mrtMap = { output };
-      if (needGtao) mrtMap.normal = normalView;
+      if (needGtao) {
+        // Only opaque depth-writing geometry writes view normals into GTAO's MRT buffer;
+        // transparent VFX ribbons/particles (Sonic trail, car smoke, footprints, water spray) output alpha=0
+        // under MaterialBlending so they NEVER corrupt the ground normal or cast false black GTAO shadows!
+        mrtMap.normal = Fn((_, builder) => {
+          const mat = builder?.material;
+          const isOpaqueDepth = !mat || (!mat.transparent && mat.depthWrite !== false);
+          return isOpaqueDepth ? vec4(normalView, float(1.0)) : vec4(0.0, 0.0, 0.0, 0.0);
+        })();
+      }
       if (needVelocity) mrtMap.velocity = velocity;
-      scenePass.setMRT(mrt(mrtMap));
+      const passMrt = mrt(mrtMap);
+      if (needGtao) {
+        passMrt.setBlendMode('normal', { blending: T.MaterialBlending });
+      }
+      scenePass.setMRT(passMrt);
     }
 
     const scenePassColor = scenePass.getTextureNode('output');

@@ -147,14 +147,14 @@ function createSonicAfterimageTrails(scene) {
     const tailFade = float(1.0).sub(pow(smoothstep(0.18, 1.0, u), 1.35));
 
     // Iconic Sonic Cobalt-Blue outer slipstream -> vivid Sky-Cyan mid -> luminous pale-cyan ghost core
-    const deepSonicBlue = vec3(0.03, 0.24, 0.88);
-    const brightCyan    = vec3(0.10, 0.66, 1.00);
-    const ghostCore     = vec3(0.68, 0.93, 1.00);
-    const bodyCol = mix(deepSonicBlue, brightCyan, smoothstep(0.12, 0.78, radial.mul(0.72).add(wisp.mul(0.28))));
-    const col = mix(bodyCol, ghostCore, core.mul(float(1.0).sub(u.mul(0.65))).mul(0.55));
+    const deepSonicBlue = vec3(0.04, 0.34, 1.00);
+    const brightCyan    = vec3(0.14, 0.80, 1.00);
+    const ghostCore     = vec3(0.76, 0.96, 1.00);
+    const bodyCol = mix(deepSonicBlue, brightCyan, smoothstep(0.10, 0.76, radial.mul(0.72).add(wisp.mul(0.28))));
+    const col = mix(bodyCol, ghostCore, core.mul(float(1.0).sub(u.mul(0.60))).mul(0.62));
 
-    const maxOp = mix(float(0.66), float(0.52), isHeel);
-    const alpha = clamp(radial.mul(headFade).mul(tailFade).mul(echoWave).mul(meta.w).mul(maxOp), 0.0, 0.78);
+    const maxOp = mix(float(0.84), float(0.68), isHeel);
+    const alpha = clamp(radial.mul(headFade).mul(tailFade).mul(echoWave).mul(meta.w).mul(maxOp), 0.0, 0.88);
     return vec4(col, alpha);
   })();
 
@@ -230,12 +230,12 @@ function createSonicAfterimageTrails(scene) {
   let needsUpload = false;
 
   const RIBBON_SPECS = [
-    // 0: Center body/quills translucent blue ghost-afterimage stream
-    { lat:  0.00, yOff: 0.56, back: 0.24, baseHalfW: 0.36, tailHalfW: 0.08, life: 0.42 },
+    // 0: Center body/quills translucent blue ghost-afterimage stream (reads crisply in BOTH Overview & Explorer!)
+    { lat:  0.00, yOff: 0.56, back: 0.22, baseHalfW: 0.44, tailHalfW: 0.10, life: 0.50 },
     // 1: Left red-sneaker heel slipstream wake
-    { lat:  0.15, yOff: 0.16, back: 0.18, baseHalfW: 0.11, tailHalfW: 0.025, life: 0.36 },
+    { lat:  0.16, yOff: 0.18, back: 0.16, baseHalfW: 0.13, tailHalfW: 0.03, life: 0.42 },
     // 2: Right red-sneaker heel slipstream wake
-    { lat: -0.15, yOff: 0.16, back: 0.18, baseHalfW: 0.11, tailHalfW: 0.025, life: 0.36 }
+    { lat: -0.16, yOff: 0.18, back: 0.16, baseHalfW: 0.13, tailHalfW: 0.03, life: 0.42 }
   ];
 
   function emit(token, dt, { active, x, y, z, yaw, speed = 0, intensity = 1.0 }) {
@@ -244,8 +244,8 @@ function createSonicAfterimageTrails(scene) {
     const clampDt = Math.min(Math.max(dt || 0, 0), 0.05);
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const rx = fz, rz = -fx; // Sonic's right vector
-    const emitStrength = (active && speed >= 2.2)
-      ? T.MathUtils.clamp((speed - 2.2) / 5.5, 0.28, 1.0) * intensity
+    const emitStrength = (active && speed >= 2.0)
+      ? T.MathUtils.clamp((speed - 1.8) / 2.2, 0.62, 1.0) * intensity
       : 0;
 
     let anyAlive = false;

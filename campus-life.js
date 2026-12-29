@@ -2560,8 +2560,8 @@ function buildCampusWalkers(terrain, L, roads) {
         : smooth01((Math.cos(yawErr) + 0.14) / 0.94);
       const curveSlow = 1.0 / (1.0 + Math.abs(w.yawRate) * 0.18);
       const arriveSlow = remain < 1.65 ? Math.max(0.24, smooth01(remain / 1.65)) : 1.0;
-      const sonicDash = !!(w.isSonic && !w.yielding && remain > 2.6 && leg.len > 4.5 && Math.abs(yawErr) < 0.45 && !threatAhead);
-      const baseMaxSpd = sonicDash ? 4.35 : w.speed;
+      const sonicDash = !!(w.isSonic && !w.yielding && remain > 1.8 && leg.len > 3.2 && Math.abs(yawErr) < 0.68 && !threatAhead);
+      const baseMaxSpd = sonicDash ? 4.80 : w.speed;
       const targetSpeed = w.yielding ? 0 : (baseMaxSpd * alignFactor * curveSlow * arriveSlow);
       const accelRate = targetSpeed > w.curSpeed ? (sonicDash ? 5.2 : 2.8) : (w.yielding ? 9.5 : 5.8);
       w.curSpeed += (targetSpeed - w.curSpeed) * (1 - Math.exp(-accelRate * clampDt));
@@ -2601,7 +2601,7 @@ function buildCampusWalkers(terrain, L, roads) {
       const pivotSpin = !isCalmWait && actualSpeed < 0.14 && Math.abs(w.yawRate) > 0.35;
       if (w.isSonic) {
         w.sonicTime += clampDt;
-        const wantRun = !isCalmWait && actualSpeed > 2.25;
+        const wantRun = !isCalmWait && actualSpeed > 2.0;
         w.sonicRunBlend += ((wantRun ? 1 : 0) - w.sonicRunBlend) * Math.min(1, clampDt * 10.0);
       }
       if (w.walkAct && w.idleAct) {
@@ -2623,13 +2623,13 @@ function buildCampusWalkers(terrain, L, roads) {
       if (w.isSonic && w.model) {
         applySonicLocomotionPose(w.model, { runBlend: w.sonicRunBlend, emoteBlend: 0, time: w.sonicTime });
         getSharedSonicFlashVfx(scene)?.emit(w, clampDt, {
-          active: !isCalmWait && w.sonicRunBlend > 0.25 && actualSpeed > 2.4,
+          active: !isCalmWait && w.sonicRunBlend > 0.20 && actualSpeed > 2.0,
           x: w.wx,
           y: w.wy,
           z: w.wz,
           yaw: w.yaw,
           speed: actualSpeed,
-          intensity: 0.90
+          intensity: 1.0
         });
       }
       if (w.defaultRig) updateDefaultStaffPose(w.defaultRig, clampDt, actualSpeed, isCalmWait, yawErr, w.yawRate);
