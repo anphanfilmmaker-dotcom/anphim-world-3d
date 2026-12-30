@@ -1,17 +1,16 @@
 /**
  * sonic-flash-vfx.js
- * Ghibli Painterly Dry-Brush Sonic Wind & Energy Wakes (1 SINGLE Draw Call, Pure TSL, WebGPU + WebGL2):
- *  - Built on the exact painterly dry-brush stipple-erosion architecture as the campus car tire wakes
- *    (`buildCarSmokeTrails`), tailored to Sonic's iconic electric-blue wind & speed identity:
- *      • 3 harmonious organic ribbons per Sonic (NO rigid cardboard `+` cross!):
- *          0: Hero dorsal/quills painterly sky-cobalt & ice-white wind wake (soft flip-free camera tilt)
- *          1 & 2: Twin ground-hugging left/right red-sneaker painterly wakes (`y = 0.08m`) weaving behind his shoes!
- *      • 100% STATIONARY world-locked brush texture (`worldArcDist`): strokes stay pinned to the exact spot
- *        Sonic just ran through, gently drifting upward, blooming wider on turns (`turnBoost`), and eroding
- *        via dry-brush stipple dissolve into hand-painted cyan-white gouache flecks!
- *      • ACES `toneMapped: true` Ghibli color harmony (vibrant Sonic cobalt -> sky cyan -> crisp painted white
- *        crests) that blends naturally into both sunlit grass and moonlit asphalt with ZERO neon plastic burn
- *        and ZERO GTAO dark shadow corruption (`isGpuParticles: true`).
+ * Original Sonic "Street-Art Cel-Paint Slash" Trail (inspired by NFS Unbound × Spider-Verse, 1 Draw Call, Pure TSL):
+ *  - Totally distinct from the soft dusty car tire wakes — engineered exclusively for Sonic's bold personality:
+ *      • Ultra-elongated razor-sharp graphic paint slashes (~20:1 length-to-width aspect ratio, hard cel-cut edges,
+ *        ZERO fuzzy smoke clouds or round dust stipples!)
+ *      • 3-tier graphic contrast layering (pops vividly even in bright sunlit daytime!):
+ *          1. Deep Graphic Ink Shadow Cut (Midnight Indigo on quills / Deep Crimson-Ink under red sneakers)
+ *          2. Vivid Cel-Painted Hero Slashes (Sonic Electric Blue -> Cyan on quills / Racing Magenta-Red on shoes!)
+ *          3. Razor-Thin Luminous Speed Blades (Ice-Cyan White on quills / Hot Neon-Pink White on shoes!)
+ *      • Stationary world-locked strokes (`worldArcDist`) that flare dramatically on turns and split cleanly into
+ *        long razor-sharp trailing paint needles along a ~6.8m sweeping arc!
+ *      • 100% GTAO-safe (`isGpuParticles: true`), flip-free organic camera tilt, 0 textures, 0 GC.
  */
 import * as T from 'three';
 import {
@@ -22,10 +21,10 @@ import {
 import { tslNoise2, tslFbm3 } from './tsl-shaders/tsl-utils.js';
 
 const MAX_EMITTERS = 4;
-// 0 = Hero torso/quills painterly wind-energy wake, 1 = Left red-sneaker wake, 2 = Right red-sneaker wake
+// 0 = Hero Sonic Quills Electric-Blue Paint-Slash Stream, 1 & 2 = Left/Right Red-Sneaker Crimson-Magenta Paint Slashes!
 const RIBBONS_PER_EMITTER = 3;
 const MAX_RIBBONS = MAX_EMITTERS * RIBBONS_PER_EMITTER;
-const SEGMENTS = 32; // Smooth sweeping curves up to ~6.5m–7.5m on full sprint!
+const SEGMENTS = 36; // High-res 36-segment ribbon -> sweeping ~6.8m curved street-art paint slashes!
 const VERTS_PER_RIBBON = SEGMENTS * 2;
 const TOTAL_VERTS = MAX_RIBBONS * VERTS_PER_RIBBON;
 const QUADS_PER_RIBBON = SEGMENTS - 1;
@@ -36,12 +35,12 @@ const _scenePool = new WeakMap();
 export function getSharedSonicFlashVfx(scene) {
   if (!scene) return null;
   if (_scenePool.has(scene)) return _scenePool.get(scene);
-  const vfx = createPainterlySonicWakes(scene);
+  const vfx = createSonicUnboundPaintSlashes(scene);
   _scenePool.set(scene, vfx);
   return vfx;
 }
 
-function createPainterlySonicWakes(scene) {
+function createSonicUnboundPaintSlashes(scene) {
   const root = new T.Group();
   root.name = 'sonic-blue-afterimage-trail';
   root.userData.keepInArrivalZone = true;
@@ -62,9 +61,9 @@ function createPainterlySonicWakes(scene) {
     const localIdx = r % RIBBONS_PER_EMITTER;
     const seed = ((r * 0.6180339887) % 1.0);
     const isShoe = localIdx > 0 ? 1.0 : 0.0;
-    // Soft organic camera tilt: ground shoe wakes hug the road (30% cam tilt, matching cars!),
-    // hero body wind wake tilts gently (48% cam tilt) so it reads lush & painterly from every angle!
-    const tiltWeight = isShoe > 0.5 ? 0.30 : 0.48;
+    // Sneakers hug the asphalt like NFS Unbound tire paint-slashes (22% cam tilt);
+    // Quills body stream tilts gently (44% cam tilt) to frame Sonic's silhouette in 3D!
+    const tiltWeight = isShoe > 0.5 ? 0.22 : 0.44;
     for (let k = 0; k < SEGMENTS - 1; k++) {
       const v0 = base + k * 2;
       const v1 = v0 + 1;
@@ -116,15 +115,14 @@ function createPainterlySonicWakes(scene) {
     side: T.DoubleSide,
     blending: T.NormalBlending,
     fog: false,
-    toneMapped: true, // Harmonizes naturally with ACES Filmic & Ghibli Day/Night lighting!
+    toneMapped: true,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2
   });
   mat.userData = { notLamp: true, noDedup: true, dynamicMaterial: true, isGpuParticles: true };
 
-  // Flip-free ground/trajectory ribbon with soft camera tilt (same organic feel as car tire wakes,
-  // with sign-alignment guard so looking straight down Sonic's back in Explorer NEVER twists!)
+  // Flip-free trajectory ribbon with sleek ground-hugging tilt (zero `+` cardboard cross, zero chase-cam twist!)
   mat.positionNode = Fn(() => {
     const lp   = positionLocal;
     const tan  = attribute('aTrailTan', 'vec3');
@@ -138,7 +136,6 @@ function createPainterlySonicWakes(scene) {
     const camRaw   = cross(toCam, tan);
     const camLen   = length(camRaw);
     const camUnit  = camRaw.div(max(camLen, 0.0001));
-    // Always keep camUnit on the same handedness as horizDir + smoothly zero out near-parallel chase view!
     const align    = mix(float(-1.0), float(1.0), step(0.0, dot(camUnit, horizDir)));
     const camSafe  = camUnit.mul(align);
     const camValid = smoothstep(0.10, 0.38, camLen);
@@ -148,7 +145,7 @@ function createPainterlySonicWakes(scene) {
     return lp.add(sideDir.mul(meta.x.mul(meta.z)));
   })();
 
-  // Ghibli Painterly Dry-Brush & Gouache Stipple-Erosion Shader anchored in STATIONARY world arc-length!
+  // NFS Unbound × Sonic Street-Art Cel-Paint Slash Shader (3-Tier Hard-Cut Graphic Blades!)
   const _trailOut = Fn(() => {
     const meta   = attribute('aTrailMeta', 'vec4'); // (side -1..+1, u 0..1, halfW, alpha)
     const flow   = attribute('aTrailFlow', 'vec4'); // (worldArcDist, seed, tiltWeight, isShoe)
@@ -158,48 +155,82 @@ function createPainterlySonicWakes(scene) {
     const seed   = flow.y;
     const isShoe = flow.w;
 
-    // Stationary world-pinned painterly brush strokes (never slides like a conveyor belt!)
-    const macroCloud   = tslFbm3(vec2(arc.mul(0.88).add(seed.mul(17.3)), v.mul(1.55).add(seed.mul(9.1))));
-    const brushSpeckle = tslNoise2(vec2(arc.mul(3.10).add(seed.mul(6.7)), v.mul(4.20).sub(u.mul(0.9))));
-    const painterly    = macroCloud.mul(0.60).add(brushSpeckle.mul(0.40));
+    // -------------------------------------------------------------------------
+    // ULTRA-STRETCHED ANISOTROPIC PAINT-SLASH FIELDS (~20:1 needle ratio!)
+    // Stationary in world space (`arc`), ZERO soft round clouds/smoke spots!
+    // -------------------------------------------------------------------------
+    const slashBroad  = tslFbm3(vec2(arc.mul(0.22).add(seed.mul(13.7)), v.mul(4.80).add(seed.mul(7.3))));
+    const slashSharp  = tslNoise2(vec2(arc.mul(0.36).add(seed.mul(23.1)), v.mul(10.50).add(seed.mul(11.9))));
+    const slashNeedle = tslNoise2(vec2(arc.mul(0.55).add(seed.mul(31.7)), v.mul(18.50).add(seed.mul(5.1))));
 
-    // Organic hand-painted edge wobble + feathered cross-width profile (ZERO rigid straight borders!)
-    const wobble   = macroCloud.sub(0.5).mul(0.56).mul(smoothstep(0.03, 0.38, u));
-    const edgeDist = abs(v.add(wobble));
-    const radial   = float(1.0).sub(smoothstep(0.14, 0.96, edgeDist));
+    // Slight aerodynamic shear so slashes cut like tilted paint strokes (NFS Unbound look!)
+    const fieldMain  = slashBroad.mul(0.58).add(slashSharp.mul(0.42));
+    const fieldBlade = slashSharp.mul(0.45).add(slashNeedle.mul(0.55));
 
-    // Dry-brush stipple erosion: lush & cohesive behind Sonic -> breaks into hand-painted blue-white flecks!
-    const erodeThresh = mix(float(0.14), float(0.76), pow(clamp(u, 0.0001, 1.0), 0.78));
-    const stippleMask = smoothstep(erodeThresh, erodeThresh.add(0.24), painterly.mul(radial.add(0.24)));
+    // Radial containment (dense graphic strokes in center, splitting into sharp side spears near edges)
+    const radialCore = clamp(float(1.0).sub(abs(v)), 0.0, 1.0);
+    const radialEnv  = pow(clamp(radialCore, 0.0001, 1.0), 0.75);
+    const uCurve     = pow(clamp(u, 0.0001, 1.0), 0.85);
 
-    // Crisp subtle wind-streak gouache accent running organically along the brush spine
-    const spineBrush = smoothstep(0.52, 0.88, radial).mul(smoothstep(0.28, 0.74, macroCloud)).mul(float(1.0).sub(u));
+    // -------------------------------------------------------------------------
+    // 3 HARD-EDGE CEL-CUT LAYERS (Razor-sharp 0.035–0.045 transitions!)
+    //   1. Ink Shadow Layer: widest dark graphic silhouette -> huge contrast in Daylight!
+    //   2. Hero Paint Layer: vivid Sonic Blue (quills) / Racing Crimson-Magenta (red shoes!)
+    //   3. Razor Blade Layer: crisp blazing needle streaks cutting through the center!
+    // -------------------------------------------------------------------------
+    const shapeMain  = fieldMain.mul(float(0.38).add(radialEnv.mul(0.74)));
+    const shapeBlade = fieldBlade.mul(float(0.26).add(radialEnv.mul(0.84)));
 
-    const headFade = smoothstep(0.0, 0.045, u);
-    const tailFade = float(1.0).sub(smoothstep(0.68, 1.0, u));
+    // Progressive spear-erosion along trail length: broad solid paint slashes near Sonic ->
+    // split cleanly into long razor-thin paint needles toward tail!
+    const tInk   = mix(float(0.22), float(0.82), uCurve);
+    const tHero  = mix(float(0.30), float(0.87), uCurve);
+    const tBlade = mix(float(0.48), float(0.92), uCurve);
 
-    // Calibrated ACES linear-RGB Ghibli Sonic palette:
-    //   • Body wind wake: painterly Sonic Cobalt -> luminous Sky Cyan -> crisp Painted Ice-White gouache crests
-    //   • Sneaker ground wakes: slightly airier ice-blue / sunlit wind-dust tint so shoes feel grounded on road & grass!
-    const crestMix  = smoothstep(0.36, 0.78, painterly.add(spineBrush.mul(0.28)));
-    const bodyDeep  = vec3(0.05, 0.28, 0.82); // Rich Ghibli Sonic cobalt (never harsh plastic neon!)
-    const bodySky   = vec3(0.18, 0.66, 0.96); // Airy painterly sky-cyan
-    const bodyCrest = vec3(0.84, 0.97, 1.00); // Crisp hand-painted white-ice gouache highlight
+    const maskInk   = smoothstep(tInk,   tInk.add(0.042),   shapeMain);
+    const maskHero  = smoothstep(tHero,  tHero.add(0.036),  shapeMain);
+    const maskBlade = smoothstep(tBlade, tBlade.add(0.028), shapeBlade).mul(float(1.0).sub(smoothstep(0.72, 1.0, u)));
 
-    const shoeMid   = vec3(0.14, 0.48, 0.84); // Soft sky-blue sneaker breeze
-    const shoeCrest = vec3(0.76, 0.94, 1.00); // Airy wind-fleck white-cyan
+    // Swept chevron leading edge tucked cleanly behind Sonic's shoes & torso
+    const uLead    = abs(v).mul(0.07);
+    const headCut  = smoothstep(uLead, uLead.add(0.025), u);
+    const tailFade = float(1.0).sub(smoothstep(0.82, 1.0, u));
 
-    const bodyColA  = mix(bodyDeep, bodySky, smoothstep(0.16, 0.60, painterly.add(float(1.0).sub(u).mul(0.25))));
-    const bodyDay   = mix(bodyColA, bodyCrest, crestMix.mul(0.82));
-    const shoeDay   = mix(shoeMid, shoeCrest, crestMix.mul(0.75));
-    const dayCol    = mix(bodyDay, shoeDay, isShoe);
+    // -------------------------------------------------------------------------
+    // SIGNATURE ORIGINAL SONIC DUAL-PALETTE (ACES Linear RGB calibrated!)
+    //   • Body / Quills: Midnight Comic Ink -> Electric Sonic Cobalt -> Neon Sky Cyan -> Ice-White Blades
+    //   • Twin Red Sneakers: Deep Wine-Black Ink -> Vivid NFS Crimson-Magenta -> Hot Electric Pink-White Blades!
+    // -------------------------------------------------------------------------
+    const quillInk   = vec3(0.015, 0.035, 0.16); // Deep comic midnight-blue ink
+    const quillMid   = vec3(0.02,  0.22,  0.95); // Vivid Sonic electric royal blue
+    const quillHero  = vec3(0.05,  0.72,  1.05); // Bold graphic sky-cyan paint slash
+    const quillBlade = vec3(0.92,  1.05,  1.15); // Crisp ice-white razor blade
 
-    // At night, keep Sonic's painted wind wake softly luminous cyan-cobalt (unlike dark road dust!)
-    const nightCol  = dayCol.mul(vec3(0.72, 0.88, 1.08));
-    const col       = mix(dayCol, nightCol, uNightDim);
+    const shoeInk    = vec3(0.07,  0.008, 0.05); // Deep street-art purple-black ink (exact NFS Unbound contrast!)
+    const shoeMid    = vec3(0.76,  0.02,  0.22); // Racing Sonic crimson paint
+    const shoeHero   = vec3(1.12,  0.04,  0.48); // Electric hot magenta-pink slash (matching NFS Unbound energy!)
+    const shoeBlade  = vec3(1.20,  0.65,  0.88); // Blazing pink-white speed needle
 
-    const baseOpacity = mix(float(0.76), float(0.66), isShoe);
-    const alpha = stippleMask.mul(radial).mul(headFade).mul(tailFade).mul(meta.w).mul(baseOpacity);
+    // Graphic 2-tone cel shift along the hero paint slash (vivid near Sonic -> deeper racing tone toward tail)
+    const heroTone   = smoothstep(0.18, 0.72, shapeMain.sub(u.mul(0.22)));
+    const quillPaint = mix(quillMid, quillHero, heroTone);
+    const shoePaint  = mix(shoeMid,  shoeHero,  heroTone);
+
+    const inkCol   = mix(quillInk,   shoeInk,   isShoe);
+    const heroCol  = mix(quillPaint, shoePaint, isShoe);
+    const bladeCol = mix(quillBlade, shoeBlade, isShoe);
+
+    // Composite hard graphic layers cleanly: Ink Base -> Hero Paint -> Razor Highlight Blades
+    let col = mix(inkCol, heroCol, maskHero);
+    col     = mix(col, bladeCol, maskBlade);
+
+    // At night, give the hero & blade slashes an extra crisp street-neon lift while keeping dark ink clean
+    const nightBoost = mix(float(1.0), float(1.22), max(maskHero, maskBlade));
+    col = mix(col, col.mul(nightBoost), uNightDim);
+
+    // Clean crisp graphic opacity: semi-opaque ink base (0.68) + solid vivid paint slashes (0.94) + blazing blades (1.0)
+    const layerOpacity = max(maskInk.mul(0.68), max(maskHero.mul(0.94), maskBlade));
+    const alpha = clamp(layerOpacity.mul(headCut).mul(tailFade).mul(meta.w), 0.0, 0.96);
     return vec4(col, alpha);
   })();
 
@@ -218,7 +249,7 @@ function createPainterlySonicWakes(scene) {
   root.add(mesh);
 
   // =========================================================================
-  // PER-EMITTER CONTINUOUS PAINTERLY TRACK STATE (ZERO GC)
+  // PER-EMITTER CONTINUOUS TRACK STATE (ZERO GC)
   // =========================================================================
   function makeTrack() {
     return {
@@ -277,16 +308,16 @@ function createPainterlySonicWakes(scene) {
   let clock = 0;
   let needsUpload = false;
 
-  // 3 organic painterly streams modeled directly after `buildCarSmokeTrails()`:
-  //   • Tight at Sonic's back & red sneakers -> blooms organically wider behind him (and flares wider on turns!)
-  //   • `stepSpacing`: 31 * 0.22m ≈ 6.8m sweeping painterly curve in sprint, dissolving cleanly over ~0.95s!
+  // Dramatic NFS Unbound paint-slash proportions:
+  //   • 0: Sonic Electric-Blue + Midnight-Ink dorsal slash stream (`~6.8m` full sprint, bold flare on turns!)
+  //   • 1 & 2: Twin Red-Sneaker Crimson-Magenta + Ink asphalt slashes hugging the ground (`y = 0.06m`, `~5.8m`!)
   const RIBBON_SPECS = [
-    // 0: Hero dorsal/quills painterly sky-blue wind wake
-    { lat:  0.00, yOff: 0.48, back:  0.04, startW: 0.16, bloomW: 0.30, turnW: 0.22, riseBase: 0.08, riseTail: 0.12, stepSpacing: 0.22, maxAge: 0.96 },
-    // 1: Left red-sneaker ground-hugging painterly energy wake
-    { lat:  0.14, yOff: 0.08, back:  0.06, startW: 0.10, bloomW: 0.20, turnW: 0.16, riseBase: 0.07, riseTail: 0.08, stepSpacing: 0.19, maxAge: 0.84 },
-    // 2: Right red-sneaker ground-hugging painterly energy wake
-    { lat: -0.14, yOff: 0.08, back:  0.06, startW: 0.10, bloomW: 0.20, turnW: 0.16, riseBase: 0.07, riseTail: 0.08, stepSpacing: 0.19, maxAge: 0.84 }
+    // 0: Hero dorsal/quills Electric-Blue cel-paint slashes
+    { lat:  0.00, yOff: 0.46, back:  0.02, startW: 0.22, midW: 0.46, tailW: 0.34, turnW: 0.28, riseBase: 0.03, riseTail: 0.06, stepSpacing: 0.20, maxAge: 0.92 },
+    // 1: Left red-sneaker Racing Crimson-Magenta paint slash hugging road/grass
+    { lat:  0.16, yOff: 0.06, back:  0.04, startW: 0.14, midW: 0.34, tailW: 0.24, turnW: 0.24, riseBase: 0.01, riseTail: 0.02, stepSpacing: 0.18, maxAge: 0.82 },
+    // 2: Right red-sneaker Racing Crimson-Magenta paint slash hugging road/grass
+    { lat: -0.16, yOff: 0.06, back:  0.04, startW: 0.14, midW: 0.34, tailW: 0.24, turnW: 0.24, riseBase: 0.01, riseTail: 0.02, stepSpacing: 0.18, maxAge: 0.82 }
   ];
 
   function emit(token, dt, { active, x, y, z, yaw, speed = 0, intensity = 1.0 }) {
@@ -296,7 +327,6 @@ function createPainterlySonicWakes(scene) {
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const rx = fz, rz = -fx;
 
-    // Measure turning rate cleanly for authentic painterly cornering bloom (just like car drift flare!)
     let yawRate = 0;
     if (sl.prevYaw !== null && clampDt > 1e-4) {
       let dy = yaw - sl.prevYaw;
@@ -305,14 +335,14 @@ function createPainterlySonicWakes(scene) {
       yawRate = Math.abs(dy) / clampDt;
     }
     sl.prevYaw = yaw;
-    const rawTurn = T.MathUtils.clamp(yawRate * 0.45, 0, 1);
-    sl.smoothTurn += (rawTurn - sl.smoothTurn) * Math.min(1, clampDt * 8.0);
+    const rawTurn = T.MathUtils.clamp(yawRate * 0.50, 0, 1);
+    sl.smoothTurn += (rawTurn - sl.smoothTurn) * Math.min(1, clampDt * 9.0);
     const turnBoost = sl.smoothTurn;
 
     const moving = active && speed >= 2.0;
     const speedNorm = T.MathUtils.clamp((speed - 2.0) / 7.5, 0, 1);
     const rawStrength = moving
-      ? T.MathUtils.clamp(0.55 + speedNorm * 0.35 + turnBoost * 0.25, 0, 1.0) * intensity
+      ? T.MathUtils.clamp(0.68 + speedNorm * 0.32 + turnBoost * 0.20, 0, 1.0) * intensity
       : 0;
 
     let anyAlive = false;
@@ -337,14 +367,12 @@ function createPainterlySonicWakes(scene) {
         tr.initialized = true;
       }
 
-      // Age existing nodes + ultra-gentle painterly upward drift (identical craft to car tire wakes!)
       for (let k = 1; k < SEGMENTS; k++) {
         const nd = nodes[k];
         nd.age += clampDt;
         nd.y += (sp.riseBase + (k / SEGMENTS) * sp.riseTail) * clampDt;
       }
 
-      // Stationary world-pinned ring advance: nodes[0] tracks Sonic smoothly, nodes[1..] stamp in world space!
       const headGap = Math.hypot(wx - nodes[1].x, wz - nodes[1].z);
       if (moving && headGap >= sp.stepSpacing) {
         tr.arcDist += headGap;
@@ -367,7 +395,7 @@ function createPainterlySonicWakes(scene) {
 
       nodes[0].x = wx; nodes[0].y = wy; nodes[0].z = wz;
       nodes[0].age = moving ? 0 : (nodes[0].age + clampDt);
-      nodes[0].strength = moving ? rawStrength : Math.max(0, nodes[0].strength - clampDt * 2.6);
+      nodes[0].strength = moving ? rawStrength : Math.max(0, nodes[0].strength - clampDt * 3.0);
       nodes[0].flare = turnBoost;
       nodes[0].arc = tr.arcDist + headGap;
 
@@ -382,9 +410,11 @@ function createPainterlySonicWakes(scene) {
         const alpha = nd.strength * life;
         if (alpha > 0.005) ribbonAlive = true;
 
-        // Organic painterly bloom: tight at Sonic's shoes/back -> blooms wider behind & on corners!
-        const bloom = sp.startW + Math.pow(u, 0.72) * (sp.bloomW + nd.flare * sp.turnW);
-        const halfW = alpha > 0.005 ? bloom : 0;
+        // Swept NFS Unbound flare: tight at shoe/spine -> bold slash fan behind -> sleek tapering spears at tail!
+        const wBase = u < 0.25
+          ? T.MathUtils.lerp(sp.startW, sp.midW, u / 0.25)
+          : T.MathUtils.lerp(sp.midW, sp.tailW, (u - 0.25) / 0.75);
+        const halfW = alpha > 0.005 ? (wBase + Math.pow(u, 0.65) * nd.flare * sp.turnW) : 0;
 
         let dtx, dty, dtz;
         if (k === 0) {
