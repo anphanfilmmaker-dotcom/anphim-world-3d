@@ -293,12 +293,14 @@ export function syncVehicleSpotLights(root, spotLights) {
     if (r === 'hl-left' || r === 'hl-right') byRole.set(r, l);
     else extras.push(l);
   }
+  // Sort added `car_headlight` meshes left-to-right so left SpotLight gets left lamp & right SpotLight gets right lamp!
+  extras.sort((a, b) => a.position.x - b.position.x);
   let extraIdx = 0;
   for (const spot of spotLights) {
     if (!spot) continue;
     let lens = null;
-    if (spot.name === 'campus-ev-spot-left') lens = byRole.get('hl-left') || null;
-    else if (spot.name === 'campus-ev-spot-right') lens = byRole.get('hl-right') || null;
+    if (spot.name === 'campus-ev-spot-left') lens = byRole.get('hl-left') || extras[extraIdx++] || null;
+    else if (spot.name === 'campus-ev-spot-right') lens = byRole.get('hl-right') || extras[extraIdx++] || null;
     else lens = extras[extraIdx++] || null;
 
     if (!lens) {
@@ -313,6 +315,29 @@ export function syncVehicleSpotLights(root, spotLights) {
     spot.position.set(sx, sy, sz);
     if (spot.target) {
       spot.target.position.set(sx * P.targetSpreadX, P.targetY, sz + P.targetOffsetZ);
+    }
+  }
+}
+
+/**
+ * Syncs ALL headlight & taillight lens materials on a live Campus car rig (built-in lenses +
+ * user-added `🚗 + Đèn Xe` Studio light parts + appearance-edited lenses) for Day/Night & braking!
+ */
+export function syncVehicleRigNightMaterials(root, headMat, tailMat, activeNight, braking = 0) {
+  const headEm = 0.28 + activeNight * 4.2;
+  const tailEm = 0.30 + activeNight * 1.85 + braking * 2.4;
+  if (headMat) headMat.emissiveIntensity = headEm;
+  if (tailMat) tailMat.emissiveIntensity = tailEm;
+  const extraMats = root?.userData?.vehicleDynamicLampMats;
+  if (Array.isArray(extraMats)) {
+    for (const entry of extraMats) {
+      if (!entry?.mat) continue;
+      if (entry.kind === 'tail') {
+        entry.mat.emissiveIntensity = tailEm;
+      } else {
+        const gain = Number.isFinite(entry.intensityScale) ? entry.intensityScale : 1.0;
+        entry.mat.emissiveIntensity = (0.32 + activeNight * 4.2) * gain;
+      }
     }
   }
 }
@@ -504,7 +529,34 @@ export function applyVehicleStudioConfig(root, amenityId, config, { spotLights =
     }
   }
 
-  // 6. Keep night-time SpotLights aligned to the latest headlight lens coordinates
+  // 6. Collect any added/customized lamp materials (`car_headlight` or edited lenses) so Campus day/night
+  //    smoothly drives their emissive glow identically to built-in headlights & taillights!
+  const dynamicLampMats = [];
+  const seenMats = new Set();
+  root.traverse(c => {
+    if (!c.isMesh || !c.material || c.visible === false || c.userData?.studioDeleted) return;
+    const isAddedLight = Boolean(c.userData?.isStudioLight || c.userData?.addedShape === 'car_headlight');
+    const role = c.userData?.vehicleLampRole || '';
+    if (!isAddedLight && !role) return;
+    const mat = Array.isArray(c.material) ? c.material[0] : c.material;
+    if (!mat || !('emissiveIntensity' in mat) || seenMats.has(mat)) return;
+    // Skip default base headMat/tailMat since syncVehicleRigNightMaterials already drives them directly
+    if (mat === c.userData?.baseMaterial && (role === 'hl-left' || role === 'hl-right' || role === 'tl-left' || role === 'tl-right')) return;
+    seenMats.add(mat);
+    const baseInt = Number(c.userData?.studioLight?.intensity);
+    dynamicLampMats.push({
+      mat,
+      kind: role.startsWith('tl-') ? 'tail' : 'head',
+      intensityScale: Number.isFinite(baseInt) && baseInt > 0 ? Math.min(2.0, baseInt / 4.2) : 1.0
+    });
+    // Ensure light emissive color is restored even when created with nightFactor = 0.0
+    if (c.userData?.studioLight?.color && mat.emissive) {
+      mat.emissive.set(c.userData.studioLight.color);
+    }
+  });
+  root.userData.vehicleDynamicLampMats = dynamicLampMats;
+
+  // 7. Keep night-time SpotLights aligned to the latest headlight lens coordinates
   syncVehicleSpotLights(root, spotLights);
   root.updateMatrixWorld(true);
   return root;

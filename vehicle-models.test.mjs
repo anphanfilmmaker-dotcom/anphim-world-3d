@@ -10,7 +10,8 @@ const {
   VEHICLE_KEY_TO_AMENITY_ID,
   AMENITY_ID_TO_VEHICLE_KEY,
   buildEditableVehicle,
-  applyVehicleStudioConfig
+  applyVehicleStudioConfig,
+  syncVehicleRigNightMaterials
 } = await import('./vehicle-models.js');
 const { ALL_AMENITY_IDS } = await import('./outdoor-amenities.js');
 const { AMENITY_STUDIO_GROUPS, AMENITY_BUILDING_IDS } = await import('./studio-amenities.js');
@@ -91,4 +92,61 @@ test('applyVehicleStudioConfig moves headlight lenses, syncs night SpotLights, a
   assert.ok(hlLeft.position.distanceTo(origLeftPos) < 1e-6, 'baseline position restored');
   assert.equal(hlRight.visible, true);
   assert.equal(spotRight.userData.disabledByStudio, false);
+});
+
+test('Deleting default headlights and replacing with added car_headlight parts keeps both SpotLights & night glow active', () => {
+  const root = buildEditableVehicle('a_car_sedan');
+  const spotLeft = new T.SpotLight(0xfff4d6, 0, 22);
+  spotLeft.name = 'campus-ev-spot-left';
+  const spotRight = new T.SpotLight(0xfff4d6, 0, 22);
+  spotRight.name = 'campus-ev-spot-right';
+  root.add(spotLeft, spotLeft.target, spotRight, spotRight.target);
+
+  applyVehicleStudioConfig(root, 'a_car_sedan', {
+    buildingType: 'a_car_sedan',
+    version: 3,
+    modifiedParts: [],
+    deletedPartIds: ['a_car_sedan_headlight_left', 'a_car_sedan_headlight_right'],
+    addedParts: [
+      {
+        partId: 'a_car_sedan_light_1',
+        kind: 'light',
+        shape: 'car_headlight',
+        isLight: true,
+        position: { x: -0.40, y: 0.68, z: 1.22 },
+        scale: { x: 0.24, y: 0.11, z: 0.05 },
+        rotation: { x: 0, y: 0, z: 0 },
+        lightColor: '#fff4d6',
+        lightIntensity: 4.2,
+        lightCastRadius: 0,
+        nightOnly: true,
+        visible: true
+      },
+      {
+        partId: 'a_car_sedan_light_2',
+        kind: 'light',
+        shape: 'car_headlight',
+        isLight: true,
+        position: { x: 0.44, y: 0.68, z: 1.22 },
+        scale: { x: 0.24, y: 0.11, z: 0.05 },
+        rotation: { x: 0, y: 0, z: 0 },
+        lightColor: '#fff4d6',
+        lightIntensity: 4.2,
+        lightCastRadius: 0,
+        nightOnly: true,
+        visible: true
+      }
+    ]
+  }, { spotLights: [spotLeft, spotRight], keepTrafficTags: true });
+
+  assert.equal(spotLeft.userData.disabledByStudio, false, 'left SpotLight binds to left added car_headlight');
+  assert.equal(spotRight.userData.disabledByStudio, false, 'right SpotLight binds to right added car_headlight');
+  assert.ok(Math.abs(spotLeft.position.x - (-0.40)) < 1e-6);
+  assert.ok(Math.abs(spotRight.position.x - 0.44) < 1e-6);
+  assert.ok(root.userData.vehicleDynamicLampMats.length >= 2, 'added car_headlight mats tracked for night glow');
+
+  syncVehicleRigNightMaterials(root, null, null, 1.0, 0);
+  for (const entry of root.userData.vehicleDynamicLampMats) {
+    assert.ok(entry.mat.emissiveIntensity > 4.0, 'added car_headlight glows brightly at night');
+  }
 });

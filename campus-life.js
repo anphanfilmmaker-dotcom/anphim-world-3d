@@ -36,7 +36,8 @@ import {
   getSharedKenneyCarMaterial,
   buildVehicleLampParts,
   tagVehicleGlbParts,
-  applyVehicleStudioConfig
+  applyVehicleStudioConfig,
+  syncVehicleRigNightMaterials
 } from './vehicle-models.js';
 import { clone as cloneSkinned } from './vendor/SkeletonUtils.js';
 import { campusRingCurve } from './road-surfaces.js';
@@ -4659,16 +4660,14 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         car.wheelAngle -= revStep / (0.30 * (car.wheelScale || 1));
         for (const wg of car.wheels) wg.rotation.x = car.wheelAngle;
         const activeNight = isCarReady(car) ? nightOn : 0;
-        car.headMat.emissiveIntensity = 0.28 + activeNight * 4.2;
-        car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + 2.4;
+        syncVehicleRigNightMaterials(car.root, car.headMat, car.tailMat, activeNight, 1.0);
         for (const sp of car.spotLights) sp.intensity = sp.userData?.disabledByStudio ? 0 : activeNight * VEHICLE_SPOTLIGHT_PARAMS.campusIntensity;
         placeCarOnRoad(car, dt);
         continue;
       }
       if (car.reverseHold > 0) {
         const activeNight = isCarReady(car) ? nightOn : 0;
-        car.headMat.emissiveIntensity = 0.28 + activeNight * 4.2;
-        car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + 2.4;
+        syncVehicleRigNightMaterials(car.root, car.headMat, car.tailMat, activeNight, 1.0);
         for (const sp of car.spotLights) sp.intensity = sp.userData?.disabledByStudio ? 0 : activeNight * VEHICLE_SPOTLIGHT_PARAMS.campusIntensity;
         placeCarOnRoad(car, dt);
         continue;
@@ -4815,8 +4814,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
 
       // Crisp balanced dual SpotLight headlights (activated cleanly as soon as GLB resolves)
       const activeNight = isCarReady(car) ? nightOn : 0;
-      car.headMat.emissiveIntensity = 0.28 + activeNight * 4.2;
-      car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + car.braking * 2.4;
+      syncVehicleRigNightMaterials(car.root, car.headMat, car.tailMat, activeNight, car.braking);
       const spotPower = activeNight * VEHICLE_SPOTLIGHT_PARAMS.campusIntensity;
       for (const sp of car.spotLights) sp.intensity = sp.userData?.disabledByStudio ? 0 : spotPower;
 

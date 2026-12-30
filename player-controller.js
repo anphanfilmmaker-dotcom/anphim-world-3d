@@ -2863,7 +2863,7 @@ export function createPlayerController({
           sonicRunBlend = 0;
         }
       }
-      // Update Iconic 2D Sonic Electric-Blue Flash VFX (streaks, lightning bolts & sonic-boom rings!)
+      // Update Iconic 2D Sonic Electric-Blue Flash VFX (unified 1.0 intensity matching Normal Mode!)
       sonicFlashVfx?.emit(playerRoot, dt, {
         active: playing && isSonicPlayer && !cycling && !isSwimming && !activeRoomPose && sonicRunBlend > 0.25 && Math.abs(curSpeed) > 2.4,
         x: playerRoot.position.x,
@@ -2871,7 +2871,7 @@ export function createPlayerController({
         z: playerRoot.position.z,
         yaw,
         speed: Math.abs(curSpeed),
-        intensity: isFootSprint ? 1.0 : 0.72
+        intensity: 1.0
       });
       sonicFlashVfx?.update(dt, useChaseCam() ? chaseCam : camera);
     } else if (autoRig) {

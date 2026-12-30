@@ -1,24 +1,25 @@
 /**
  * sonic-flash-vfx.js
- * Silky Continuous Sonic Blue Afterimage / Motion-Blur Ribbon Trail (1 SINGLE Draw Call, WebGPU + WebGL2 TSL):
- *  - Uses the exact same continuous world-space 3D triangle-strip ribbon architecture as our car trails
- *    (`buildCarSmokeTrails` in campus-life.js) — ZERO jagged lightning bolts, ZERO floating comic stars!
- *  - Emits 3 synchronized silky blue slipstream ribbons per Sonic (Explorer + Campus NPC):
- *      0: Center torso/quills royal-blue -> electric-cyan translucent ghost afterimage stream
- *      1 & 2: Twin left/right sneaker heel speed-wake ribbons curving seamlessly around turns
- *  - Soft rhythmic afterimage ghost-echo waves anchored in world arc-length so the trail reads like
- *    Sonic's iconic translucent blue speed afterimage on both bright daytime asphalt/sand and night streets!
+ * Body-Attached Volumetric Crossed-Ribbon Sonic Speed Trail (1 SINGLE Draw Call, WebGPU + WebGL2 TSL):
+ *  - Physically originates INSIDE Sonic's blue torso/quills (`back = -0.02m`) & red sneakers (`back = 0.00m`)
+ *    with ZERO empty air gap (`headFade` removed at origin — full contact bleed off his quills & heels!).
+ *  - Uses a **crossed 3D volumetric stream** (0: horizontal torso/quills wake, 1: vertical dorsal quills fin,
+ *    2 & 3: twin left/right sneaker heel streaks) with deterministic tangent-space axes so it NEVER twists,
+ *    flips, or pinches when viewed directly from behind by the Explorer chase camera OR from 60° above in Overview!
+ *  - Adds a synchronized soft royal-blue/cyan body speed-envelope aura hugging Sonic's silhouette while running
+ *    so the energy visibly radiates directly off Sonic himself.
  */
 import * as T from 'three';
 import {
-  Fn, vec2, vec3, vec4, float, attribute,
-  positionLocal, cameraPosition,
-  abs, max, length, clamp, smoothstep, mix, normalize, cross, sin, pow
+  Fn, uv, vec2, vec3, vec4, float, attribute,
+  positionLocal,
+  abs, max, length, clamp, smoothstep, mix, cross, sin, pow
 } from 'three/tsl';
 import { tslFbm3 } from './tsl-shaders/tsl-utils.js';
 
 const MAX_EMITTERS = 4;
-const RIBBONS_PER_EMITTER = 3; // 0 = center body ghost ribbon, 1 = left shoe ribbon, 2 = right shoe ribbon
+// 0 = horizontal torso/quills stream, 1 = vertical dorsal quills stream, 2 = left shoe, 3 = right shoe
+const RIBBONS_PER_EMITTER = 4;
 const MAX_RIBBONS = MAX_EMITTERS * RIBBONS_PER_EMITTER;
 const SEGMENTS = 26;
 const VERTS_PER_RIBBON = SEGMENTS * 2;
@@ -48,13 +49,14 @@ function createSonicAfterimageTrails(scene) {
   const posArr  = new Float32Array(TOTAL_VERTS * 3);
   const tanArr  = new Float32Array(TOTAL_VERTS * 3);
   const metaArr = new Float32Array(TOTAL_VERTS * 4); // (side -1/+1, u 0..1, halfWidth, alpha)
-  const flowArr = new Float32Array(TOTAL_VERTS * 2); // (worldArcDist, ribbonKind 0=body / 1=heel)
+  const flowArr = new Float32Array(TOTAL_VERTS * 2); // (worldArcDist, ribbonMode: 0=horiz body, 1=vert body, 2=heel)
   const idxArr  = new Uint16Array(TOTAL_INDICES);
 
   let ptr = 0;
   for (let r = 0; r < MAX_RIBBONS; r++) {
     const base = r * VERTS_PER_RIBBON;
-    const isHeel = (r % RIBBONS_PER_EMITTER) > 0 ? 1.0 : 0.0;
+    const localIdx = r % RIBBONS_PER_EMITTER;
+    const ribbonMode = localIdx === 0 ? 0.0 : (localIdx === 1 ? 1.0 : 2.0);
     for (let k = 0; k < SEGMENTS - 1; k++) {
       const v0 = base + k * 2;
       const v1 = v0 + 1;
@@ -74,8 +76,8 @@ function createSonicAfterimageTrails(scene) {
       metaArr[vi1 * 4] =  1;
       metaArr[vi0 * 4 + 1] = k / (SEGMENTS - 1);
       metaArr[vi1 * 4 + 1] = k / (SEGMENTS - 1);
-      flowArr[vi0 * 2 + 1] = isHeel;
-      flowArr[vi1 * 2 + 1] = isHeel;
+      flowArr[vi0 * 2 + 1] = ribbonMode;
+      flowArr[vi1 * 2 + 1] = ribbonMode;
     }
   }
 
@@ -107,54 +109,55 @@ function createSonicAfterimageTrails(scene) {
   });
   mat.userData = { notLamp: true, noDedup: true, dynamicMaterial: true, isGpuParticles: true };
 
-  // Camera-facing ribbon expansion around velocity tangent (center body stream tilts vertically to read like a silhouette wake;
-  // twin heel wakes stay 55% road-hugging + 45% camera-facing like car tire ribbons!)
+  // Deterministic tangent-space crossed 3D expansion (ZERO camera-billboard flipping/twisting in Explorer!):
+  //  - Mode 0 & 2 (horizontal body + sneaker wakes): expand strictly along right-hand horizontal vector `cross(UP, tan)`
+  //  - Mode 1 (vertical dorsal quills fin): expand strictly perpendicular vertically `cross(tan, horizDir)`
+  // Together, Modes 0 + 1 form a true 3D crossed "+" speed envelope that looks identically full & rich
+  // from BOTH Overview (60° top-down) AND Explorer (chase cam directly behind Sonic)!
   mat.positionNode = Fn(() => {
     const lp   = positionLocal;
     const tan  = attribute('aTrailTan', 'vec3');
     const meta = attribute('aTrailMeta', 'vec4'); // (side, u, halfW, alpha)
-    const flow = attribute('aTrailFlow', 'vec2'); // (arcDist, isHeel)
-    const toCam = normalize(cameraPosition.sub(lp));
-    const camRaw = cross(toCam, tan);
-    const camDir = camRaw.div(max(length(camRaw), 0.0001));
+    const flow = attribute('aTrailFlow', 'vec2'); // (arcDist, ribbonMode)
     const horizRaw = cross(vec3(0.0, 1.0, 0.0), tan);
     const horizDir = horizRaw.div(max(length(horizRaw), 0.0001));
-    // Body afterimage faces camera cleanly; heel wake hugs ground smoothly like car trails
-    const camBlend = mix(float(0.88), float(0.45), flow.y);
-    const blended = mix(horizDir, camDir, camBlend);
-    const sideDir = blended.div(max(length(blended), 0.0001));
+    const vertRaw  = cross(tan, horizDir);
+    const vertDir  = vertRaw.div(max(length(vertRaw), 0.0001));
+    const isVert   = smoothstep(0.5, 0.9, flow.y).mul(float(1.0).sub(smoothstep(1.1, 1.5, flow.y)));
+    const sideDir  = mix(horizDir, vertDir, isVert);
     return lp.add(sideDir.mul(meta.x.mul(meta.z)));
   })();
 
-  // Silky Sonic Royal-Blue -> Sky-Cyan translucent ghost-afterimage shader!
+  // Silky Sonic Cobalt-Blue -> Electric-Cyan translucent speed-wake shader!
+  // Zero artificial air-gap at head (`u = 0` starts right inside Sonic's torso/quills with smooth organic bleed!)
   const _trailOut = Fn(() => {
-    const meta   = attribute('aTrailMeta', 'vec4'); // (side -1..+1, u 0..1, halfW, alpha)
-    const flow   = attribute('aTrailFlow', 'vec2'); // (worldArcDist, isHeel)
-    const v      = meta.x;
-    const u      = meta.y;
-    const arc    = flow.x;
-    const isHeel = flow.y;
+    const meta = attribute('aTrailMeta', 'vec4'); // (side -1..+1, u 0..1, halfW, alpha)
+    const flow = attribute('aTrailFlow', 'vec2'); // (worldArcDist, ribbonMode)
+    const v    = meta.x;
+    const u    = meta.y;
+    const arc  = flow.x;
+    const isHeel = smoothstep(1.4, 1.8, flow.y);
 
-    // Soft organic aerodynamic wind-stream wisps + rhythmic translucent ghost-afterimage echo bands
-    const wisp = tslFbm3(vec2(arc.mul(0.85), v.mul(1.85).add(isHeel.mul(4.1))));
-    const echoWave = float(0.76).add(sin(arc.mul(4.6)).mul(0.24));
-    const edgeWobble = wisp.sub(0.5).mul(0.26).mul(smoothstep(0.08, 0.55, u));
-    const radial = float(1.0).sub(smoothstep(0.10, 0.98, abs(v.add(edgeWobble))));
-    const core = float(1.0).sub(smoothstep(0.0, 0.52, abs(v)));
+    // Aerodynamic wind-stream wisps + subtle ghost-echo cadence anchored in world distance
+    const wisp = tslFbm3(vec2(arc.mul(0.95), v.mul(1.9).add(flow.y.mul(3.7))));
+    const echoWave = float(0.82).add(sin(arc.mul(4.8)).mul(0.18));
+    const edgeWobble = wisp.sub(0.5).mul(0.24).mul(smoothstep(0.05, 0.45, u));
+    const radial = float(1.0).sub(smoothstep(0.08, 0.98, abs(v.add(edgeWobble))));
+    const core = float(1.0).sub(smoothstep(0.0, 0.48, abs(v)));
 
-    // Smooth entry right behind Sonic -> silky fade-out toward tail
-    const headFade = smoothstep(0.0, 0.065, u);
-    const tailFade = float(1.0).sub(pow(smoothstep(0.18, 1.0, u), 1.35));
+    // Immediate attachment right off Sonic's body (tiny 0.015 anti-alias feather, ZERO floating gap!)
+    const headAttach = smoothstep(0.0, 0.015, u);
+    const tailFade = float(1.0).sub(pow(smoothstep(0.12, 1.0, u), 1.35));
 
-    // Iconic Sonic Cobalt-Blue outer slipstream -> vivid Sky-Cyan mid -> luminous pale-cyan ghost core
+    // Rich Sonic Royal-Blue outer slipstream -> vivid Sky-Cyan mid -> luminous cyan speed core near Sonic's quills
     const deepSonicBlue = vec3(0.04, 0.34, 1.00);
-    const brightCyan    = vec3(0.14, 0.80, 1.00);
-    const ghostCore     = vec3(0.76, 0.96, 1.00);
-    const bodyCol = mix(deepSonicBlue, brightCyan, smoothstep(0.10, 0.76, radial.mul(0.72).add(wisp.mul(0.28))));
-    const col = mix(bodyCol, ghostCore, core.mul(float(1.0).sub(u.mul(0.60))).mul(0.62));
+    const brightCyan    = vec3(0.16, 0.80, 1.00);
+    const ghostCore     = vec3(0.80, 0.96, 1.00);
+    const bodyCol = mix(deepSonicBlue, brightCyan, smoothstep(0.12, 0.78, radial.mul(0.72).add(wisp.mul(0.28))));
+    const col = mix(bodyCol, ghostCore, core.mul(float(1.0).sub(u.mul(0.55))).mul(0.65));
 
-    const maxOp = mix(float(0.84), float(0.68), isHeel);
-    const alpha = clamp(radial.mul(headFade).mul(tailFade).mul(echoWave).mul(meta.w).mul(maxOp), 0.0, 0.88);
+    const maxOp = mix(float(0.76), float(0.64), isHeel);
+    const alpha = clamp(radial.mul(headAttach).mul(tailFade).mul(echoWave).mul(meta.w).mul(maxOp), 0.0, 0.84);
     return vec4(col, alpha);
   })();
 
@@ -172,6 +175,26 @@ function createSonicAfterimageTrails(scene) {
   mesh.renderOrder = 6;
   root.add(mesh);
 
+  // Soft body speed-aura billboard hugging Sonic's torso/quills while running so the blue slipstream
+  // visibly radiates straight out of his silhouette (shared 1 geometry + 1 material!)
+  const auraGeo = new T.PlaneGeometry(1.05, 1.05);
+  const auraMat = new T.MeshBasicNodeMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    toneMapped: false,
+    side: T.DoubleSide
+  });
+  const _auraOut = Fn(() => {
+    const d = length(uv().sub(vec2(0.5, 0.5))).mul(2.0);
+    const glow = pow(clamp(float(1.0).sub(d), 0.0001, 1.0), 2.3);
+    const col = mix(vec3(0.08, 0.48, 1.0), vec3(0.55, 0.92, 1.0), glow);
+    return vec4(col, glow.mul(0.32));
+  })();
+  auraMat.colorNode = _auraOut.rgb;
+  auraMat.opacityNode = _auraOut.a;
+  auraMat.userData = { notLamp: true, noDedup: true, dynamicMaterial: true, isGpuParticles: true };
+
   // =========================================================================
   // PER-EMITTER CONTINUOUS RIBBON STATE (ZERO GC)
   // =========================================================================
@@ -185,13 +208,27 @@ function createSonicAfterimageTrails(scene) {
     };
   }
 
-  const slots = Array.from({ length: MAX_EMITTERS }, (_, idx) => ({
-    idx,
-    token: null,
-    lastTouch: 0,
-    tracks: [makeTrack(), makeTrack(), makeTrack()],
-    dirty: false
-  }));
+  const slots = Array.from({ length: MAX_EMITTERS }, (_, idx) => {
+    const aura = new T.Mesh(auraGeo, auraMat);
+    aura.name = `sonic-body-speed-aura-${idx}`;
+    aura.visible = false;
+    aura.renderOrder = 5;
+    aura.frustumCulled = false;
+    aura.raycast = () => {};
+    aura.userData.keepInArrivalZone = true;
+    aura.userData.notLamp = true;
+    aura.userData.studioPassThrough = true;
+    aura.userData.isGpuParticles = true;
+    root.add(aura);
+    return {
+      idx,
+      token: null,
+      lastTouch: 0,
+      aura,
+      tracks: Array.from({ length: RIBBONS_PER_EMITTER }, makeTrack),
+      dirty: false
+    };
+  });
 
   function clearRibbon(ribbonIdx) {
     const base = ribbonIdx * VERTS_PER_RIBBON;
@@ -215,10 +252,10 @@ function createSonicAfterimageTrails(scene) {
         return sl;
       }
     }
-    // Evict oldest unused slot
     let oldest = slots[0];
     for (const sl of slots) if (sl.lastTouch < oldest.lastTouch) oldest = sl;
     oldest.token = token;
+    oldest.aura.visible = false;
     for (let r = 0; r < RIBBONS_PER_EMITTER; r++) {
       oldest.tracks[r].initialized = false;
       clearRibbon(oldest.idx * RIBBONS_PER_EMITTER + r);
@@ -229,13 +266,16 @@ function createSonicAfterimageTrails(scene) {
   let clock = 0;
   let needsUpload = false;
 
+  // All 4 streams anchor directly INSIDE Sonic's quills/torso & sneakers (`back <= 0.02`) -> ZERO detached air gap!
   const RIBBON_SPECS = [
-    // 0: Center body/quills translucent blue ghost-afterimage stream (reads crisply in BOTH Overview & Explorer!)
-    { lat:  0.00, yOff: 0.56, back: 0.22, baseHalfW: 0.44, tailHalfW: 0.10, life: 0.50 },
-    // 1: Left red-sneaker heel slipstream wake
-    { lat:  0.16, yOff: 0.18, back: 0.16, baseHalfW: 0.13, tailHalfW: 0.03, life: 0.42 },
-    // 2: Right red-sneaker heel slipstream wake
-    { lat: -0.16, yOff: 0.18, back: 0.16, baseHalfW: 0.13, tailHalfW: 0.03, life: 0.42 }
+    // 0: Horizontal torso/quills blue slipstream (reads rich from top-down Overview & 3/4)
+    { lat:  0.00, yOff: 0.54, back: -0.02, baseHalfW: 0.36, tailHalfW: 0.05, life: 0.44 },
+    // 1: Vertical dorsal quills stream (gives full 3D volumetric thickness from behind in Explorer chase cam!)
+    { lat:  0.00, yOff: 0.54, back: -0.02, baseHalfW: 0.32, tailHalfW: 0.04, life: 0.42 },
+    // 2: Left red-sneaker heel streak anchored right on the shoe
+    { lat:  0.14, yOff: 0.14, back:  0.02, baseHalfW: 0.11, tailHalfW: 0.02, life: 0.36 },
+    // 3: Right red-sneaker heel streak anchored right on the shoe
+    { lat: -0.14, yOff: 0.14, back:  0.02, baseHalfW: 0.11, tailHalfW: 0.02, life: 0.36 }
   ];
 
   function emit(token, dt, { active, x, y, z, yaw, speed = 0, intensity = 1.0 }) {
@@ -243,15 +283,31 @@ function createSonicAfterimageTrails(scene) {
     sl.lastTouch = clock;
     const clampDt = Math.min(Math.max(dt || 0, 0), 0.05);
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
-    const rx = fz, rz = -fx; // Sonic's right vector
+    const rx = fz, rz = -fx;
     const emitStrength = (active && speed >= 2.0)
-      ? T.MathUtils.clamp((speed - 1.8) / 2.2, 0.62, 1.0) * intensity
+      ? T.MathUtils.clamp((speed - 1.8) / 2.0, 0.72, 1.0) * intensity
       : 0;
+
+    // Speed-normalized node spacing & lifetime so Explorer (6.4–11.5 m/s) and Normal (4.8 m/s) produce
+    // the exact same clean, cohesive ~2.6m trail length instead of over-stretching!
+    const speedRatio = Math.max(1.0, speed / 5.0);
+    const shiftDist = 0.12 * Math.min(1.8, speedRatio);
+
+    // Update body speed-aura halo right on Sonic's torso/quills
+    if (emitStrength > 0.05) {
+      sl.aura.visible = true;
+      sl.aura.position.set(x - fx * 0.04, y + 0.54, z - fz * 0.04);
+      const aScale = 0.85 + 0.25 * emitStrength;
+      sl.aura.scale.setScalar(aScale);
+    } else {
+      sl.aura.visible = false;
+    }
 
     let anyAlive = false;
     for (let r = 0; r < RIBBONS_PER_EMITTER; r++) {
       const tr = sl.tracks[r];
       const sp = RIBBON_SPECS[r];
+      const effLife = sp.life / Math.min(1.65, Math.sqrt(speedRatio));
       const ex = x - fx * sp.back + rx * sp.lat;
       const ey = y + sp.yOff;
       const ez = z - fz * sp.back + rz * sp.lat;
@@ -263,20 +319,19 @@ function createSonicAfterimageTrails(scene) {
         for (let k = 0; k < SEGMENTS; k++) {
           const n = tr.nodes[k];
           n.x = ex; n.y = ey; n.z = ez;
-          n.age = k === 0 ? 0 : (sp.life + 1);
+          n.age = k === 0 ? 0 : (effLife + 1);
           n.strength = k === 0 ? emitStrength : 0;
           n.arc = 0;
         }
       }
 
-      // Guard against teleport/respawn jumps (> 4.5m in 1 tick)
       const head = tr.nodes[0];
       const moved = Math.hypot(ex - head.x, ez - head.z);
       if (moved > 4.5) {
         for (let k = 0; k < SEGMENTS; k++) {
           const n = tr.nodes[k];
           n.x = ex; n.y = ey; n.z = ez;
-          n.age = sp.life + 1;
+          n.age = effLife + 1;
           n.strength = 0;
           n.arc = tr.arcDist;
         }
@@ -285,13 +340,11 @@ function createSonicAfterimageTrails(scene) {
         continue;
       }
 
-      // Age existing nodes smoothly
       for (let k = 0; k < SEGMENTS; k++) {
         tr.nodes[k].age += clampDt;
       }
 
-      // Shift ribbon forward smoothly whenever Sonic advances >= 0.14m (curved continuous strip, zero stepping!)
-      if (moved >= 0.14 || (emitStrength <= 0.01 && head.age >= 0.035)) {
+      if (moved >= shiftDist || (emitStrength <= 0.01 && head.age >= 0.032)) {
         tr.arcDist += moved;
         for (let k = SEGMENTS - 1; k >= 1; k--) {
           const dst = tr.nodes[k];
@@ -306,13 +359,12 @@ function createSonicAfterimageTrails(scene) {
         head.strength = emitStrength;
         head.arc = tr.arcDist;
       } else if (emitStrength > 0.01) {
-        // Keep head tightly anchored & fresh right behind Sonic between shifts
+        // Continuously glue node 0 directly onto Sonic's live body every single frame (0px lag!)
         head.x = ex; head.y = ey; head.z = ez;
         head.age = 0;
         head.strength = Math.max(head.strength, emitStrength);
       }
 
-      // Write vertex buffers for this ribbon
       const ribbonIdx = sl.idx * RIBBONS_PER_EMITTER + r;
       const base = ribbonIdx * VERTS_PER_RIBBON;
       let ribbonAlive = false;
@@ -331,11 +383,11 @@ function createSonicAfterimageTrails(scene) {
         }
 
         const u = k / (SEGMENTS - 1);
-        const ageFade = Math.max(0, 1.0 - n.age / sp.life);
+        const ageFade = Math.max(0, 1.0 - n.age / effLife);
         const a = n.strength * ageFade;
         if (a > 0.008) ribbonAlive = true;
 
-        const halfW = T.MathUtils.lerp(sp.baseHalfW, sp.tailHalfW, Math.pow(u, 0.85)) * (0.65 + 0.35 * n.strength);
+        const halfW = T.MathUtils.lerp(sp.baseHalfW, sp.tailHalfW, Math.pow(u, 0.85)) * (0.72 + 0.28 * n.strength);
 
         const vi0 = base + k * 2;
         const vi1 = vi0 + 1;
@@ -363,8 +415,13 @@ function createSonicAfterimageTrails(scene) {
     sl.dirty = anyAlive;
   }
 
-  function update(dt) {
+  function update(dt, viewCam = null) {
     clock += Math.min(Math.max(dt || 0, 0), 0.05);
+    if (viewCam) {
+      for (const sl of slots) {
+        if (sl.aura.visible) sl.aura.quaternion.copy(viewCam.quaternion);
+      }
+    }
     if (!needsUpload) return;
     posAttr.needsUpdate = true;
     tanAttr.needsUpdate = true;
@@ -376,6 +433,7 @@ function createSonicAfterimageTrails(scene) {
   function clear() {
     for (const sl of slots) {
       sl.dirty = false;
+      sl.aura.visible = false;
       for (let r = 0; r < RIBBONS_PER_EMITTER; r++) {
         sl.tracks[r].initialized = false;
         clearRibbon(sl.idx * RIBBONS_PER_EMITTER + r);
