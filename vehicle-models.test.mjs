@@ -71,10 +71,9 @@ test('applyVehicleStudioConfig moves headlight lenses, syncs night SpotLights, a
   assert.ok(Math.abs(hlLeft.position.x - (-0.52)) < 1e-6);
   assert.ok(Math.abs(hlLeft.position.y - 0.75) < 1e-6);
   assert.ok(Math.abs(hlLeft.position.z - 1.41) < 1e-6);
-  const frontOff = 0.025 + 0.015;
-  assert.ok(Math.abs(spotLeft.position.x - (-0.52 + frontOff * Math.sin(0.1))) < 1e-5, 'left SpotLight follows moved & rotated lens X');
+  assert.ok(Math.abs(spotLeft.position.x - (-0.52)) < 1e-6, 'left SpotLight follows moved lens X');
   assert.ok(Math.abs(spotLeft.position.y - 0.75) < 1e-6, 'left SpotLight follows moved lens Y');
-  assert.ok(Math.abs(spotLeft.position.z - (1.41 + frontOff * Math.cos(0.1))) < 1e-5, 'left SpotLight sits on rotated front glass face + 0.015m');
+  assert.ok(Math.abs(spotLeft.position.z - 1.49) < 1e-6, 'left SpotLight sits 0.08m ahead of lens Z');
   assert.equal(spotLeft.userData.disabledByStudio, false);
   assert.equal(hlRight.visible, false);
   assert.equal(spotRight.userData.disabledByStudio, true);

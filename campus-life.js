@@ -35,8 +35,6 @@ import {
   loadVehicleProto,
   getSharedKenneyCarMaterial,
   buildVehicleLampParts,
-  createVehicleBeamCones,
-  setVehicleBeamConesGain,
   tagVehicleGlbParts,
   applyVehicleStudioConfig
 } from './vehicle-models.js';
@@ -3225,14 +3223,12 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
     visible: false
   });
   const spotLights = [];
-  const beamCones = createVehicleBeamCones(4);
-  for (const cone of beamCones) root.add(cone);
 
   const SP = VEHICLE_SPOTLIGHT_PARAMS;
   for (const sign of [-1, 1]) {
-    // Mount SpotLight just in front of each headlight lens (SP.mountOffsetZ) with steep enough cone
-    // to illuminate the road right ahead of the bumper with ZERO dead dark gap & ZERO hood leak!
-    // Mobile Edition: skip 24+ per-car SpotLights to avoid WebGL2 unrolled shader bloat (emissive lenses + beam cones stay!).
+    // Mount SpotLight strictly IN FRONT of the front bumper (spec.spotZ * s)
+    // so light projects cleanly FORWARD onto the asphalt (ZERO light leaking onto hood, windshield, or underbody!).
+    // Mobile Edition: skip 24+ per-car SpotLights to avoid WebGL2 unrolled shader bloat (emissive lenses stay!).
     if (!globalThis.__ANPHIM_MOBILE__) {
       const sx = sign * hlX * s;
       const sz = spec.spotZ * s;
@@ -3240,7 +3236,7 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
       spot.name = sign < 0 ? 'campus-ev-spot-left' : 'campus-ev-spot-right';
       spot.castShadow = false;
       spot.position.set(sx, hlY * s, sz);
-      spot.target.position.set(sx, 0.0, sz + SP.targetGroundZ);
+      spot.target.position.set(sx * SP.targetSpreadX, SP.targetY, sz + SP.targetOffsetZ);
       root.add(spot, spot.target);
       spotLights.push(spot);
     }
@@ -3258,8 +3254,7 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
     ready: false,
     headMat,
     tailMat,
-    spotLights,
-    beamCones
+    spotLights
   };
 
   // Protect initial rig nodes
@@ -3309,7 +3304,7 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
     if (shadowMesh) shadowMesh.visible = true;
     for (const lm of lensMeshes) lm.visible = true;
     const savedCfg = getOutdoorAmenityConfig(amenityId);
-    applyVehicleStudioConfig(root, amenityId, savedCfg, { spotLights, beamCones, keepTrafficTags: true });
+    applyVehicleStudioConfig(root, amenityId, savedCfg, { spotLights, keepTrafficTags: true });
     rig.ready = true;
     root.userData.glbReady = true;
   });
@@ -3899,7 +3894,6 @@ export function createCampusLife(scene, terrain, L, roads = null) {
     car.root.visible = false;
     car.root.position.set(0, -200, 0);
     for (const sp of car.spotLights) sp.intensity = 0;
-    if (Array.isArray(car.beamCones)) for (const cn of car.beamCones) cn.visible = false;
     if (!retiredPool.has(car.modelKey)) retiredPool.set(car.modelKey, []);
     retiredPool.get(car.modelKey).push(car.rig || {
       root: car.root,
@@ -3911,8 +3905,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
       ready: !!(car.rig?.ready || car.ready || car.root?.userData?.glbReady),
       headMat: car.headMat,
       tailMat: car.tailMat,
-      spotLights: car.spotLights,
-      beamCones: car.beamCones
+      spotLights: car.spotLights
     });
   }
 
@@ -4669,7 +4662,6 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         car.headMat.emissiveIntensity = 0.28 + activeNight * 4.2;
         car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + 2.4;
         for (const sp of car.spotLights) sp.intensity = sp.userData?.disabledByStudio ? 0 : activeNight * VEHICLE_SPOTLIGHT_PARAMS.campusIntensity;
-        setVehicleBeamConesGain(car.beamCones, activeNight * 0.15);
         placeCarOnRoad(car, dt);
         continue;
       }
@@ -4678,7 +4670,6 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         car.headMat.emissiveIntensity = 0.28 + activeNight * 4.2;
         car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + 2.4;
         for (const sp of car.spotLights) sp.intensity = sp.userData?.disabledByStudio ? 0 : activeNight * VEHICLE_SPOTLIGHT_PARAMS.campusIntensity;
-        setVehicleBeamConesGain(car.beamCones, activeNight * 0.15);
         placeCarOnRoad(car, dt);
         continue;
       }
@@ -4828,7 +4819,6 @@ export function createCampusLife(scene, terrain, L, roads = null) {
       car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + car.braking * 2.4;
       const spotPower = activeNight * VEHICLE_SPOTLIGHT_PARAMS.campusIntensity;
       for (const sp of car.spotLights) sp.intensity = sp.userData?.disabledByStudio ? 0 : spotPower;
-      setVehicleBeamConesGain(car.beamCones, activeNight * 0.15);
 
       placeCarOnRoad(car, dt);
     }
@@ -5641,7 +5631,6 @@ export function createCampusLife(scene, terrain, L, roads = null) {
       if (car.modelKey !== modelKey || !car.root) continue;
       applyVehicleStudioConfig(car.root, amenityId, cfg, {
         spotLights: car.spotLights,
-        beamCones: car.beamCones,
         keepTrafficTags: true
       });
       updated++;
@@ -5652,7 +5641,6 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         if (!rig?.root) continue;
         applyVehicleStudioConfig(rig.root, amenityId, cfg, {
           spotLights: rig.spotLights,
-          beamCones: rig.beamCones,
           keepTrafficTags: true
         });
         updated++;

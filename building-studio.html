@@ -2089,7 +2089,6 @@
       isVehicleAmenityId,
       getCachedVehicleProto,
       preloadVehicleAmenity,
-      createVehicleBeamCones,
       setVehicleStudioNightState,
       syncVehicleStudioWorldSpotLights,
       STUDIO_SYNC_CHANNEL,
@@ -2597,8 +2596,7 @@
     nightRimLight.position.set(-28, 34, -32);
     scene.add(nightRimLight);
 
-    // Persistent scene-level SpotLights + volumetric headlight beam cones for Vehicle Studio
-    // (4 slots compiled ONCE into WebGPU LightsNode so both default 2 headlights + up to 2 extra `+ Đèn Xe` work with 0 recompile!)
+    // Persistent scene-level SpotLights for Vehicle Studio (original clean road SpotLight optics, 4 slots compiled once!)
     const studioVehicleSpotLights = ['left', 'right', 'extra-1', 'extra-2'].map(sideKey => {
       const sp = new THREE.SpotLight(
         VEHICLE_SPOTLIGHT_PARAMS.color,
@@ -2613,8 +2611,6 @@
       scene.add(sp, sp.target);
       return sp;
     });
-    const studioVehicleBeamCones = createVehicleBeamCones(6);
-    studioVehicleBeamCones.forEach(cn => scene.add(cn));
 
     let studioNightMode = false;
     let studioNightWindowGlow = true;
@@ -2654,7 +2650,7 @@
       if (typeof setVehicleStudioNightState === 'function') {
         const hasCarLights = (typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(currentBuildingType)) ||
           Boolean(currentBuildingGroup && (() => { let found = false; currentBuildingGroup.traverse(c => { if (c.userData?.addedShape === 'car_headlight') found = true; }); return found; })());
-        setVehicleStudioNightState(hasCarLights ? currentBuildingGroup : null, studioNightMode, studioVehicleSpotLights, studioVehicleBeamCones);
+        setVehicleStudioNightState(hasCarLights ? currentBuildingGroup : null, studioNightMode, studioVehicleSpotLights);
       }
       if (typeof setHqNightShowcaseState === 'function' && currentBuildingGroup && currentBuildingType === 'hq') {
         if (typeof syncHqNightShellCutout === 'function') syncHqNightShellCutout(currentBuildingGroup);
@@ -3433,8 +3429,7 @@
         syncVehicleStudioWorldSpotLights(
           hasCarLights ? currentBuildingGroup : null,
           studioVehicleSpotLights,
-          typeof studioNightMode !== 'undefined' && studioNightMode,
-          typeof studioVehicleBeamCones !== 'undefined' ? studioVehicleBeamCones : null
+          typeof studioNightMode !== 'undefined' && studioNightMode
         );
       }
       if (!isRebuildingScene && typeof scheduleVehicleLiveSync === 'function') {
@@ -3496,13 +3491,12 @@
         // 3. Nạp và áp dụng các tinh chỉnh / thêm khối / xóa chi tiết theo partId
         applyStudioSaveData(data);
 
-        // 3A. Đồng bộ 2 luồng đèn pha thật (SpotLight + tia sáng đèn pha) 1:1 với ngoài Campus cho các mẫu xe ô tô
+        // 3A. Đồng bộ đèn pha thật (SpotLight) 1:1 với ngoài Campus cho các mẫu xe ô tô
         if (typeof setVehicleStudioNightState === 'function' && typeof studioVehicleSpotLights !== 'undefined') {
           setVehicleStudioNightState(
             isVeh ? currentBuildingGroup : null,
             typeof studioNightMode !== 'undefined' && studioNightMode,
-            studioVehicleSpotLights,
-            typeof studioVehicleBeamCones !== 'undefined' ? studioVehicleBeamCones : null
+            studioVehicleSpotLights
           );
         }
         if (typeof applyPlatformStyleForMode === 'function') applyPlatformStyleForMode();
