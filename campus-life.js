@@ -4162,7 +4162,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
     hqBeacon.setNight(nightAmount);
     const dt = Math.min(Math.max(dtSec || 0.016, 0), 0.05);
     walkers.tick(dt);
-    sonicFlashVfx?.update(dt, _lastViewCam);
+    sonicFlashVfx?.update(dt, _lastViewCam, nightAmount);
     routeOverlay.tick(elapsedSec);
     if (!cars.length) return false;
     const nightOn = T.MathUtils.smoothstep(nightAmount, 0.35, 0.80);
