@@ -1241,17 +1241,24 @@ function getSonicBoneHandles(model) {
     return null;
   };
   const b = {
-    Spine:      pick('Spine', 'spine'),
-    Spine1:     pick('Spine1', 'Chest', 'Spine2'),
-    Neck:       pick('Neck', 'neck'),
-    ShoulderL:  pick('Shoulder_L', 'Shoulder.L', 'ShoulderL'),
-    UpperArmL:  pick('UpperArm_L', 'UpperArm.L', 'UpperArmL'),
-    ForeArmL:   pick('ForeArm_L', 'Forearm_L', 'ForeArm.L', 'Forearm.L', 'ForeArmL'),
-    HandL:      pick('Hand_L', 'Hand.L', 'HandL'),
-    ShoulderR:  pick('Shoulder_R', 'Shoulder.R', 'ShoulderR'),
-    UpperArmR:  pick('UpperArm_R', 'UpperArm.R', 'UpperArmR'),
-    ForeArmR:   pick('ForeArm_R', 'Forearm_R', 'ForeArm.R', 'Forearm.R', 'ForeArmR'),
-    HandR:      pick('Hand_R', 'Hand.R', 'HandR')
+    Hips:       pick('Hips', 'mixamorigHips', 'pelvis'),
+    Spine:      pick('Spine', 'mixamorigSpine', 'spine'),
+    Spine1:     pick('Spine1', 'mixamorigSpine2', 'mixamorigSpine1', 'Chest', 'Spine2'),
+    Neck:       pick('Neck', 'mixamorigNeck', 'neck'),
+    ShoulderL:  pick('Shoulder_L', 'Shoulder.L', 'ShoulderL', 'mixamorigLeftShoulder'),
+    UpperArmL:  pick('UpperArm_L', 'UpperArm.L', 'UpperArmL', 'mixamorigLeftArm'),
+    ForeArmL:   pick('ForeArm_L', 'Forearm_L', 'ForeArm.L', 'Forearm.L', 'ForeArmL', 'mixamorigLeftForeArm'),
+    HandL:      pick('Hand_L', 'Hand.L', 'HandL', 'mixamorigLeftHand'),
+    ShoulderR:  pick('Shoulder_R', 'Shoulder.R', 'ShoulderR', 'mixamorigRightShoulder'),
+    UpperArmR:  pick('UpperArm_R', 'UpperArm.R', 'UpperArmR', 'mixamorigRightArm'),
+    ForeArmR:   pick('ForeArm_R', 'Forearm_R', 'ForeArm.R', 'Forearm.R', 'ForeArmR', 'mixamorigRightForeArm'),
+    HandR:      pick('Hand_R', 'Hand.R', 'HandR', 'mixamorigRightHand'),
+    ThighL:     pick('Thigh_L', 'Thigh.L', 'ThighL', 'UpperLeg_L', 'mixamorigLeftUpLeg'),
+    ShinL:      pick('Shin_L', 'Shin.L', 'ShinL', 'Calf_L', 'LowerLeg_L', 'mixamorigLeftLeg'),
+    FootL:      pick('Foot_L', 'Foot.L', 'FootL', 'mixamorigLeftFoot'),
+    ThighR:     pick('Thigh_R', 'Thigh.R', 'ThighR', 'UpperLeg_R', 'mixamorigRightUpLeg'),
+    ShinR:      pick('Shin_R', 'Shin.R', 'ShinR', 'Calf_R', 'LowerLeg_R', 'mixamorigRightLeg'),
+    FootR:      pick('Foot_R', 'Foot.R', 'FootR', 'mixamorigRightFoot')
   };
   model.userData._sonicBones = b;
   return b;
@@ -1308,20 +1315,24 @@ export function restoreSonicPrePose(model) {
  */
 export function applySonicLocomotionPose(model, {
   runBlend = 0,
+  skidBlend = 0,
   emoteBlend = 0,
   time = 0
 } = {}) {
   const b = getSonicBoneHandles(model);
   if (!b || !b.UpperArmL || !b.UpperArmR) return;
-  const rb = T.MathUtils.clamp(runBlend, 0, 1);
+  const sb = T.MathUtils.clamp(skidBlend, 0, 1);
+  const rb = T.MathUtils.clamp(runBlend, 0, 1) * (1 - sb);
   const eb = T.MathUtils.clamp(emoteBlend, 0, 1);
 
   // Snapshot pure post-mixer quaternions before applying our additive post-pose (zero double-stack!)
   if (!model.userData._sonicPrePose) {
     const list = [
-      b.Spine, b.Spine1, b.Neck,
+      b.Hips, b.Spine, b.Spine1, b.Neck,
       b.ShoulderL, b.UpperArmL, b.ForeArmL,
-      b.ShoulderR, b.UpperArmR, b.ForeArmR
+      b.ShoulderR, b.UpperArmR, b.ForeArmR,
+      b.ThighL, b.ShinL, b.FootL,
+      b.ThighR, b.ShinR, b.FootR
     ].filter(Boolean);
     model.userData._sonicPrePose = list.map(bone => ({ bone, q: bone.quaternion.clone() }));
   } else {
@@ -1334,7 +1345,7 @@ export function applySonicLocomotionPose(model, {
   _snRootQInv.copy(_snRootQ).invert();
 
   // 1) Torso-clearance arm abduction during Walk / Idle (eliminates glove & forearm body-clipping!)
-  const clearW = (1 - rb) * (1 - eb * 0.72);
+  const clearW = (1 - rb) * (1 - sb) * (1 - eb * 0.72);
   if (clearW > 0.01) {
     // Character +Z = Forward; right-hand +angle around +Z swings downward Left arm outward (+X), -angle swings Right arm outward (-X)
     applyCharAxisDelta(b.ShoulderL, _snRootQ, _snRootQInv, _snAxisZ, +0.16 * clearW);
@@ -1369,6 +1380,45 @@ export function applySonicLocomotionPose(model, {
     aimSonicBoneDir(b.UpperArmR, b.ForeArmR, _snTgtDir, rb);
     _snTgtDir.set(-0.36, 0.12 + flutterR * 1.3, -0.92).normalize().applyQuaternion(_snRootQ);
     aimSonicBoneDir(b.ForeArmR, b.HandR, _snTgtDir, rb);
+  }
+
+  // 3) Iconic Sonic Movie / Sonic Frontiers High-Speed Skid-Brake Stance (Lean back, brace heels, balance arms!)
+  if (sb > 0.005) {
+    const grindShake = Math.sin(time * 52.0) * 0.016 * sb;
+    // Lean torso dramatically backward to absorb momentum while keeping eyes locked forward!
+    applyCharAxisDelta(b.Spine,  _snRootQ, _snRootQInv, _snAxisX, (-0.18 + grindShake) * sb);
+    applyCharAxisDelta(b.Spine1, _snRootQ, _snRootQInv, _snAxisX, (-0.16 - grindShake) * sb);
+    applyCharAxisDelta(b.Neck,   _snRootQ, _snRootQInv, _snAxisX, +0.26 * sb);
+
+    // Back balance arm (Left): flung backward & slightly up for dramatic comic counterweight
+    _snTgtDir.set(0.62, 0.14 + grindShake * 2.0, -0.76).normalize().applyQuaternion(_snRootQ);
+    aimSonicBoneDir(b.UpperArmL, b.ForeArmL, _snTgtDir, sb);
+    _snTgtDir.set(0.48, 0.34, -0.80).normalize().applyQuaternion(_snRootQ);
+    aimSonicBoneDir(b.ForeArmL, b.HandL, _snTgtDir, sb);
+
+    // Front brace arm (Right): low & forward toward braced front knee
+    _snTgtDir.set(-0.45, -0.62, 0.64).normalize().applyQuaternion(_snRootQ);
+    aimSonicBoneDir(b.UpperArmR, b.ForeArmR, _snTgtDir, sb);
+    _snTgtDir.set(-0.30, -0.76, 0.56).normalize().applyQuaternion(_snRootQ);
+    aimSonicBoneDir(b.ForeArmR, b.HandR, _snTgtDir, sb);
+
+    // Braced wide skid legs: Front Right leg extended forward digging heel in, Back Left leg crouched & braced!
+    if (b.ThighR && b.ShinR) {
+      _snTgtDir.set(-0.22, -0.68, 0.70).normalize().applyQuaternion(_snRootQ);
+      aimSonicBoneDir(b.ThighR, b.ShinR, _snTgtDir, sb);
+      if (b.FootR) {
+        _snTgtDir.set(-0.20, -0.74, 0.64).normalize().applyQuaternion(_snRootQ);
+        aimSonicBoneDir(b.ShinR, b.FootR, _snTgtDir, sb);
+      }
+    }
+    if (b.ThighL && b.ShinL) {
+      _snTgtDir.set(0.24, -0.76, -0.60).normalize().applyQuaternion(_snRootQ);
+      aimSonicBoneDir(b.ThighL, b.ShinL, _snTgtDir, sb);
+      if (b.FootL) {
+        _snTgtDir.set(0.22, -0.88, -0.42).normalize().applyQuaternion(_snRootQ);
+        aimSonicBoneDir(b.ShinL, b.FootL, _snTgtDir, sb);
+      }
+    }
   }
 }
 

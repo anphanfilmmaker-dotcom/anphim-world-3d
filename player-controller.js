@@ -87,7 +87,7 @@ export function createPlayerController({
   let touchSprintOn = false;
   const chasePos = new T.Vector3(), chaseLook = new T.Vector3();
   let cycling = true, cruise = false;
-  let wheelSpin = 0, pedalPhase = 0, walkPhase = 0, capeTime = 0, bikeIdleTime = 0, curSpeed = 0, bikeLean = 0, bikePitch = 0, bikeStopBlend = 1, steerAngle = 0, holdMoveTime = 0, sonicRunBlend = 0, sonicTime = 0;
+  let wheelSpin = 0, pedalPhase = 0, walkPhase = 0, capeTime = 0, bikeIdleTime = 0, curSpeed = 0, bikeLean = 0, bikePitch = 0, bikeStopBlend = 1, steerAngle = 0, holdMoveTime = 0, sonicRunBlend = 0, sonicSkidBlend = 0, sonicSkidActive = false, sonicSkidYaw = 0, sonicTime = 0;
   const WATER_SURFACE_Y = 0.18; // exact SEA_LEVEL from world-landscape.js
   const SWIM_DEPTH_THRESHOLD = 0.85; // ~nửa người (waist-deep trigger for swimming!)
   let isSwimming = false, swimBlend = 0, swimMoveBlend = 0, swimPhase = 0, swimTime = 0;
@@ -1860,6 +1860,8 @@ export function createPlayerController({
     footstepVfx.clear();
     sonicFlashVfx?.clear();
     sonicRunBlend = 0;
+    sonicSkidBlend = 0;
+    sonicSkidActive = false;
     sonicTime = 0;
     if (window.__waterUniforms?.uPlayerSwim) window.__waterUniforms.uPlayerSwim.value.set(0, 0, 0, 0);
     window.__waterUniforms?.resetPlayerRipples?.();
@@ -2679,53 +2681,111 @@ export function createPlayerController({
         _right.crossVectors(_fwd, activeCam.up).normalize();
         _move.set(0, 0, 0).addScaledVector(_fwd, f).addScaledVector(_right, s).normalize();
 
-        // Turn character face crisply toward movement direction FIRST, then step strictly ALONG facing yaw (eliminates sideways crab-sliding!)
         const targetYaw = Math.atan2(_move.x, _move.z);
         let diff = ((targetYaw - yaw + Math.PI) % (Math.PI * 2)) - Math.PI;
         if (diff < -Math.PI) diff += Math.PI * 2;
-        yaw += diff * Math.min(1, dt * 16);
-        playerRoot.rotation.y = yaw;
 
-        // Scale forward stride speed by facing alignment so turning in place never slides sideways!
-        const alignFactor = T.MathUtils.clamp(Math.cos(diff), 0.15, 1.0);
-        curSpeed += (maxSpeed * alignFactor - curSpeed) * Math.min(1, dt * 12);
-        const stepDist = curSpeed * dt;
-        const rawNx = playerRoot.position.x + Math.sin(yaw) * stepDist;
-        const rawNz = playerRoot.position.z + Math.cos(yaw) * stepDist;
-        const res = resolveWorldCollision(playerRoot.position.x, playerRoot.position.z, rawNx, rawNz, playerRoot.position.y, 0.42, dt);
-        if (Number.isFinite(res.y)) {
-          const dx = res.x - playerRoot.position.x, dz = res.z - playerRoot.position.z;
-          const movedDist = Math.hypot(dx, dz);
-          const nextDepth = WATER_SURFACE_Y - res.y;
-          const floatTargetY = T.MathUtils.lerp(WATER_SURFACE_Y - 1.12, WATER_SURFACE_Y - 0.84, swimMoveBlend) + Math.sin(swimTime * 2.6) * 0.04;
-          const targetY = (isSwimming || nextDepth >= SWIM_DEPTH_THRESHOLD)
-            ? T.MathUtils.lerp(res.y, Math.max(res.y, floatTargetY), Math.max(swimBlend, 0.25))
-            : res.y;
-          const dy = targetY - playerRoot.position.y;
-          playerRoot.position.set(res.x, targetY, res.z);
-          if (res.blocked && movedDist < Math.abs(stepDist) * 0.4) curSpeed *= 0.45;
-          if (!isChase) {
-            controls.target.set(res.x, res.y + 1.4, res.z);
-            camera.position.x += dx;
-            camera.position.y += dy;
-            camera.position.z += dz;
-          }
-          if (cycling && bikeObj?.userData?.wheels) {
-            wheelSpin += movedDist / (bikeObj.userData.wheelR || 0.31);
-            for (const w of bikeObj.userData.wheels) w.rotation.x = wheelSpin;
-            pedalPhase += movedDist * 2.1;
-            if (bikeObj.userData.crankGroup) bikeObj.userData.crankGroup.rotation.x = pedalPhase;
-          }
+        // Sharp direction reversal while Sonic is sprinting triggers a dramatic Sonic skid-brake before pivoting!
+        if (isSonicPlayer && !isSwimming && !sonicSkidActive && curSpeed > 4.6 && Math.cos(diff) < -0.45) {
+          sonicSkidActive = true;
+          sonicSkidYaw = yaw;
         }
-        if (isChase && !chaseDragging && f > 0) {
-          let cDiff = ((yaw - chaseYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
-          if (cDiff < -Math.PI) cDiff += Math.PI * 2;
-          chaseYaw += cDiff * Math.min(1, dt * 2.4);
+        if (sonicSkidActive && isSonicPlayer && !isSwimming) {
+          // Slide forward briefly along skid momentum while braking sharply, then release into new run!
+          curSpeed += (0 - curSpeed) * Math.min(1, dt * 6.2);
+          const stepDist = curSpeed * dt;
+          const rawNx = playerRoot.position.x + Math.sin(sonicSkidYaw) * stepDist;
+          const rawNz = playerRoot.position.z + Math.cos(sonicSkidYaw) * stepDist;
+          const res = resolveWorldCollision(playerRoot.position.x, playerRoot.position.z, rawNx, rawNz, playerRoot.position.y, 0.42, dt);
+          if (Number.isFinite(res.y)) {
+            const dx = res.x - playerRoot.position.x, dz = res.z - playerRoot.position.z;
+            const dy = res.y - playerRoot.position.y;
+            playerRoot.position.set(res.x, res.y, res.z);
+            if (res.blocked) curSpeed *= 0.35;
+            if (!isChase) {
+              controls.target.set(res.x, res.y + 1.4, res.z);
+              camera.position.x += dx; camera.position.y += dy; camera.position.z += dz;
+            }
+          }
+          if (curSpeed < 1.25) sonicSkidActive = false;
+        } else {
+          sonicSkidActive = false;
+          // Turn character face crisply toward movement direction FIRST, then step strictly ALONG facing yaw (eliminates sideways crab-sliding!)
+          yaw += diff * Math.min(1, dt * 16);
+          playerRoot.rotation.y = yaw;
+
+          // Scale forward stride speed by facing alignment so turning in place never slides sideways!
+          const alignFactor = T.MathUtils.clamp(Math.cos(diff), 0.15, 1.0);
+          curSpeed += (maxSpeed * alignFactor - curSpeed) * Math.min(1, dt * 12);
+          const stepDist = curSpeed * dt;
+          const rawNx = playerRoot.position.x + Math.sin(yaw) * stepDist;
+          const rawNz = playerRoot.position.z + Math.cos(yaw) * stepDist;
+          const res = resolveWorldCollision(playerRoot.position.x, playerRoot.position.z, rawNx, rawNz, playerRoot.position.y, 0.42, dt);
+          if (Number.isFinite(res.y)) {
+            const dx = res.x - playerRoot.position.x, dz = res.z - playerRoot.position.z;
+            const movedDist = Math.hypot(dx, dz);
+            const nextDepth = WATER_SURFACE_Y - res.y;
+            const floatTargetY = T.MathUtils.lerp(WATER_SURFACE_Y - 1.12, WATER_SURFACE_Y - 0.84, swimMoveBlend) + Math.sin(swimTime * 2.6) * 0.04;
+            const targetY = (isSwimming || nextDepth >= SWIM_DEPTH_THRESHOLD)
+              ? T.MathUtils.lerp(res.y, Math.max(res.y, floatTargetY), Math.max(swimBlend, 0.25))
+              : res.y;
+            const dy = targetY - playerRoot.position.y;
+            playerRoot.position.set(res.x, targetY, res.z);
+            if (res.blocked && movedDist < Math.abs(stepDist) * 0.4) curSpeed *= 0.45;
+            if (!isChase) {
+              controls.target.set(res.x, res.y + 1.4, res.z);
+              camera.position.x += dx;
+              camera.position.y += dy;
+              camera.position.z += dz;
+            }
+            if (cycling && bikeObj?.userData?.wheels) {
+              wheelSpin += movedDist / (bikeObj.userData.wheelR || 0.31);
+              for (const w of bikeObj.userData.wheels) w.rotation.x = wheelSpin;
+              pedalPhase += movedDist * 2.1;
+              if (bikeObj.userData.crankGroup) bikeObj.userData.crankGroup.rotation.x = pedalPhase;
+            }
+          }
+          if (isChase && !chaseDragging && f > 0) {
+            let cDiff = ((yaw - chaseYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
+            if (cDiff < -Math.PI) cDiff += Math.PI * 2;
+            chaseYaw += cDiff * Math.min(1, dt * 2.4);
+          }
         }
       } else {
-        // Crisp foot stop (no post-release ice sliding!), or gentle water-drag glide when swimming
-        curSpeed += (0 - curSpeed) * Math.min(1, dt * (isSwimming ? 5.5 : 24));
-        if (Math.abs(curSpeed) < 0.14) curSpeed = 0;
+        // Sonic high-speed skid-brake momentum! Releasing W or braking from sprint (> 4.5 m/s) slides cleanly with billowing dust!
+        if (isSonicPlayer && !isSwimming && !sonicSkidActive && curSpeed > 4.5) {
+          sonicSkidActive = true;
+          sonicSkidYaw = yaw;
+        }
+        if (isSonicPlayer && !isSwimming && sonicSkidActive && curSpeed > 0.22) {
+          const brakeDrag = input.brake ? 5.6 : 4.2;
+          curSpeed += (0 - curSpeed) * Math.min(1, dt * brakeDrag);
+          const stepDist = curSpeed * dt;
+          const rawNx = playerRoot.position.x + Math.sin(sonicSkidYaw) * stepDist;
+          const rawNz = playerRoot.position.z + Math.cos(sonicSkidYaw) * stepDist;
+          const res = resolveWorldCollision(playerRoot.position.x, playerRoot.position.z, rawNx, rawNz, playerRoot.position.y, 0.42, dt);
+          if (Number.isFinite(res.y)) {
+            const dx = res.x - playerRoot.position.x, dz = res.z - playerRoot.position.z;
+            const dy = res.y - playerRoot.position.y;
+            playerRoot.position.set(res.x, res.y, res.z);
+            if (res.blocked) curSpeed *= 0.35;
+            if (!isChase) {
+              controls.target.set(res.x, res.y + 1.4, res.z);
+              camera.position.x += dx;
+              camera.position.y += dy;
+              camera.position.z += dz;
+            }
+          }
+          if (curSpeed < 0.28) {
+            curSpeed = 0;
+            sonicSkidActive = false;
+          }
+        } else {
+          sonicSkidActive = false;
+          // Crisp foot stop (no post-release ice sliding!), or gentle water-drag glide when swimming
+          curSpeed += (0 - curSpeed) * Math.min(1, dt * (isSwimming ? 5.5 : 24));
+          if (Math.abs(curSpeed) < 0.14) curSpeed = 0;
+        }
         if (isSwimming && Number.isFinite(curSeabedY)) {
           const floatTargetY = T.MathUtils.lerp(WATER_SURFACE_Y - 1.12, WATER_SURFACE_Y - 0.84, swimMoveBlend) + Math.sin(swimTime * 2.6) * 0.04;
           playerRoot.position.y += (Math.max(curSeabedY, floatTargetY) - playerRoot.position.y) * Math.min(1, dt * 6.5);
@@ -2817,8 +2877,8 @@ export function createPlayerController({
           poseGlbOnBike();
         }
       } else {
-        const wantMove = movingNow && Math.abs(curSpeed) > 0.16;
-        if (wantMove && activeEmoteAction) clearEmote();
+        const wantMove = movingNow && !sonicSkidActive && Math.abs(curSpeed) > 0.16;
+        if ((wantMove || sonicSkidActive) && activeEmoteAction) clearEmote();
         // Always use the super-smooth upright Jog_Fwd_Loop for running (NEVER Sprint_Loop which can roll/hunch!)
         const targetAct = !wantMove
           ? (activeEmoteAction || idleAction)
@@ -2852,26 +2912,38 @@ export function createPlayerController({
         }
         if (isSonicPlayer && playerModel) {
           sonicTime += dt;
-          const wantSonicRun = wantMove && (isFootSprint || isFootJog) && Math.abs(curSpeed) > 2.1;
+          const wantSonicSkid = sonicSkidActive && curSpeed > 0.35;
+          const wantSonicRun = wantMove && !wantSonicSkid && (isFootSprint || isFootJog) && Math.abs(curSpeed) > 2.1;
           sonicRunBlend += ((wantSonicRun ? 1 : 0) - sonicRunBlend) * Math.min(1, dt * 11.5);
+          sonicSkidBlend += ((wantSonicSkid ? 1 : 0) - sonicSkidBlend) * Math.min(1, dt * (wantSonicSkid ? 18.0 : 10.0));
+          // Dig heels low into the road while skidding!
+          if (playerModel.userData?.basePos && sonicSkidBlend > 0.01) {
+            playerModel.position.y = playerModel.userData.basePos.y - 0.09 * sonicSkidBlend;
+          }
           applySonicLocomotionPose(playerModel, {
             runBlend: sonicRunBlend,
+            skidBlend: sonicSkidBlend,
             emoteBlend: activeEmoteAction ? 1 : 0,
             time: sonicTime
           });
         } else {
           sonicRunBlend = 0;
+          sonicSkidBlend = 0;
+          sonicSkidActive = false;
         }
       }
-      // Update Iconic 2D Sonic Electric-Blue Flash VFX (unified 1.0 intensity matching Normal Mode!)
+      // Update Sonic Street-Art Slashes + Directional Motion-Blur Afterimages + Skid-Brake Dust Plumes!
+      const isSonicSkiddingNow = playing && isSonicPlayer && !cycling && !isSwimming && !activeRoomPose && sonicSkidBlend > 0.12 && curSpeed > 0.4;
       sonicFlashVfx?.emit(playerRoot, dt, {
         active: playing && isSonicPlayer && !cycling && !isSwimming && !activeRoomPose && sonicRunBlend > 0.25 && Math.abs(curSpeed) > 2.4,
         x: playerRoot.position.x,
         y: playerRoot.position.y,
         z: playerRoot.position.z,
-        yaw,
+        yaw: isSonicSkiddingNow ? sonicSkidYaw : yaw,
         speed: Math.abs(curSpeed),
-        intensity: 1.0
+        intensity: 1.0,
+        skidding: isSonicSkiddingNow,
+        skidStrength: sonicSkidBlend * T.MathUtils.clamp(curSpeed / 5.5, 0.25, 1.0)
       });
       sonicFlashVfx?.update(dt, useChaseCam() ? chaseCam : camera);
     } else if (autoRig) {
