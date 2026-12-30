@@ -10,6 +10,10 @@
  * night SpotLight alignment whenever headlights are moved in Studio!
  */
 import * as T from 'three';
+import {
+  Fn, uv, vec3, vec4, float, uniform, normalWorldGeometry, positionWorld, cameraPosition,
+  abs, clamp, dot, normalize, pow, smoothstep
+} from 'three/tsl';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { createAddedStudioPart, applyPartAppearance } from './studio-building-ops.js';
 import { applyPartCornerRounding, hasCornerRounding } from './part-corner-round.js';
@@ -18,6 +22,108 @@ export const STUDIO_SYNC_CHANNEL = 'anphim-studio-live-sync';
 export const STUDIO_SYNC_STORAGE_KEY = 'anphim_studio_live_sync_ping';
 
 export const VEHICLE_LAMP_GEO_DIMS = Object.freeze([0.24, 0.11, 0.05]);
+
+// Shared SpotLight optics (Studio + Campus 1:1) — hits asphalt immediately ahead of the bumper
+// with zero dead dark gap while projecting a smooth warm beam 14-18m down the road!
+export const VEHICLE_SPOTLIGHT_PARAMS = Object.freeze({
+  color: 0xfff3d4,
+  distance: 18,
+  angle: 0.92,
+  penumbra: 0.78,
+  decay: 1.55,
+  studioIntensity: 18.0,
+  campusIntensity: 22.0,
+  mountOffsetZ: 0.04,
+  targetSpreadX: 1.08,
+  targetY: -1.65,
+  targetOffsetZ: 3.4
+});
+
+let _sharedBeamGeo = null;
+
+function getSharedVehicleBeamGeometry() {
+  if (_sharedBeamGeo) return _sharedBeamGeo;
+  // Open tapered cone:
+  // Top (+Y, uv.y=1) = wide far end (r=0.58m); Bottom (-Y, uv.y=0) = narrow apex (r=0.10m) right on the headlight lens!
+  // rotateX(+PI/2) maps -Y -> -Z (near) and +Y -> +Z (far forward)!
+  const len = 2.8;
+  const geo = new T.CylinderGeometry(0.58, 0.10, len, 24, 1, true);
+  geo.rotateX(Math.PI / 2);
+  geo.translate(0, 0, len * 0.5);
+  // Tilt downward ~14 deg so the volumetric cone pours straight from the headlight lens (y~0.68) into the lit asphalt pool (y~0)!
+  geo.rotateX(0.24);
+  geo.computeVertexNormals();
+  _sharedBeamGeo = geo;
+  return _sharedBeamGeo;
+}
+
+/**
+ * Creates 2 soft TSL Fresnel-edged additive volumetric headlight beam cones (left & right)
+ * pouring directly out of the headlight lenses, seamlessly bridging each lens to the road light pool.
+ */
+export function createVehicleBeamCones() {
+  const geo = getSharedVehicleBeamGeometry();
+  const uBeamGain = uniform(0.0);
+  const MatCtor = typeof T.MeshBasicNodeMaterial === 'function'
+    ? T.MeshBasicNodeMaterial
+    : T.MeshBasicMaterial;
+  const mat = new MatCtor({
+    color: 0xfff3d4,
+    transparent: true,
+    opacity: 1.0,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+    side: T.DoubleSide
+  });
+  if (typeof T.MeshBasicNodeMaterial === 'function') {
+    const beamFn = Fn(() => {
+      const t = uv().y; // 0 right at headlight lens -> 1 at far tip (2.8m)
+      const nearRamp = smoothstep(0.0, 0.04, t);
+      const farFade = pow(clamp(float(1.0).sub(t), 0.0001, 1.0), 1.55);
+      // World-space Fresnel using normalWorldGeometry (safe on unlit MeshBasicNodeMaterial + WebGPU!)
+      const viewDir = normalize(cameraPosition.sub(positionWorld));
+      const nW = normalize(normalWorldGeometry);
+      const ndv = clamp(abs(dot(nW, viewDir)), 0.0001, 1.0);
+      const fresnel = pow(ndv, 1.15);
+      const alpha = nearRamp.mul(farFade).mul(fresnel).mul(uBeamGain);
+      return vec4(vec3(1.0, 0.94, 0.78), alpha);
+    })();
+    mat.colorNode = beamFn.rgb;
+    mat.opacityNode = beamFn.a;
+  }
+  mat.userData = { notLamp: true, noDedup: true, dynamicMaterial: true, isCachedStudioMat: true, uBeamGain };
+
+  return ['left', 'right'].map(sideKey => {
+    const m = new T.Mesh(geo, mat);
+    m.name = `campus-ev-beam-${sideKey}`;
+    m.visible = false;
+    m.renderOrder = 6;
+    m.frustumCulled = false;
+    m.raycast = () => {};
+    m.userData.isVehicleBeamFx = true;
+    m.userData.keepInArrivalZone = true;
+    m.userData.isTrafficVehicle = true;
+    m.userData.notLamp = true;
+    m.userData.noDedup = true;
+    m.userData.sharedMaterial = true;
+    m.userData.uBeamGain = uBeamGain;
+    return m;
+  });
+}
+
+export function setVehicleBeamConesGain(beamCones, gain) {
+  if (!Array.isArray(beamCones)) return;
+  const g = Math.max(0, Number(gain) || 0);
+  for (const cn of beamCones) {
+    if (!cn) continue;
+    const active = g > 0.01 && !cn.userData?.disabledByStudio;
+    cn.visible = active;
+    const u = cn.userData?.uBeamGain || cn.material?.userData?.uBeamGain;
+    if (u) u.value = active ? g : 0;
+    else if (cn.material) cn.material.opacity = active ? g : 0;
+  }
+}
 
 // Exact front/rear bumper, rear wheel contact, and default headlight/taillight coordinates
 // measured from Kenney GLB vertices (+Z forward, minY = 0)
@@ -244,8 +350,8 @@ export function tagVehicleGlbParts(clone, modelKeyOrAmenityId) {
  * Syncs night-time car SpotLights (`campus-ev-spot-left`, `campus-ev-spot-right`)
  * to match the live position & visibility of the left/right headlight lenses!
  */
-export function syncVehicleSpotLights(root, spotLights) {
-  if (!root || !Array.isArray(spotLights) || !spotLights.length) return;
+export function syncVehicleSpotLights(root, spotLights, beamCones = null) {
+  if (!root) return;
   let leftLens = null;
   let rightLens = null;
   root.traverse(c => {
@@ -254,24 +360,43 @@ export function syncVehicleSpotLights(root, spotLights) {
     else if (c.userData?.vehicleLampRole === 'hl-right') rightLens = c;
   });
 
-  for (const spot of spotLights) {
-    if (!spot) continue;
-    const isLeft = spot.name === 'campus-ev-spot-left';
-    const lens = isLeft ? leftLens : rightLens;
-    if (!lens) {
-      spot.userData.disabledByStudio = true;
-      spot.intensity = 0;
-      continue;
+  const P = VEHICLE_SPOTLIGHT_PARAMS;
+  if (Array.isArray(spotLights)) {
+    for (const spot of spotLights) {
+      if (!spot) continue;
+      const isLeft = spot.name === 'campus-ev-spot-left';
+      const lens = isLeft ? leftLens : rightLens;
+      if (!lens) {
+        spot.userData.disabledByStudio = true;
+        spot.intensity = 0;
+        continue;
+      }
+      const lensActive = lens.visible !== false && !lens.userData?.studioDeleted;
+      spot.userData.disabledByStudio = !lensActive;
+      if (!lensActive) spot.intensity = 0;
+      const sx = lens.position.x;
+      const sy = lens.position.y;
+      const sz = lens.position.z + P.mountOffsetZ;
+      spot.position.set(sx, sy, sz);
+      if (spot.target) {
+        spot.target.position.set(sx * P.targetSpreadX, P.targetY, sz + P.targetOffsetZ);
+      }
     }
-    const lensActive = lens.visible !== false && !lens.userData?.studioDeleted;
-    spot.userData.disabledByStudio = !lensActive;
-    if (!lensActive) spot.intensity = 0;
-    const sx = lens.position.x;
-    const sy = lens.position.y;
-    const sz = lens.position.z + 0.08;
-    spot.position.set(sx, sy, sz);
-    if (spot.target) {
-      spot.target.position.set(sx * 1.15, -0.55, sz + 5.8);
+  }
+
+  if (Array.isArray(beamCones)) {
+    for (const cone of beamCones) {
+      if (!cone) continue;
+      const isLeft = cone.name === 'campus-ev-beam-left';
+      const lens = isLeft ? leftLens : rightLens;
+      const active = Boolean(lens && lens.visible !== false && !lens.userData?.studioDeleted);
+      cone.userData.disabledByStudio = !active;
+      if (!active) {
+        cone.visible = false;
+        continue;
+      }
+      cone.position.set(lens.position.x, lens.position.y, lens.position.z + 0.01);
+      cone.rotation.set(lens.rotation.x, lens.rotation.y, lens.rotation.z);
     }
   }
 }
@@ -289,9 +414,10 @@ export function attachVehicleStudioLights(root) {
       if (sp?.parent) sp.parent.remove(sp);
     }
   }
+  const P = VEHICLE_SPOTLIGHT_PARAMS;
   const spotLights = [];
   for (const sideKey of ['left', 'right']) {
-    const spot = new T.SpotLight(0xfff4d6, 0, 22, 0.68, 0.76, 1.45);
+    const spot = new T.SpotLight(P.color, 0, P.distance, P.angle, P.penumbra, P.decay);
     spot.name = `campus-ev-spot-${sideKey}`;
     spot.castShadow = false;
     spot.userData.isVehicleStudioSpot = true;
@@ -304,13 +430,13 @@ export function attachVehicleStudioLights(root) {
 }
 
 /**
- * Syncs persistent scene-level Studio SpotLights to the live WORLD positions & visibility
- * of the left/right headlight lenses on `root` (avoids WebGPU LightsNode rebuilds!).
+ * Syncs persistent scene-level Studio SpotLights & volumetric beam cones to the live WORLD
+ * positions & visibility of the left/right headlight lenses on `root` (avoids WebGPU LightsNode rebuilds!).
  */
-export function syncVehicleStudioWorldSpotLights(root, spotLights, isNight) {
-  if (!Array.isArray(spotLights) || !spotLights.length) return;
+export function syncVehicleStudioWorldSpotLights(root, spotLights, isNight, beamCones = null) {
   if (!root) {
-    for (const sp of spotLights) if (sp) sp.intensity = 0;
+    if (Array.isArray(spotLights)) for (const sp of spotLights) if (sp) sp.intensity = 0;
+    if (Array.isArray(beamCones)) for (const cn of beamCones) if (cn) cn.visible = false;
     return;
   }
   root.updateMatrixWorld(true);
@@ -322,40 +448,75 @@ export function syncVehicleStudioWorldSpotLights(root, spotLights, isNight) {
     else if (c.userData?.vehicleLampRole === 'hl-right') rightLens = c;
   });
 
+  const P = VEHICLE_SPOTLIGHT_PARAMS;
   const wp = new T.Vector3();
-  for (const spot of spotLights) {
-    if (!spot) continue;
-    const isLeft = spot.name === 'campus-ev-spot-left';
-    const lens = isLeft ? leftLens : rightLens;
-    const active = Boolean(lens && lens.visible !== false && !lens.userData?.studioDeleted);
-    spot.userData.disabledByStudio = !active;
-    if (!active) {
-      spot.intensity = 0;
-      continue;
+  const wq = new T.Quaternion();
+  if (Array.isArray(spotLights)) {
+    for (const spot of spotLights) {
+      if (!spot) continue;
+      const isLeft = spot.name === 'campus-ev-spot-left';
+      const lens = isLeft ? leftLens : rightLens;
+      const active = Boolean(lens && lens.visible !== false && !lens.userData?.studioDeleted);
+      spot.userData.disabledByStudio = !active;
+      if (!active) {
+        spot.intensity = 0;
+        continue;
+      }
+      lens.getWorldPosition(wp);
+      const sz = wp.z + P.mountOffsetZ;
+      spot.position.set(wp.x, wp.y, sz);
+      if (spot.target) {
+        spot.target.position.set(wp.x * P.targetSpreadX, P.targetY, sz + P.targetOffsetZ);
+        spot.target.updateMatrixWorld(true);
+      }
+      spot.updateMatrixWorld(true);
+      spot.intensity = isNight ? P.studioIntensity : 0;
     }
-    lens.getWorldPosition(wp);
-    const sz = wp.z + 0.08;
-    spot.position.set(wp.x, wp.y, sz);
-    if (spot.target) {
-      spot.target.position.set(wp.x * 1.15, -0.55, sz + 5.8);
-      spot.target.updateMatrixWorld(true);
+  }
+
+  if (Array.isArray(beamCones)) {
+    for (const cone of beamCones) {
+      if (!cone) continue;
+      const isLeft = cone.name === 'campus-ev-beam-left';
+      const lens = isLeft ? leftLens : rightLens;
+      const active = Boolean(lens && lens.visible !== false && !lens.userData?.studioDeleted);
+      cone.userData.disabledByStudio = !active;
+      if (!active || !isNight) {
+        cone.visible = false;
+        continue;
+      }
+      lens.getWorldPosition(wp);
+      lens.getWorldQuaternion(wq);
+      cone.position.set(wp.x, wp.y, wp.z + 0.01);
+      cone.quaternion.copy(wq);
+      cone.updateMatrixWorld(true);
     }
-    spot.updateMatrixWorld(true);
-    spot.intensity = isNight ? 36.0 : 0;
+    setVehicleBeamConesGain(beamCones, isNight ? 0.45 : 0.0);
+    if (typeof document !== 'undefined') {
+      document.body.dataset.vehicleBeamDiag = JSON.stringify({
+        isNight: !!isNight,
+        cones: beamCones.map(c => ({
+          name: c.name,
+          vis: c.visible,
+          pos: c.position.toArray().map(v => +v.toFixed(2)),
+          gain: c.userData?.uBeamGain?.value ?? null
+        }))
+      });
+    }
   }
 }
 
 /**
  * Updates Studio vehicle headlight/taillight emissive glow & dual SpotLight beams for Day/Night mode.
  */
-export function setVehicleStudioNightState(root, isNight, studioSpotLights = null) {
+export function setVehicleStudioNightState(root, isNight, studioSpotLights = null, studioBeamCones = null) {
   const spots = Array.isArray(studioSpotLights) ? studioSpotLights : root?.userData?.vehicleSpotLights;
   if (Array.isArray(studioSpotLights)) {
-    syncVehicleStudioWorldSpotLights(root, studioSpotLights, isNight);
+    syncVehicleStudioWorldSpotLights(root, studioSpotLights, isNight, studioBeamCones);
   } else if (Array.isArray(spots) && root) {
-    syncVehicleSpotLights(root, spots);
+    syncVehicleSpotLights(root, spots, studioBeamCones);
     for (const sp of spots) {
-      sp.intensity = (isNight && !sp.userData?.disabledByStudio) ? 36.0 : 0;
+      sp.intensity = (isNight && !sp.userData?.disabledByStudio) ? VEHICLE_SPOTLIGHT_PARAMS.studioIntensity : 0;
     }
   }
   if (!root) return;
@@ -375,7 +536,7 @@ export function setVehicleStudioNightState(root, isNight, studioSpotLights = nul
  * Idempotently applies a saved/live Xưởng Tiện Ích config (`buildings_config/a_car_*.json`)
  * onto a live Campus vehicle rig (or any vehicle root). Safe to call repeatedly during live drag!
  */
-export function applyVehicleStudioConfig(root, amenityId, config, { spotLights = null, keepTrafficTags = true } = {}) {
+export function applyVehicleStudioConfig(root, amenityId, config, { spotLights = null, beamCones = null, keepTrafficTags = true } = {}) {
   if (!root) return root;
 
   // 1. Remove any previously studio-added meshes so repeated live syncs stay 100% clean
@@ -467,8 +628,8 @@ export function applyVehicleStudioConfig(root, amenityId, config, { spotLights =
     }
   }
 
-  // 6. Keep night-time SpotLights aligned to the latest headlight lens coordinates
-  syncVehicleSpotLights(root, spotLights);
+  // 6. Keep night-time SpotLights & volumetric beam cones aligned to the latest headlight lens coordinates
+  syncVehicleSpotLights(root, spotLights, beamCones);
   root.updateMatrixWorld(true);
   return root;
 }
