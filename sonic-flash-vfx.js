@@ -1,25 +1,27 @@
 /**
  * sonic-flash-vfx.js
- * Silky Luminous Wind-Filament & Stardust Sparkle Sonic Speed Trail (1 Draw Call, WebGPU + WebGL2 TSL):
- *  - Crafted directly after the wispy luminous wind-strand reference:
- *      • 5 staggered, domain-warped hair-thin white-cyan luminous speed filaments with feathered multi-tip tails
- *      • Soft airy cobalt-to-ice-blue translucent wind mist wrapping the filaments (never a flat solid tube!)
- *      • Procedural world-anchored micro cyan-white stardust sparkles dancing inside the wake (0 extra draw calls)
- *      • Soft body speed-aura envelope hugging Sonic's torso/quills while running
- *  - Crossed 3D tangent-space ribbons (horizontal + vertical + twin sneaker streaks) anchored directly inside
- *    Sonic's body (`back: -0.02m`) and locked to exact physical arc-length (`maxLen = 1.45m`) so Explorer Mode
- *    and Normal Mode look 100% identical from every angle with zero chase-cam twisting!
+ * 2D Hand-Drawn Cartoon Electric Shock Flipbook Sonic Speed Trail (1 Draw Call, WebGPU + WebGL2 TSL):
+ *  - Uses the 7-frame cel-shaded anime electric shock sprite sheet (`public/assets/vfx/sonic-cartoon-shock.png`)
+ *    extracted directly from `D:\Download\cartoon-shock-animation-frames\5398536.jpg` with analytical
+ *    background decontamination (zero dark fringe in Daylight, crisp luminous pop at Night).
+ *  - Crossed 3D tangent-space ribbons (horizontal torso + vertical dorsal quills + twin red-sneaker crackles)
+ *    anchored directly inside Sonic's body (`back: -0.02m`) and locked to exact physical world arc-length
+ *    (`maxLen = 1.65m` body / `1.05m` shoes) so Explorer Mode and Normal Mode look 100% identical!
+ *  - Authentic 14 FPS anime flipbook cadence:
+ *      • While sprinting: cycles through active crackling shock frames [0, 1, 2, 3] (+ mirrored variants) with
+ *        per-ribbon phase offsets so horizontal & vertical planes always form rich 3D crossed lightning bolts.
+ *      • While braking/stopping: transitions cleanly into dissipation frames [4 -> 5 -> 6] so bolts snap apart
+ *        into cel-shaded cartoon spark shards and vanish cleanly!
  */
 import * as T from 'three';
 import {
-  Fn, uv, vec2, vec3, vec4, float, attribute,
+  Fn, uv, vec2, vec3, vec4, float, attribute, texture,
   positionLocal,
-  abs, max, length, clamp, smoothstep, mix, cross, sin, pow, exp, floor, fract, dot, step
+  max, length, clamp, smoothstep, mix, cross, pow
 } from 'three/tsl';
-import { tslFbm3 } from './tsl-shaders/tsl-utils.js';
 
 const MAX_EMITTERS = 4;
-// 0 = horizontal torso/quills filament stream, 1 = vertical dorsal quills filament stream, 2 = left shoe, 3 = right shoe
+// 0 = horizontal torso/quills shock stream, 1 = vertical dorsal quills shock stream, 2 = left shoe, 3 = right shoe
 const RIBBONS_PER_EMITTER = 4;
 const MAX_RIBBONS = MAX_EMITTERS * RIBBONS_PER_EMITTER;
 const SEGMENTS = 26;
@@ -28,17 +30,57 @@ const TOTAL_VERTS = MAX_RIBBONS * VERTS_PER_RIBBON;
 const QUADS_PER_RIBBON = SEGMENTS - 1;
 const TOTAL_INDICES = MAX_RIBBONS * QUADS_PER_RIBBON * 6;
 
+const ATLAS_COLS = 8.0; // 2048x512 sprite sheet: slots 0..6 = 7 original shock frames, slot 7 = mirrored frame 1
+
+// 8-step active sprint animation loop (frames 0..3 + mirrored variants for rich hand-drawn variety)
+const SPRINT_LOOP = [
+  { f: 0, flip: 0 },
+  { f: 2, flip: 0 },
+  { f: 3, flip: 0 },
+  { f: 1, flip: 1 },
+  { f: 2, flip: 1 },
+  { f: 3, flip: 1 },
+  { f: 0, flip: 1 },
+  { f: 1, flip: 0 }
+];
+
+// Snappy sneaker crackle loop (favors sharper compact bolts + break-up shards)
+const SHOE_LOOP = [
+  { f: 0, flip: 0 },
+  { f: 1, flip: 0 },
+  { f: 4, flip: 0 },
+  { f: 0, flip: 1 },
+  { f: 1, flip: 1 },
+  { f: 4, flip: 1 }
+];
+
 const _scenePool = new WeakMap();
+let _sharedShockTex = null;
+
+function getShockAtlasTexture() {
+  if (_sharedShockTex) return _sharedShockTex;
+  const loader = new T.TextureLoader();
+  const tex = loader.load('./assets/vfx/sonic-cartoon-shock.png');
+  tex.colorSpace = T.SRGBColorSpace;
+  tex.wrapS = T.ClampToEdgeWrapping;
+  tex.wrapT = T.ClampToEdgeWrapping;
+  tex.flipY = true; // Bottom of PNG (lightning origin) -> uv.y = 0 (Sonic's body); top tip -> uv.y = 1
+  tex.generateMipmaps = false; // Zero adjacent-cell bleed & razor-sharp anime cel edges
+  tex.minFilter = T.LinearFilter;
+  tex.magFilter = T.LinearFilter;
+  _sharedShockTex = tex;
+  return tex;
+}
 
 export function getSharedSonicFlashVfx(scene) {
   if (!scene) return null;
   if (_scenePool.has(scene)) return _scenePool.get(scene);
-  const vfx = createSonicAfterimageTrails(scene);
+  const vfx = createSonicCartoonShockTrails(scene);
   _scenePool.set(scene, vfx);
   return vfx;
 }
 
-function createSonicAfterimageTrails(scene) {
+function createSonicCartoonShockTrails(scene) {
   const root = new T.Group();
   root.name = 'sonic-blue-afterimage-trail';
   root.userData.keepInArrivalZone = true;
@@ -47,10 +89,12 @@ function createSonicAfterimageTrails(scene) {
   root.userData.isGpuParticles = true;
   scene.add(root);
 
+  const shockTex = getShockAtlasTexture();
+
   const posArr  = new Float32Array(TOTAL_VERTS * 3);
   const tanArr  = new Float32Array(TOTAL_VERTS * 3);
   const metaArr = new Float32Array(TOTAL_VERTS * 4); // (side -1/+1, lenFrac 0..1, halfWidth, alpha)
-  const flowArr = new Float32Array(TOTAL_VERTS * 2); // (worldArcDist, ribbonMode: 0=horiz body, 1=vert body, 2=heel)
+  const flowArr = new Float32Array(TOTAL_VERTS * 4); // (frameIdx 0..7, flipX 0/1, ribbonMode 0/1/2, intensity)
   const idxArr  = new Uint16Array(TOTAL_INDICES);
 
   let ptr = 0;
@@ -77,8 +121,8 @@ function createSonicAfterimageTrails(scene) {
       metaArr[vi1 * 4] =  1;
       metaArr[vi0 * 4 + 1] = k / (SEGMENTS - 1);
       metaArr[vi1 * 4 + 1] = k / (SEGMENTS - 1);
-      flowArr[vi0 * 2 + 1] = ribbonMode;
-      flowArr[vi1 * 2 + 1] = ribbonMode;
+      flowArr[vi0 * 4 + 2] = ribbonMode;
+      flowArr[vi1 * 4 + 2] = ribbonMode;
     }
   }
 
@@ -86,7 +130,7 @@ function createSonicAfterimageTrails(scene) {
   const posAttr  = new T.BufferAttribute(posArr, 3);
   const tanAttr  = new T.BufferAttribute(tanArr, 3);
   const metaAttr = new T.BufferAttribute(metaArr, 4);
-  const flowAttr = new T.BufferAttribute(flowArr, 2);
+  const flowAttr = new T.BufferAttribute(flowArr, 4);
   posAttr.setUsage(T.DynamicDrawUsage);
   tanAttr.setUsage(T.DynamicDrawUsage);
   metaAttr.setUsage(T.DynamicDrawUsage);
@@ -115,87 +159,52 @@ function createSonicAfterimageTrails(scene) {
     const lp   = positionLocal;
     const tan  = attribute('aTrailTan', 'vec3');
     const meta = attribute('aTrailMeta', 'vec4'); // (side, lenFrac, halfW, alpha)
-    const flow = attribute('aTrailFlow', 'vec2'); // (arcDist, ribbonMode)
+    const flow = attribute('aTrailFlow', 'vec4'); // (frameIdx, flipX, ribbonMode, intensity)
     const horizRaw = cross(vec3(0.0, 1.0, 0.0), tan);
     const horizDir = horizRaw.div(max(length(horizRaw), 0.0001));
     const vertRaw  = cross(tan, horizDir);
     const vertDir  = vertRaw.div(max(length(vertRaw), 0.0001));
-    const isVert   = smoothstep(0.5, 0.9, flow.y).mul(float(1.0).sub(smoothstep(1.1, 1.5, flow.y)));
+    const isVert   = smoothstep(0.5, 0.9, flow.z).mul(float(1.0).sub(smoothstep(1.1, 1.5, flow.z)));
     const sideDir  = mix(horizDir, vertDir, isVert);
     return lp.add(sideDir.mul(meta.x.mul(meta.z)));
   })();
 
-  // Silky Luminous Wind-Filaments + Soft Ice-Blue Mist + Shimmering Stardust Sparkles (pure TSL!)
+  // Crisp 2D Hand-Drawn Cartoon Shock Sprite-Sheet Sampler (pure TSL, WebGPU + WebGL2)
   const _trailOut = Fn(() => {
     const meta = attribute('aTrailMeta', 'vec4'); // (side -1..+1, u 0..1, halfW, alpha)
-    const flow = attribute('aTrailFlow', 'vec2'); // (worldArcDist, ribbonMode)
-    const v    = meta.x;
-    const u    = meta.y;
-    const arc  = flow.x;
-    const mode = flow.y;
-    const isHeel = smoothstep(1.4, 1.8, mode);
+    const flow = attribute('aTrailFlow', 'vec4'); // (frameIdx 0..7, flipX 0/1, ribbonMode, intensity)
+    const v        = meta.x;
+    const u        = meta.y;
+    const frameIdx = flow.x;
+    const flipX    = flow.y;
+    const mode     = flow.z;
+    const isHeel   = smoothstep(1.4, 1.8, mode);
 
-    // Smooth sweeping aerodynamic wind S-curve (silky painted air-stream flow, zero jagged zigzags!)
-    const fbm = tslFbm3(vec2(arc.mul(0.58), v.mul(1.15).add(mode.mul(2.7))));
-    const warp = fbm.sub(0.5).mul(0.18).mul(smoothstep(0.0, 0.65, u));
-    const vw = v.add(warp);
+    // Map ribbon across-width [-1..+1] -> cell local X [0.01..0.99] (with optional horizontal mirror)
+    const rawX   = v.mul(0.5).add(0.5);
+    const localX = clamp(mix(rawX, float(1.0).sub(rawX), flipX), 0.015, 0.985);
+    const atlasU = frameIdx.add(localX).div(float(ATLAS_COLS));
+    // Map u=0 (Sonic's body) -> bottom of frame (uv.y=0.005, lightning origin), u=1 -> top tip (uv.y=0.995)
+    const atlasV = clamp(u, 0.005, 0.995);
 
-    // Helper for one crisp luminous wind-filament with soft glow halo & staggered wispy feathered tip
-    const evalStrand = (centerPos, width, maxU, brightness) => {
-      const d = abs(vw.sub(centerPos));
-      const invW = d.div(width);
-      const coreLine = exp(invW.mul(invW).negate());
-      const invHalo = d.div(width.mul(2.9));
-      const glowHalo = exp(invHalo.mul(invHalo).negate()).mul(0.42);
-      // Tapered wispy tip (each filament ends at its own staggered maxU -> feathered multi-tip silhouette!)
-      const tipFade = float(1.0).sub(pow(smoothstep(maxU.mul(0.12), maxU, u), 1.4));
-      return coreLine.add(glowHalo).mul(tipFade).mul(brightness);
-    };
+    const texel = texture(shockTex, vec2(atlasU, atlasV));
 
-    // 5 smooth woven aerodynamic speed filaments (gentle flaring curves matching the silky wind reference)
-    const flare = pow(clamp(u, 0.0001, 1.0), 1.25);
-    const s0 = evalStrand(sin(arc.mul(1.45).add(mode)).mul(0.05).mul(u),                           float(0.048), float(1.00), float(1.05));
-    const s1 = evalStrand(float( 0.24).add(flare.mul(0.08)).add(sin(arc.mul(1.75).add(1.3)).mul(0.05).mul(u)), float(0.040), float(0.88), float(0.90));
-    const s2 = evalStrand(float(-0.24).sub(flare.mul(0.08)).add(sin(arc.mul(1.65).add(2.7)).mul(0.05).mul(u)), float(0.040), float(0.84), float(0.90));
-    const s3 = evalStrand(float( 0.50).add(flare.mul(0.14)).add(sin(arc.mul(1.95).add(4.1)).mul(0.04).mul(u)), float(0.034), float(0.68), float(0.68));
-    const s4 = evalStrand(float(-0.50).sub(flare.mul(0.14)).add(sin(arc.mul(1.85).add(5.3)).mul(0.04).mul(u)), float(0.034), float(0.64), float(0.68));
-    const strands = clamp(s0.add(s1).add(s2).add(s3).add(s4), 0.0, 1.40);
+    // Enhance cel-shaded cyan vibrancy & luminous white-cyan inner bolts so it pops in BOTH bright Day & dark Night
+    const softTeal   = vec3(0.16, 0.86, 1.00);
+    const neonCyan   = vec3(0.32, 0.97, 1.00);
+    const boltWhite  = vec3(0.88, 1.00, 1.00);
+    const coreMask   = smoothstep(0.62, 0.96, texel.a);
+    const baseCol    = mix(softTeal, neonCyan, smoothstep(0.12, 0.70, texel.a));
+    // Blend original hand-drawn cel-shaded color with vibrant electric boost (zero muddy grey over green grass)
+    const celCol     = mix(texel.rgb, baseCol, 0.45);
+    const finalCol   = mix(celCol, boltWhite, coreMask.mul(0.42));
 
-    // Soft airy electric-blue atmospheric mist bed wrapping the filaments (never a heavy solid block!)
-    const mistRadial = pow(clamp(float(1.0).sub(abs(vw)), 0.0001, 1.0), 1.65);
-    const mistTail   = pow(clamp(float(1.0).sub(u), 0.0001, 1.0), 1.45);
-    const mist       = mistRadial.mul(mistTail).mul(float(0.48).add(fbm.mul(0.36)));
-
-    // World-anchored shimmering micro stardust sparkles dancing gently inside the blue wind wake
-    const spCoord = vec2(arc.mul(5.4), vw.mul(4.5).add(mode.mul(3.1)));
-    const spCell  = floor(spCoord);
-    const spFrac  = fract(spCoord);
-    const rndA    = fract(sin(dot(spCell, vec2(127.1, 311.7))).mul(43758.5453));
-    const rndB    = fract(sin(dot(spCell, vec2(269.5, 183.3))).mul(43758.5453));
-    const spPos   = vec2(float(0.20).add(rndA.mul(0.60)), float(0.20).add(rndB.mul(0.60)));
-    const spDist  = length(spFrac.sub(spPos));
-    const spDot   = exp(spDist.mul(spDist).negate().mul(30.0));
-    const spGate  = step(0.50, rndA);
-    const spTwink = float(0.60).add(sin(arc.mul(7.0).add(rndB.mul(24.0))).mul(0.40));
-    const sparkles = spDot.mul(spGate).mul(spTwink).mul(mistRadial).mul(mistTail).mul(float(1.0).sub(isHeel.mul(0.45)));
-
-    // Immediate zero-gap attachment right off Sonic's torso/quills & heels
-    const headAttach = smoothstep(0.0, 0.015, u);
-
-    // Reference palette: Deep Electric Cobalt Mist -> Luminous Sky Cyan -> Pure Ice-White Filament Cores & Sparkles
-    const deepCobalt = vec3(0.06, 0.38, 0.98);
-    const skyCyan    = vec3(0.28, 0.84, 1.00);
-    const iceWhite   = vec3(0.95, 0.995, 1.00);
-
-    const mistCol  = mix(deepCobalt, skyCyan, clamp(mistRadial.mul(0.65).add(fbm.mul(0.35)), 0.0, 1.0));
-    const withGlow = mix(mistCol, skyCyan, clamp(strands.mul(0.88), 0.0, 1.0));
-    const coreHot  = clamp(pow(clamp(strands, 0.0001, 1.40), 1.50).mul(0.78).add(sparkles.mul(1.35)), 0.0, 1.0);
-    const col      = mix(withGlow, iceWhite, coreHot);
-
-    const layerAlpha = mist.mul(0.50).add(strands.mul(0.76)).add(sparkles.mul(1.15));
-    const heelScale  = mix(float(1.0), float(0.78), isHeel);
-    const alpha      = clamp(layerAlpha.mul(headAttach).mul(meta.w).mul(heelScale), 0.0, 0.95);
-    return vec4(col, alpha);
+    // Gentle visibility lift on semi-transparent wispy sections while keeping crisp silhouette
+    const boostedA   = clamp(pow(clamp(texel.a, 0.0001, 1.0), 0.82).mul(1.12), 0.0, 1.0);
+    const headAttach = smoothstep(0.0, 0.012, u);
+    const heelScale  = mix(float(1.0), float(0.88), isHeel);
+    const alpha      = clamp(boostedA.mul(headAttach).mul(meta.w).mul(heelScale), 0.0, 0.98);
+    return vec4(finalCol, alpha);
   })();
 
   mat.colorNode = _trailOut.xyz;
@@ -212,8 +221,8 @@ function createSonicAfterimageTrails(scene) {
   mesh.renderOrder = 6;
   root.add(mesh);
 
-  // Soft icy-blue body speed-aura billboard hugging Sonic's torso/quills while running
-  const auraGeo = new T.PlaneGeometry(1.05, 1.05);
+  // Subtle icy-cyan electric body spark halo hugging Sonic's torso/quills while sprinting
+  const auraGeo = new T.PlaneGeometry(1.02, 1.02);
   const auraMat = new T.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
@@ -223,9 +232,9 @@ function createSonicAfterimageTrails(scene) {
   });
   const _auraOut = Fn(() => {
     const d = length(uv().sub(vec2(0.5, 0.5))).mul(2.0);
-    const glow = pow(clamp(float(1.0).sub(d), 0.0001, 1.0), 2.5);
-    const col = mix(vec3(0.08, 0.52, 1.0), vec3(0.72, 0.96, 1.0), glow);
-    return vec4(col, glow.mul(0.28));
+    const glow = pow(clamp(float(1.0).sub(d), 0.0001, 1.0), 2.6);
+    const col = mix(vec3(0.08, 0.72, 1.0), vec3(0.76, 1.0, 1.0), glow);
+    return vec4(col, glow.mul(0.24));
   })();
   auraMat.colorNode = _auraOut.rgb;
   auraMat.opacityNode = _auraOut.a;
@@ -238,6 +247,7 @@ function createSonicAfterimageTrails(scene) {
     return {
       initialized: false,
       arcDist: 0,
+      stopAge: 0,
       nodes: Array.from({ length: SEGMENTS }, () => ({
         x: 0, y: -200, z: 0, age: 99, strength: 0, arc: 0
       }))
@@ -294,6 +304,7 @@ function createSonicAfterimageTrails(scene) {
     oldest.aura.visible = false;
     for (let r = 0; r < RIBBONS_PER_EMITTER; r++) {
       oldest.tracks[r].initialized = false;
+      oldest.tracks[r].stopAge = 0;
       clearRibbon(oldest.idx * RIBBONS_PER_EMITTER + r);
     }
     return oldest;
@@ -302,18 +313,31 @@ function createSonicAfterimageTrails(scene) {
   let clock = 0;
   let needsUpload = false;
 
-  // Slightly fanned out width (baseHalfW 0.32 -> mid fan 0.44 -> feathered tail 0.14) matching the
-  // silky flared wind-wisp silhouette from the reference, locked to exact world `maxLen = 1.45m`!
+  // Proportioned to match the 1:2 cell aspect of the 7-frame cartoon shock sprite sheet
+  // (drawn shock fills ~58% of cell width, so halfW 0.56m yields ~0.65m crisp visual lightning span!)
   const RIBBON_SPECS = [
-    // 0: Horizontal torso/quills silky wind-filament fan
-    { lat:  0.00, yOff: 0.54, back: -0.02, baseHalfW: 0.30, midHalfW: 0.44, tailHalfW: 0.18, life: 0.30, maxLen: 1.45 },
-    // 1: Vertical dorsal quills silky wind-filament fin (full 3D richness from behind in Explorer!)
-    { lat:  0.00, yOff: 0.54, back: -0.02, baseHalfW: 0.28, midHalfW: 0.38, tailHalfW: 0.14, life: 0.28, maxLen: 1.38 },
-    // 2: Left red-sneaker fine luminous wind wisp
-    { lat:  0.14, yOff: 0.14, back:  0.02, baseHalfW: 0.10, midHalfW: 0.13, tailHalfW: 0.04, life: 0.24, maxLen: 1.00 },
-    // 3: Right red-sneaker fine luminous wind wisp
-    { lat: -0.14, yOff: 0.14, back:  0.02, baseHalfW: 0.10, midHalfW: 0.13, tailHalfW: 0.04, life: 0.24, maxLen: 1.00 }
+    // 0: Horizontal torso/quills cartoon electric shock stream
+    { lat:  0.00, yOff: 0.54, back: -0.02, halfW: 0.56, life: 0.30, maxLen: 1.68, phase: 0, isShoe: false },
+    // 1: Vertical dorsal quills cartoon electric shock fin (crossed 90 deg -> full 3D volume from chase cam!)
+    { lat:  0.00, yOff: 0.54, back: -0.02, halfW: 0.50, life: 0.28, maxLen: 1.60, phase: 3, isShoe: false },
+    // 2: Left red-sneaker crisp cartoon shock crackle
+    { lat:  0.14, yOff: 0.14, back:  0.02, halfW: 0.24, life: 0.24, maxLen: 1.05, phase: 1, isShoe: true  },
+    // 3: Right red-sneaker crisp cartoon shock crackle
+    { lat: -0.14, yOff: 0.14, back:  0.02, halfW: 0.24, life: 0.24, maxLen: 1.05, phase: 4, isShoe: true  }
   ];
+
+  function pickFrame(sp, stopAge, effLife) {
+    // When Sonic stops running, transition cleanly through authentic dissipation frames 4 -> 5 -> 6!
+    if (stopAge > 0.02) {
+      const p = stopAge / Math.max(0.08, effLife);
+      const f = p < 0.38 ? 4 : (p < 0.72 ? 5 : 6);
+      return { f, flip: sp.phase % 2 };
+    }
+    const fps = sp.isShoe ? 16 : 14;
+    const seq = sp.isShoe ? SHOE_LOOP : SPRINT_LOOP;
+    const step = (Math.floor(clock * fps) + sp.phase) % seq.length;
+    return seq[step];
+  }
 
   function emit(token, dt, { active, x, y, z, yaw, speed = 0, intensity = 1.0 }) {
     const sl = getSlot(token);
@@ -322,16 +346,16 @@ function createSonicAfterimageTrails(scene) {
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const rx = fz, rz = -fx;
     const emitStrength = (active && speed >= 2.0)
-      ? T.MathUtils.clamp((speed - 1.8) / 2.0, 0.80, 1.0) * intensity
+      ? T.MathUtils.clamp((speed - 1.8) / 2.0, 0.82, 1.0) * intensity
       : 0;
 
-    // Fine 0.065m node spacing for butter-smooth curved wind wisps
-    const shiftDist = 0.065;
+    // Fine 0.068m node spacing so the cartoon shock ribbon bends smoothly along tight turns
+    const shiftDist = 0.068;
 
     if (emitStrength > 0.05) {
       sl.aura.visible = true;
       sl.aura.position.set(x - fx * 0.04, y + 0.54, z - fz * 0.04);
-      sl.aura.scale.setScalar(0.84 + 0.22 * emitStrength);
+      sl.aura.scale.setScalar(0.84 + 0.20 * emitStrength);
     } else {
       sl.aura.visible = false;
     }
@@ -349,6 +373,7 @@ function createSonicAfterimageTrails(scene) {
         if (emitStrength <= 0.01) continue;
         tr.initialized = true;
         tr.arcDist = 0;
+        tr.stopAge = 0;
         for (let k = 0; k < SEGMENTS; k++) {
           const n = tr.nodes[k];
           n.x = ex; n.y = ey; n.z = ez;
@@ -356,6 +381,12 @@ function createSonicAfterimageTrails(scene) {
           n.strength = k === 0 ? emitStrength : 0;
           n.arc = 0;
         }
+      }
+
+      if (emitStrength > 0.01) {
+        tr.stopAge = 0;
+      } else {
+        tr.stopAge += clampDt;
       }
 
       const head = tr.nodes[0];
@@ -397,9 +428,11 @@ function createSonicAfterimageTrails(scene) {
         head.strength = Math.max(head.strength, emitStrength);
       }
 
+      const { f: frameIdx, flip: flipX } = pickFrame(sp, tr.stopAge, effLife);
       const ribbonIdx = sl.idx * RIBBONS_PER_EMITTER + r;
       const base = ribbonIdx * VERTS_PER_RIBBON;
       let ribbonAlive = false;
+
       for (let k = 0; k < SEGMENTS; k++) {
         const n = tr.nodes[k];
         const prev = tr.nodes[Math.max(0, k - 1)];
@@ -416,16 +449,14 @@ function createSonicAfterimageTrails(scene) {
 
         const distBehind = Math.max(0, tr.arcDist - n.arc);
         const lenFrac = Math.min(1.0, distBehind / sp.maxLen);
-        const lenFade = Math.max(0, 1.0 - lenFrac);
+        // Keep full vibrant hand-drawn cartoon shock brightness across 0..85% of length, then smooth end fade
+        const lenFade = lenFrac < 0.82 ? 1.0 : Math.max(0, (1.0 - lenFrac) / 0.18);
         const ageFade = Math.max(0, 1.0 - n.age / effLife);
-        const a = n.strength * lenFade * ageFade;
+        const a = n.strength * lenFade * Math.min(1.0, ageFade * 1.45);
         if (a > 0.008) ribbonAlive = true;
 
-        // Slight aerodynamic fan-out behind Sonic then silky taper to feathered tips (matches reference!)
-        const halfW = (lenFrac < 0.42
-          ? T.MathUtils.lerp(sp.baseHalfW, sp.midHalfW, lenFrac / 0.42)
-          : T.MathUtils.lerp(sp.midHalfW, sp.tailHalfW, (lenFrac - 0.42) / 0.58)
-        ) * (0.78 + 0.22 * n.strength);
+        // Uniform physical ribbon width so the hand-drawn cartoon proportions stay 100% faithful to the sprite!
+        const halfW = sp.halfW * (0.85 + 0.15 * n.strength);
 
         const vi0 = base + k * 2;
         const vi1 = vi0 + 1;
@@ -440,12 +471,17 @@ function createSonicAfterimageTrails(scene) {
         metaArr[vi1 * 4 + 2] = halfW;
         metaArr[vi0 * 4 + 3] = a;
         metaArr[vi1 * 4 + 3] = a;
-        flowArr[vi0 * 2] = n.arc;
-        flowArr[vi1 * 2] = n.arc;
+        flowArr[vi0 * 4]     = frameIdx;
+        flowArr[vi1 * 4]     = frameIdx;
+        flowArr[vi0 * 4 + 1] = flipX;
+        flowArr[vi1 * 4 + 1] = flipX;
+        flowArr[vi0 * 4 + 3] = n.strength;
+        flowArr[vi1 * 4 + 3] = n.strength;
       }
 
       if (!ribbonAlive) {
         tr.initialized = false;
+        tr.stopAge = 0;
         clearRibbon(ribbonIdx);
       } else {
         anyAlive = true;
@@ -476,6 +512,7 @@ function createSonicAfterimageTrails(scene) {
       sl.aura.visible = false;
       for (let r = 0; r < RIBBONS_PER_EMITTER; r++) {
         sl.tracks[r].initialized = false;
+        sl.tracks[r].stopAge = 0;
         clearRibbon(sl.idx * RIBBONS_PER_EMITTER + r);
       }
     }
