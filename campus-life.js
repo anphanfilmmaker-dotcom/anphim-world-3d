@@ -3240,7 +3240,7 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
       spot.name = sign < 0 ? 'campus-ev-spot-left' : 'campus-ev-spot-right';
       spot.castShadow = false;
       spot.position.set(sx, hlY * s, sz);
-      spot.target.position.set(sx * SP.targetSpreadX, SP.targetY, sz + SP.targetOffsetZ);
+      spot.target.position.set(sx, 0.0, sz + SP.targetGroundZ);
       root.add(spot, spot.target);
       spotLights.push(spot);
     }

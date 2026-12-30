@@ -23,43 +23,49 @@ export const STUDIO_SYNC_STORAGE_KEY = 'anphim_studio_live_sync_ping';
 
 export const VEHICLE_LAMP_GEO_DIMS = Object.freeze([0.24, 0.11, 0.05]);
 
-// Shared SpotLight optics (Studio + Campus 1:1) — sleek, elongated automotive low-beam
-// (narrow 0.44 rad angle + 0.92 penumbra + gentle 1.25 decay = ZERO fat round puddles sticking out sideways!)
+// Shared SpotLight & Volumetric Beam optics (Studio + Campus 1:1):
+// BOTH the SpotLight and the volumetric mist cone share the EXACT same (origin -> roadTarget) ray
+// and matching cone spread so the mid-air beam lands squarely inside the road light pool!
 export const VEHICLE_SPOTLIGHT_PARAMS = Object.freeze({
   color: 0xfff3d4,
-  distance: 18,
-  angle: 0.44,
-  penumbra: 0.92,
+  distance: 16,
+  angle: 0.36,
+  penumbra: 0.82,
   decay: 1.25,
-  studioIntensity: 14.0,
-  campusIntensity: 18.0,
-  mountOffsetZ: 0.04,
-  targetSpreadX: 1.02,
-  targetY: -0.45,
-  targetOffsetZ: 5.0
+  studioIntensity: 16.0,
+  campusIntensity: 22.0,
+  mountOffsetZ: 0.015,
+  targetGroundZ: 3.4,
+  coneHalfAngle: 0.21
 });
 
 let _sharedBeamGeo = null;
+const _beamFwdZ = new T.Vector3(0, 0, 1);
+const _beamDir = new T.Vector3();
 
 function getSharedVehicleBeamGeometry() {
   if (_sharedBeamGeo) return _sharedBeamGeo;
-  // Open tapered cone matching the SpotLight beam axis & narrow spread 1:1:
-  // Top (+Y, uv.y=1) = far end (r=0.56m); Bottom (-Y, uv.y=0) = narrow apex (r=0.09m) right on the headlight lens!
-  const len = 2.4;
-  const geo = new T.CylinderGeometry(0.56, 0.09, len, 28, 1, true);
+  // Unit-length (1.0m) open tapered cone along +Z (`uv.y = 0` at lens z=0 -> `uv.y = 1` at far tip z=1).
+  // Scaled dynamically per headlight by `beamDist` and oriented with `setFromUnitVectors(+Z, target - origin)`
+  // so the volumetric cone and the SpotLight share the EXACT same ray & landing footprint!
+  const rNear = 0.026; // scaled by ~3.2m beamDist -> exact ~0.083m radius right on the headlight lens!
+  const rFar = rNear + Math.tan(VEHICLE_SPOTLIGHT_PARAMS.coneHalfAngle);
+  const geo = new T.CylinderGeometry(rFar, rNear, 1.0, 28, 1, true);
   geo.rotateX(Math.PI / 2);
-  geo.translate(0, 0, len * 0.5);
-  // Match SpotLight downward pitch (~11.5 deg) so the mist cone & ground beam share ONE single axis!
-  geo.rotateX(0.20);
+  geo.translate(0, 0, 0.5);
   geo.computeVertexNormals();
   _sharedBeamGeo = geo;
   return _sharedBeamGeo;
 }
 
+function getHeadlightFrontOffsetZ(lens) {
+  const halfDepth = VEHICLE_LAMP_GEO_DIMS[2] * 0.5 * Math.abs(lens?.scale?.z ?? 1);
+  return halfDepth + VEHICLE_SPOTLIGHT_PARAMS.mountOffsetZ;
+}
+
 /**
  * Creates 2 whisper-soft TSL Fresnel-edged additive volumetric headlight beams (left & right)
- * that match the SpotLight cone axis 1:1 and gently bridge each lens into the forward road beam
- * so every car reads cleanly as 2 unified headlights (never 4 separated shapes!).
+ * oriented along the exact SpotLight (origin -> roadTarget) ray so mid-air beam & road pool match 1:1.
  */
 export function createVehicleBeamCones() {
   const geo = getSharedVehicleBeamGeometry();
@@ -78,17 +84,17 @@ export function createVehicleBeamCones() {
   });
   if (typeof T.MeshBasicNodeMaterial === 'function') {
     const beamFn = Fn(() => {
-      const t = uv().y; // 0 right at headlight lens -> 1 at far tip (2.4m)
-      const nearRamp = smoothstep(0.0, 0.04, t);
-      const farFade = pow(clamp(float(1.0).sub(t), 0.0001, 1.0), 2.4);
+      const t = uv().y; // 0 right at headlight lens -> 1 at road landing center
+      const nearRamp = smoothstep(0.0, 0.05, t);
+      const farFade = pow(clamp(float(1.0).sub(t), 0.0001, 1.0), 1.9);
       // Soft FrontSide-only Fresnel completely melts silhouette edges into the night air
       const viewDir = normalize(cameraPosition.sub(positionWorld));
       const nW = normalize(normalWorldGeometry);
       const ndv = clamp(abs(dot(nW, viewDir)), 0.0001, 1.0);
-      const fresnel = pow(ndv, 2.4);
-      // Soft local-bottom fade prevents any hard floor-intersection parabola at ANY terrain elevation
-      const groundFade = smoothstep(-0.52, -0.14, positionLocal.y);
-      const alpha = nearRamp.mul(farFade).mul(fresnel).mul(groundFade).mul(uBeamGain);
+      const fresnel = pow(ndv, 2.2);
+      // Fade bottom rim softly as the cone approaches the road surface (zero hard floor-cut line!)
+      const bottomFade = smoothstep(-0.26, -0.04, positionLocal.y);
+      const alpha = nearRamp.mul(farFade).mul(fresnel).mul(bottomFade).mul(uBeamGain);
       return vec4(vec3(1.0, 0.94, 0.78), alpha);
     })();
     mat.colorNode = beamFn.rgb;
@@ -378,10 +384,10 @@ export function syncVehicleSpotLights(root, spotLights, beamCones = null) {
       if (!lensActive) spot.intensity = 0;
       const sx = lens.position.x;
       const sy = lens.position.y;
-      const sz = lens.position.z + P.mountOffsetZ;
+      const sz = lens.position.z + getHeadlightFrontOffsetZ(lens);
       spot.position.set(sx, sy, sz);
       if (spot.target) {
-        spot.target.position.set(sx * P.targetSpreadX, P.targetY, sz + P.targetOffsetZ);
+        spot.target.position.set(sx, 0.0, sz + P.targetGroundZ);
       }
     }
   }
@@ -397,8 +403,18 @@ export function syncVehicleSpotLights(root, spotLights, beamCones = null) {
         cone.visible = false;
         continue;
       }
-      cone.position.set(lens.position.x, lens.position.y, lens.position.z + 0.01);
-      cone.rotation.set(lens.rotation.x, lens.rotation.y, lens.rotation.z);
+      const sx = lens.position.x;
+      const sy = lens.position.y;
+      const sz = lens.position.z + getHeadlightFrontOffsetZ(lens) - 0.01;
+      const tx = sx;
+      const ty = 0.0;
+      const tz = sz + P.targetGroundZ;
+      _beamDir.set(tx - sx, ty - sy, tz - sz);
+      const beamDist = Math.max(0.5, _beamDir.length());
+      _beamDir.divideScalar(beamDist);
+      cone.position.set(sx, sy, sz);
+      cone.quaternion.setFromUnitVectors(_beamFwdZ, _beamDir);
+      cone.scale.set(beamDist * 0.92, beamDist * 0.92, beamDist * 0.92);
     }
   }
 }
@@ -452,7 +468,6 @@ export function syncVehicleStudioWorldSpotLights(root, spotLights, isNight, beam
 
   const P = VEHICLE_SPOTLIGHT_PARAMS;
   const wp = new T.Vector3();
-  const wq = new T.Quaternion();
   if (Array.isArray(spotLights)) {
     for (const spot of spotLights) {
       if (!spot) continue;
@@ -465,10 +480,10 @@ export function syncVehicleStudioWorldSpotLights(root, spotLights, isNight, beam
         continue;
       }
       lens.getWorldPosition(wp);
-      const sz = wp.z + P.mountOffsetZ;
+      const sz = wp.z + getHeadlightFrontOffsetZ(lens);
       spot.position.set(wp.x, wp.y, sz);
       if (spot.target) {
-        spot.target.position.set(wp.x * P.targetSpreadX, P.targetY, sz + P.targetOffsetZ);
+        spot.target.position.set(wp.x, 0.0, sz + P.targetGroundZ);
         spot.target.updateMatrixWorld(true);
       }
       spot.updateMatrixWorld(true);
@@ -488,9 +503,18 @@ export function syncVehicleStudioWorldSpotLights(root, spotLights, isNight, beam
         continue;
       }
       lens.getWorldPosition(wp);
-      lens.getWorldQuaternion(wq);
-      cone.position.set(wp.x, wp.y, wp.z + 0.01);
-      cone.quaternion.copy(wq);
+      const sx = wp.x;
+      const sy = wp.y;
+      const sz = wp.z + getHeadlightFrontOffsetZ(lens) - 0.01;
+      const tx = sx;
+      const ty = 0.0;
+      const tz = sz + P.targetGroundZ;
+      _beamDir.set(tx - sx, ty - sy, tz - sz);
+      const beamDist = Math.max(0.5, _beamDir.length());
+      _beamDir.divideScalar(beamDist);
+      cone.position.set(sx, sy, sz);
+      cone.quaternion.setFromUnitVectors(_beamFwdZ, _beamDir);
+      cone.scale.set(beamDist * 0.92, beamDist * 0.92, beamDist * 0.92);
       cone.updateMatrixWorld(true);
     }
     setVehicleBeamConesGain(beamCones, isNight ? 0.16 : 0.0);
