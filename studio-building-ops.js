@@ -262,6 +262,16 @@ export const STUDIO_LIGHT_SHAPES = {
     defaultCastRadius: 9.0,
     lightOffset: [0, 0, 0],
     spawnY: 2.20
+  },
+  car_headlight: {
+    name: '🚗 Đèn Pha Xe',
+    defaultScale: { x: 0.24, y: 0.11, z: 0.05 },
+    defaultColor: '#fff4d6',
+    defaultIntensity: 4.2,
+    defaultCastRadius: 0.0,
+    lightOffset: [0, 0, 0.05],
+    spawnY: 0.68,
+    spawnZ: 1.45
   }
 };
 

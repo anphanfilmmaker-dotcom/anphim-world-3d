@@ -24,19 +24,18 @@ export const STUDIO_SYNC_STORAGE_KEY = 'anphim_studio_live_sync_ping';
 export const VEHICLE_LAMP_GEO_DIMS = Object.freeze([0.24, 0.11, 0.05]);
 
 // Shared SpotLight & Volumetric Beam optics (Studio + Campus 1:1):
-// BOTH the SpotLight and the volumetric mist cone share the EXACT same (origin -> roadTarget) ray
-// and matching cone spread so the mid-air beam lands squarely inside the road light pool!
+// Closer road projection (targetGroundZ = 2.15m) + wider volumetric fan (0.30 rad) matching the road SpotLight 1:1!
 export const VEHICLE_SPOTLIGHT_PARAMS = Object.freeze({
   color: 0xfff3d4,
-  distance: 16,
-  angle: 0.36,
-  penumbra: 0.82,
-  decay: 1.25,
+  distance: 14,
+  angle: 0.44,
+  penumbra: 0.84,
+  decay: 1.3,
   studioIntensity: 16.0,
   campusIntensity: 22.0,
   mountOffsetZ: 0.015,
-  targetGroundZ: 3.4,
-  coneHalfAngle: 0.21
+  targetGroundZ: 2.15,
+  coneHalfAngle: 0.30
 });
 
 let _sharedBeamGeo = null;
@@ -46,9 +45,9 @@ const _beamDir = new T.Vector3();
 function getSharedVehicleBeamGeometry() {
   if (_sharedBeamGeo) return _sharedBeamGeo;
   // Unit-length (1.0m) open tapered cone along +Z (`uv.y = 0` at lens z=0 -> `uv.y = 1` at far tip z=1).
-  // Scaled dynamically per headlight by `beamDist` and oriented with `setFromUnitVectors(+Z, target - origin)`
-  // so the volumetric cone and the SpotLight share the EXACT same ray & landing footprint!
-  const rNear = 0.026; // scaled by ~3.2m beamDist -> exact ~0.083m radius right on the headlight lens!
+  // Scaled dynamically per headlight by `beamDist` (~2.15m) so rNear stays ~0.082m right on the glass
+  // and rFar widens to ~0.75m matching the road SpotLight pool width 1:1!
+  const rNear = 0.038;
   const rFar = rNear + Math.tan(VEHICLE_SPOTLIGHT_PARAMS.coneHalfAngle);
   const geo = new T.CylinderGeometry(rFar, rNear, 1.0, 28, 1, true);
   geo.rotateX(Math.PI / 2);
@@ -59,15 +58,40 @@ function getSharedVehicleBeamGeometry() {
 }
 
 function getHeadlightFrontOffsetZ(lens) {
-  const halfDepth = VEHICLE_LAMP_GEO_DIMS[2] * 0.5 * Math.abs(lens?.scale?.z ?? 1);
+  const isUnitBox = lens?.userData?.isStudioLight && lens?.userData?.addedShape === 'car_headlight';
+  const baseDepth = isUnitBox ? 1.0 : VEHICLE_LAMP_GEO_DIMS[2];
+  const halfDepth = baseDepth * 0.5 * Math.abs(lens?.scale?.z ?? 1);
   return halfDepth + VEHICLE_SPOTLIGHT_PARAMS.mountOffsetZ;
 }
 
+export function isCarHeadlightMesh(c) {
+  if (!c || !c.isMesh) return false;
+  const role = c.userData?.vehicleLampRole;
+  return role === 'hl-left' || role === 'hl-right' || c.userData?.addedShape === 'car_headlight';
+}
+
+function collectHeadlightLenses(root) {
+  const builtIn = [];
+  const added = [];
+  if (!root) return [];
+  root.traverse(c => {
+    if (!isCarHeadlightMesh(c)) return;
+    if (c.visible === false || c.userData?.studioDeleted) return;
+    if (c.userData?.vehicleLampRole === 'hl-left' || c.userData?.vehicleLampRole === 'hl-right') {
+      builtIn.push(c);
+    } else {
+      added.push(c);
+    }
+  });
+  builtIn.sort((a, b) => (a.userData.vehicleLampRole === 'hl-left' ? -1 : 1));
+  return [...builtIn, ...added];
+}
+
 /**
- * Creates 2 whisper-soft TSL Fresnel-edged additive volumetric headlight beams (left & right)
+ * Creates N whisper-soft TSL Fresnel-edged additive volumetric headlight beams
  * oriented along the exact SpotLight (origin -> roadTarget) ray so mid-air beam & road pool match 1:1.
  */
-export function createVehicleBeamCones() {
+export function createVehicleBeamCones(count = 2) {
   const geo = getSharedVehicleBeamGeometry();
   const uBeamGain = uniform(0.0);
   const MatCtor = typeof T.MeshBasicNodeMaterial === 'function'
@@ -86,14 +110,14 @@ export function createVehicleBeamCones() {
     const beamFn = Fn(() => {
       const t = uv().y; // 0 right at headlight lens -> 1 at road landing center
       const nearRamp = smoothstep(0.0, 0.05, t);
-      const farFade = pow(clamp(float(1.0).sub(t), 0.0001, 1.0), 1.9);
+      const farFade = pow(clamp(float(1.0).sub(t), 0.0001, 1.0), 1.75);
       // Soft FrontSide-only Fresnel completely melts silhouette edges into the night air
       const viewDir = normalize(cameraPosition.sub(positionWorld));
       const nW = normalize(normalWorldGeometry);
       const ndv = clamp(abs(dot(nW, viewDir)), 0.0001, 1.0);
-      const fresnel = pow(ndv, 2.2);
+      const fresnel = pow(ndv, 2.0);
       // Fade bottom rim softly as the cone approaches the road surface (zero hard floor-cut line!)
-      const bottomFade = smoothstep(-0.26, -0.04, positionLocal.y);
+      const bottomFade = smoothstep(-0.34, -0.05, positionLocal.y);
       const alpha = nearRamp.mul(farFade).mul(fresnel).mul(bottomFade).mul(uBeamGain);
       return vec4(vec3(1.0, 0.94, 0.78), alpha);
     })();
@@ -102,9 +126,10 @@ export function createVehicleBeamCones() {
   }
   mat.userData = { notLamp: true, noDedup: true, dynamicMaterial: true, isCachedStudioMat: true, uBeamGain };
 
-  return ['left', 'right'].map(sideKey => {
+  const names = ['left', 'right'];
+  return Array.from({ length: count }, (_, idx) => {
     const m = new T.Mesh(geo, mat);
-    m.name = `campus-ev-beam-${sideKey}`;
+    m.name = idx < 2 ? `campus-ev-beam-${names[idx]}` : `campus-ev-beam-extra-${idx - 1}`;
     m.visible = false;
     m.renderOrder = 6;
     m.frustumCulled = false;
@@ -123,14 +148,18 @@ export function createVehicleBeamCones() {
 export function setVehicleBeamConesGain(beamCones, gain) {
   if (!Array.isArray(beamCones)) return;
   const g = Math.max(0, Number(gain) || 0);
+  let anyActive = false;
+  let sharedU = null;
   for (const cn of beamCones) {
     if (!cn) continue;
     const active = g > 0.01 && !cn.userData?.disabledByStudio;
     cn.visible = active;
+    if (active) anyActive = true;
     const u = cn.userData?.uBeamGain || cn.material?.userData?.uBeamGain;
-    if (u) u.value = active ? g : 0;
+    if (u) sharedU = u;
     else if (cn.material) cn.material.opacity = active ? g : 0;
   }
+  if (sharedU) sharedU.value = anyActive ? g : 0;
 }
 
 // Exact front/rear bumper, rear wheel contact, and default headlight/taillight coordinates
@@ -360,61 +389,77 @@ export function tagVehicleGlbParts(clone, modelKeyOrAmenityId) {
  */
 export function syncVehicleSpotLights(root, spotLights, beamCones = null) {
   if (!root) return;
-  let leftLens = null;
-  let rightLens = null;
-  root.traverse(c => {
-    if (!c.isMesh) return;
-    if (c.userData?.vehicleLampRole === 'hl-left') leftLens = c;
-    else if (c.userData?.vehicleLampRole === 'hl-right') rightLens = c;
-  });
-
+  const activeLenses = collectHeadlightLenses(root);
   const P = VEHICLE_SPOTLIGHT_PARAMS;
+  const fwdLocal = new T.Vector3();
+
+  // Compute exact (origin, target) pair for any headlight lens (respecting yaw rotation if rotated!)
+  const getLensRay = (lens) => {
+    const frontOff = getHeadlightFrontOffsetZ(lens);
+    fwdLocal.set(0, 0, 1).applyEuler(lens.rotation);
+    const dirX = fwdLocal.x;
+    const dirZ = fwdLocal.z;
+    const horizLen = Math.hypot(dirX, dirZ) || 1;
+    const ux = dirX / horizLen;
+    const uz = dirZ / horizLen;
+    const sx = lens.position.x + ux * frontOff;
+    const sy = lens.position.y;
+    const sz = lens.position.z + uz * frontOff;
+    const tx = sx + ux * P.targetGroundZ;
+    const ty = 0.0;
+    const tz = sz + uz * P.targetGroundZ;
+    return { sx, sy, sz, tx, ty, tz, ux, uz };
+  };
+
   if (Array.isArray(spotLights)) {
+    // Match named left/right slots cleanly first, then assign any user-added `car_headlight` lenses!
+    const byRole = new Map();
+    const extras = [];
+    for (const l of activeLenses) {
+      const r = l.userData?.vehicleLampRole;
+      if (r === 'hl-left' || r === 'hl-right') byRole.set(r, l);
+      else extras.push(l);
+    }
+    let extraIdx = 0;
     for (const spot of spotLights) {
       if (!spot) continue;
-      const isLeft = spot.name === 'campus-ev-spot-left';
-      const lens = isLeft ? leftLens : rightLens;
+      let lens = null;
+      if (spot.name === 'campus-ev-spot-left') lens = byRole.get('hl-left') || null;
+      else if (spot.name === 'campus-ev-spot-right') lens = byRole.get('hl-right') || null;
+      else lens = extras[extraIdx++] || null;
+
       if (!lens) {
         spot.userData.disabledByStudio = true;
         spot.intensity = 0;
         continue;
       }
-      const lensActive = lens.visible !== false && !lens.userData?.studioDeleted;
-      spot.userData.disabledByStudio = !lensActive;
-      if (!lensActive) spot.intensity = 0;
-      const sx = lens.position.x;
-      const sy = lens.position.y;
-      const sz = lens.position.z + getHeadlightFrontOffsetZ(lens);
+      spot.userData.disabledByStudio = false;
+      const { sx, sy, sz, tx, ty, tz } = getLensRay(lens);
       spot.position.set(sx, sy, sz);
-      if (spot.target) {
-        spot.target.position.set(sx, 0.0, sz + P.targetGroundZ);
-      }
+      if (spot.target) spot.target.position.set(tx, ty, tz);
     }
   }
 
   if (Array.isArray(beamCones)) {
-    for (const cone of beamCones) {
+    for (let i = 0; i < beamCones.length; i++) {
+      const cone = beamCones[i];
       if (!cone) continue;
-      const isLeft = cone.name === 'campus-ev-beam-left';
-      const lens = isLeft ? leftLens : rightLens;
-      const active = Boolean(lens && lens.visible !== false && !lens.userData?.studioDeleted);
-      cone.userData.disabledByStudio = !active;
-      if (!active) {
+      const lens = activeLenses[i] || null;
+      if (!lens) {
+        cone.userData.disabledByStudio = true;
         cone.visible = false;
         continue;
       }
-      const sx = lens.position.x;
-      const sy = lens.position.y;
-      const sz = lens.position.z + getHeadlightFrontOffsetZ(lens) - 0.01;
-      const tx = sx;
-      const ty = 0.0;
-      const tz = sz + P.targetGroundZ;
-      _beamDir.set(tx - sx, ty - sy, tz - sz);
+      cone.userData.disabledByStudio = false;
+      const { sx, sy, sz, tx, ty, tz, ux, uz } = getLensRay(lens);
+      const bx = sx - ux * 0.01;
+      const bz = sz - uz * 0.01;
+      _beamDir.set(tx - bx, ty - sy, tz - bz);
       const beamDist = Math.max(0.5, _beamDir.length());
       _beamDir.divideScalar(beamDist);
-      cone.position.set(sx, sy, sz);
+      cone.position.set(bx, sy, bz);
       cone.quaternion.setFromUnitVectors(_beamFwdZ, _beamDir);
-      cone.scale.set(beamDist * 0.92, beamDist * 0.92, beamDist * 0.92);
+      cone.scale.set(beamDist * 0.96, beamDist * 0.96, beamDist * 0.96);
     }
   }
 }
@@ -458,32 +503,45 @@ export function syncVehicleStudioWorldSpotLights(root, spotLights, isNight, beam
     return;
   }
   root.updateMatrixWorld(true);
-  let leftLens = null;
-  let rightLens = null;
-  root.traverse(c => {
-    if (!c.isMesh) return;
-    if (c.userData?.vehicleLampRole === 'hl-left') leftLens = c;
-    else if (c.userData?.vehicleLampRole === 'hl-right') rightLens = c;
-  });
+  const activeLenses = collectHeadlightLenses(root);
 
   const P = VEHICLE_SPOTLIGHT_PARAMS;
   const wp = new T.Vector3();
+  const wq = new T.Quaternion();
+  const fwdW = new T.Vector3();
+
+  const getWorldLensRay = (lens) => {
+    lens.getWorldPosition(wp);
+    lens.getWorldQuaternion(wq);
+    fwdW.set(0, 0, 1).applyQuaternion(wq);
+    const horizLen = Math.hypot(fwdW.x, fwdW.z) || 1;
+    const ux = fwdW.x / horizLen;
+    const uz = fwdW.z / horizLen;
+    const frontOff = getHeadlightFrontOffsetZ(lens);
+    const sx = wp.x + ux * frontOff;
+    const sy = wp.y;
+    const sz = wp.z + uz * frontOff;
+    const tx = sx + ux * P.targetGroundZ;
+    const ty = 0.0;
+    const tz = sz + uz * P.targetGroundZ;
+    return { sx, sy, sz, tx, ty, tz, ux, uz };
+  };
+
   if (Array.isArray(spotLights)) {
-    for (const spot of spotLights) {
+    for (let i = 0; i < spotLights.length; i++) {
+      const spot = spotLights[i];
       if (!spot) continue;
-      const isLeft = spot.name === 'campus-ev-spot-left';
-      const lens = isLeft ? leftLens : rightLens;
-      const active = Boolean(lens && lens.visible !== false && !lens.userData?.studioDeleted);
-      spot.userData.disabledByStudio = !active;
-      if (!active) {
+      const lens = activeLenses[i] || null;
+      if (!lens) {
+        spot.userData.disabledByStudio = true;
         spot.intensity = 0;
         continue;
       }
-      lens.getWorldPosition(wp);
-      const sz = wp.z + getHeadlightFrontOffsetZ(lens);
-      spot.position.set(wp.x, wp.y, sz);
+      spot.userData.disabledByStudio = false;
+      const { sx, sy, sz, tx, ty, tz } = getWorldLensRay(lens);
+      spot.position.set(sx, sy, sz);
       if (spot.target) {
-        spot.target.position.set(wp.x, 0.0, sz + P.targetGroundZ);
+        spot.target.position.set(tx, ty, tz);
         spot.target.updateMatrixWorld(true);
       }
       spot.updateMatrixWorld(true);
@@ -492,36 +550,33 @@ export function syncVehicleStudioWorldSpotLights(root, spotLights, isNight, beam
   }
 
   if (Array.isArray(beamCones)) {
-    for (const cone of beamCones) {
+    for (let i = 0; i < beamCones.length; i++) {
+      const cone = beamCones[i];
       if (!cone) continue;
-      const isLeft = cone.name === 'campus-ev-beam-left';
-      const lens = isLeft ? leftLens : rightLens;
-      const active = Boolean(lens && lens.visible !== false && !lens.userData?.studioDeleted);
-      cone.userData.disabledByStudio = !active;
-      if (!active || !isNight) {
+      const lens = activeLenses[i] || null;
+      if (!lens || !isNight) {
+        cone.userData.disabledByStudio = !lens;
         cone.visible = false;
         continue;
       }
-      lens.getWorldPosition(wp);
-      const sx = wp.x;
-      const sy = wp.y;
-      const sz = wp.z + getHeadlightFrontOffsetZ(lens) - 0.01;
-      const tx = sx;
-      const ty = 0.0;
-      const tz = sz + P.targetGroundZ;
-      _beamDir.set(tx - sx, ty - sy, tz - sz);
+      cone.userData.disabledByStudio = false;
+      const { sx, sy, sz, tx, ty, tz, ux, uz } = getWorldLensRay(lens);
+      const bx = sx - ux * 0.01;
+      const bz = sz - uz * 0.01;
+      _beamDir.set(tx - bx, ty - sy, tz - bz);
       const beamDist = Math.max(0.5, _beamDir.length());
       _beamDir.divideScalar(beamDist);
-      cone.position.set(sx, sy, sz);
+      cone.position.set(bx, sy, bz);
       cone.quaternion.setFromUnitVectors(_beamFwdZ, _beamDir);
-      cone.scale.set(beamDist * 0.92, beamDist * 0.92, beamDist * 0.92);
+      cone.scale.set(beamDist * 0.96, beamDist * 0.96, beamDist * 0.96);
       cone.updateMatrixWorld(true);
     }
-    setVehicleBeamConesGain(beamCones, isNight ? 0.16 : 0.0);
+    setVehicleBeamConesGain(beamCones, isNight ? 0.18 : 0.0);
     if (typeof document !== 'undefined') {
       document.body.dataset.vehicleBeamDiag = JSON.stringify({
         isNight: !!isNight,
-        cones: beamCones.map(c => ({
+        activeHeadlights: activeLenses.length,
+        cones: beamCones.filter(c => c.visible).map(c => ({
           name: c.name,
           vis: c.visible,
           pos: c.position.toArray().map(v => +v.toFixed(2)),

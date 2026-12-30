@@ -1531,6 +1531,7 @@
           <button type="button" class="pro-mini-btn accent" id="btn-add-uplight" title="Thêm đèn rọi tường / cột kiến trúc hắt ánh sáng lên mặt tiền">🔦 + Đèn Hắt</button>
           <button type="button" class="pro-mini-btn accent" id="btn-add-glowpanel" title="Thêm hộp đèn / khe hắt sáng cho biển hiệu hoặc trần khe">✨ + Hộp Đèn</button>
           <button type="button" class="pro-mini-btn accent" id="btn-add-globe" title="Thêm bóng đèn cầu tròn 360° cho đèn công viên, đèn trụ sân vườn">🔮 + Đèn Cầu</button>
+          <button type="button" class="pro-mini-btn accent" id="btn-add-car-headlight" title="Thêm đèn pha xe hơi / xe máy (tự có chùm sáng chiếu đường ban đêm đồng bộ Campus)">🚗 + Đèn Xe</button>
         </div>
       </div>
     </div>
@@ -2596,8 +2597,9 @@
     nightRimLight.position.set(-28, 34, -32);
     scene.add(nightRimLight);
 
-    // Persistent scene-level dual SpotLights + volumetric headlight beam cones for Vehicle Studio
-    const studioVehicleSpotLights = ['left', 'right'].map(sideKey => {
+    // Persistent scene-level SpotLights + volumetric headlight beam cones for Vehicle Studio
+    // (4 slots compiled ONCE into WebGPU LightsNode so both default 2 headlights + up to 2 extra `+ Đèn Xe` work with 0 recompile!)
+    const studioVehicleSpotLights = ['left', 'right', 'extra-1', 'extra-2'].map(sideKey => {
       const sp = new THREE.SpotLight(
         VEHICLE_SPOTLIGHT_PARAMS.color,
         0,
@@ -2611,7 +2613,7 @@
       scene.add(sp, sp.target);
       return sp;
     });
-    const studioVehicleBeamCones = createVehicleBeamCones();
+    const studioVehicleBeamCones = createVehicleBeamCones(6);
     studioVehicleBeamCones.forEach(cn => scene.add(cn));
 
     let studioNightMode = false;
@@ -2650,8 +2652,9 @@
         updateStudioLightsInRoot(currentBuildingGroup, studioNightMode ? 1.0 : 0.0);
       }
       if (typeof setVehicleStudioNightState === 'function') {
-        const isVehNow = typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(currentBuildingType);
-        setVehicleStudioNightState(isVehNow ? currentBuildingGroup : null, studioNightMode, studioVehicleSpotLights, studioVehicleBeamCones);
+        const hasCarLights = (typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(currentBuildingType)) ||
+          Boolean(currentBuildingGroup && (() => { let found = false; currentBuildingGroup.traverse(c => { if (c.userData?.addedShape === 'car_headlight') found = true; }); return found; })());
+        setVehicleStudioNightState(hasCarLights ? currentBuildingGroup : null, studioNightMode, studioVehicleSpotLights, studioVehicleBeamCones);
       }
       if (typeof setHqNightShowcaseState === 'function' && currentBuildingGroup && currentBuildingType === 'hq') {
         if (typeof syncHqNightShellCutout === 'function') syncHqNightShellCutout(currentBuildingGroup);
@@ -3425,9 +3428,10 @@
         finalizeCampusBuildingNightShowcase(currentBuildingGroup, currentCampusNightEntry.meta);
       }
       if (typeof syncVehicleStudioWorldSpotLights === 'function' && typeof studioVehicleSpotLights !== 'undefined') {
-        const isVehNow = typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(currentBuildingType);
+        const hasCarLights = (typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(currentBuildingType)) ||
+          Boolean(currentBuildingGroup && (() => { let found = false; currentBuildingGroup.traverse(c => { if (c.userData?.addedShape === 'car_headlight') found = true; }); return found; })());
         syncVehicleStudioWorldSpotLights(
-          isVehNow ? currentBuildingGroup : null,
+          hasCarLights ? currentBuildingGroup : null,
           studioVehicleSpotLights,
           typeof studioNightMode !== 'undefined' && studioNightMode,
           typeof studioVehicleBeamCones !== 'undefined' ? studioVehicleBeamCones : null
@@ -5405,7 +5409,8 @@
         setStudioNightMode(true);
       }
       currentBuildingGroup.updateWorldMatrix(true, false);
-      const localPos = currentBuildingGroup.worldToLocal(new THREE.Vector3(0, info.spawnY, 4.8));
+      const spawnZ = Number.isFinite(info.spawnZ) ? info.spawnZ : 4.8;
+      const localPos = currentBuildingGroup.worldToLocal(new THREE.Vector3(0, info.spawnY, spawnZ));
       const spec = {
         partId: nextAddedPartId('light'),
         kind: 'light',
@@ -5527,11 +5532,13 @@
     const btnAddUplight = document.getElementById('btn-add-uplight');
     const btnAddGlowPanel = document.getElementById('btn-add-glowpanel');
     const btnAddGlobe = document.getElementById('btn-add-globe');
+    const btnAddCarHeadlight = document.getElementById('btn-add-car-headlight');
     if (btnAddLed) btnAddLed.onclick = () => addNewLightFixture('led_strip');
     if (btnAddCeiling) btnAddCeiling.onclick = () => addNewLightFixture('ceiling_light');
     if (btnAddUplight) btnAddUplight.onclick = () => addNewLightFixture('wall_uplight');
     if (btnAddGlowPanel) btnAddGlowPanel.onclick = () => addNewLightFixture('glow_panel');
     if (btnAddGlobe) btnAddGlobe.onclick = () => addNewLightFixture('globe_lamp');
+    if (btnAddCarHeadlight) btnAddCarHeadlight.onclick = () => addNewLightFixture('car_headlight');
 
     const btnDup = document.getElementById('btn-duplicate-part');
     const btnMirX = document.getElementById('btn-mirror-x');

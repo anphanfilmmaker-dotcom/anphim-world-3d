@@ -3225,7 +3225,7 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
     visible: false
   });
   const spotLights = [];
-  const beamCones = createVehicleBeamCones();
+  const beamCones = createVehicleBeamCones(4);
   for (const cone of beamCones) root.add(cone);
 
   const SP = VEHICLE_SPOTLIGHT_PARAMS;
