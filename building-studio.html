@@ -2087,6 +2087,8 @@
       isVehicleAmenityId,
       getCachedVehicleProto,
       preloadVehicleAmenity,
+      setVehicleStudioNightState,
+      syncVehicleStudioWorldSpotLights,
       STUDIO_SYNC_CHANNEL,
       STUDIO_SYNC_STORAGE_KEY
     } from './vehicle-models.js';
@@ -2592,6 +2594,15 @@
     nightRimLight.position.set(-28, 34, -32);
     scene.add(nightRimLight);
 
+    // Persistent scene-level dual SpotLights for Vehicle Studio (compiled ONCE into WebGPU LightsNode!)
+    const studioVehicleSpotLights = ['left', 'right'].map(sideKey => {
+      const sp = new THREE.SpotLight(0xfff4d6, 0, 22, 0.68, 0.76, 1.45);
+      sp.name = `campus-ev-spot-${sideKey}`;
+      sp.castShadow = false;
+      scene.add(sp, sp.target);
+      return sp;
+    });
+
     let studioNightMode = false;
     let studioNightWindowGlow = true;
     function setStudioNightMode(isNight) {
@@ -2626,6 +2637,10 @@
       }
       if (typeof updateStudioLightsInRoot === 'function' && currentBuildingGroup) {
         updateStudioLightsInRoot(currentBuildingGroup, studioNightMode ? 1.0 : 0.0);
+      }
+      if (typeof setVehicleStudioNightState === 'function') {
+        const isVehNow = typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(currentBuildingType);
+        setVehicleStudioNightState(isVehNow ? currentBuildingGroup : null, studioNightMode, studioVehicleSpotLights);
       }
       if (typeof setHqNightShowcaseState === 'function' && currentBuildingGroup && currentBuildingType === 'hq') {
         if (typeof syncHqNightShellCutout === 'function') syncHqNightShellCutout(currentBuildingGroup);
@@ -2784,11 +2799,18 @@
       platform.receiveShadow = isTree ? treeState.groundShadow : true;
       if (isTree && treeState.grassGround) {
         platformMat.color.setHex(studioNightMode ? 0x2f5324 : 0x74ad52);
+        platformMat.roughness = 0.85;
         ringMat.color.setHex(0x16a34a);
         ringMat.emissive.setHex(0x16a34a);
         gridHelper.visible = document.getElementById('chk-grid').checked;
+      } else if (typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(currentBuildingType)) {
+        platformMat.color.setHex(studioNightMode ? 0x3b4658 : 0xf8fafc);
+        platformMat.roughness = studioNightMode ? 0.62 : 0.85;
+        ringMat.color.setHex(studioNightMode ? 0x38bdf8 : 0x2BA8A2);
+        ringMat.emissive.setHex(studioNightMode ? 0x38bdf8 : 0x2BA8A2);
       } else {
         platformMat.color.setHex(studioNightMode ? 0x1e293b : 0xf8fafc);
+        platformMat.roughness = 0.85;
         ringMat.color.setHex(studioNightMode ? 0x38bdf8 : 0x2BA8A2);
         ringMat.emissive.setHex(studioNightMode ? 0x38bdf8 : 0x2BA8A2);
       }
@@ -3391,6 +3413,10 @@
       if (currentCampusNightEntry && currentBuildingGroup) {
         finalizeCampusBuildingNightShowcase(currentBuildingGroup, currentCampusNightEntry.meta);
       }
+      if (typeof syncVehicleStudioWorldSpotLights === 'function' && typeof studioVehicleSpotLights !== 'undefined') {
+        const isVehNow = typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(currentBuildingType);
+        syncVehicleStudioWorldSpotLights(isVehNow ? currentBuildingGroup : null, studioVehicleSpotLights, typeof studioNightMode !== 'undefined' && studioNightMode);
+      }
       if (!isRebuildingScene && typeof scheduleVehicleLiveSync === 'function') {
         scheduleVehicleLiveSync(false);
       }
@@ -3449,6 +3475,12 @@
 
         // 3. Nạp và áp dụng các tinh chỉnh / thêm khối / xóa chi tiết theo partId
         applyStudioSaveData(data);
+
+        // 3A. Đồng bộ 2 luồng đèn pha thật (SpotLight) 1:1 với ngoài Campus cho các mẫu xe ô tô
+        if (typeof setVehicleStudioNightState === 'function' && typeof studioVehicleSpotLights !== 'undefined') {
+          setVehicleStudioNightState(isVeh ? currentBuildingGroup : null, typeof studioNightMode !== 'undefined' && studioNightMode, studioVehicleSpotLights);
+        }
+        if (typeof applyPlatformStyleForMode === 'function') applyPlatformStyleForMode();
 
         // 3B. Gắn hệ kính xuyên thấu & nội thất 3D pre-baked cho các tòa Campus (Oracle, Documents, AI, Telegram, Hermes, Supabase, Drive, Google)
         currentCampusNightEntry = null;

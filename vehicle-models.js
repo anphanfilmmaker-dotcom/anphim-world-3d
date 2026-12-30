@@ -258,7 +258,11 @@ export function syncVehicleSpotLights(root, spotLights) {
     if (!spot) continue;
     const isLeft = spot.name === 'campus-ev-spot-left';
     const lens = isLeft ? leftLens : rightLens;
-    if (!lens) continue;
+    if (!lens) {
+      spot.userData.disabledByStudio = true;
+      spot.intensity = 0;
+      continue;
+    }
     const lensActive = lens.visible !== false && !lens.userData?.studioDeleted;
     spot.userData.disabledByStudio = !lensActive;
     if (!lensActive) spot.intensity = 0;
@@ -270,6 +274,101 @@ export function syncVehicleSpotLights(root, spotLights) {
       spot.target.position.set(sx * 1.15, -0.55, sz + 5.8);
     }
   }
+}
+
+/**
+ * Attaches the exact same dual night-time headlight SpotLights used on Campus directly
+ * onto a Studio vehicle group so sếp can preview & align real headlight beams in 🌙 Đêm mode!
+ */
+export function attachVehicleStudioLights(root) {
+  if (!root) return [];
+  const prev = root.userData?.vehicleSpotLights;
+  if (Array.isArray(prev)) {
+    for (const sp of prev) {
+      if (sp?.target?.parent) sp.target.parent.remove(sp.target);
+      if (sp?.parent) sp.parent.remove(sp);
+    }
+  }
+  const spotLights = [];
+  for (const sideKey of ['left', 'right']) {
+    const spot = new T.SpotLight(0xfff4d6, 0, 22, 0.68, 0.76, 1.45);
+    spot.name = `campus-ev-spot-${sideKey}`;
+    spot.castShadow = false;
+    spot.userData.isVehicleStudioSpot = true;
+    root.add(spot, spot.target);
+    spotLights.push(spot);
+  }
+  root.userData.vehicleSpotLights = spotLights;
+  syncVehicleSpotLights(root, spotLights);
+  return spotLights;
+}
+
+/**
+ * Syncs persistent scene-level Studio SpotLights to the live WORLD positions & visibility
+ * of the left/right headlight lenses on `root` (avoids WebGPU LightsNode rebuilds!).
+ */
+export function syncVehicleStudioWorldSpotLights(root, spotLights, isNight) {
+  if (!Array.isArray(spotLights) || !spotLights.length) return;
+  if (!root) {
+    for (const sp of spotLights) if (sp) sp.intensity = 0;
+    return;
+  }
+  root.updateMatrixWorld(true);
+  let leftLens = null;
+  let rightLens = null;
+  root.traverse(c => {
+    if (!c.isMesh) return;
+    if (c.userData?.vehicleLampRole === 'hl-left') leftLens = c;
+    else if (c.userData?.vehicleLampRole === 'hl-right') rightLens = c;
+  });
+
+  const wp = new T.Vector3();
+  for (const spot of spotLights) {
+    if (!spot) continue;
+    const isLeft = spot.name === 'campus-ev-spot-left';
+    const lens = isLeft ? leftLens : rightLens;
+    const active = Boolean(lens && lens.visible !== false && !lens.userData?.studioDeleted);
+    spot.userData.disabledByStudio = !active;
+    if (!active) {
+      spot.intensity = 0;
+      continue;
+    }
+    lens.getWorldPosition(wp);
+    const sz = wp.z + 0.08;
+    spot.position.set(wp.x, wp.y, sz);
+    if (spot.target) {
+      spot.target.position.set(wp.x * 1.15, -0.55, sz + 5.8);
+      spot.target.updateMatrixWorld(true);
+    }
+    spot.updateMatrixWorld(true);
+    spot.intensity = isNight ? 36.0 : 0;
+  }
+}
+
+/**
+ * Updates Studio vehicle headlight/taillight emissive glow & dual SpotLight beams for Day/Night mode.
+ */
+export function setVehicleStudioNightState(root, isNight, studioSpotLights = null) {
+  const spots = Array.isArray(studioSpotLights) ? studioSpotLights : root?.userData?.vehicleSpotLights;
+  if (Array.isArray(studioSpotLights)) {
+    syncVehicleStudioWorldSpotLights(root, studioSpotLights, isNight);
+  } else if (Array.isArray(spots) && root) {
+    syncVehicleSpotLights(root, spots);
+    for (const sp of spots) {
+      sp.intensity = (isNight && !sp.userData?.disabledByStudio) ? 36.0 : 0;
+    }
+  }
+  if (!root) return;
+  root.traverse(c => {
+    if (!c.isMesh || !c.material) return;
+    const mat = Array.isArray(c.material) ? c.material[0] : c.material;
+    if (!mat) return;
+    if (c.userData?.vehicleLampRole === 'hl-left' || c.userData?.vehicleLampRole === 'hl-right') {
+      if ('emissiveIntensity' in mat) mat.emissiveIntensity = isNight ? 4.4 : 0.95;
+    } else if (c.userData?.vehicleLampRole === 'tl-left' || c.userData?.vehicleLampRole === 'tl-right') {
+      if ('emissiveIntensity' in mat) mat.emissiveIntensity = isNight ? 2.6 : 0.95;
+    }
+  });
 }
 
 /**
