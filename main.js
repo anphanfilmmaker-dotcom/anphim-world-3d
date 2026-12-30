@@ -989,7 +989,11 @@ async function main() {
       const localMp = JSON.parse(rawLocal);
       const localTs = Number(localMp?.timestamp || 0);
       const diskTs = Number(diskMasterplan?.timestamp || 0);
-      if (!diskMasterplan || localTs > diskTs) initialMasterplan = localMp;
+      const localRev = Number(localMp?.terrainResetRevision || 0);
+      const diskRev = Number(diskMasterplan?.terrainResetRevision || 0);
+      if (!diskMasterplan || localRev > diskRev || (localRev === diskRev && localTs > diskTs)) {
+        initialMasterplan = localMp;
+      }
     }
   } catch {}
   if (initialMasterplan && Array.isArray(initialMasterplan.nativeWalksState) && initialMasterplan.nativeWalksState.length) {

@@ -236,15 +236,15 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
     [96, 70, 9.0, 10.0],
     [101, 52, 4.0, 6.0]
   ];
-  // South-West sandy bay belt (carves the sharp grass cliff south of the river mouth into a wide sweeping golden beach!)
+  // South-West sandy bay belt (broad, dreamy, silky-smooth golden beach mirroring the North beach across the river mouth!)
   const SOUTH_WEST_BEACH_BELT = [
-    [22, 160, 12.0, 12.0],
-    [46, 166, 16.0, 17.0],
-    [59, 180, 18.0, 19.0],
-    [68, 198, 18.0, 19.0],
-    [78, 216, 16.0, 17.0],
-    [92, 234, 12.0, 14.0],
-    [106, 252, 6.0, 9.0]
+    [22, 160, 20.0, 14.0],
+    [46, 166, 25.0, 20.0],
+    [59, 180, 26.0, 23.0],
+    [68, 198, 26.0, 24.0],
+    [78, 216, 24.0, 22.0],
+    [92, 234, 18.0, 18.0],
+    [106, 252, 10.0, 12.0]
   ];
   const _sbOut = {signed: 0, dist: 0, landW: 0, seaW: 0, t: 0, endFade: 0};
   function evalBeachBelt(pts, x, z, flipNormal, endFadeFn) {

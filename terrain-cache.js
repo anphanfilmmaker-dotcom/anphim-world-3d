@@ -12,7 +12,7 @@
 
 const DB_NAME = 'anphim_campus_binary_cache_v1';
 const STORE_NAME = 'blobs';
-export const TERRAIN_CACHE_SCHEMA = 'v3.31-20261227-e4-roadbed-clearance';
+export const TERRAIN_CACHE_SCHEMA = 'v3.32-20261230-north-road-and-sw-beach';
 
 function fnv1a(str, seed) {
   let h = seed >>> 0;

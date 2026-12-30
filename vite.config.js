@@ -291,6 +291,15 @@ function saveRoadTopology() {
         }
         try {
           const mpPath = resolve(server.config.root, 'masterplan.json');
+          try {
+            const existing = JSON.parse(await readFile(mpPath, 'utf8'));
+            const existingRev = Number(existing?.terrainResetRevision || 0);
+            const incomingRev = Number(payload?.terrainResetRevision || 0);
+            if (existingRev > 0 && incomingRev < existingRev) {
+              res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: false, staleRevision: true, existingRev }));
+              return;
+            }
+          } catch {}
           await writeFile(mpPath, JSON.stringify(payload, null, 2) + '\n');
           res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: true }));
         } catch (error) {

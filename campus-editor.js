@@ -4490,6 +4490,7 @@ export async function createCampusEditor({
   // 9. SERIALIZATION & PERSISTENCE
   // =========================================================================
   const STORAGE_KEY = 'ANPHIM_CAMPUS_STUDIO_STATE_V146';
+  let activeTerrainResetRevision = Number(initialMasterplan?.terrainResetRevision || 0);
   try {
     localStorage.removeItem('ANPHIM_CAMPUS_STUDIO_STATE_V28');
     localStorage.removeItem('ANPHIM_CAMPUS_STUDIO_STATE_V27');
@@ -4608,6 +4609,7 @@ export async function createCampusEditor({
       version: '2.6',
       layoutRevision: LAYOUT_REVISION,
       campusRev3: true,
+      terrainResetRevision: (typeof activeTerrainResetRevision !== 'undefined' ? activeTerrainResetRevision : 0),
       timestamp: Date.now(),
       grid: [nx, nz],
       land: GRID.land,
@@ -5180,9 +5182,15 @@ export async function createCampusEditor({
     }
     const localTs = Number(localState?.timestamp || 0);
     const diskTs = Number(diskState?.timestamp || 0);
-    const bestState = (diskState && diskTs >= localTs) ? diskState : (localState || diskState);
+    const localRev = Number(localState?.terrainResetRevision || 0);
+    const diskRev = Number(diskState?.terrainResetRevision || 0);
+    const diskWins = Boolean(diskState && (diskRev > localRev || (diskRev === localRev && diskTs >= localTs)));
+    const bestState = diskWins ? diskState : (localState || diskState);
     if (bestState) {
-      if (diskState && diskTs > localTs && typeof localStorage?.setItem === 'function') {
+      if (typeof activeTerrainResetRevision !== 'undefined') {
+        activeTerrainResetRevision = Math.max(activeTerrainResetRevision, Number(bestState.terrainResetRevision || 0));
+      }
+      if (diskWins && (diskRev > localRev || diskTs > localTs) && typeof localStorage?.setItem === 'function') {
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(diskState)); } catch {}
       }
       await restoreStudioState(bestState);
