@@ -23,43 +23,43 @@ export const STUDIO_SYNC_STORAGE_KEY = 'anphim_studio_live_sync_ping';
 
 export const VEHICLE_LAMP_GEO_DIMS = Object.freeze([0.24, 0.11, 0.05]);
 
-// Shared SpotLight optics (Studio + Campus 1:1) — tight, smooth forward beam matching the volumetric cone 1:1!
+// Shared SpotLight optics (Studio + Campus 1:1) — sleek, elongated automotive low-beam
+// (narrow 0.44 rad angle + 0.92 penumbra + gentle 1.25 decay = ZERO fat round puddles sticking out sideways!)
 export const VEHICLE_SPOTLIGHT_PARAMS = Object.freeze({
   color: 0xfff3d4,
   distance: 18,
-  angle: 0.64,
-  penumbra: 0.86,
-  decay: 1.5,
-  studioIntensity: 18.0,
-  campusIntensity: 22.0,
+  angle: 0.44,
+  penumbra: 0.92,
+  decay: 1.25,
+  studioIntensity: 14.0,
+  campusIntensity: 18.0,
   mountOffsetZ: 0.04,
-  targetSpreadX: 1.06,
-  targetY: -1.15,
-  targetOffsetZ: 3.8
+  targetSpreadX: 1.02,
+  targetY: -0.45,
+  targetOffsetZ: 5.0
 });
 
 let _sharedBeamGeo = null;
 
 function getSharedVehicleBeamGeometry() {
   if (_sharedBeamGeo) return _sharedBeamGeo;
-  // Open tapered cone:
-  // Top (+Y, uv.y=1) = wide far end (r=0.72m); Bottom (-Y, uv.y=0) = narrow apex (r=0.10m) right on the headlight lens!
-  // rotateX(+PI/2) maps -Y -> -Z (near) and +Y -> +Z (far forward)!
-  const len = 3.2;
-  const geo = new T.CylinderGeometry(0.72, 0.10, len, 28, 1, true);
+  // Open tapered cone matching the SpotLight beam axis & narrow spread 1:1:
+  // Top (+Y, uv.y=1) = far end (r=0.56m); Bottom (-Y, uv.y=0) = narrow apex (r=0.09m) right on the headlight lens!
+  const len = 2.4;
+  const geo = new T.CylinderGeometry(0.56, 0.09, len, 28, 1, true);
   geo.rotateX(Math.PI / 2);
   geo.translate(0, 0, len * 0.5);
-  // Gentle downward tilt (~7 deg) aligned with the SpotLight beam axis
-  geo.rotateX(0.12);
+  // Match SpotLight downward pitch (~11.5 deg) so the mist cone & ground beam share ONE single axis!
+  geo.rotateX(0.20);
   geo.computeVertexNormals();
   _sharedBeamGeo = geo;
   return _sharedBeamGeo;
 }
 
 /**
- * Creates 2 subtle TSL Fresnel-edged additive volumetric headlight beam cones (left & right)
- * using FrontSide-only + smooth ground fade so there is NEVER a hard floor-intersection cut
- * or double-cone artifact — fusing seamlessly with the SpotLight pool into 2 unified beams!
+ * Creates 2 whisper-soft TSL Fresnel-edged additive volumetric headlight beams (left & right)
+ * that match the SpotLight cone axis 1:1 and gently bridge each lens into the forward road beam
+ * so every car reads cleanly as 2 unified headlights (never 4 separated shapes!).
  */
 export function createVehicleBeamCones() {
   const geo = getSharedVehicleBeamGeometry();
@@ -78,16 +78,16 @@ export function createVehicleBeamCones() {
   });
   if (typeof T.MeshBasicNodeMaterial === 'function') {
     const beamFn = Fn(() => {
-      const t = uv().y; // 0 right at headlight lens -> 1 at far tip (3.2m)
-      const nearRamp = smoothstep(0.0, 0.05, t);
-      const farFade = pow(clamp(float(1.0).sub(t), 0.0001, 1.0), 2.0);
+      const t = uv().y; // 0 right at headlight lens -> 1 at far tip (2.4m)
+      const nearRamp = smoothstep(0.0, 0.04, t);
+      const farFade = pow(clamp(float(1.0).sub(t), 0.0001, 1.0), 2.4);
       // Soft FrontSide-only Fresnel completely melts silhouette edges into the night air
       const viewDir = normalize(cameraPosition.sub(positionWorld));
       const nW = normalize(normalWorldGeometry);
       const ndv = clamp(abs(dot(nW, viewDir)), 0.0001, 1.0);
-      const fresnel = pow(ndv, 2.2);
-      // Soft local-bottom fade prevents any hard floor-intersection parabola at ANY terrain elevation (Studio & Campus hills!)
-      const groundFade = smoothstep(-0.58, -0.18, positionLocal.y);
+      const fresnel = pow(ndv, 2.4);
+      // Soft local-bottom fade prevents any hard floor-intersection parabola at ANY terrain elevation
+      const groundFade = smoothstep(-0.52, -0.14, positionLocal.y);
       const alpha = nearRamp.mul(farFade).mul(fresnel).mul(groundFade).mul(uBeamGain);
       return vec4(vec3(1.0, 0.94, 0.78), alpha);
     })();
@@ -493,7 +493,7 @@ export function syncVehicleStudioWorldSpotLights(root, spotLights, isNight, beam
       cone.quaternion.copy(wq);
       cone.updateMatrixWorld(true);
     }
-    setVehicleBeamConesGain(beamCones, isNight ? 0.24 : 0.0);
+    setVehicleBeamConesGain(beamCones, isNight ? 0.16 : 0.0);
     if (typeof document !== 'undefined') {
       document.body.dataset.vehicleBeamDiag = JSON.stringify({
         isNight: !!isNight,

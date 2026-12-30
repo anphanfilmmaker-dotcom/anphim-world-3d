@@ -4669,7 +4669,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         car.headMat.emissiveIntensity = 0.28 + activeNight * 4.2;
         car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + 2.4;
         for (const sp of car.spotLights) sp.intensity = sp.userData?.disabledByStudio ? 0 : activeNight * VEHICLE_SPOTLIGHT_PARAMS.campusIntensity;
-        setVehicleBeamConesGain(car.beamCones, activeNight * 0.36);
+        setVehicleBeamConesGain(car.beamCones, activeNight * 0.15);
         placeCarOnRoad(car, dt);
         continue;
       }
@@ -4678,7 +4678,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         car.headMat.emissiveIntensity = 0.28 + activeNight * 4.2;
         car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + 2.4;
         for (const sp of car.spotLights) sp.intensity = sp.userData?.disabledByStudio ? 0 : activeNight * VEHICLE_SPOTLIGHT_PARAMS.campusIntensity;
-        setVehicleBeamConesGain(car.beamCones, activeNight * 0.36);
+        setVehicleBeamConesGain(car.beamCones, activeNight * 0.15);
         placeCarOnRoad(car, dt);
         continue;
       }
@@ -4828,7 +4828,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
       car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + car.braking * 2.4;
       const spotPower = activeNight * VEHICLE_SPOTLIGHT_PARAMS.campusIntensity;
       for (const sp of car.spotLights) sp.intensity = sp.userData?.disabledByStudio ? 0 : spotPower;
-      setVehicleBeamConesGain(car.beamCones, activeNight * 0.36);
+      setVehicleBeamConesGain(car.beamCones, activeNight * 0.15);
 
       placeCarOnRoad(car, dt);
     }
