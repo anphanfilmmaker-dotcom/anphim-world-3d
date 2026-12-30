@@ -3,7 +3,7 @@
   "layoutRevision": "2026-11-art-pass-4",
   "campusRev3": true,
   "terrainResetRevision": 2,
-  "timestamp": 1798592882026,
+  "timestamp": 1798651532882,
   "grid": [
     632,
     557
@@ -724,7 +724,7 @@
     "bld:facility:reserve": {
       "position": [
         -26.4,
-        1.25,
+        4,
         23.2
       ],
       "rotationY": 1.571

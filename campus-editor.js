@@ -1188,7 +1188,9 @@ export async function createCampusEditor({
 
   function snapSceneObjectsToNewTerrain(xc = null, zc = null, radius = 999) {
     if (groundSnapEnabled) {
-      for (const [, fp] of buildingFootprints) {
+      for (const [id, fp] of buildingFootprints) {
+        // Sunken underground stairwell (Kho Dự Trữ): terrain.height(cx, cz) hits the bottom of its own -2.75m pit!
+        if (id === 'bld:facility:reserve') continue;
         const p = fp.group.position;
         if (xc === null || Math.hypot(p.x - xc, p.z - zc) <= radius + 12) {
           if (activeSculptSnaps && !activeSculptSnaps.has(fp.group)) activeSculptSnaps.set(fp.group, p.y);
@@ -4857,7 +4859,11 @@ export async function createCampusEditor({
         if (!savedState.campusRev3 && relocatedRev2.has(id)) continue;
         const fp = buildingFootprints.get(id) || deletedBuildings.get(id)?.fp;
         if (fp) {
-          fp.group.position.set(t.position[0], t.position[1], t.position[2]);
+          // Guard sunken Vault against stale masterplan/localStorage transforms poisoned by its own -2.75m stairwell pit!
+          const restoreY = (id === 'bld:facility:reserve' && Number.isFinite(t.position?.[1]) && t.position[1] < fp.group.position.y - 1.5)
+            ? fp.group.position.y
+            : t.position[1];
+          fp.group.position.set(t.position[0], restoreY, t.position[2]);
           fp.group.rotation.y = t.rotationY;
         }
       }
