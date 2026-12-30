@@ -675,7 +675,17 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     col.addAssign(sunCol.mul(specSoft.add(specCrest)).mul(coastMask).mul(float(1.0).sub(uNight.mul(0.84))).mul(smoothstep(0.08, 0.55, waterDepth)));
 
     // Rich, Frothy Coastal Breaking Surf Waves + Lacy Sea-Foam Webs (matches aerial tropical beach reference!)
-    const surfZone = float(1.0).sub(smoothstep(0.35, 3.8, waterDepth)).mul(smoothstep(0.0, 0.025, waterDepth)).mul(coastMask);
+    // Gently calm breaking surf strictly inside the narrow freshwater river-mouth throat so no circular foam seam forms where river meets bay!
+    const riverMouthCalm = float(1.0).sub(
+      float(1.0).sub(smoothstep(14.0, 54.0, wp.x))
+        .mul(smoothstep(-40.0, 4.0, wp.x))
+        .mul(float(1.0).sub(smoothstep(effRR.add(1.5), effRR.add(9.0), abs(wp.y.sub(rz)))))
+        .mul(0.88)
+    );
+    const surfZone = float(1.0).sub(smoothstep(0.35, 3.8, waterDepth))
+      .mul(smoothstep(0.0, 0.025, waterDepth))
+      .mul(coastMask)
+      .mul(riverMouthCalm);
     const shoreFoamAlpha = float(0.0).toVar();
     If(surfZone.greaterThan(0.005), () => {
       // Strong macro coastline phase & set modulation so waves arrive in natural organic arcs (never rigid parallel bars)

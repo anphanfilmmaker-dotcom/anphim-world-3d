@@ -990,7 +990,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   const within=(x,z,m)=>x>x0+m&&x<x1-m&&z>z0+m&&z<z1-m;
   const ground = (x, z) => within(x, z, 0) ? terrain.height(x, z) : terrain.designHeight(x, z);
 
-  const DEPTH_RES = 224, DEPTH_MIN_X = -580, DEPTH_MAX_X = 360, DEPTH_MIN_Z = -340, DEPTH_MAX_Z = 360;
+  const DEPTH_RES = 384, DEPTH_MIN_X = -580, DEPTH_MAX_X = 360, DEPTH_MIN_Z = -340, DEPTH_MAX_Z = 360;
   const DEPTH_MIN_VAL = -2.0, DEPTH_MAX_VAL = 12.0;
   const WAVE_RES = 128;
 
@@ -1179,6 +1179,226 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   depthTex.wrapS = T.ClampToEdgeWrapping;
   depthTex.wrapT = T.ClampToEdgeWrapping;
   depthTex.needsUpdate = true;
+
+  // Dynamic Terrain Sculpt <-> Ocean Depth, World-Land Seam & Scatter Synchronization:
+  // Keeps ocean waves/foam, border seam stitching, and coastal trees/palms/rocks 100% synced
+  // whenever masterplan.json loads or the user sculpts terrain live in Campus Editor!
+  const fineRect = [x0, z0, x1, z1];
+  const borderLandVerts = [];
+  {
+    const lPos = geo.attributes.position.array;
+    const vCount = lPos.length / 3;
+    for (let vi = 0; vi < vCount; vi++) {
+      const vx = lPos[vi * 3], vy = lPos[vi * 3 + 1], vz = lPos[vi * 3 + 2];
+      const gap = rectGap(vx, vz, fineRect);
+      if (gap <= 14.5) {
+        const cx = T.MathUtils.clamp(vx, x0, x1);
+        const cz = T.MathUtils.clamp(vz, z0, z1);
+        borderLandVerts.push({
+          vi, x: vx, z: vz, origY: vy, cx, cz,
+          designAtBorder: terrain.designHeight(cx, cz),
+          blend: 1.0 - smooth(gap / 14.0)
+        });
+      }
+    }
+  }
+  const sculptSyncForestChunks = [];
+  let sculptSyncPalms = null;
+  let sculptSyncRocks = null;
+  let shadowRebakeTimer = 0;
+  const _syncDummy = new T.Object3D();
+
+  function updateDepthMapRegion(brush = null) {
+    const spanX = DEPTH_MAX_X - DEPTH_MIN_X;
+    const spanZ = DEPTH_MAX_Z - DEPTH_MIN_Z;
+    let bx0 = x0 - 18, bx1 = x1 + 18, bz0 = z0 - 18, bz1 = z1 + 18;
+    if (brush && Number.isFinite(brush.x) && Number.isFinite(brush.z) && Number.isFinite(brush.radius)) {
+      const pad = Math.max(brush.radius, 2.0) + 14.0;
+      bx0 = brush.x - pad; bx1 = brush.x + pad;
+      bz0 = brush.z - pad; bz1 = brush.z + pad;
+    }
+    const i0 = Math.max(0, Math.floor(((bx0 - DEPTH_MIN_X) / spanX) * DEPTH_RES));
+    const i1 = Math.min(DEPTH_RES - 1, Math.ceil(((bx1 - DEPTH_MIN_X) / spanX) * DEPTH_RES));
+    const j0 = Math.max(0, Math.floor(((bz0 - DEPTH_MIN_Z) / spanZ) * DEPTH_RES));
+    const j1 = Math.min(DEPTH_RES - 1, Math.ceil(((bz1 - DEPTH_MIN_Z) / spanZ) * DEPTH_RES));
+    let changed = false;
+    for (let j = j0; j <= j1; j++) {
+      const wz = DEPTH_MIN_Z + ((j + 0.5) / DEPTH_RES) * spanZ;
+      for (let i = i0; i <= i1; i++) {
+        const wx = DEPTH_MIN_X + ((i + 0.5) / DEPTH_RES) * spanX;
+        const d = SEA_LEVEL - ground(wx, wz);
+        const norm = Math.max(0, Math.min(1, (d - DEPTH_MIN_VAL) / (DEPTH_MAX_VAL - DEPTH_MIN_VAL)));
+        const bVal = Math.round(norm * 255);
+        const idx = (j * DEPTH_RES + i) * 4;
+        if (depthBytes[idx] !== bVal) {
+          depthBytes[idx] = depthBytes[idx + 1] = depthBytes[idx + 2] = bVal;
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      depthTex.needsUpdate = true;
+      if (typeof window !== 'undefined') window.requestRender?.();
+    }
+  }
+
+  function stitchWorldLandBorder(brush = null) {
+    if (!borderLandVerts.length) return;
+    const hasBrush = !!(brush && Number.isFinite(brush.x) && Number.isFinite(brush.z) && Number.isFinite(brush.radius));
+    if (hasBrush) {
+      const pad = Math.max(brush.radius, 2.0) + 18.0;
+      if (rectGap(brush.x, brush.z, fineRect) > pad &&
+          brush.x > x0 + pad && brush.x < x1 - pad && brush.z > z0 + pad && brush.z < z1 - pad) {
+        return;
+      }
+    }
+    const lPosAttr = geo.attributes.position;
+    const lPos = lPosAttr.array;
+    const padR = hasBrush ? (Math.max(brush.radius, 2.0) + 18.0) : Infinity;
+    let changed = false;
+    for (let k = 0; k < borderLandVerts.length; k++) {
+      const bv = borderLandVerts[k];
+      if (hasBrush && Math.hypot(bv.x - brush.x, bv.z - brush.z) > padR) continue;
+      const delta = terrain.height(bv.cx, bv.cz) - bv.designAtBorder;
+      const targetY = bv.origY + delta * bv.blend;
+      const o = bv.vi * 3 + 1;
+      if (Math.abs(lPos[o] - targetY) > 1e-4) {
+        lPos[o] = targetY;
+        changed = true;
+      }
+    }
+    if (changed) {
+      lPosAttr.needsUpdate = true;
+      terrain.seam.shade(lPosAttr, geo.attributes.normal);
+      if (typeof window !== 'undefined') window.requestRender?.();
+    }
+  }
+
+  function syncScatterToTerrain(brush = null) {
+    const hasBrush = !!(brush && Number.isFinite(brush.x) && Number.isFinite(brush.z) && Number.isFinite(brush.radius));
+    const bx = hasBrush ? brush.x : 0;
+    const bz = hasBrush ? brush.z : 0;
+    const padR = hasBrush ? (Math.max(brush.radius, 2.0) + 6.0) : Infinity;
+    let treeMoved = false;
+
+    for (let ci = 0; ci < sculptSyncForestChunks.length; ci++) {
+      const ch = sculptSyncForestChunks[ci];
+      if (hasBrush && (bx + padR < ch.minX || bx - padR > ch.maxX || bz + padR < ch.minZ || bz - padR > ch.maxZ)) continue;
+      let dirty = false;
+      for (let i = 0; i < ch.spots.length; i++) {
+        const s = ch.spots[i];
+        if (!within(s.x, s.z, 0)) continue;
+        if (hasBrush && Math.hypot(s.x - bx, s.z - bz) > padR) continue;
+        const y = ground(s.x, s.z);
+        // Hide any tree submerged in water or wet surf swash (< SEA_LEVEL + 0.65m); re-ground dry trees cleanly!
+        const submerged = (y < SEA_LEVEL + 0.65) ? 1 : 0;
+        const prevY = ch.liveY[i];
+        const prevSub = ch.liveSub[i];
+        if (submerged === prevSub && (submerged || Math.abs(y - prevY) < 0.015)) continue;
+        ch.liveY[i] = y;
+        ch.liveSub[i] = submerged;
+        if (submerged) {
+          _syncDummy.position.set(s.x, -999, s.z);
+          _syncDummy.rotation.set(0, 0, 0);
+          _syncDummy.scale.set(0, 0, 0);
+        } else {
+          const sc = s.s * ch.scaleMult;
+          _syncDummy.position.set(s.x, y - ch.yDrop, s.z);
+          _syncDummy.rotation.set(0, s.r * Math.PI * 2, 0);
+          _syncDummy.scale.set(sc, sc * (0.92 + ((s.r * 7.13) % 1) * 0.20), sc);
+        }
+        _syncDummy.updateMatrix();
+        ch.tm.setMatrixAt(i, _syncDummy.matrix);
+        ch.lm.setMatrixAt(i, _syncDummy.matrix);
+        dirty = true;
+      }
+      if (dirty) {
+        ch.tm.instanceMatrix.needsUpdate = true;
+        ch.lm.instanceMatrix.needsUpdate = true;
+        treeMoved = true;
+      }
+    }
+
+    if (sculptSyncPalms) {
+      const { spots: pSpots, trunk: pTrunk, leaf: pLeaf } = sculptSyncPalms;
+      let dirty = false;
+      for (let i = 0; i < pSpots.length; i++) {
+        const p = pSpots[i];
+        if (hasBrush && Math.hypot(p.x - bx, p.z - bz) > padR) continue;
+        const y = ground(p.x, p.z);
+        const submerged = y < SEA_LEVEL + 0.50;
+        if (submerged === p.liveSub && (submerged || Math.abs(y - p.liveY) < 0.015)) continue;
+        p.liveY = y;
+        p.liveSub = submerged;
+        if (submerged) {
+          _syncDummy.position.set(p.x, -999, p.z);
+          _syncDummy.rotation.set(0, 0, 0);
+          _syncDummy.scale.set(0, 0, 0);
+        } else {
+          _syncDummy.position.set(p.x, y - 0.08, p.z);
+          _syncDummy.rotation.set(0, p.rot, 0);
+          _syncDummy.scale.set(p.s, p.s * (0.94 + (i % 3) * 0.07), p.s);
+        }
+        _syncDummy.updateMatrix();
+        pTrunk.setMatrixAt(i, _syncDummy.matrix);
+        pLeaf.setMatrixAt(i, _syncDummy.matrix);
+        dirty = true;
+      }
+      if (dirty) {
+        pTrunk.instanceMatrix.needsUpdate = true;
+        pLeaf.instanceMatrix.needsUpdate = true;
+        treeMoved = true;
+      }
+    }
+
+    if (sculptSyncRocks) {
+      const { rocks: rSpots, mesh: rMesh } = sculptSyncRocks;
+      let dirty = false;
+      for (let i = 0; i < rSpots.length; i++) {
+        const s = rSpots[i];
+        if (!within(s.x, s.z, 0)) continue;
+        if (hasBrush && Math.hypot(s.x - bx, s.z - bz) > padR) continue;
+        const y = ground(s.x, s.z);
+        const hidden = y < -2.4;
+        const targetY = Math.max(y, -0.45);
+        if (hidden === s.liveHid && (hidden || Math.abs(targetY - s.liveY) < 0.02)) continue;
+        s.liveY = targetY;
+        s.liveHid = hidden;
+        if (hidden) {
+          _syncDummy.position.set(s.x, -999, s.z);
+          _syncDummy.scale.set(0, 0, 0);
+        } else {
+          _syncDummy.position.set(s.x, targetY - 0.14, s.z);
+          _syncDummy.rotation.set((s.tone - 0.5) * 0.28, s.r * Math.PI * 2, (s.r - 0.5) * 0.28);
+          _syncDummy.scale.set(s.s * (0.85 + s.tone * 0.42), s.s * (0.65 + s.r * 0.38), s.s * (0.88 + (1 - s.tone) * 0.35));
+        }
+        _syncDummy.updateMatrix();
+        rMesh.setMatrixAt(i, _syncDummy.matrix);
+        dirty = true;
+      }
+      if (dirty) rMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    if (treeMoved && typeof window !== 'undefined' && typeof window.rebakeTreeShadows === 'function') {
+      if (shadowRebakeTimer) clearTimeout(shadowRebakeTimer);
+      shadowRebakeTimer = setTimeout(() => {
+        shadowRebakeTimer = 0;
+        try { window.rebakeTreeShadows?.(); } catch {}
+      }, 280);
+    }
+  }
+
+  function syncBackdropToTerrain(brush = null) {
+    updateDepthMapRegion(brush);
+    stitchWorldLandBorder(brush);
+    if (scatterMounted) syncScatterToTerrain(brush);
+  }
+  terrain.onHeightSync?.(syncBackdropToTerrain);
+  // If masterplan.json already patched terrain heights before createWorldBackdrop ran (or depthBytes came from IndexedDB cache), sync immediately!
+  if (backdropCacheHit) {
+    updateDepthMapRegion(null);
+    stitchWorldLandBorder(null);
+  }
 
   const waveTex = new T.DataTexture(waveBytes, WAVE_RES, WAVE_RES, T.RGBAFormat);
   waveTex.wrapS = T.RepeatWrapping;
@@ -1637,12 +1857,25 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       const tm2 = new T.InstancedMesh(g2.trunk, bark2Mat, n);
       const lm2 = new T.InstancedMesh(g2.leaf, leaf2Mat, n);
       let sumX = 0, sumZ = 0;
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      const liveY = new Float32Array(n);
+      const liveSub = new Uint8Array(n);
       for (let i = 0; i < n; i++) {
         const s = cellSpots[i];
-        const sc = s.s * scaleMult;
-        dummy.position.set(s.x, s.y - yDrop, s.z);
-        dummy.rotation.set(0, s.r * Math.PI * 2, 0);
-        dummy.scale.set(sc, sc * (0.92 + ((s.r * 7.13) % 1) * 0.20), sc);
+        const yLive = within(s.x, s.z, 0) ? ground(s.x, s.z) : s.y;
+        const submerged = within(s.x, s.z, 0) && yLive < SEA_LEVEL + 0.65;
+        liveY[i] = yLive;
+        liveSub[i] = submerged ? 1 : 0;
+        if (submerged) {
+          dummy.position.set(s.x, -999, s.z);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(0, 0, 0);
+        } else {
+          const sc = s.s * scaleMult;
+          dummy.position.set(s.x, yLive - yDrop, s.z);
+          dummy.rotation.set(0, s.r * Math.PI * 2, 0);
+          dummy.scale.set(sc, sc * (0.92 + ((s.r * 7.13) % 1) * 0.20), sc);
+        }
         dummy.updateMatrix();
         tm2.setMatrixAt(i, dummy.matrix);
         lm2.setMatrixAt(i, dummy.matrix);
@@ -1654,7 +1887,10 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
         }
         sumX += s.x;
         sumZ += s.z;
+        if (s.x < minX) minX = s.x; if (s.x > maxX) maxX = s.x;
+        if (s.z < minZ) minZ = s.z; if (s.z > maxZ) maxZ = s.z;
       }
+      sculptSyncForestChunks.push({ spots: cellSpots, tm: tm2, lm: lm2, scaleMult, yDrop, minX, maxX, minZ, maxZ, liveY, liveSub });
       tm2.instanceMatrix.needsUpdate = true;
       lm2.instanceMatrix.needsUpdate = true;
       if (lm2.instanceColor) lm2.instanceColor.needsUpdate = true;
@@ -1954,6 +2190,8 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
           const pLeaf = new T.InstancedMesh(builtPalm.lGeo, palmLeafMat, palmSpots.length);
           for (let i = 0; i < palmSpots.length; i++) {
             const p = palmSpots[i];
+            p.liveY = p.y;
+            p.liveSub = p.y < SEA_LEVEL + 0.50;
             dummy.position.set(p.x, p.y - 0.08, p.z);
             dummy.rotation.set(0, p.rot, 0);
             dummy.scale.set(p.s, p.s * (0.94 + (i % 3) * 0.07), p.s);
@@ -1969,6 +2207,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
           pLeaf.receiveShadow = true;
           pTrunk.name = 'world-beach-palms-trunk';
           pLeaf.name = 'world-beach-palms-fronds';
+          sculptSyncPalms = { spots: palmSpots, trunk: pTrunk, leaf: pLeaf };
           group.add(pTrunk, pLeaf);
         }
       }
@@ -2015,9 +2254,19 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       const mesh = new T.InstancedMesh(rockGeo, rockMat, allRocks.length);
       for (let i = 0; i < allRocks.length; i++) {
         const s = allRocks[i];
-        dummy.position.set(s.x, s.y - 0.14, s.z);
-        dummy.rotation.set((s.tone - 0.5) * 0.28, s.r * Math.PI * 2, (s.r - 0.5) * 0.28);
-        dummy.scale.set(s.s * (0.85 + s.tone * 0.42), s.s * (0.65 + s.r * 0.38), s.s * (0.88 + (1 - s.tone) * 0.35));
+        const yLive = within(s.x, s.z, 0) ? ground(s.x, s.z) : s.y;
+        const hidden = within(s.x, s.z, 0) && yLive < -2.4;
+        const targetY = Math.max(yLive, -0.45);
+        s.liveY = targetY;
+        s.liveHid = hidden;
+        if (hidden) {
+          dummy.position.set(s.x, -999, s.z);
+          dummy.scale.set(0, 0, 0);
+        } else {
+          dummy.position.set(s.x, targetY - 0.14, s.z);
+          dummy.rotation.set((s.tone - 0.5) * 0.28, s.r * Math.PI * 2, (s.r - 0.5) * 0.28);
+          dummy.scale.set(s.s * (0.85 + s.tone * 0.42), s.s * (0.65 + s.r * 0.38), s.s * (0.88 + (1 - s.tone) * 0.35));
+        }
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
         mesh.setColorAt(i, c.setHex(s.colors[Math.floor(s.tone * s.colors.length)]));
@@ -2028,6 +2277,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       mesh.castShadow = false;
       mesh.receiveShadow = true;
       mesh.raycast = () => {};
+      sculptSyncRocks = { rocks: allRocks, mesh };
       group.add(mesh);
     }
     // Activate initial 1-LOD-per-cell visibility BEFORE shadow baking & first frame!
@@ -2251,5 +2501,6 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     waterUniforms.uNight.value = nightAmt;
   };
   group.userData.updateCull = runUpdateCull;
+  group.userData.syncTerrain = syncBackdropToTerrain;
   return group;
 }
