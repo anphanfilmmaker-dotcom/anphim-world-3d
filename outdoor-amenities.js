@@ -8,6 +8,7 @@ import * as T from 'three';
 import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
 import { createAddedStudioPart, applyPartAppearance, applyStudioLightState } from './studio-building-ops.js';
 import { applyPartCornerRounding, hasCornerRounding } from './part-corner-round.js';
+import { VEHICLE_AMENITY_IDS } from './vehicle-models.js';
 
 export const OUTDOOR_AMENITY_IDS = [
   'a_lamp_boulevard',
@@ -36,7 +37,7 @@ export const LARGE_AMENITY_IDS = [
   'a_lookout'
 ];
 
-export const ALL_AMENITY_IDS = [...OUTDOOR_AMENITY_IDS, ...LARGE_AMENITY_IDS];
+export const ALL_AMENITY_IDS = [...OUTDOOR_AMENITY_IDS, ...LARGE_AMENITY_IDS, ...VEHICLE_AMENITY_IDS];
 
 export const LANDMARK_KIND_TO_AMENITY_ID = Object.freeze({
   'lagoon-club': 'a_lagoon_club',

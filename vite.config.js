@@ -176,7 +176,9 @@ function saveBuildingConfig() {
     'a_lamp_boulevard', 'a_lamp_park', 'a_lamp_bollard', 'a_lantern_stone', 'a_traffic_light',
     'a_bench_park', 'a_planter_court', 'a_planter_walk', 'a_gate_pillar', 'a_sign_reserve',
     'a_windmill', 'a_koi_pond', 'a_hq_fountain', 'a_hillside_villa', 'a_hillside_snow',
-    'a_lagoon_club', 'a_beach_resort', 'a_flower_hill', 'a_alpine_lodge', 'a_rock_arch', 'a_lookout'
+    'a_lagoon_club', 'a_beach_resort', 'a_flower_hill', 'a_alpine_lodge', 'a_rock_arch', 'a_lookout',
+    'a_car_sedan', 'a_car_sedan_sports', 'a_car_suv', 'a_car_suv_luxury',
+    'a_car_hatchback_sports', 'a_car_taxi', 'a_car_delivery', 'a_car_van'
   ]);
   return {
     name: 'save-building-config',

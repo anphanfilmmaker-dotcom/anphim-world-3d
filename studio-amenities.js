@@ -19,6 +19,7 @@ import { batchStaticGroup } from './batch-static.js';
 import { buildEzTreeVariant, EZ_TREE_STUDIO_SPECS } from './ez-tree-hybrid.js';
 import { getGhibliBarkMaterial, getGhibliPalmMaterial } from './ghibli-foliage.js';
 import { OUTDOOR_AMENITY_IDS, buildRawOutdoorAmenity, createEditableBatch } from './outdoor-amenities.js';
+import { VEHICLE_STUDIO_ITEMS, VEHICLE_AMENITY_IDS, buildEditableVehicle } from './vehicle-models.js';
 import { applyArchSurfaceTSL } from './tsl-shaders/tsl-architecture.js';
 
 export const AMENITY_STUDIO_GROUPS = [
@@ -78,12 +79,18 @@ export const AMENITY_STUDIO_GROUPS = [
       { id: 'a_rock_arch',    tab: '🏜️ Cổng Đá Đỏ',     title: 'Cổng Đá Đỏ F35STORY' },
       { id: 'a_lookout',      tab: '🔭 Đài Quan Sát',   title: 'Đài Quan Sát Film Studio' }
     ]
+  },
+  {
+    id: 'vehicles',
+    label: '🚗 Phương Tiện & Ô Tô (8)',
+    buildings: VEHICLE_STUDIO_ITEMS
   }
 ];
 
 export const AMENITY_BUILDING_IDS = AMENITY_STUDIO_GROUPS.flatMap(g => g.buildings.map(b => b.id));
 
 export function buildEditableAmenity(id, nightUniform = null) {
+  if (VEHICLE_AMENITY_IDS.includes(id)) return buildEditableVehicle(id);
   if (OUTDOOR_AMENITY_IDS.includes(id)) return buildRawOutdoorAmenity(id);
   const rawId = String(id || '').replace(/^a_/, '').replace(/_/g, '-');
   if (rawId === 'windmill') return buildWindmillModel(true).root;

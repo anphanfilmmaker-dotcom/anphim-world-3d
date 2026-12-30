@@ -67,6 +67,7 @@ import {applyPaintedWashTSL} from './tsl-shaders/tsl-architecture.js';
 import {optimizeSceneMaterialsAndPipelines} from './tsl-shaders/tsl-optimizer.js';
 import {preloadCampusBinaryCache} from './terrain-cache.js';
 import {OUTDOOR_AMENITY_IDS, ALL_AMENITY_IDS, setOutdoorAmenityConfigs, bindOutdoorStudioLightsSink} from './outdoor-amenities.js';
+import {STUDIO_SYNC_CHANNEL, STUDIO_SYNC_STORAGE_KEY, isVehicleAmenityId} from './vehicle-models.js';
 import {CSMShadowNode} from './vendor/csm/CSMShadowNode.js';
 import {ClusteredLighting} from './vendor/lighting/ClusteredLighting.js';
 
@@ -1896,6 +1897,27 @@ async function main() {
     if (fLight && fLight.parent) fLight.parent.remove(fLight);
   }
   const campusLife = createCampusLife(scene, terrain, L, roads);
+
+  // Real-time live sync from Xưởng Tiện Ích 3D (`building-studio.html?mode=amenities&type=a_car_*`)
+  // Updates EVERY matching driving car on Campus roads immediately while dragging AND on Save!
+  const applyLiveVehicleSyncMsg = (msg) => {
+    if (!msg || msg.type !== 'vehicle-config-sync' || !isVehicleAmenityId(msg.amenityId)) return;
+    if (msg.data && msg.data.version >= 3) {
+      staticBuildingConfigs[msg.amenityId] = msg.data;
+      setOutdoorAmenityConfigs({ [msg.amenityId]: msg.data });
+      campusLife?.refreshVehicleConfig?.(msg.amenityId, msg.data);
+    }
+  };
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      const studioSyncCh = new BroadcastChannel(STUDIO_SYNC_CHANNEL);
+      studioSyncCh.onmessage = (ev) => applyLiveVehicleSyncMsg(ev.data);
+    } catch (_) {}
+  }
+  window.addEventListener('storage', (ev) => {
+    if (ev.key !== STUDIO_SYNC_STORAGE_KEY || !ev.newValue) return;
+    try { applyLiveVehicleSyncMsg(JSON.parse(ev.newValue)); } catch (_) {}
+  });
   const campusGreenery = await createCampusGreenery(scene, L, terrain, roads, landscape, report, circulation, registry);
   const ezTreeGroves = createEzTreeHeroGroves(scene, terrain, L, roads, circulation, buildingObjects, [
     ...(cozyNature.ezTreePlacements || []),

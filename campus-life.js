@@ -24,6 +24,19 @@ import {
   sin, cos, exp, abs, pow, fract, cross, length, min, max, mix, normalize, smoothstep
 } from 'three/tsl';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
+import { getOutdoorAmenityConfig } from './outdoor-amenities.js';
+import {
+  VEHICLE_SPECS,
+  VEHICLE_KEY_TO_AMENITY_ID,
+  AMENITY_ID_TO_VEHICLE_KEY,
+  DRIVING_WHEEL_NAMES,
+  VEHICLE_LAMP_GEO_DIMS,
+  loadVehicleProto,
+  getSharedKenneyCarMaterial,
+  buildVehicleLampParts,
+  tagVehicleGlbParts,
+  applyVehicleStudioConfig
+} from './vehicle-models.js';
 import { clone as cloneSkinned } from './vendor/SkeletonUtils.js';
 import { campusRingCurve } from './road-surfaces.js';
 import { accessRoadAlignment } from './access-roads.js';
@@ -694,10 +707,12 @@ function measureClipPlantedFootSpeed(sceneRoot, walkClip, normScale) {
   return 1.18;
 }
 
+const _walkerGltfLoader = new GLTFLoader();
+
 function loadWalkerCharProto(url) {
   if (_walkerCharCache.has(url)) return _walkerCharCache.get(url);
   const p = new Promise(resolve => {
-    _vehicleLoader.load(url, gltf => {
+    _walkerGltfLoader.load(url, gltf => {
       if (!gltf?.scene) { resolve(null); return; }
       gltf.scene.updateMatrixWorld(true);
       const box = new T.Box3().setFromObject(gltf.scene);
@@ -3149,84 +3164,12 @@ function makeCarShadowTexture() {
 }
 
 /**
- * 2. Kenney Car Kit GLB Fleet (8 curated real 3D models, 1 shared colormap material, spinning wheels,
- *    exact headlight/brake-light lenses, and 2 REAL SpotLight headlights with ZERO hood leak!)
+ * 2. Kenney Car Kit GLB Fleet (8 curated real 3D models, shared 1:1 with Xưởng Tiện Ích via `vehicle-models.js`,
+ *    spinning wheels, editable headlight/taillight lenses, and 2 REAL SpotLight headlights!)
  */
-const _vehicleLoader = new GLTFLoader();
-const _vehicleProtoCache = new Map();
-let _sharedKenneyCarMat = null;
-
-// Exact front/rear bumper, rear wheel contact, and headlight/taillight coordinates measured from Kenney GLB vertices (+Z forward, minY = 0)
-const VEHICLE_SPECS = {
-  'sedan':            { scale: 1.06, hl: [0.42, 0.64, 1.24], tl: [0.42, 0.60, -1.29], rw: [0.46, -0.66], spotZ: 1.35, shadow: [1.92, 3.05] },
-  'sedan-sports':     { scale: 1.12, hl: [0.42, 0.58, 1.24], tl: [0.46, 0.55, -1.29], rw: [0.46, -0.66], spotZ: 1.34, shadow: [1.84, 3.15] },
-  'suv':              { scale: 1.06, hl: [0.42, 0.64, 1.34], tl: [0.48, 0.60, -1.22], rw: [0.46, -0.56], spotZ: 1.44, shadow: [1.94, 3.20] },
-  'suv-luxury':       { scale: 1.06, hl: [0.40, 0.50, 1.44], tl: [0.44, 0.74, -1.41], rw: [0.46, -0.71], spotZ: 1.54, shadow: [1.94, 3.35] },
-  'hatchback-sports': { scale: 1.12, hl: [0.44, 0.54, 1.39], tl: [0.46, 0.78, -1.40], rw: [0.46, -0.81], spotZ: 1.49, shadow: [1.84, 3.45] },
-  'taxi':             { scale: 1.06, hl: [0.42, 0.64, 1.34], tl: [0.42, 0.64, -1.40], rw: [0.46, -0.76], spotZ: 1.44, shadow: [1.94, 3.25] },
-  'delivery':         { scale: 1.04, hl: [0.42, 0.64, 1.59], tl: [0.54, 0.45, -1.65], rw: [0.46, -0.61], spotZ: 1.69, shadow: [1.96, 3.70] },
-  'van':              { scale: 1.06, hl: [0.44, 0.64, 1.34], tl: [0.42, 0.64, -1.40], rw: [0.46, -0.76], spotZ: 1.44, shadow: [1.94, 3.25] }
-};
-
-const DRIVING_WHEEL_NAMES = new Set([
-  'wheel-front-left',
-  'wheel-front-right',
-  'wheel-back-left',
-  'wheel-back-right'
-]);
-
-function loadVehicleProto(modelKey) {
-  if (_vehicleProtoCache.has(modelKey)) return _vehicleProtoCache.get(modelKey);
-  const url = `./assets/models/vehicles/${modelKey}.glb`;
-  const p = new Promise(resolve => {
-    _vehicleLoader.load(url, gltf => {
-      const scene = gltf?.scene;
-      if (!scene) { resolve(null); return; }
-      scene.updateMatrixWorld(true);
-      // Share ONE WebGPU-ready PBR node material across all 8 Kenney vehicles (1 shader pipeline, 1 texture copy!)
-      const disposed = new Set();
-      scene.traverse(o => {
-        if (!o.isMesh) return;
-        o.castShadow = false;
-        o.receiveShadow = true;
-        const srcMat = Array.isArray(o.material) ? o.material[0] : o.material;
-        if (!_sharedKenneyCarMat) {
-          const map = srcMat?.map || null;
-          if (map) {
-            map.colorSpace = T.SRGBColorSpace;
-            map.needsUpdate = true;
-          }
-          _sharedKenneyCarMat = new T.MeshStandardNodeMaterial({
-            color: 0xffffff,
-            map,
-            roughness: 0.44,
-            metalness: 0.12,
-            side: T.DoubleSide
-          });
-          // Protect shared car material from scene material deduplicators / orphan disposal!
-          _sharedKenneyCarMat.userData = { notLamp: true, noDedup: true, dynamicMaterial: true };
-          if (srcMat && srcMat !== _sharedKenneyCarMat) disposed.add(srcMat);
-        } else if (srcMat && srcMat !== _sharedKenneyCarMat && !disposed.has(srcMat)) {
-          if (srcMat.map && srcMat.map !== _sharedKenneyCarMat.map) srcMat.map.dispose();
-          disposed.add(srcMat);
-        }
-        o.material = _sharedKenneyCarMat;
-        o.visible = true;
-        o.frustumCulled = false;
-      });
-      for (const m of disposed) m.dispose?.();
-      resolve(scene);
-    }, undefined, err => {
-      console.warn(`[campus-life] Failed to load vehicle GLB ${url}:`, err);
-      resolve(null);
-    });
-  });
-  _vehicleProtoCache.set(modelKey, p);
-  return p;
-}
-
 function buildTrafficVehicleRig(modelKey, sharedMats) {
   const spec = VEHICLE_SPECS[modelKey] || VEHICLE_SPECS.sedan;
+  const amenityId = VEHICLE_KEY_TO_AMENITY_ID[modelKey] || `a_car_${String(modelKey).replace(/-/g, '_')}`;
   const s = spec.scale;
 
   const root = new T.Group();
@@ -3234,6 +3177,8 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
   root.userData.keepInArrivalZone = true;
   root.userData.isTrafficVehicle = true;
   root.userData.notLamp = true;
+  root.userData.vehicleModelKey = modelKey;
+  root.userData.vehicleAmenityId = amenityId;
 
   // Slot that receives the cloned Kenney GLB once loaded (~15-30ms async, 0 Frame-1 stall!)
   const modelSlot = new T.Group();
@@ -3269,24 +3214,16 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
   });
   tailMat.userData = { noDedup: true, dynamicMaterial: true, notLamp: true };
 
-  const [hlX, hlY, hlZ] = spec.hl;
-  const [tlX, tlY, tlZ] = spec.tl;
-  const lensMeshes = [];
+  const [hlX, hlY] = spec.hl;
+  const lensMeshes = buildVehicleLampParts(root, modelKey, {
+    lampGeo: sharedMats.lampGeo,
+    headMat,
+    tailMat,
+    visible: false
+  });
   const spotLights = [];
 
   for (const sign of [-1, 1]) {
-    const hl = new T.Mesh(sharedMats.lampGeo, headMat);
-    hl.position.set(sign * hlX * s, hlY * s, hlZ * s + 0.015);
-    hl.visible = false;
-    root.add(hl);
-    lensMeshes.push(hl);
-
-    const tl = new T.Mesh(sharedMats.lampGeo, tailMat);
-    tl.position.set(sign * tlX * s, tlY * s, tlZ * s - 0.015);
-    tl.visible = false;
-    root.add(tl);
-    lensMeshes.push(tl);
-
     // Mount SpotLight strictly IN FRONT of the front bumper (spec.spotZ * s)
     // so light projects cleanly FORWARD onto the asphalt (ZERO light leaking onto hood, windshield, or underbody!).
     // Mobile Edition: skip 24+ per-car SpotLights to avoid WebGL2 unrolled shader bloat & 50s boot stalls (emissive lenses stay!).
@@ -3306,6 +3243,8 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
   const rig = {
     root,
     modelSlot,
+    modelKey,
+    amenityId,
     wheels: [],
     frontWheels: [],
     wheelScale: s,
@@ -3326,11 +3265,13 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
   // Async GLB hydrate
   loadVehicleProto(modelKey).then(proto => {
     if (!proto) return;
+    const sharedMat = getSharedKenneyCarMaterial();
     const clone = proto.clone(true);
     clone.scale.setScalar(s);
     clone.updateMatrixWorld(true);
     const box = new T.Box3().setFromObject(clone);
     if (!box.isEmpty()) clone.position.y -= box.min.y;
+    tagVehicleGlbParts(clone, amenityId);
 
     clone.traverse(o => {
       o.userData.keepInArrivalZone = true;
@@ -3343,7 +3284,10 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
         o.receiveShadow = true;
         o.visible = true;
         o.frustumCulled = false;
-        if (_sharedKenneyCarMat) o.material = _sharedKenneyCarMat;
+        if (sharedMat) {
+          o.material = sharedMat;
+          o.userData.baseMaterial = sharedMat;
+        }
       }
       if (DRIVING_WHEEL_NAMES.has(o.name)) {
         o.rotation.order = 'YXZ';
@@ -3357,6 +3301,8 @@ function buildTrafficVehicleRig(modelKey, sharedMats) {
     modelSlot.add(clone);
     if (shadowMesh) shadowMesh.visible = true;
     for (const lm of lensMeshes) lm.visible = true;
+    const savedCfg = getOutdoorAmenityConfig(amenityId);
+    applyVehicleStudioConfig(root, amenityId, savedCfg, { spotLights, keepTrafficTags: true });
     rig.ready = true;
     root.userData.glbReady = true;
   });
@@ -3913,7 +3859,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
   }) : null;
 
   const sharedMats = {
-    lampGeo: new T.BoxGeometry(0.24, 0.11, 0.05),
+    lampGeo: new T.BoxGeometry(...VEHICLE_LAMP_GEO_DIMS),
     shadowGeo: new T.PlaneGeometry(1.0, 1.0),
     shadowMat
   };
@@ -4713,7 +4659,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         const activeNight = isCarReady(car) ? nightOn : 0;
         car.headMat.emissiveIntensity = 0.28 + activeNight * 4.2;
         car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + 2.4;
-        for (const sp of car.spotLights) sp.intensity = activeNight * 26.0;
+        for (const sp of car.spotLights) sp.intensity = sp.userData?.disabledByStudio ? 0 : activeNight * 26.0;
         placeCarOnRoad(car, dt);
         continue;
       }
@@ -4721,7 +4667,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
         const activeNight = isCarReady(car) ? nightOn : 0;
         car.headMat.emissiveIntensity = 0.28 + activeNight * 4.2;
         car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + 2.4;
-        for (const sp of car.spotLights) sp.intensity = activeNight * 26.0;
+        for (const sp of car.spotLights) sp.intensity = sp.userData?.disabledByStudio ? 0 : activeNight * 26.0;
         placeCarOnRoad(car, dt);
         continue;
       }
@@ -4870,7 +4816,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
       car.headMat.emissiveIntensity = 0.28 + activeNight * 4.2;
       car.tailMat.emissiveIntensity = 0.30 + activeNight * 1.85 + car.braking * 2.4;
       const spotPower = activeNight * 26.0;
-      for (const sp of car.spotLights) sp.intensity = spotPower;
+      for (const sp of car.spotLights) sp.intensity = sp.userData?.disabledByStudio ? 0 : spotPower;
 
       placeCarOnRoad(car, dt);
     }
@@ -4888,7 +4834,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
           c.modelSlot?.traverse(o => {
             if (!o.isMesh) return;
             meshCount++;
-            if (!o.visible) o.visible = true;
+            if (!o.visible && !o.userData?.studioDeleted) o.visible = true;
             if (o.scale.x === 0 || o.scale.y === 0 || o.scale.z === 0) o.scale.set(1, 1, 1);
             if (o.name === 'body') bodyVis = o.visible && o.scale.x > 0 && !!o.material;
             if (DRIVING_WHEEL_NAMES.has(o.name) && o.visible) wheelVis++;
@@ -5671,6 +5617,37 @@ export function createCampusLife(scene, terrain, L, roads = null) {
     return true;
   }
 
+  function refreshVehicleConfig(amenityIdOrModelKey, config) {
+    const modelKey = AMENITY_ID_TO_VEHICLE_KEY[amenityIdOrModelKey] || amenityIdOrModelKey;
+    const amenityId = AMENITY_ID_TO_VEHICLE_KEY[amenityIdOrModelKey]
+      ? amenityIdOrModelKey
+      : VEHICLE_KEY_TO_AMENITY_ID[modelKey];
+    if (!modelKey || !amenityId) return 0;
+    const cfg = config !== undefined ? config : getOutdoorAmenityConfig(amenityId);
+    let updated = 0;
+    for (const car of cars) {
+      if (car.modelKey !== modelKey || !car.root) continue;
+      applyVehicleStudioConfig(car.root, amenityId, cfg, {
+        spotLights: car.spotLights,
+        keepTrafficTags: true
+      });
+      updated++;
+    }
+    const pooled = retiredPool.get(modelKey);
+    if (Array.isArray(pooled)) {
+      for (const rig of pooled) {
+        if (!rig?.root) continue;
+        applyVehicleStudioConfig(rig.root, amenityId, cfg, {
+          spotLights: rig.spotLights,
+          keepTrafficTags: true
+        });
+        updated++;
+      }
+    }
+    if (updated > 0) window.requestRender?.();
+    return updated;
+  }
+
   return {
     root,
     fireflies,
@@ -5680,6 +5657,7 @@ export function createCampusLife(scene, terrain, L, roads = null) {
     syncAgents: walkers.syncAgents,
     rebuildWalkways: walkers.rebuildWalkways,
     setHiddenAgentId: walkers.setHiddenAgentId,
+    refreshVehicleConfig,
     pickCar,
     showCarSpeech,
     pickWalker,

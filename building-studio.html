@@ -2082,6 +2082,14 @@
     import { createArchitecture, archGlassUniforms } from './architecture.js?rev=v59';
     import { DISTRICT_CATALOG, DISTRICT_BUILDING_IDS, buildDistrictBuilding } from './district-buildings.js';
     import { AMENITY_STUDIO_GROUPS, AMENITY_BUILDING_IDS, buildEditableAmenity } from './studio-amenities.js';
+    import {
+      VEHICLE_AMENITY_IDS,
+      isVehicleAmenityId,
+      getCachedVehicleProto,
+      preloadVehicleAmenity,
+      STUDIO_SYNC_CHANNEL,
+      STUDIO_SYNC_STORAGE_KEY
+    } from './vehicle-models.js';
     import { setHqNightShowcaseState, syncHqNightShellCutout, updateHqNightShellTransform } from './hq-night-interior.js';
     import { setBankNightShowcaseState, syncBankNightShellCutout, updateBankNightShellTransform } from './bank-night-interior.js';
     import {
@@ -2213,12 +2221,16 @@
         return;
       }
       cornerMarkerGroup.visible = true;
+      const mBox = new THREE.Box3().setFromObject(selectedMesh);
+      const mSize = mBox.getSize(new THREE.Vector3());
+      const minSpan = Math.max(0.05, Math.min(mSize.x, mSize.z, Math.max(mSize.y, 0.1)));
+      const markerScale = Math.min(1.0, Math.max(0.09, minSpan * 0.22));
       ['fl', 'fr', 'bl', 'br'].forEach(k => {
         const m = cornerMarkers[k];
         m.position.copy(pts[k]);
         const isAct = activeCornerKeys.has(k);
         m.material = isAct ? cornerActiveMat : cornerIdleMat;
-        m.scale.setScalar(isAct ? 1.25 : 0.72);
+        m.scale.setScalar((isAct ? 1.25 : 0.72) * markerScale);
       });
     }
 
@@ -2388,6 +2400,7 @@
         undoStack.shift();
       }
       updateUndoButtonsUI();
+      if (typeof scheduleVehicleLiveSync === 'function') scheduleVehicleLiveSync(false);
     }
 
     function beginInputUndoGesture(gestureKey, label, targets) {
@@ -2513,6 +2526,7 @@
         boxHelpers.forEach(h => h.update());
         refreshGroupBoxHelperOnly();
         measureDimensions();
+        if (typeof scheduleVehicleLiveSync === 'function') scheduleVehicleLiveSync(true);
       }
     });
 
@@ -2520,6 +2534,7 @@
       if (isUnifiedGroupActive()) {
         if (isGizmoDragging) {
           applyGroupPivotSessionToMembers();
+          if (typeof scheduleVehicleLiveSync === 'function') scheduleVehicleLiveSync(false);
         }
         syncInspectorFromSelection();
         boxHelpers.forEach(h => h.update());
@@ -2540,6 +2555,7 @@
         syncInspectorFromSelection();
         boxHelpers.forEach(h => h.update());
         measureDimensions();
+        if (isGizmoDragging && typeof scheduleVehicleLiveSync === 'function') scheduleVehicleLiveSync(false);
       }
     });
 
@@ -3224,7 +3240,9 @@
       let counter = 0;
       group.traverse(c => {
         if (c.isMesh && !c.isInstancedMesh && !c.userData?.hqNightShowcase && !c.userData?.isLandmarkTree) {
-          c.userData.partId = `${buildingType}_part_${counter++}`;
+          if (!c.userData.partId) {
+            c.userData.partId = `${buildingType}_part_${counter++}`;
+          }
           c.userData.origScale = c.scale.clone();
           c.userData.origPos = c.position.clone();
           c.userData.origRot = c.rotation.clone();
@@ -3296,6 +3314,63 @@
 
     const CAMPUS_SHOWCASE_TYPES = new Set(['oracle', 'documents', 'ai', 'telegram', 'hermes', 'database', 'drive', 'google']);
     let currentCampusNightEntry = null;
+    let isRebuildingScene = false;
+    let vehicleLiveSyncTimer = null;
+    let vehicleSyncChannel = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try { vehicleSyncChannel = new BroadcastChannel(STUDIO_SYNC_CHANNEL); } catch (_) {}
+    }
+
+    function broadcastVehicleLiveSync(saved = false, explicitType = null, explicitData = null) {
+      const targetType = explicitType || currentBuildingType;
+      if (typeof isVehicleAmenityId !== 'function' || !isVehicleAmenityId(targetType)) return;
+      const payloadData = explicitData || (typeof getStudioSaveData === 'function' ? getStudioSaveData() : null);
+      if (!payloadData || payloadData.version < 3) return;
+      const msg = {
+        type: 'vehicle-config-sync',
+        saved: !!saved,
+        amenityId: targetType,
+        data: payloadData,
+        ts: Date.now()
+      };
+      try { vehicleSyncChannel?.postMessage(msg); } catch (_) {}
+      try { localStorage.setItem(STUDIO_SYNC_STORAGE_KEY, JSON.stringify(msg)); } catch (_) {}
+    }
+
+    function scheduleVehicleLiveSync(immediate = false) {
+      if (isRebuildingScene) return;
+      if (typeof isVehicleAmenityId !== 'function' || !isVehicleAmenityId(currentBuildingType)) return;
+      if (immediate) {
+        if (vehicleLiveSyncTimer) { clearTimeout(vehicleLiveSyncTimer); vehicleLiveSyncTimer = null; }
+        broadcastVehicleLiveSync(false);
+        return;
+      }
+      if (vehicleLiveSyncTimer) return;
+      vehicleLiveSyncTimer = setTimeout(() => {
+        vehicleLiveSyncTimer = null;
+        if (!isRebuildingScene) broadcastVehicleLiveSync(false);
+      }, 75);
+    }
+
+    function frameVehicleCamera() {
+      camera.near = 0.1;
+      camera.far = studioCameraFar;
+      camera.clearViewOffset();
+      camera.updateProjectionMatrix();
+      controls.minDistance = 1.6;
+      controls.maxDistance = studioMaxCameraDistance;
+      controls.target.set(0, 0.72, 0.05);
+      camera.position.set(2.9, 1.85, 3.85);
+      controls.update();
+    }
+
+    function restoreDefaultCameraLimits() {
+      if (camera.near !== 0.5) {
+        camera.near = 0.5;
+        camera.updateProjectionMatrix();
+      }
+      controls.minDistance = 6;
+    }
 
     function measureDimensions() {
       if (!currentBuildingGroup) return;
@@ -3316,75 +3391,93 @@
       if (currentCampusNightEntry && currentBuildingGroup) {
         finalizeCampusBuildingNightShowcase(currentBuildingGroup, currentCampusNightEntry.meta);
       }
+      if (!isRebuildingScene && typeof scheduleVehicleLiveSync === 'function') {
+        scheduleVehicleLiveSync(false);
+      }
     }
 
     function updateSceneBuilding(skipPreload = false, data = staticBuildingConfigs[currentBuildingType]) {
-      if (currentBuildingGroup) {
-        scene.remove(currentBuildingGroup);
-        currentBuildingGroup.traverse(c => {
-          if (c.geometry) c.geometry.dispose();
-          if (c.material && !c.userData?.sharedMaterial) {
-            const mats = Array.isArray(c.material) ? c.material : [c.material];
-            mats.forEach(m => {
-              if (m && !m.userData?.isSharedArchPalette && !m.userData?.isCachedStudioMat) {
-                m.dispose();
-              }
-            });
+      const targetType = currentBuildingType;
+      const isVeh = typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(targetType);
+      if (isVeh && typeof getCachedVehicleProto === 'function' && !getCachedVehicleProto(targetType) && typeof preloadVehicleAmenity === 'function') {
+        preloadVehicleAmenity(targetType).then(proto => {
+          if (proto && currentBuildingType === targetType) {
+            updateSceneBuilding(skipPreload, data);
           }
         });
       }
 
-      deselectPart();
-      if (typeof syncStudioModeUI === 'function') syncStudioModeUI();
-
-      if (currentBuildingType === 'trees' && typeof buildTreeStudioScene === 'function') {
-        currentBuildingGroup = buildTreeStudioScene();
-        scene.add(currentBuildingGroup);
-        measureDimensions();
-        applyWireframe(document.getElementById('chk-wireframe').checked);
-        return;
-      }
-
-      try { localStorage.removeItem('anphim_studio_config_' + currentBuildingType); } catch (_) {}
-
-      // 1. Đọc trước toggles & colors từ cấu hình đã lưu
-      if (!skipPreload) {
-        preloadSavedState(data);
-      }
-
-      // 2. Tạo mô hình với partId cố định
-      if (typeof clearDeletedMeshCache === 'function') clearDeletedMeshCache();
-      currentBuildingGroup = buildAuthenticBuilding();
-      scene.add(currentBuildingGroup);
-
-      // 3. Nạp và áp dụng các tinh chỉnh / thêm khối / xóa chi tiết theo partId
-      applyStudioSaveData(data);
-
-      // 3B. Gắn hệ kính xuyên thấu & nội thất 3D pre-baked cho các tòa Campus (Oracle, Documents, AI, Telegram, Hermes, Supabase, Drive, Google)
-      currentCampusNightEntry = null;
-      if (typeof CAMPUS_SHOWCASE_TYPES !== 'undefined' && typeof prepareCampusBuildingNightShowcase === 'function' && CAMPUS_SHOWCASE_TYPES.has(currentBuildingType) && currentBuildingGroup) {
-        campusNightShellUniformsTSL.allocatedCount = 0;
-        const cMeta = prepareCampusBuildingNightShowcase(currentBuildingGroup, currentBuildingType);
-        if (cMeta) {
-          currentBuildingGroup.updateMatrixWorld(true);
-          currentCampusNightEntry = finalizeCampusBuildingNightShowcase(currentBuildingGroup, cMeta);
+      if (typeof isRebuildingScene !== 'undefined') isRebuildingScene = true;
+      try {
+        if (currentBuildingGroup) {
+          scene.remove(currentBuildingGroup);
+          currentBuildingGroup.traverse(c => {
+            if (c.geometry) c.geometry.dispose();
+            if (c.material && !c.userData?.sharedMaterial) {
+              const mats = Array.isArray(c.material) ? c.material : [c.material];
+              mats.forEach(m => {
+                if (m && !m.userData?.isSharedArchPalette && !m.userData?.isCachedStudioMat) {
+                  m.dispose();
+                }
+              });
+            }
+          });
         }
-      }
 
-      // 4. Đo đạc kích thước, cập nhật wireframe, đồng bộ chế độ Ngày/Đêm & Outliner
-      measureDimensions();
-      if (typeof setHqNightShowcaseState === 'function' && currentBuildingType === 'hq' && currentBuildingGroup) {
-        setHqNightShowcaseState(currentBuildingGroup, typeof studioNightMode !== 'undefined' && studioNightMode && studioNightWindowGlow, 1.0);
+        deselectPart();
+        if (typeof syncStudioModeUI === 'function') syncStudioModeUI();
+
+        if (currentBuildingType === 'trees' && typeof buildTreeStudioScene === 'function') {
+          currentBuildingGroup = buildTreeStudioScene();
+          scene.add(currentBuildingGroup);
+          measureDimensions();
+          applyWireframe(document.getElementById('chk-wireframe').checked);
+          return;
+        }
+
+        try { localStorage.removeItem('anphim_studio_config_' + currentBuildingType); } catch (_) {}
+
+        // 1. Đọc trước toggles & colors từ cấu hình đã lưu
+        if (!skipPreload) {
+          preloadSavedState(data);
+        }
+
+        // 2. Tạo mô hình với partId cố định
+        if (typeof clearDeletedMeshCache === 'function') clearDeletedMeshCache();
+        currentBuildingGroup = buildAuthenticBuilding();
+        scene.add(currentBuildingGroup);
+
+        // 3. Nạp và áp dụng các tinh chỉnh / thêm khối / xóa chi tiết theo partId
+        applyStudioSaveData(data);
+
+        // 3B. Gắn hệ kính xuyên thấu & nội thất 3D pre-baked cho các tòa Campus (Oracle, Documents, AI, Telegram, Hermes, Supabase, Drive, Google)
+        currentCampusNightEntry = null;
+        if (typeof CAMPUS_SHOWCASE_TYPES !== 'undefined' && typeof prepareCampusBuildingNightShowcase === 'function' && CAMPUS_SHOWCASE_TYPES.has(currentBuildingType) && currentBuildingGroup) {
+          campusNightShellUniformsTSL.allocatedCount = 0;
+          const cMeta = prepareCampusBuildingNightShowcase(currentBuildingGroup, currentBuildingType);
+          if (cMeta) {
+            currentBuildingGroup.updateMatrixWorld(true);
+            currentCampusNightEntry = finalizeCampusBuildingNightShowcase(currentBuildingGroup, cMeta);
+          }
+        }
+
+        // 4. Đo đạc kích thước, cập nhật wireframe, đồng bộ chế độ Ngày/Đêm & Outliner
+        measureDimensions();
+        if (typeof setHqNightShowcaseState === 'function' && currentBuildingType === 'hq' && currentBuildingGroup) {
+          setHqNightShowcaseState(currentBuildingGroup, typeof studioNightMode !== 'undefined' && studioNightMode && studioNightWindowGlow, 1.0);
+        }
+        if (typeof setBankNightShowcaseState === 'function' && currentBuildingType === 'bank' && currentBuildingGroup) {
+          setBankNightShowcaseState(currentBuildingGroup, typeof studioNightMode !== 'undefined' && studioNightMode && studioNightWindowGlow);
+        }
+        if (currentCampusNightEntry) {
+          setCampusNightShowcaseState(currentCampusNightEntry, typeof studioNightMode !== 'undefined' && studioNightMode && studioNightWindowGlow);
+        }
+        applyWireframe(document.getElementById('chk-wireframe').checked);
+        if (typeof renderPartMaterialPresetsUI === 'function') renderPartMaterialPresetsUI(currentBuildingGroup);
+        if (typeof refreshPartsOutliner === 'function') refreshPartsOutliner();
+      } finally {
+        if (typeof isRebuildingScene !== 'undefined') isRebuildingScene = false;
       }
-      if (typeof setBankNightShowcaseState === 'function' && currentBuildingType === 'bank' && currentBuildingGroup) {
-        setBankNightShowcaseState(currentBuildingGroup, typeof studioNightMode !== 'undefined' && studioNightMode && studioNightWindowGlow);
-      }
-      if (currentCampusNightEntry) {
-        setCampusNightShowcaseState(currentCampusNightEntry, typeof studioNightMode !== 'undefined' && studioNightMode && studioNightWindowGlow);
-      }
-      applyWireframe(document.getElementById('chk-wireframe').checked);
-      if (typeof renderPartMaterialPresetsUI === 'function') renderPartMaterialPresetsUI(currentBuildingGroup);
-      if (typeof refreshPartsOutliner === 'function') refreshPartsOutliner();
     }
 
     function applyWireframe(enabled) {
@@ -3483,6 +3576,8 @@
     }
     function selectBuildingById(bldId) {
       if (!bldId || currentBuildingType === bldId) return;
+      const prevWasVeh = typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(currentBuildingType);
+      const nextIsVeh = typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(bldId);
       currentBuildingType = bldId;
       document.querySelectorAll('.bld-tab-btn').forEach(b => b.classList.toggle('active', b.dataset.bld === bldId));
       currentDeletedPartIds.clear();
@@ -3498,7 +3593,23 @@
       } catch (_) {}
       updateReturnLinks();
       updateSceneBuilding();
-      if (activeElevationAzimuth !== undefined) frameElevation(activeElevationAzimuth);
+      if (nextIsVeh) {
+        if (!prevWasVeh) {
+          if (typeof setSelectionMode === 'function') setSelectionMode('part', true);
+          if (typeof setGizmoMode === 'function') setGizmoMode('translate');
+        }
+        if (activeElevationAzimuth !== undefined) frameElevation(activeElevationAzimuth);
+        else frameVehicleCamera();
+      } else {
+        if (prevWasVeh) restoreDefaultCameraLimits();
+        if (activeElevationAzimuth !== undefined) frameElevation(activeElevationAzimuth);
+        else if (prevWasVeh) {
+          camera.clearViewOffset();
+          camera.position.set(45, 30, 55);
+          controls.target.set(0, 9, 0);
+          controls.update();
+        }
+      }
     }
     function renderDistrictBuildingTabs(districtId, autoSelectFirst = true) {
       const dist = activeCatalog.find(d => d.id === districtId) || activeCatalog[0];
@@ -3633,10 +3744,15 @@
             frameTreeCamera();
             return;
           }
+          if (typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(currentBuildingType) && typeof frameVehicleCamera === 'function') {
+            frameVehicleCamera();
+            return;
+          }
           camera.position.set(45, 30, 55);
           controls.target.set(0, 9, 0);
         } else if (mode === 'top') {
-          const topY = currentBuildingType === 'trees' ? (treeState.activeId === 'all' ? 46 : 24) : 68;
+          const isVehTop = typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(currentBuildingType);
+          const topY = currentBuildingType === 'trees' ? (treeState.activeId === 'all' ? 46 : 24) : (isVehTop ? 7.5 : 68);
           camera.position.set(0, topY, 0.1);
           controls.target.set(0, 0, 0);
         }
@@ -4061,7 +4177,12 @@
         });
         if (res.status !== 204) throw new Error(`HTTP ${res.status}`);
         staticBuildingConfigs[buildingType] = data;
-        showToast(`💾 Đã lưu ${buildingType}.json!`);
+        if (typeof broadcastVehicleLiveSync === 'function' && typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(buildingType)) {
+          broadcastVehicleLiveSync(true, buildingType, data);
+          showToast(`💾 Đã lưu ${buildingType}.json & đồng bộ trực tiếp sang Campus!`);
+        } else {
+          showToast(`💾 Đã lưu ${buildingType}.json!`);
+        }
       } catch (e) {
         console.warn('API save offline:', e);
         showToast('Không thể lưu cấu hình. Hãy dùng “Tải File .JSON”.');
@@ -4701,12 +4822,22 @@
     function syncPositionToInspector(targetObj) {
       const t = targetObj || getActiveTransformTarget();
       if (!t) return;
+      const isVeh = typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(currentBuildingType);
+      const digits = isVeh ? 2 : 1;
       ['x', 'y', 'z'].forEach(axis => {
         const rng = document.getElementById('rng-part-p' + axis);
         const num = document.getElementById('num-part-p' + axis);
         const val = t.position[axis];
-        if (rng) rng.value = val;
-        if (num && document.activeElement !== num) num.value = val.toFixed(1);
+        if (rng) {
+          rng.min = isVeh ? '-2.5' : '-20';
+          rng.max = isVeh ? '2.5' : '20';
+          rng.step = isVeh ? '0.01' : '0.1';
+          rng.value = val;
+        }
+        if (num) {
+          num.step = isVeh ? '0.01' : '0.1';
+          if (document.activeElement !== num) num.value = val.toFixed(digits);
+        }
       });
     }
 
@@ -5904,10 +6035,11 @@
         beginInputUndoGesture('pos:' + axis, `Di chuyển cụm trục ${axis.toUpperCase()}`, selectedMeshes);
         groupPivot.position[axis] = newP;
         applyGroupPivotSessionToMembers();
+        const digits = (typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(currentBuildingType)) ? 2 : 1;
         const rng = document.getElementById('rng-part-p' + axis);
         const num = document.getElementById('num-part-p' + axis);
         if (rng) rng.value = newP;
-        if (num && document.activeElement !== num) num.value = newP.toFixed(1);
+        if (num && document.activeElement !== num) num.value = newP.toFixed(digits);
         boxHelpers.forEach(h => h.update());
         refreshGroupBoxHelperOnly();
         measureDimensions();
@@ -5919,10 +6051,11 @@
       selectedMesh.position[axis] = newP;
       lastGizmoPos.copy(selectedMesh.position);
 
+      const digits = (typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(currentBuildingType)) ? 2 : 1;
       const rng = document.getElementById('rng-part-p' + axis);
       const num = document.getElementById('num-part-p' + axis);
       if (rng) rng.value = newP;
-      if (num && document.activeElement !== num) num.value = newP.toFixed(1);
+      if (num && document.activeElement !== num) num.value = newP.toFixed(digits);
 
       boxHelpers.forEach(h => h.update());
       updateCornerMarkers();
@@ -5967,7 +6100,8 @@
           let val = parseFloat(e.target.value);
           if (isNaN(val)) val = 0.0;
           applyPosition(axis, val);
-          numP.value = val.toFixed(1);
+          const digits = (typeof isVehicleAmenityId === 'function' && isVehicleAmenityId(currentBuildingType)) ? 2 : 1;
+          numP.value = val.toFixed(digits);
           endInputUndoGesture();
         };
         numP.onblur = () => endInputUndoGesture();
@@ -6302,7 +6436,13 @@
 
     // INITIAL RENDER
     updateSceneBuilding();
-    if (currentBuildingType === 'trees') frameTreeCamera();
+    if (currentBuildingType === 'trees') {
+      frameTreeCamera();
+    } else if (isVehicleAmenityId(currentBuildingType)) {
+      if (typeof setSelectionMode === 'function') setSelectionMode('part', true);
+      if (typeof setGizmoMode === 'function') setGizmoMode('translate');
+      frameVehicleCamera();
+    }
   </script>
 </body>
 </html>
