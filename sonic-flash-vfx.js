@@ -267,15 +267,17 @@ function createSonicAfterimageTrails(scene) {
   let needsUpload = false;
 
   // All 4 streams anchor directly INSIDE Sonic's quills/torso & sneakers (`back <= 0.02`) -> ZERO detached air gap!
+  // Locked by exact world `maxLen` (meters) so Normal Mode (4.8 m/s) & Explorer Mode (6.4–11.5 m/s) produce
+  // the EXACT SAME crisp, compact ~1.35m speed wake (never an over-long noodle tail!).
   const RIBBON_SPECS = [
-    // 0: Horizontal torso/quills blue slipstream (reads rich from top-down Overview & 3/4)
-    { lat:  0.00, yOff: 0.54, back: -0.02, baseHalfW: 0.36, tailHalfW: 0.05, life: 0.44 },
-    // 1: Vertical dorsal quills stream (gives full 3D volumetric thickness from behind in Explorer chase cam!)
-    { lat:  0.00, yOff: 0.54, back: -0.02, baseHalfW: 0.32, tailHalfW: 0.04, life: 0.42 },
+    // 0: Horizontal torso/quills blue slipstream
+    { lat:  0.00, yOff: 0.54, back: -0.02, baseHalfW: 0.34, tailHalfW: 0.04, life: 0.28, maxLen: 1.35 },
+    // 1: Vertical dorsal quills stream (full 3D thickness from behind in Explorer chase cam & side views!)
+    { lat:  0.00, yOff: 0.54, back: -0.02, baseHalfW: 0.30, tailHalfW: 0.04, life: 0.27, maxLen: 1.30 },
     // 2: Left red-sneaker heel streak anchored right on the shoe
-    { lat:  0.14, yOff: 0.14, back:  0.02, baseHalfW: 0.11, tailHalfW: 0.02, life: 0.36 },
+    { lat:  0.14, yOff: 0.14, back:  0.02, baseHalfW: 0.10, tailHalfW: 0.02, life: 0.22, maxLen: 0.95 },
     // 3: Right red-sneaker heel streak anchored right on the shoe
-    { lat: -0.14, yOff: 0.14, back:  0.02, baseHalfW: 0.11, tailHalfW: 0.02, life: 0.36 }
+    { lat: -0.14, yOff: 0.14, back:  0.02, baseHalfW: 0.10, tailHalfW: 0.02, life: 0.22, maxLen: 0.95 }
   ];
 
   function emit(token, dt, { active, x, y, z, yaw, speed = 0, intensity = 1.0 }) {
@@ -285,19 +287,17 @@ function createSonicAfterimageTrails(scene) {
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const rx = fz, rz = -fx;
     const emitStrength = (active && speed >= 2.0)
-      ? T.MathUtils.clamp((speed - 1.8) / 2.0, 0.72, 1.0) * intensity
+      ? T.MathUtils.clamp((speed - 1.8) / 2.0, 0.78, 1.0) * intensity
       : 0;
 
-    // Speed-normalized node spacing & lifetime so Explorer (6.4–11.5 m/s) and Normal (4.8 m/s) produce
-    // the exact same clean, cohesive ~2.6m trail length instead of over-stretching!
-    const speedRatio = Math.max(1.0, speed / 5.0);
-    const shiftDist = 0.12 * Math.min(1.8, speedRatio);
+    // Fine node spacing (~0.065m) so the compact 1.35m trail stays butter-smooth around tight curves in BOTH modes!
+    const shiftDist = 0.065;
 
     // Update body speed-aura halo right on Sonic's torso/quills
     if (emitStrength > 0.05) {
       sl.aura.visible = true;
       sl.aura.position.set(x - fx * 0.04, y + 0.54, z - fz * 0.04);
-      const aScale = 0.85 + 0.25 * emitStrength;
+      const aScale = 0.85 + 0.22 * emitStrength;
       sl.aura.scale.setScalar(aScale);
     } else {
       sl.aura.visible = false;
@@ -307,7 +307,7 @@ function createSonicAfterimageTrails(scene) {
     for (let r = 0; r < RIBBONS_PER_EMITTER; r++) {
       const tr = sl.tracks[r];
       const sp = RIBBON_SPECS[r];
-      const effLife = sp.life / Math.min(1.65, Math.sqrt(speedRatio));
+      const effLife = sp.life;
       const ex = x - fx * sp.back + rx * sp.lat;
       const ey = y + sp.yOff;
       const ez = z - fz * sp.back + rz * sp.lat;
@@ -382,12 +382,14 @@ function createSonicAfterimageTrails(scene) {
           tx = fx; ty = 0; tz = fz;
         }
 
-        const u = k / (SEGMENTS - 1);
+        const distBehind = Math.max(0, tr.arcDist - n.arc);
+        const lenFrac = Math.min(1.0, distBehind / sp.maxLen);
+        const lenFade = Math.max(0, 1.0 - lenFrac);
         const ageFade = Math.max(0, 1.0 - n.age / effLife);
-        const a = n.strength * ageFade;
+        const a = n.strength * lenFade * lenFade * ageFade;
         if (a > 0.008) ribbonAlive = true;
 
-        const halfW = T.MathUtils.lerp(sp.baseHalfW, sp.tailHalfW, Math.pow(u, 0.85)) * (0.72 + 0.28 * n.strength);
+        const halfW = T.MathUtils.lerp(sp.baseHalfW, sp.tailHalfW, Math.pow(lenFrac, 0.8)) * (0.76 + 0.24 * n.strength);
 
         const vi0 = base + k * 2;
         const vi1 = vi0 + 1;
@@ -396,6 +398,8 @@ function createSonicAfterimageTrails(scene) {
         posArr[p1]     = n.x; posArr[p1 + 1] = n.y; posArr[p1 + 2] = n.z;
         tanArr[p0]     = tx;  tanArr[p0 + 1] = ty;  tanArr[p0 + 2] = tz;
         tanArr[p1]     = tx;  tanArr[p1 + 1] = ty;  tanArr[p1 + 2] = tz;
+        metaArr[vi0 * 4 + 1] = lenFrac;
+        metaArr[vi1 * 4 + 1] = lenFrac;
         metaArr[vi0 * 4 + 2] = halfW;
         metaArr[vi1 * 4 + 2] = halfW;
         metaArr[vi0 * 4 + 3] = a;
