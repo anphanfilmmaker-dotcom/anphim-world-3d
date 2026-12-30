@@ -1,24 +1,25 @@
 /**
  * sonic-flash-vfx.js
- * Body-Attached Volumetric Crossed-Ribbon Sonic Speed Trail (1 SINGLE Draw Call, WebGPU + WebGL2 TSL):
- *  - Physically originates INSIDE Sonic's blue torso/quills (`back = -0.02m`) & red sneakers (`back = 0.00m`)
- *    with ZERO empty air gap (`headFade` removed at origin — full contact bleed off his quills & heels!).
- *  - Uses a **crossed 3D volumetric stream** (0: horizontal torso/quills wake, 1: vertical dorsal quills fin,
- *    2 & 3: twin left/right sneaker heel streaks) with deterministic tangent-space axes so it NEVER twists,
- *    flips, or pinches when viewed directly from behind by the Explorer chase camera OR from 60° above in Overview!
- *  - Adds a synchronized soft royal-blue/cyan body speed-envelope aura hugging Sonic's silhouette while running
- *    so the energy visibly radiates directly off Sonic himself.
+ * Silky Luminous Wind-Filament & Stardust Sparkle Sonic Speed Trail (1 Draw Call, WebGPU + WebGL2 TSL):
+ *  - Crafted directly after the wispy luminous wind-strand reference:
+ *      • 5 staggered, domain-warped hair-thin white-cyan luminous speed filaments with feathered multi-tip tails
+ *      • Soft airy cobalt-to-ice-blue translucent wind mist wrapping the filaments (never a flat solid tube!)
+ *      • Procedural world-anchored micro cyan-white stardust sparkles dancing inside the wake (0 extra draw calls)
+ *      • Soft body speed-aura envelope hugging Sonic's torso/quills while running
+ *  - Crossed 3D tangent-space ribbons (horizontal + vertical + twin sneaker streaks) anchored directly inside
+ *    Sonic's body (`back: -0.02m`) and locked to exact physical arc-length (`maxLen = 1.45m`) so Explorer Mode
+ *    and Normal Mode look 100% identical from every angle with zero chase-cam twisting!
  */
 import * as T from 'three';
 import {
   Fn, uv, vec2, vec3, vec4, float, attribute,
   positionLocal,
-  abs, max, length, clamp, smoothstep, mix, cross, sin, pow
+  abs, max, length, clamp, smoothstep, mix, cross, sin, pow, exp, floor, fract, dot, step
 } from 'three/tsl';
 import { tslFbm3 } from './tsl-shaders/tsl-utils.js';
 
 const MAX_EMITTERS = 4;
-// 0 = horizontal torso/quills stream, 1 = vertical dorsal quills stream, 2 = left shoe, 3 = right shoe
+// 0 = horizontal torso/quills filament stream, 1 = vertical dorsal quills filament stream, 2 = left shoe, 3 = right shoe
 const RIBBONS_PER_EMITTER = 4;
 const MAX_RIBBONS = MAX_EMITTERS * RIBBONS_PER_EMITTER;
 const SEGMENTS = 26;
@@ -48,7 +49,7 @@ function createSonicAfterimageTrails(scene) {
 
   const posArr  = new Float32Array(TOTAL_VERTS * 3);
   const tanArr  = new Float32Array(TOTAL_VERTS * 3);
-  const metaArr = new Float32Array(TOTAL_VERTS * 4); // (side -1/+1, u 0..1, halfWidth, alpha)
+  const metaArr = new Float32Array(TOTAL_VERTS * 4); // (side -1/+1, lenFrac 0..1, halfWidth, alpha)
   const flowArr = new Float32Array(TOTAL_VERTS * 2); // (worldArcDist, ribbonMode: 0=horiz body, 1=vert body, 2=heel)
   const idxArr  = new Uint16Array(TOTAL_INDICES);
 
@@ -102,22 +103,18 @@ function createSonicAfterimageTrails(scene) {
     side: T.DoubleSide,
     blending: T.NormalBlending,
     fog: false,
-    toneMapped: true,
+    toneMapped: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2
   });
   mat.userData = { notLamp: true, noDedup: true, dynamicMaterial: true, isGpuParticles: true };
 
-  // Deterministic tangent-space crossed 3D expansion (ZERO camera-billboard flipping/twisting in Explorer!):
-  //  - Mode 0 & 2 (horizontal body + sneaker wakes): expand strictly along right-hand horizontal vector `cross(UP, tan)`
-  //  - Mode 1 (vertical dorsal quills fin): expand strictly perpendicular vertically `cross(tan, horizDir)`
-  // Together, Modes 0 + 1 form a true 3D crossed "+" speed envelope that looks identically full & rich
-  // from BOTH Overview (60° top-down) AND Explorer (chase cam directly behind Sonic)!
+  // Deterministic tangent-space crossed 3D expansion (ZERO camera-billboard flipping/twisting in Explorer!)
   mat.positionNode = Fn(() => {
     const lp   = positionLocal;
     const tan  = attribute('aTrailTan', 'vec3');
-    const meta = attribute('aTrailMeta', 'vec4'); // (side, u, halfW, alpha)
+    const meta = attribute('aTrailMeta', 'vec4'); // (side, lenFrac, halfW, alpha)
     const flow = attribute('aTrailFlow', 'vec2'); // (arcDist, ribbonMode)
     const horizRaw = cross(vec3(0.0, 1.0, 0.0), tan);
     const horizDir = horizRaw.div(max(length(horizRaw), 0.0001));
@@ -128,36 +125,76 @@ function createSonicAfterimageTrails(scene) {
     return lp.add(sideDir.mul(meta.x.mul(meta.z)));
   })();
 
-  // Silky Sonic Cobalt-Blue -> Electric-Cyan translucent speed-wake shader!
-  // Zero artificial air-gap at head (`u = 0` starts right inside Sonic's torso/quills with smooth organic bleed!)
+  // Silky Luminous Wind-Filaments + Soft Ice-Blue Mist + Shimmering Stardust Sparkles (pure TSL!)
   const _trailOut = Fn(() => {
     const meta = attribute('aTrailMeta', 'vec4'); // (side -1..+1, u 0..1, halfW, alpha)
     const flow = attribute('aTrailFlow', 'vec2'); // (worldArcDist, ribbonMode)
     const v    = meta.x;
     const u    = meta.y;
     const arc  = flow.x;
-    const isHeel = smoothstep(1.4, 1.8, flow.y);
+    const mode = flow.y;
+    const isHeel = smoothstep(1.4, 1.8, mode);
 
-    // Aerodynamic wind-stream wisps + subtle ghost-echo cadence anchored in world distance
-    const wisp = tslFbm3(vec2(arc.mul(0.95), v.mul(1.9).add(flow.y.mul(3.7))));
-    const echoWave = float(0.82).add(sin(arc.mul(4.8)).mul(0.18));
-    const edgeWobble = wisp.sub(0.5).mul(0.24).mul(smoothstep(0.05, 0.45, u));
-    const radial = float(1.0).sub(smoothstep(0.08, 0.98, abs(v.add(edgeWobble))));
-    const core = float(1.0).sub(smoothstep(0.0, 0.48, abs(v)));
+    // Smooth sweeping aerodynamic wind S-curve (silky painted air-stream flow, zero jagged zigzags!)
+    const fbm = tslFbm3(vec2(arc.mul(0.58), v.mul(1.15).add(mode.mul(2.7))));
+    const warp = fbm.sub(0.5).mul(0.18).mul(smoothstep(0.0, 0.65, u));
+    const vw = v.add(warp);
 
-    // Immediate attachment right off Sonic's body (tiny 0.015 anti-alias feather, ZERO floating gap!)
+    // Helper for one crisp luminous wind-filament with soft glow halo & staggered wispy feathered tip
+    const evalStrand = (centerPos, width, maxU, brightness) => {
+      const d = abs(vw.sub(centerPos));
+      const invW = d.div(width);
+      const coreLine = exp(invW.mul(invW).negate());
+      const invHalo = d.div(width.mul(2.9));
+      const glowHalo = exp(invHalo.mul(invHalo).negate()).mul(0.42);
+      // Tapered wispy tip (each filament ends at its own staggered maxU -> feathered multi-tip silhouette!)
+      const tipFade = float(1.0).sub(pow(smoothstep(maxU.mul(0.12), maxU, u), 1.4));
+      return coreLine.add(glowHalo).mul(tipFade).mul(brightness);
+    };
+
+    // 5 smooth woven aerodynamic speed filaments (gentle flaring curves matching the silky wind reference)
+    const flare = pow(clamp(u, 0.0001, 1.0), 1.25);
+    const s0 = evalStrand(sin(arc.mul(1.45).add(mode)).mul(0.05).mul(u),                           float(0.048), float(1.00), float(1.05));
+    const s1 = evalStrand(float( 0.24).add(flare.mul(0.08)).add(sin(arc.mul(1.75).add(1.3)).mul(0.05).mul(u)), float(0.040), float(0.88), float(0.90));
+    const s2 = evalStrand(float(-0.24).sub(flare.mul(0.08)).add(sin(arc.mul(1.65).add(2.7)).mul(0.05).mul(u)), float(0.040), float(0.84), float(0.90));
+    const s3 = evalStrand(float( 0.50).add(flare.mul(0.14)).add(sin(arc.mul(1.95).add(4.1)).mul(0.04).mul(u)), float(0.034), float(0.68), float(0.68));
+    const s4 = evalStrand(float(-0.50).sub(flare.mul(0.14)).add(sin(arc.mul(1.85).add(5.3)).mul(0.04).mul(u)), float(0.034), float(0.64), float(0.68));
+    const strands = clamp(s0.add(s1).add(s2).add(s3).add(s4), 0.0, 1.40);
+
+    // Soft airy electric-blue atmospheric mist bed wrapping the filaments (never a heavy solid block!)
+    const mistRadial = pow(clamp(float(1.0).sub(abs(vw)), 0.0001, 1.0), 1.65);
+    const mistTail   = pow(clamp(float(1.0).sub(u), 0.0001, 1.0), 1.45);
+    const mist       = mistRadial.mul(mistTail).mul(float(0.48).add(fbm.mul(0.36)));
+
+    // World-anchored shimmering micro stardust sparkles dancing gently inside the blue wind wake
+    const spCoord = vec2(arc.mul(5.4), vw.mul(4.5).add(mode.mul(3.1)));
+    const spCell  = floor(spCoord);
+    const spFrac  = fract(spCoord);
+    const rndA    = fract(sin(dot(spCell, vec2(127.1, 311.7))).mul(43758.5453));
+    const rndB    = fract(sin(dot(spCell, vec2(269.5, 183.3))).mul(43758.5453));
+    const spPos   = vec2(float(0.20).add(rndA.mul(0.60)), float(0.20).add(rndB.mul(0.60)));
+    const spDist  = length(spFrac.sub(spPos));
+    const spDot   = exp(spDist.mul(spDist).negate().mul(30.0));
+    const spGate  = step(0.50, rndA);
+    const spTwink = float(0.60).add(sin(arc.mul(7.0).add(rndB.mul(24.0))).mul(0.40));
+    const sparkles = spDot.mul(spGate).mul(spTwink).mul(mistRadial).mul(mistTail).mul(float(1.0).sub(isHeel.mul(0.45)));
+
+    // Immediate zero-gap attachment right off Sonic's torso/quills & heels
     const headAttach = smoothstep(0.0, 0.015, u);
-    const tailFade = float(1.0).sub(pow(smoothstep(0.12, 1.0, u), 1.35));
 
-    // Rich Sonic Royal-Blue outer slipstream -> vivid Sky-Cyan mid -> luminous cyan speed core near Sonic's quills
-    const deepSonicBlue = vec3(0.04, 0.34, 1.00);
-    const brightCyan    = vec3(0.16, 0.80, 1.00);
-    const ghostCore     = vec3(0.80, 0.96, 1.00);
-    const bodyCol = mix(deepSonicBlue, brightCyan, smoothstep(0.12, 0.78, radial.mul(0.72).add(wisp.mul(0.28))));
-    const col = mix(bodyCol, ghostCore, core.mul(float(1.0).sub(u.mul(0.55))).mul(0.65));
+    // Reference palette: Deep Electric Cobalt Mist -> Luminous Sky Cyan -> Pure Ice-White Filament Cores & Sparkles
+    const deepCobalt = vec3(0.06, 0.38, 0.98);
+    const skyCyan    = vec3(0.28, 0.84, 1.00);
+    const iceWhite   = vec3(0.95, 0.995, 1.00);
 
-    const maxOp = mix(float(0.76), float(0.64), isHeel);
-    const alpha = clamp(radial.mul(headAttach).mul(tailFade).mul(echoWave).mul(meta.w).mul(maxOp), 0.0, 0.84);
+    const mistCol  = mix(deepCobalt, skyCyan, clamp(mistRadial.mul(0.65).add(fbm.mul(0.35)), 0.0, 1.0));
+    const withGlow = mix(mistCol, skyCyan, clamp(strands.mul(0.88), 0.0, 1.0));
+    const coreHot  = clamp(pow(clamp(strands, 0.0001, 1.40), 1.50).mul(0.78).add(sparkles.mul(1.35)), 0.0, 1.0);
+    const col      = mix(withGlow, iceWhite, coreHot);
+
+    const layerAlpha = mist.mul(0.50).add(strands.mul(0.76)).add(sparkles.mul(1.15));
+    const heelScale  = mix(float(1.0), float(0.78), isHeel);
+    const alpha      = clamp(layerAlpha.mul(headAttach).mul(meta.w).mul(heelScale), 0.0, 0.95);
     return vec4(col, alpha);
   })();
 
@@ -175,8 +212,7 @@ function createSonicAfterimageTrails(scene) {
   mesh.renderOrder = 6;
   root.add(mesh);
 
-  // Soft body speed-aura billboard hugging Sonic's torso/quills while running so the blue slipstream
-  // visibly radiates straight out of his silhouette (shared 1 geometry + 1 material!)
+  // Soft icy-blue body speed-aura billboard hugging Sonic's torso/quills while running
   const auraGeo = new T.PlaneGeometry(1.05, 1.05);
   const auraMat = new T.MeshBasicNodeMaterial({
     transparent: true,
@@ -187,9 +223,9 @@ function createSonicAfterimageTrails(scene) {
   });
   const _auraOut = Fn(() => {
     const d = length(uv().sub(vec2(0.5, 0.5))).mul(2.0);
-    const glow = pow(clamp(float(1.0).sub(d), 0.0001, 1.0), 2.3);
-    const col = mix(vec3(0.08, 0.48, 1.0), vec3(0.55, 0.92, 1.0), glow);
-    return vec4(col, glow.mul(0.32));
+    const glow = pow(clamp(float(1.0).sub(d), 0.0001, 1.0), 2.5);
+    const col = mix(vec3(0.08, 0.52, 1.0), vec3(0.72, 0.96, 1.0), glow);
+    return vec4(col, glow.mul(0.28));
   })();
   auraMat.colorNode = _auraOut.rgb;
   auraMat.opacityNode = _auraOut.a;
@@ -266,18 +302,17 @@ function createSonicAfterimageTrails(scene) {
   let clock = 0;
   let needsUpload = false;
 
-  // All 4 streams anchor directly INSIDE Sonic's quills/torso & sneakers (`back <= 0.02`) -> ZERO detached air gap!
-  // Locked by exact world `maxLen` (meters) so Normal Mode (4.8 m/s) & Explorer Mode (6.4–11.5 m/s) produce
-  // the EXACT SAME crisp, compact ~1.35m speed wake (never an over-long noodle tail!).
+  // Slightly fanned out width (baseHalfW 0.32 -> mid fan 0.44 -> feathered tail 0.14) matching the
+  // silky flared wind-wisp silhouette from the reference, locked to exact world `maxLen = 1.45m`!
   const RIBBON_SPECS = [
-    // 0: Horizontal torso/quills blue slipstream
-    { lat:  0.00, yOff: 0.54, back: -0.02, baseHalfW: 0.34, tailHalfW: 0.04, life: 0.28, maxLen: 1.35 },
-    // 1: Vertical dorsal quills stream (full 3D thickness from behind in Explorer chase cam & side views!)
-    { lat:  0.00, yOff: 0.54, back: -0.02, baseHalfW: 0.30, tailHalfW: 0.04, life: 0.27, maxLen: 1.30 },
-    // 2: Left red-sneaker heel streak anchored right on the shoe
-    { lat:  0.14, yOff: 0.14, back:  0.02, baseHalfW: 0.10, tailHalfW: 0.02, life: 0.22, maxLen: 0.95 },
-    // 3: Right red-sneaker heel streak anchored right on the shoe
-    { lat: -0.14, yOff: 0.14, back:  0.02, baseHalfW: 0.10, tailHalfW: 0.02, life: 0.22, maxLen: 0.95 }
+    // 0: Horizontal torso/quills silky wind-filament fan
+    { lat:  0.00, yOff: 0.54, back: -0.02, baseHalfW: 0.30, midHalfW: 0.44, tailHalfW: 0.18, life: 0.30, maxLen: 1.45 },
+    // 1: Vertical dorsal quills silky wind-filament fin (full 3D richness from behind in Explorer!)
+    { lat:  0.00, yOff: 0.54, back: -0.02, baseHalfW: 0.28, midHalfW: 0.38, tailHalfW: 0.14, life: 0.28, maxLen: 1.38 },
+    // 2: Left red-sneaker fine luminous wind wisp
+    { lat:  0.14, yOff: 0.14, back:  0.02, baseHalfW: 0.10, midHalfW: 0.13, tailHalfW: 0.04, life: 0.24, maxLen: 1.00 },
+    // 3: Right red-sneaker fine luminous wind wisp
+    { lat: -0.14, yOff: 0.14, back:  0.02, baseHalfW: 0.10, midHalfW: 0.13, tailHalfW: 0.04, life: 0.24, maxLen: 1.00 }
   ];
 
   function emit(token, dt, { active, x, y, z, yaw, speed = 0, intensity = 1.0 }) {
@@ -287,18 +322,16 @@ function createSonicAfterimageTrails(scene) {
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const rx = fz, rz = -fx;
     const emitStrength = (active && speed >= 2.0)
-      ? T.MathUtils.clamp((speed - 1.8) / 2.0, 0.78, 1.0) * intensity
+      ? T.MathUtils.clamp((speed - 1.8) / 2.0, 0.80, 1.0) * intensity
       : 0;
 
-    // Fine node spacing (~0.065m) so the compact 1.35m trail stays butter-smooth around tight curves in BOTH modes!
+    // Fine 0.065m node spacing for butter-smooth curved wind wisps
     const shiftDist = 0.065;
 
-    // Update body speed-aura halo right on Sonic's torso/quills
     if (emitStrength > 0.05) {
       sl.aura.visible = true;
       sl.aura.position.set(x - fx * 0.04, y + 0.54, z - fz * 0.04);
-      const aScale = 0.85 + 0.22 * emitStrength;
-      sl.aura.scale.setScalar(aScale);
+      sl.aura.scale.setScalar(0.84 + 0.22 * emitStrength);
     } else {
       sl.aura.visible = false;
     }
@@ -359,7 +392,6 @@ function createSonicAfterimageTrails(scene) {
         head.strength = emitStrength;
         head.arc = tr.arcDist;
       } else if (emitStrength > 0.01) {
-        // Continuously glue node 0 directly onto Sonic's live body every single frame (0px lag!)
         head.x = ex; head.y = ey; head.z = ez;
         head.age = 0;
         head.strength = Math.max(head.strength, emitStrength);
@@ -386,10 +418,14 @@ function createSonicAfterimageTrails(scene) {
         const lenFrac = Math.min(1.0, distBehind / sp.maxLen);
         const lenFade = Math.max(0, 1.0 - lenFrac);
         const ageFade = Math.max(0, 1.0 - n.age / effLife);
-        const a = n.strength * lenFade * lenFade * ageFade;
+        const a = n.strength * lenFade * ageFade;
         if (a > 0.008) ribbonAlive = true;
 
-        const halfW = T.MathUtils.lerp(sp.baseHalfW, sp.tailHalfW, Math.pow(lenFrac, 0.8)) * (0.76 + 0.24 * n.strength);
+        // Slight aerodynamic fan-out behind Sonic then silky taper to feathered tips (matches reference!)
+        const halfW = (lenFrac < 0.42
+          ? T.MathUtils.lerp(sp.baseHalfW, sp.midHalfW, lenFrac / 0.42)
+          : T.MathUtils.lerp(sp.midHalfW, sp.tailHalfW, (lenFrac - 0.42) / 0.58)
+        ) * (0.78 + 0.22 * n.strength);
 
         const vi0 = base + k * 2;
         const vi1 = vi0 + 1;
