@@ -188,7 +188,7 @@ function saveBuildingConfig() {
           res.writeHead(405, { Allow: 'POST' }).end();
           return;
         }
-        if (req.headers['content-type'] !== 'application/json') {
+        if (!String(req.headers['content-type'] || '').toLowerCase().startsWith('application/json')) {
           res.writeHead(415).end();
           return;
         }
@@ -204,7 +204,8 @@ function saveBuildingConfig() {
         }
         const { buildingType, data } = payload ?? {};
         const validVersion = buildingType === 'trees' ? data?.version === 1 : data?.version === 3;
-        if (!buildingTypes.has(buildingType) || data?.buildingType !== buildingType || !validVersion) {
+        const isAllowedType = buildingTypes.has(buildingType) || /^a_(?:car|bike|moto|veh)_[a-z0-9_]+$/.test(String(buildingType || ''));
+        if (!isAllowedType || data?.buildingType !== buildingType || !validVersion) {
           res.writeHead(400).end();
           return;
         }

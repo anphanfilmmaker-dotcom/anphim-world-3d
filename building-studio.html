@@ -4096,9 +4096,9 @@
           const isModified = Math.abs(c.scale.x - origS.x) > 0.001 ||
                              Math.abs(c.scale.y - origS.y) > 0.001 ||
                              Math.abs(c.scale.z - origS.z) > 0.001 ||
-                             Math.abs(c.position.x - origP.x) > 0.01 ||
-                             Math.abs(c.position.y - origP.y) > 0.01 ||
-                             Math.abs(c.position.z - origP.z) > 0.01 ||
+                             Math.abs(c.position.x - origP.x) > 0.001 ||
+                             Math.abs(c.position.y - origP.y) > 0.001 ||
+                             Math.abs(c.position.z - origP.z) > 0.001 ||
                              Math.abs(c.rotation.x - origR.x) > 0.001 ||
                              Math.abs(c.rotation.y - origR.y) > 0.001 ||
                              Math.abs(c.rotation.z - origR.z) > 0.001 ||
@@ -6426,7 +6426,7 @@
     }
     if (initType && buildingTitles[initType]) {
       currentBuildingType = initType;
-      tabs.forEach(b => {
+      document.querySelectorAll('.bld-tab-btn').forEach(b => {
         b.classList.toggle('active', b.dataset.bld === initType);
       });
       document.getElementById('current-bld-title').textContent = buildingTitles[currentBuildingType] || currentBuildingType;
