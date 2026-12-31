@@ -586,31 +586,8 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
     });
   }
 
-  // Precompute access road polylines for fast clearance check outside the campus ring
-  const accessSegs = [];
-  for (const r of L.expansion?.clientDistricts?.accessRoads || []) {
-    const hw = (r.width || 6) * 0.5 + 3.2;
-    const pts = r.points || [];
-    for (let i = 1; i < pts.length; i++) {
-      accessSegs.push({ax: pts[i - 1][0], az: pts[i - 1][1], bx: pts[i][0], bz: pts[i][1], hw});
-    }
-  }
-
-  // Continuous clearance distance to nearest access road edge (0 on asphalt/shoulder -> smoothly 1.0 over +1.8m verge!)
-  const accessEdgeFade = (x, z) => {
-    let minGap = 99;
-    for (let i = 0; i < accessSegs.length; i++) {
-      const s = accessSegs[i];
-      const dx = s.bx - s.ax, dz = s.bz - s.az;
-      const len2 = dx * dx + dz * dz || 1;
-      const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / len2));
-      const d = Math.hypot(x - (s.ax + dx * t), z - (s.az + dz * t));
-      const gap = d - (s.hw - 0.8);
-      if (gap <= 0) return 0;
-      if (gap < minGap) minGap = gap;
-    }
-    return T.MathUtils.smoothstep(minGap, 0.0, 1.9);
-  };
+  // Exact outer-sidewalk clearance via `circulation` (Single Source of Truth covering Campus Ring, curved
+  // accessRoads, roundabouts & stone walkways with their exact sidewalk widths) + tight `worldApi.onRoad` guard.
 
   const inBuilding = (x, z) => {
     for (let i = 0; i < pads.length; i++) {
@@ -706,23 +683,19 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
     if (obsFade <= 0.01) return null;
     fade *= (0.38 + 0.62 * obsFade);
 
-    // 3. Roads, sidewalks, walkways & building clearances (hard pavement keep-out + soft roadside verge fade!)
-    // Inside the HQ Fountain inner grass island, road:HQ-arrival has NO 1.19m inner sidewalk (only on outer rim),
-    // so tighten inner pad cleanly to asphalt+curb (`-0.95` relative to outer sidewalk half-width) while staying 100% off asphalt!
+    // 3. Roads, sidewalks, walkways & building clearances (Single Source of Truth: circulation already includes exact sidewalk width!)
+    // Tight 0.14m outer curb margin -> grass hugs right up to EVERY cream sidewalk & stone walkway with ZERO 2.5m bald strip!
     const inFtnIsland = Math.hypot((x - ftnCenter.x) / 4.85, (z - ftnCenter.z) / 5.15) < 1.0;
     if (circulation) {
-      const roadPad = inFtnIsland ? -0.68 : 0.62;
-      const roadSoftPad = inFtnIsland ? -0.10 : 1.65;
+      const roadPad = inFtnIsland ? -0.68 : 0.14;
+      const roadSoftPad = inFtnIsland ? -0.10 : 1.05;
       if (!circulation.clear(x, z, roadPad)) return null;
-      if (!circulation.clear(x, z, roadSoftPad)) fade *= 0.60;
+      if (!circulation.clear(x, z, roadSoftPad)) fade *= 0.66;
       if (circulation.clearOfBuildings) {
-        if (!circulation.clearOfBuildings(x, z, 0.68)) return null;
-        if (!circulation.clearOfBuildings(x, z, 1.65)) fade *= 0.64;
+        if (!circulation.clearOfBuildings(x, z, 0.45)) return null;
+        if (!circulation.clearOfBuildings(x, z, 1.35)) fade *= 0.68;
       }
     }
-    const accFade = accessEdgeFade(x, z);
-    if (accFade <= 0.01) return null;
-    fade *= accFade;
 
     const y = sampleY(x, z);
     if (!Number.isFinite(y) || y < SEA_LEVEL + 0.22) return null;
@@ -732,10 +705,11 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
     if (greenFade <= 0.02) return null;
     fade *= greenFade;
 
-    // 5. Outer world road clearance with soft verge taper
+    // 5. Outer world road safety guard (`world-landscape.js` lanes.half ALREADY includes sidewalkWidth + 0.60m,
+    //    so margin -0.44 = exact +0.16m outside sidewalk -> ZERO bald roadside strip and ZERO blades on concrete!)
     if (worldApi?.onRoad) {
-      if (worldApi.onRoad(x, z, 1.85)) return null;
-      if (worldApi.onRoad(x, z, 3.15)) fade *= 0.58;
+      if (worldApi.onRoad(x, z, -0.44)) return null;
+      if (worldApi.onRoad(x, z, 0.45)) fade *= 0.66;
     }
 
     // 6. East Island trail clearance (Note: open green lawns across ALL client districts now grow grass naturally,
