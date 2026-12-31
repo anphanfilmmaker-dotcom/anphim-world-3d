@@ -589,14 +589,85 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
   // Exact outer-sidewalk clearance via `circulation` (Single Source of Truth covering Campus Ring, curved
   // accessRoads, roundabouts & stone walkways with their exact sidewalk widths) + tight `worldApi.onRoad` guard.
 
+  // Exact O(1) bilinear SDF samplers reading live GPU SDF textures directly from `native_walk_sdf_network`
+  // (HQ Forecourt Stone Plaza + ALL campus stone walkways + curved Fillet corners + Studio walkway edits)
+  // and `custom_car_roads_sdf_mesh` -> 100% ZERO grass poking through stone paving or curbs anywhere!
+  let walkSdfSampler = null;
+  let carRoadSdfSampler = null;
+  let lastSdfSyncMs = 0;
+
+  const buildSdfSampler = (mesh, uniformKey, defaultRange) => {
+    const tex = mesh?.userData?.sdfTexture;
+    const data = tex?.image?.data;
+    const geo = mesh?.geometry;
+    if (!data || !geo || !mesh.visible) return null;
+    const pos = geo.attributes.position, uv = geo.attributes.uv;
+    if (!pos || !uv || pos.count < 3) return null;
+    let xMinI = 0, xMaxI = 0, zMinI = 0, zMaxI = 0;
+    for (let i = 1; i < pos.count; i++) {
+      const ux = uv.getX(i), uz = uv.getY(i);
+      if (ux < uv.getX(xMinI)) xMinI = i;
+      if (ux > uv.getX(xMaxI)) xMaxI = i;
+      if (uz < uv.getY(zMinI)) zMinI = i;
+      if (uz > uv.getY(zMaxI)) zMaxI = i;
+    }
+    const du = uv.getX(xMaxI) - uv.getX(xMinI);
+    const dv = uv.getY(zMaxI) - uv.getY(zMinI);
+    if (du < 1e-4 || dv < 1e-4) return null;
+    const spanX = (pos.getX(xMaxI) - pos.getX(xMinI)) / du;
+    const minX = pos.getX(xMinI) - uv.getX(xMinI) * spanX;
+    const spanZ = (pos.getZ(zMaxI) - pos.getZ(zMinI)) / dv;
+    const minZ = pos.getZ(zMinI) - uv.getY(zMinI) * spanZ;
+    const w = tex.image.width || 512, h = tex.image.height || 512;
+    const sdfRange = mesh.material?.userData?.walkwaySdfUniforms?.[uniformKey]?.value
+      ?? mesh.material?.userData?.carRoadSdfUniforms?.[uniformKey]?.value
+      ?? defaultRange;
+    return { texUuid: tex.uuid, data, w, h, minX, maxX: minX + spanX, minZ, maxZ: minZ + spanZ, spanX, spanZ, sdfRange };
+  };
+
+  const sampleSdfMeters = (s, x, z) => {
+    if (!s || x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) return Infinity;
+    const u = (x - s.minX) / s.spanX;
+    const v = (z - s.minZ) / s.spanZ;
+    const fx = Math.max(0, Math.min(s.w - 1, u * s.w - 0.5));
+    const fz = Math.max(0, Math.min(s.h - 1, v * s.h - 0.5));
+    const x0 = Math.floor(fx), z0 = Math.floor(fz);
+    const x1 = Math.min(s.w - 1, x0 + 1), z1 = Math.min(s.h - 1, z0 + 1);
+    const tx = fx - x0, tz = fz - z0;
+    const d = s.data, w = s.w;
+    const r00 = d[(z0 * w + x0) * 4];
+    const r10 = d[(z0 * w + x1) * 4];
+    const r01 = d[(z1 * w + x0) * 4];
+    const r11 = d[(z1 * w + x1) * 4];
+    const r = (r00 * (1 - tx) + r10 * tx) * (1 - tz) + (r01 * (1 - tx) + r11 * tx) * tz;
+    return ((r / 255.0) * 2.0 - 1.0) * s.sdfRange;
+  };
+
+  const syncSurfaceSdfSamplers = () => {
+    let changed = false;
+    const wm = scene.getObjectByName('native_walk_sdf_network');
+    const wUuid = (wm && wm.visible) ? wm.userData?.sdfTexture?.uuid : null;
+    if (wUuid !== (walkSdfSampler?.texUuid || null)) {
+      walkSdfSampler = wUuid ? buildSdfSampler(wm, 'uWalkSdfRange', 1.6) : null;
+      changed = true;
+    }
+    const cm = scene.getObjectByName('custom_car_roads_sdf_mesh');
+    const cUuid = (cm && cm.visible) ? cm.userData?.sdfTexture?.uuid : null;
+    if (cUuid !== (carRoadSdfSampler?.texUuid || null)) {
+      carRoadSdfSampler = cUuid ? buildSdfSampler(cm, 'uCarSdfRange', 3.5) : null;
+      changed = true;
+    }
+    return changed;
+  };
+
   const inBuilding = (x, z) => {
     for (let i = 0; i < pads.length; i++) {
       const p = pads[i];
       if (Math.abs(x - p.x) < p.hx && Math.abs(z - p.z) < p.hz) return true;
     }
-    // Keep HQ Forecourt Stone Plaza + Grand Arrival Staircase 100% free of poking grass blades!
-    if (Math.abs(x) < 7.6 && z > 1.6 && z < 10.35) return true;
-    if (Math.abs(x) < 3.4 && z >= 9.5 && z < 15.8) return true;
+    // Keep HQ Forecourt Stone Plaza (w=18.6, d=10.5 @ cz=4.75) + Grand Arrival Staircase 100% free of poking grass blades!
+    if (Math.abs(x) < 9.55 && z > -0.75 && z < 10.35) return true;
+    if (Math.abs(x) < 3.45 && z >= 9.5 && z < 15.8) return true;
     return false;
   };
 
@@ -682,6 +753,18 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
     const obsFade = obstacleEdgeFade(x, z);
     if (obsFade <= 0.01) return null;
     fade *= (0.38 + 0.62 * obsFade);
+
+    // 2b. Pixel-accurate 2D SDF clearance against ALL stone walkways, curved Fillet corners, HQ Forecourt Plaza & custom car roads!
+    if (walkSdfSampler) {
+      const wd = sampleSdfMeters(walkSdfSampler, x, z);
+      if (wd < 0.22) return null;
+      if (wd < 0.95) fade *= (0.62 + 0.38 * T.MathUtils.smoothstep(wd, 0.22, 0.95));
+    }
+    if (carRoadSdfSampler) {
+      const cd = sampleSdfMeters(carRoadSdfSampler, x, z);
+      if (cd < 0.24) return null;
+      if (cd < 1.05) fade *= (0.64 + 0.36 * T.MathUtils.smoothstep(cd, 0.24, 1.05));
+    }
 
     // 3. Roads, sidewalks, walkways & building clearances (Single Source of Truth: circulation already includes exact sidewalk width!)
     // Tight 0.14m outer curb margin -> grass hugs right up to EVERY cream sidewalk & stone walkway with ZERO 2.5m bald strip!
@@ -866,6 +949,7 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
   function rebuildAround(cx, cz, isPerspective, camX = cx, camZ = cz, fwdX = 0, fwdZ = 1) {
     if (obsDirty || (obsBuiltAtMs && performance.now() - obsBuiltAtMs < 6000 && obsBins.size < 4)) {
       rebuildObstacleBoxes();
+      syncSurfaceSdfSamplers();
     }
     lastCx = cx;
     lastCz = cz;
@@ -1100,6 +1184,10 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
     // Never stall smooth aerial panning or Explorer camera orbits with CPU grass rebuilds + GPU uploads!
     const moveThresh = isPerspective ? 9.0 : 16.0;
     const nowMs = performance.now();
+    if (!walkSdfSampler || nowMs - lastSdfSyncMs > 600) {
+      lastSdfSyncMs = nowMs;
+      if (syncSurfaceSdfSamplers()) obsDirty = true;
+    }
     const xzLen = Math.hypot(_fwd.x, _fwd.z) || 1;
     const fxN = _fwd.x / xzLen, fzN = _fwd.z / xzLen;
     const fwdDot = isPerspective ? (fxN * lastFwdX + fzN * lastFwdZ) : 1.0;
