@@ -1,12 +1,15 @@
 /**
  * sonic-flash-vfx.js
  * Original Sonic Triple-Layer AAA Speed VFX (Pure TSL, WebGPU + WebGL2):
- *  1. REAL 3D Skinned Sonic Afterimage Motion-Blur Ghosts (3 Velocity-Stretched Translucent Sonic Silhouettes!):
- *       • Clones Sonic's actual `SkinnedMesh`es bound directly to Sonic's live GPU skeleton (`bindMode = 'detached'`,
- *         ZERO extra AnimationMixers or bone-texture uploads!), positioned along Sonic's exact historical trajectory
- *         (`0.42m`, `0.92m`, `1.52m` behind him) and velocity-stretched along his run vector (`1.26x -> 1.72x`)!
- *       • Pure TSL Motion-Blur Fresnel + Directional Horizontal Smear shader preserving Sonic's iconic Blue Quills,
- *         White Gloves & Red Sneakers while fading gracefully `0.58 -> 0.36 -> 0.19`!
+ *  1. TRUE FROZEN PAST-POSE 3D SONIC AFTERIMAGE SNAPSHOTS (4 World-Frozen Temporal Echoes!):
+ *       • Each ghost owns an independent frozen `Skeleton` (`boneMatrices` + `boneTexture` snapshot copied in
+ *         < 0.002ms via TypedArray.set, `frozenSkel.update = () => {}`) — ZERO extra AnimationMixers!
+ *       • Stamped into world space as Sonic runs so EVERY ghost stays FROZEN in the exact past stride/leg/arm
+ *         animation frame Sonic had when passing that spot (true past time, NEVER mimicking live pose!).
+ *       • Non-linear temporal progression (organic variable spawn cadence + quadratic backward drift `t^2` +
+ *         progressive velocity stretch `1.06x -> 1.78x` + temporal color shift: Bright Ice-Cyan [newest, tight]
+ *         -> Sonic Cobalt Blue [mid] -> Deep Violet/Magenta memory [oldest, farthest & dissolving!]).
+ *       • Continues fading gracefully in world space even when Sonic slams the skid-brake!
  *  2. Street-Art Cel-Paint Slashes + Full-Silhouette Directional Motion-Blur Smear (1 Draw Call, 4 Ribbons):
  *       • Spans Sonic's ENTIRE height (`0.78m` head quills blur, `0.46m` torso/gloves electric-blue slashes,
  *         `0.06m` twin red-sneaker NFS Unbound crimson-magenta paint slashes!)
@@ -34,12 +37,10 @@ const TOTAL_VERTS = MAX_RIBBONS * VERTS_PER_RIBBON;
 const QUADS_PER_RIBBON = SEGMENTS - 1;
 const TOTAL_INDICES = MAX_RIBBONS * QUADS_PER_RIBBON * 6;
 
-// 3 REAL 3D Sonic Skinned Afterimage Motion-Blur Silhouettes trailing behind Sonic!
-const GHOSTS_PER_EMITTER = 3;
-const GHOST_DISTANCES = [0.52, 1.10, 1.74];   // World meters trailing behind Sonic along his curve!
-const GHOST_STRETCHES = [1.22, 1.44, 1.68];   // Forward velocity motion-blur stretch factor!
-const GHOST_ALPHAS    = [0.64, 0.44, 0.25];   // Clearly visible translucent afterimage cascade!
-const POSE_HIST_LEN   = 40;
+// 4 World-Frozen Past-Pose Temporal Afterimage Snapshots per Sonic emitter!
+// Non-uniform staggered cadence (tight burst -> medium gap -> sweeping wide tail) + quadratic time drift!
+const GHOSTS_PER_EMITTER = 4;
+const SPAWN_CADENCE_PATTERN = [0.052, 0.074, 0.104, 0.064]; // Organic non-uniform temporal intervals (seconds)!
 
 // Billowing skid-brake dust clouds + heel friction spark bursts
 const MAX_SKID_PUFFS = 52;
@@ -54,15 +55,11 @@ export function getSharedSonicFlashVfx(scene) {
   return vfx;
 }
 
-function makeAfterimageMaterial(tierIdx, uNightDim) {
-  const baseAlpha = GHOST_ALPHAS[tierIdx];
-  // Tier 0 = rich Sonic Royal-Blue + Cyan rim; Tier 1 = brighter Sky-Cyan blur; Tier 2 = airy Ice-Cyan ghost!
-  const tintRGB = tierIdx === 0
-    ? [0.06, 0.42, 1.05]
-    : tierIdx === 1
-      ? [0.10, 0.72, 1.12]
-      : [0.28, 0.88, 1.18];
-
+/**
+ * Per-ghost temporal TSL material driven by live `uAge01` (0 = just born right behind Sonic -> 1 = oldest memory dissolving).
+ * Evolves color, Fresnel glow, directional shutter-blur scanline erosion, and opacity continuously over time!
+ */
+function makeTemporalGhostMaterial(uAge01, uNightDim) {
   const mat = new T.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
@@ -74,21 +71,36 @@ function makeAfterimageMaterial(tierIdx, uNightDim) {
   mat.userData = { notLamp: true, noDedup: true, dynamicMaterial: true, isGpuParticles: true };
 
   const _out = Fn(() => {
-    // Crisp Fresnel rim glow so Sonic's 3 spiky quills, gloves & red sneakers silhouette pops in BOTH Day & Night!
+    const age = clamp(uAge01, 0.0, 1.0);
     const ndv = abs(dot(normalize(normalView), normalize(positionViewDirection)));
-    const fresnel = pow(clamp(float(1.0).sub(ndv), 0.0001, 1.0), 1.65);
+    const fresnel = pow(clamp(float(1.0).sub(ndv), 0.0001, 1.0), 1.55);
 
-    // Directional horizontal shutter-blur speed-scanlines slicing across the afterimage silhouette!
-    const blurScan = tslNoise2(vec2(positionWorld.x.add(positionWorld.z).mul(2.4), positionWorld.y.mul(18.0)));
-    const scanMask = float(0.68).add(blurScan.mul(0.42));
+    // Directional shutter-blur scanlines that erode the ghost progressively as time passes!
+    const blurScan = tslNoise2(vec2(positionWorld.x.add(positionWorld.z).mul(2.8), positionWorld.y.mul(19.0)));
+    const dissolveThresh = age.mul(0.72);
+    const dissolveMask = smoothstep(dissolveThresh, dissolveThresh.add(0.32), blurScan.mul(0.68).add(fresnel.mul(0.55)).add(0.18));
 
-    const bodyCol  = vec3(tintRGB[0], tintRGB[1], tintRGB[2]);
-    const rimCol   = vec3(0.68, 0.98, 1.20);
-    const colBase  = mix(bodyCol, rimCol, clamp(fresnel.mul(0.88).add(blurScan.mul(0.18)), 0.0, 1.0));
-    const col      = mix(colBase, colBase.mul(1.25), uNightDim);
+    // Temporal color evolution (unmistakable sense of time passing!):
+    //   • Newest (age ~0.0): Bright Electric Ice-Cyan (fresh off Sonic's body!)
+    //   • Mid-past (age ~0.45): Deep Sonic Royal Cobalt Blue
+    //   • Oldest memory (age ~0.85+): Electric Violet-Magenta echo harmonizing with sneaker paint slashes!
+    const freshCyan   = vec3(0.18, 0.86, 1.18);
+    const midCobalt   = vec3(0.05, 0.34, 1.04);
+    const oldMagenta  = vec3(0.72, 0.10, 0.68);
+    const rimIce      = vec3(0.84, 1.02, 1.22);
+    const rimPink     = vec3(1.12, 0.42, 0.88);
 
-    // Strong Fresnel silhouette + translucent core -> unmistakably reads as a blurred 3D Sonic afterimage!
-    const alpha = clamp(float(baseAlpha).mul(float(0.52).add(fresnel.mul(0.75))).mul(scanMask), 0.0, 0.78);
+    const bodyColA = mix(freshCyan, midCobalt, smoothstep(0.05, 0.52, age));
+    const bodyCol  = mix(bodyColA, oldMagenta, smoothstep(0.48, 0.94, age));
+    const rimCol   = mix(rimIce, rimPink, smoothstep(0.45, 0.92, age));
+    const colBase  = mix(bodyCol, rimCol, clamp(fresnel.mul(0.85).add(blurScan.mul(0.15)), 0.0, 1.0));
+    const col      = mix(colBase, colBase.mul(1.24), uNightDim);
+
+    // Quick crisp fade-in right behind Sonic (0..0.08) -> smooth non-linear exponential decay over time!
+    const fadeIn   = smoothstep(0.0, 0.08, age);
+    const fadeOut  = pow(clamp(float(1.0).sub(age), 0.0001, 1.0), 1.45);
+    const baseOp   = float(0.68).mul(fadeIn).mul(fadeOut);
+    const alpha    = clamp(baseOp.mul(float(0.48).add(fresnel.mul(0.78))).mul(dissolveMask), 0.0, 0.78);
     return vec4(col, alpha);
   })();
 
@@ -108,20 +120,13 @@ function createSonicMasterVfx(scene) {
 
   const uNightDim = uniform(0.0);
 
-  // Shared 3-tier pure-TSL Afterimage Ghost materials (only 3 materials total across the entire scene!)
-  const ghostTierMats = [
-    makeAfterimageMaterial(0, uNightDim),
-    makeAfterimageMaterial(1, uNightDim),
-    makeAfterimageMaterial(2, uNightDim)
-  ];
-
   // =========================================================================
   // 1. STREET-ART CEL-PAINT SLASHES + DIRECTIONAL MOTION-BLUR SMEAR (1 DRAW CALL)
   // =========================================================================
   const posArr  = new Float32Array(TOTAL_VERTS * 3);
   const tanArr  = new Float32Array(TOTAL_VERTS * 3);
   const metaArr = new Float32Array(TOTAL_VERTS * 4); // (side -1/+1, u 0..1, halfWidth, alpha)
-  const flowArr = new Float32Array(TOTAL_VERTS * 4); // (worldArcDist, ribbonSeed, tiltWeight, bandType: 0=quills, 0.5=mid, 1=shoe)
+  const flowArr = new Float32Array(TOTAL_VERTS * 4); // (worldArcDist, ribbonSeed, tiltWeight, bandType)
   const idxArr  = new Uint16Array(TOTAL_INDICES);
 
   let ptr = 0;
@@ -242,7 +247,6 @@ function createSonicMasterVfx(scene) {
     const maskHero  = smoothstep(tHero,  tHero.add(0.038),  shapeMain);
     const maskBlade = smoothstep(tBlade, tBlade.add(0.028), shapeBlade).mul(float(1.0).sub(smoothstep(0.72, 1.0, u)));
 
-    // Silky Gaussian directional motion-blur smear bed right behind Sonic's silhouette
     const blurAcross = pow(clamp(radialCore, 0.0001, 1.0), 1.35);
     const blurAlong  = pow(clamp(float(1.0).sub(u), 0.0001, 1.0), 1.45);
     const blurStreak = float(0.62).add(slashBroad.mul(0.38));
@@ -381,9 +385,8 @@ function createSonicMasterVfx(scene) {
   const _zAxis = new T.Vector3(0, 0, 1);
   const _mCurRoot = new T.Matrix4();
   const _mCurRootInv = new T.Matrix4();
-  const _mHistRoot = new T.Matrix4();
+  const _mGhostRoot = new T.Matrix4();
   const _mStretch = new T.Matrix4();
-  const _mRel = new T.Matrix4();
   const _vPos = new T.Vector3();
   const _qRot = new T.Quaternion();
   const _vOne = new T.Vector3(1, 1, 1);
@@ -393,14 +396,16 @@ function createSonicMasterVfx(scene) {
   puffInst.instanceMatrix.needsUpdate = true;
 
   // =========================================================================
-  // 3. REAL 3D SKINNED SONIC AFTERIMAGE GHOST BUILDER (ZERO EXTRA MIXERS!)
+  // 3. TRUE FROZEN PAST-POSE 3D SONIC AFTERIMAGE SNAPSHOTS (INDEPENDENT BONE TEXTURES!)
   // =========================================================================
   function disposeSlotGhostRig(sl) {
     if (!sl.ghostRig) return;
-    for (const tier of sl.ghostRig.tiers) {
-      for (const entry of tier) {
+    for (const ghost of sl.ghostRig.ghosts) {
+      for (const entry of ghost.entries) {
         root.remove(entry.mesh);
+        if (entry.frozenSkel?.boneTexture) entry.frozenSkel.boneTexture.dispose();
       }
+      ghost.mat.dispose();
     }
     sl.ghostRig = null;
   }
@@ -413,52 +418,133 @@ function createSonicMasterVfx(scene) {
     const srcMeshes = [];
     model.traverse(o => {
       if (!o.isSkinnedMesh || !o.geometry || !o.skeleton) return;
-      // Skip tiny iris eye-decal patches so ghosts stay pure sleek Sonic silhouettes
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       if (mats.length === 1 && mats[0] && (mats[0].name === 'new' || /eye/i.test(mats[0].map?.name || ''))) return;
       srcMeshes.push(o);
     });
     if (!srcMeshes.length) return null;
 
-    const tiers = Array.from({ length: GHOSTS_PER_EMITTER }, (_, tierIdx) => {
-      const tierMat = ghostTierMats[tierIdx];
-      return srcMeshes.map(src => {
-        const gMesh = new T.SkinnedMesh(src.geometry, tierMat);
-        gMesh.name = `sonic-afterimage-ghost-t${tierIdx}`;
+    const ghosts = Array.from({ length: GHOSTS_PER_EMITTER }, (_, gIdx) => {
+      const uAge01 = uniform(1.0);
+      const gMat = makeTemporalGhostMaterial(uAge01, uNightDim);
+      // Map each unique source skeleton to an independent frozen Skeleton snapshot for THIS ghost slot!
+      const skelCloneMap = new Map();
+      const entries = srcMeshes.map(src => {
+        let frozenSkel = skelCloneMap.get(src.skeleton);
+        if (!frozenSkel) {
+          frozenSkel = new T.Skeleton(src.skeleton.bones, src.skeleton.boneInverses);
+          frozenSkel.computeBoneTexture();
+          // CRITICAL: Frozen past pose! Prevent renderer from overwriting boneMatrices with Sonic's LIVE pose!
+          frozenSkel.update = () => {};
+          skelCloneMap.set(src.skeleton, frozenSkel);
+        }
+        const gMesh = new T.SkinnedMesh(src.geometry, gMat);
+        gMesh.name = `sonic-frozen-afterimage-${gIdx}`;
         gMesh.bindMode = 'detached';
-        gMesh.bind(src.skeleton, src.bindMatrix);
+        gMesh.bind(frozenSkel, src.bindMatrix);
         gMesh.matrixAutoUpdate = false;
-        // CRITICAL: Prevent SkinnedMesh.updateMatrixWorld() from overwriting our custom bindMatrixInverse
-        // (= inv(src.matrixWorld)) back to inv(bindMatrix) before render!
+        // CRITICAL: Prevent SkinnedMesh.updateMatrixWorld() from resetting bindMatrixInverse!
         gMesh.updateMatrixWorld = () => {};
         gMesh.visible = false;
         gMesh.frustumCulled = false;
         gMesh.castShadow = false;
         gMesh.receiveShadow = false;
         gMesh.raycast = () => {};
-        gMesh.renderOrder = 6 - tierIdx * 0.1;
+        gMesh.renderOrder = 6;
         gMesh.userData.keepInArrivalZone = true;
         gMesh.userData.notLamp = true;
         gMesh.userData.studioPassThrough = true;
         gMesh.userData.isGpuParticles = true;
         root.add(gMesh);
-        return { src, mesh: gMesh };
+        return {
+          src,
+          mesh: gMesh,
+          frozenSkel,
+          relMat: new T.Matrix4()
+        };
       });
+
+      return {
+        alive: false,
+        age: 99,
+        life: 0.34,
+        bornX: 0, bornY: -200, bornZ: 0,
+        bornYaw: 0,
+        bornSpeed: 0,
+        uAge01,
+        mat: gMat,
+        entries,
+        uniqueSkels: Array.from(skelCloneMap.entries()) // [srcSkel, frozenSkel]
+      };
     });
 
-    sl.ghostRig = { srcModel: model, tiers };
+    sl.ghostRig = {
+      srcModel: model,
+      ghosts,
+      cursor: 0,
+      spawnTimer: 0,
+      cadenceIdx: 0
+    };
     return sl.ghostRig;
+  }
+
+  function stampFrozenGhost(rig, x, y, z, yaw, speed) {
+    const ghost = rig.ghosts[rig.cursor];
+    rig.cursor = (rig.cursor + 1) % rig.ghosts.length;
+
+    // 1. Freeze Sonic's EXACT live skeleton matrices at THIS exact moment in time (< 0.002ms TypedArray copy)!
+    for (let i = 0; i < ghost.uniqueSkels.length; i++) {
+      const [srcSkel, frozenSkel] = ghost.uniqueSkels[i];
+      if (!srcSkel.boneTexture) srcSkel.computeBoneTexture();
+      srcSkel.update();
+      const copyLen = Math.min(srcSkel.boneMatrices.length, frozenSkel.boneMatrices.length);
+      frozenSkel.boneMatrices.set(srcSkel.boneMatrices.subarray(0, copyLen));
+      frozenSkel.boneTexture.needsUpdate = true;
+    }
+
+    // 2. Capture Sonic's exact world transform & relative mesh offsets at this instant
+    _vPos.set(x, y, z);
+    _qRot.setFromAxisAngle(_yAxis, yaw);
+    _mCurRoot.compose(_vPos, _qRot, _vOne);
+    _mCurRootInv.copy(_mCurRoot).invert();
+
+    ghost.alive = true;
+    ghost.age = 0;
+    // Slight natural lifetime variation so ghosts dissolve organically with real temporal rhythm!
+    ghost.life = 0.28 + (rig.cadenceIdx % 2 === 0 ? 0.09 : 0.03);
+    ghost.bornX = x;
+    ghost.bornY = y;
+    ghost.bornZ = z;
+    ghost.bornYaw = yaw;
+    ghost.bornSpeed = speed;
+    ghost.uAge01.value = 0.0;
+
+    for (let i = 0; i < ghost.entries.length; i++) {
+      const e = ghost.entries[i];
+      e.mesh.bindMatrix.copy(e.src.bindMatrix);
+      if (e.src.bindMode === 'attached') {
+        e.mesh.bindMatrixInverse.copy(e.src.matrixWorld).invert();
+      } else {
+        e.mesh.bindMatrixInverse.copy(e.src.bindMatrixInverse);
+      }
+      e.relMat.copy(_mCurRootInv).multiply(e.src.matrixWorld);
+      e.mesh.matrix.copy(_mCurRoot).multiply(e.relMat);
+      e.mesh.matrixWorld.copy(e.mesh.matrix);
+      e.mesh.visible = true;
+    }
   }
 
   function hideSlotGhosts(sl) {
     if (!sl.ghostRig) return;
-    for (const tier of sl.ghostRig.tiers) {
-      for (const entry of tier) entry.mesh.visible = false;
+    for (const ghost of sl.ghostRig.ghosts) {
+      ghost.alive = false;
+      ghost.uAge01.value = 1.0;
+      for (const e of ghost.entries) e.mesh.visible = false;
     }
   }
 
   // =========================================================================
-  // PER-EMITTER TRACK + POSE HISTORY STATE (ZERO GC)
+  // PER-EMITTER TRACK STATE (ZERO GC)
   // =========================================================================
   function makeTrack() {
     return {
@@ -477,9 +563,6 @@ function createSonicMasterVfx(scene) {
     prevYaw: null,
     smoothTurn: 0,
     tracks: Array.from({ length: RIBBONS_PER_EMITTER }, makeTrack),
-    poseHist: Array.from({ length: POSE_HIST_LEN }, () => ({ x: 0, y: -200, z: 0, yaw: 0, arc: 0, speed: 0, t: -99 })),
-    poseHead: 0,
-    poseArc: 0,
     ghostRig: null,
     dirty: false
   }));
@@ -571,33 +654,6 @@ function createSonicMasterVfx(scene) {
     { lat: -0.16, yOff: 0.06, back:  0.04, startW: 0.14, midW: 0.34, tailW: 0.24, turnW: 0.24, riseBase: 0.01, riseTail: 0.02, stepSpacing: 0.18, maxAge: 0.82 }
   ];
 
-  // Interpolate exact world pose at `distBehind` meters back in Sonic's pose ring buffer
-  function samplePoseBehind(sl, distBehind, out) {
-    const targetArc = sl.poseArc - distBehind;
-    let prev = sl.poseHist[sl.poseHead];
-    for (let stepIdx = 1; stepIdx < POSE_HIST_LEN; stepIdx++) {
-      const idx = (sl.poseHead - stepIdx + POSE_HIST_LEN) % POSE_HIST_LEN;
-      const cur = sl.poseHist[idx];
-      if (cur.t < 0 || (clock - cur.t) > 0.65) return false;
-      if (cur.arc <= targetArc) {
-        const span = Math.max(1e-4, prev.arc - cur.arc);
-        const f = T.MathUtils.clamp((targetArc - cur.arc) / span, 0, 1);
-        out.x = T.MathUtils.lerp(cur.x, prev.x, f);
-        out.y = T.MathUtils.lerp(cur.y, prev.y, f);
-        out.z = T.MathUtils.lerp(cur.z, prev.z, f);
-        let dy = prev.yaw - cur.yaw;
-        while (dy > Math.PI) dy -= Math.PI * 2;
-        while (dy < -Math.PI) dy += Math.PI * 2;
-        out.yaw = cur.yaw + dy * f;
-        return true;
-      }
-      prev = cur;
-    }
-    return false;
-  }
-
-  const _sampledPose = { x: 0, y: 0, z: 0, yaw: 0 };
-
   function emit(token, dt, { active, x, y, z, yaw, speed = 0, intensity = 1.0, skidding = false, skidStrength = 0, model = null }) {
     const sl = getSlot(token);
     sl.lastTouch = clock;
@@ -606,71 +662,25 @@ function createSonicMasterVfx(scene) {
     const rx = fz, rz = -fx;
 
     // -----------------------------------------------------------------------
-    // A. RECORD POSE HISTORY & POSITION 3 REAL 3D SKINNED SONIC AFTERIMAGE GHOSTS!
+    // A. STAMP WORLD-FROZEN PAST-POSE AFTERIMAGE SNAPSHOTS AT NON-UNIFORM CADENCE!
     // -----------------------------------------------------------------------
-    const prevPh = sl.poseHist[sl.poseHead];
-    const stepD = prevPh.t >= 0 ? Math.hypot(x - prevPh.x, z - prevPh.z) : 0;
-    if (stepD > 4.5) {
-      // Teleported -> reset pose history cleanly
-      for (let i = 0; i < POSE_HIST_LEN; i++) sl.poseHist[i].t = -99;
-      sl.poseArc = 0;
-    } else {
-      sl.poseArc += stepD;
-    }
-    if (stepD >= 0.05 || prevPh.t < 0 || (clock - prevPh.t) >= 0.03) {
-      sl.poseHead = (sl.poseHead + 1) % POSE_HIST_LEN;
-      const ph = sl.poseHist[sl.poseHead];
-      ph.x = x; ph.y = y; ph.z = z; ph.yaw = yaw; ph.arc = sl.poseArc; ph.speed = active ? speed : 0; ph.t = clock;
-    } else {
-      prevPh.x = x; prevPh.y = y; prevPh.z = z; prevPh.yaw = yaw; prevPh.arc = sl.poseArc; prevPh.t = clock;
-    }
-
     const ghostEnable = active && !skidding && speed > 3.2 && model;
     if (ghostEnable) {
       const rig = ensureSlotGhostRig(sl, model);
       if (rig) {
-        model.updateMatrixWorld(true);
-        _vPos.set(x, y, z);
-        _qRot.setFromAxisAngle(_yAxis, yaw);
-        _mCurRoot.compose(_vPos, _qRot, _vOne);
-        _mCurRootInv.copy(_mCurRoot).invert();
-
-        const speedStretchBoost = T.MathUtils.clamp((speed - 3.0) / 6.0, 0, 1);
-        for (let g = 0; g < GHOSTS_PER_EMITTER; g++) {
-          const dist = GHOST_DISTANCES[g] * (0.85 + 0.35 * speedStretchBoost);
-          const hasPose = samplePoseBehind(sl, dist, _sampledPose);
-          const tier = rig.tiers[g];
-          if (!hasPose) {
-            for (let m = 0; m < tier.length; m++) tier[m].mesh.visible = false;
-            continue;
-          }
-          _vPos.set(_sampledPose.x, _sampledPose.y, _sampledPose.z);
-          _qRot.setFromAxisAngle(_yAxis, _sampledPose.yaw);
-          _mHistRoot.compose(_vPos, _qRot, _vOne);
-          // Stretch Sonic's ACTUAL 3D silhouette slightly along local Z (his forward running direction!) for real directional motion blur!
-          const zStretch = 1.0 + (GHOST_STRETCHES[g] - 1.0) * (0.55 + 0.45 * speedStretchBoost);
-          _mStretch.makeScale(1.02 + g * 0.03, 1.0, zStretch);
-
-          for (let m = 0; m < tier.length; m++) {
-            const { src, mesh: gMesh } = tier[m];
-            // Detached bindMatrixInverse transforms live world bones back into src's local space,
-            // then gMesh.matrix places that exact posed Sonic at the historical curved world position!
-            gMesh.bindMatrix.copy(src.bindMatrix);
-            if (src.bindMode === 'attached') {
-              gMesh.bindMatrixInverse.copy(src.matrixWorld).invert();
-            } else {
-              gMesh.bindMatrixInverse.copy(src.bindMatrixInverse);
-            }
-            _mRel.copy(_mCurRootInv).multiply(src.matrixWorld);
-            gMesh.matrix.copy(_mHistRoot).multiply(_mStretch).multiply(_mRel);
-            gMesh.matrixWorld.copy(gMesh.matrix);
-            gMesh.matrixWorldNeedsUpdate = false;
-            gMesh.visible = true;
-          }
+        rig.spawnTimer += clampDt;
+        const speedScale = T.MathUtils.clamp(6.8 / Math.max(speed, 3.0), 0.68, 1.35);
+        const targetInterval = SPAWN_CADENCE_PATTERN[rig.cadenceIdx % SPAWN_CADENCE_PATTERN.length] * speedScale;
+        if (rig.spawnTimer >= targetInterval) {
+          rig.spawnTimer = 0;
+          rig.cadenceIdx++;
+          model.updateMatrixWorld(true);
+          stampFrozenGhost(rig, x, y, z, yaw, speed);
         }
       }
-    } else {
-      hideSlotGhosts(sl);
+    } else if (sl.ghostRig) {
+      // Reset spawn timer on stop/skid, while ALREADY-STAMPED past ghosts finish fading out naturally in world space!
+      sl.ghostRig.spawnTimer = 0;
     }
 
     // -----------------------------------------------------------------------
@@ -823,15 +833,63 @@ function createSonicMasterVfx(scene) {
   }
 
   let _lastCam = null;
+  let _lastTickPerfMs = -1;
 
   function update(dt, viewCam = null, nightAmount = null) {
-    const clampDt = Math.min(Math.max(dt || 0, 0), 0.05);
-    clock += clampDt;
     if (viewCam) _lastCam = viewCam;
     if (typeof nightAmount === 'number') {
       uNightDim.value = T.MathUtils.smoothstep(nightAmount, 0.28, 0.80);
     }
+    // Deduplicate double-update when both campus-life.js and player-controller.js call update() in the same frame!
+    const nowMs = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const canTick = _lastTickPerfMs < 0 || (nowMs - _lastTickPerfMs) > 4.0;
+    const clampDt = canTick ? Math.min(Math.max(dt || 0, 0), 0.05) : 0;
+    if (canTick) {
+      _lastTickPerfMs = nowMs;
+      clock += clampDt;
+    }
 
+    // Tick all world-frozen past-pose Sonic afterimage ghosts:
+    //   • Pose stays 100% frozen in past animation frame!
+    //   • Quadratic backward drift `t^2` + progressive motion stretch creates unmistakable temporal acceleration!
+    for (let s = 0; s < slots.length; s++) {
+      const rig = slots[s].ghostRig;
+      if (!rig) continue;
+      for (let g = 0; g < rig.ghosts.length; g++) {
+        const ghost = rig.ghosts[g];
+        if (!ghost.alive) continue;
+        ghost.age += clampDt;
+        const age01 = ghost.age / ghost.life;
+        if (age01 >= 1.0) {
+          ghost.alive = false;
+          ghost.uAge01.value = 1.0;
+          for (let i = 0; i < ghost.entries.length; i++) ghost.entries[i].mesh.visible = false;
+          continue;
+        }
+        ghost.uAge01.value = age01;
+        // Non-linear quadratic temporal slip: newest ghost stays tight near Sonic, older ghosts pull further back!
+        const slipBack = ghost.bornSpeed * 0.16 * age01 * age01;
+        const liftY = 0.04 * age01;
+        const bFx = Math.sin(ghost.bornYaw), bFz = Math.cos(ghost.bornYaw);
+        _vPos.set(ghost.bornX - bFx * slipBack, ghost.bornY + liftY, ghost.bornZ - bFz * slipBack);
+        _qRot.setFromAxisAngle(_yAxis, ghost.bornYaw);
+        _mGhostRoot.compose(_vPos, _qRot, _vOne);
+        // Progressive motion-blur stretch along Sonic's past heading as the memory dissolves
+        const zStretch = 1.06 + age01 * age01 * 0.72;
+        const xyScale  = 1.0 + age01 * 0.06;
+        _mStretch.makeScale(xyScale, 1.0, zStretch);
+
+        for (let i = 0; i < ghost.entries.length; i++) {
+          const e = ghost.entries[i];
+          e.mesh.matrix.copy(_mGhostRoot).multiply(_mStretch).multiply(e.relMat);
+          e.mesh.matrixWorld.copy(e.mesh.matrix);
+          // Render newer ghosts slightly in front of older ghosts cleanly
+          e.mesh.renderOrder = 6.5 - age01 * 0.8;
+        }
+      }
+    }
+
+    // Tick billowing skid-brake dust plumes & heel sparks
     let puffsDirty = false;
     const camQ = _lastCam ? _lastCam.quaternion : null;
     for (let i = 0; i < MAX_SKID_PUFFS; i++) {
@@ -896,8 +954,6 @@ function createSonicMasterVfx(scene) {
         clearRibbon(sl.idx * RIBBONS_PER_EMITTER + r);
       }
       hideSlotGhosts(sl);
-      for (let i = 0; i < POSE_HIST_LEN; i++) sl.poseHist[i].t = -99;
-      sl.poseArc = 0;
     }
     for (let i = 0; i < MAX_SKID_PUFFS; i++) {
       puffs[i].alive = false;
