@@ -302,7 +302,7 @@ export function attachMeadowGrass3DTSL(material, meadowUniforms, amp = 0.28) {
     const toCamXZ = cameraPosition.xz.sub(instPos.xz);
     const cLen = length(toCamXZ);
     const distFade = float(1.0).sub(smoothstep(uNear, uFar, length(instPos.xz.sub(uCenter))));
-    const detailFade = instTag.greaterThan(1.5).select(float(1.0).sub(smoothstep(16.0, 28.0, cLen)), float(1.0));
+    const detailFade = instTag.greaterThan(1.5).select(float(1.0).sub(smoothstep(18.0, 32.0, cLen)), float(1.0));
     const liveScale = distFade.mul(detailFade).mul(uDioramaFade);
 
     // Deterministic per-clump yaw rotation (0..2PI) so identical clump geometry never tiles or aligns in rows
