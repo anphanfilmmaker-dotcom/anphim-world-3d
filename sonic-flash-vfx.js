@@ -38,9 +38,9 @@ const QUADS_PER_RIBBON = SEGMENTS - 1;
 const TOTAL_INDICES = MAX_RIBBONS * QUADS_PER_RIBBON * 6;
 
 // 4 World-Frozen Past-Pose Temporal Afterimage Snapshots per Sonic emitter!
-// Non-uniform staggered cadence (tight burst -> medium gap -> sweeping wide tail) + quadratic time drift!
+// Non-uniform organic cadence (0.095s..0.155s) + distance-cleared smooth fade-in so ghost #1 NEVER overlaps or flickers on Sonic!
 const GHOSTS_PER_EMITTER = 4;
-const SPAWN_CADENCE_PATTERN = [0.052, 0.074, 0.104, 0.064]; // Organic non-uniform temporal intervals (seconds)!
+const SPAWN_CADENCE_PATTERN = [0.095, 0.128, 0.156, 0.108]; // Organic non-uniform temporal intervals (seconds)!
 
 // Billowing skid-brake dust clouds + heel friction spark bursts
 const MAX_SKID_PUFFS = 52;
@@ -81,8 +81,8 @@ function makeTemporalGhostMaterial(uAge01, uNightDim) {
     const dissolveMask = smoothstep(dissolveThresh, dissolveThresh.add(0.32), blurScan.mul(0.68).add(fresnel.mul(0.55)).add(0.18));
 
     // Temporal color evolution (unmistakable sense of time passing!):
-    //   • Newest (age ~0.0): Bright Electric Ice-Cyan (fresh off Sonic's body!)
-    //   • Mid-past (age ~0.45): Deep Sonic Royal Cobalt Blue
+    //   • Newest visible (age ~0.22..0.38): Bright Electric Ice-Cyan cleanly separated behind Sonic
+    //   • Mid-past (age ~0.55): Deep Sonic Royal Cobalt Blue
     //   • Oldest memory (age ~0.85+): Electric Violet-Magenta echo harmonizing with sneaker paint slashes!
     const freshCyan   = vec3(0.18, 0.86, 1.18);
     const midCobalt   = vec3(0.05, 0.34, 1.04);
@@ -90,17 +90,18 @@ function makeTemporalGhostMaterial(uAge01, uNightDim) {
     const rimIce      = vec3(0.84, 1.02, 1.22);
     const rimPink     = vec3(1.12, 0.42, 0.88);
 
-    const bodyColA = mix(freshCyan, midCobalt, smoothstep(0.05, 0.52, age));
-    const bodyCol  = mix(bodyColA, oldMagenta, smoothstep(0.48, 0.94, age));
-    const rimCol   = mix(rimIce, rimPink, smoothstep(0.45, 0.92, age));
+    const bodyColA = mix(freshCyan, midCobalt, smoothstep(0.24, 0.60, age));
+    const bodyCol  = mix(bodyColA, oldMagenta, smoothstep(0.56, 0.94, age));
+    const rimCol   = mix(rimIce, rimPink, smoothstep(0.52, 0.92, age));
     const colBase  = mix(bodyCol, rimCol, clamp(fresnel.mul(0.85).add(blurScan.mul(0.15)), 0.0, 1.0));
     const col      = mix(colBase, colBase.mul(1.24), uNightDim);
 
-    // Quick crisp fade-in right behind Sonic (0..0.08) -> smooth non-linear exponential decay over time!
-    const fadeIn   = smoothstep(0.0, 0.08, age);
-    const fadeOut  = pow(clamp(float(1.0).sub(age), 0.0001, 1.0), 1.45);
-    const baseOp   = float(0.68).mul(fadeIn).mul(fadeOut);
-    const alpha    = clamp(baseOp.mul(float(0.48).add(fresnel.mul(0.78))).mul(dissolveMask), 0.0, 0.78);
+    // Distance-cleared silky fade-in (invisible until age01 > 0.16 so ghost #1 NEVER flashes on top of Sonic's head!)
+    // -> smooth non-linear exponential decay over time!
+    const fadeIn   = smoothstep(0.16, 0.34, age);
+    const fadeOut  = pow(clamp(float(1.0).sub(age), 0.0001, 1.0), 1.40);
+    const baseOp   = float(0.64).mul(fadeIn).mul(fadeOut);
+    const alpha    = clamp(baseOp.mul(float(0.46).add(fresnel.mul(0.76))).mul(dissolveMask), 0.0, 0.72);
     return vec4(col, alpha);
   })();
 
@@ -510,11 +511,13 @@ function createSonicMasterVfx(scene) {
 
     ghost.alive = true;
     ghost.age = 0;
-    // Slight natural lifetime variation so ghosts dissolve organically with real temporal rhythm!
-    ghost.life = 0.28 + (rig.cadenceIdx % 2 === 0 ? 0.09 : 0.03);
-    ghost.bornX = x;
+    // Balanced temporal lifespan (~0.45s..0.52s) so 3 clearly separated ghosts curve cleanly behind Sonic!
+    ghost.life = 0.44 + (rig.cadenceIdx % 2 === 0 ? 0.08 : 0.02);
+    // Start 0.18m behind Sonic's spine + smooth fadeIn(0.16..0.34) -> 100% zero overlap / zero flicker on Sonic's real body!
+    const bFx = Math.sin(yaw), bFz = Math.cos(yaw);
+    ghost.bornX = x - bFx * 0.18;
     ghost.bornY = y;
-    ghost.bornZ = z;
+    ghost.bornZ = z - bFz * 0.18;
     ghost.bornYaw = yaw;
     ghost.bornSpeed = speed;
     ghost.uAge01.value = 0.0;
@@ -530,7 +533,8 @@ function createSonicMasterVfx(scene) {
       e.relMat.copy(_mCurRootInv).multiply(e.src.matrixWorld);
       e.mesh.matrix.copy(_mCurRoot).multiply(e.relMat);
       e.mesh.matrixWorld.copy(e.mesh.matrix);
-      e.mesh.visible = true;
+      // Stay invisible on exact birth frame until Sonic clears ~0.7m ahead (zero head-overlap flicker!)
+      e.mesh.visible = false;
     }
   }
 
@@ -867,23 +871,24 @@ function createSonicMasterVfx(scene) {
           continue;
         }
         ghost.uAge01.value = age01;
-        // Non-linear quadratic temporal slip: newest ghost stays tight near Sonic, older ghosts pull further back!
-        const slipBack = ghost.bornSpeed * 0.16 * age01 * age01;
-        const liftY = 0.04 * age01;
+        // Non-linear quadratic temporal slip: newest ghost emerges cleanly ~0.95m behind Sonic, older ghosts pull progressively wider!
+        const slipBack = ghost.bornSpeed * 0.22 * age01 * age01;
+        const liftY = 0.05 * age01;
         const bFx = Math.sin(ghost.bornYaw), bFz = Math.cos(ghost.bornYaw);
         _vPos.set(ghost.bornX - bFx * slipBack, ghost.bornY + liftY, ghost.bornZ - bFz * slipBack);
         _qRot.setFromAxisAngle(_yAxis, ghost.bornYaw);
         _mGhostRoot.compose(_vPos, _qRot, _vOne);
         // Progressive motion-blur stretch along Sonic's past heading as the memory dissolves
-        const zStretch = 1.06 + age01 * age01 * 0.72;
-        const xyScale  = 1.0 + age01 * 0.06;
+        const zStretch = 1.04 + age01 * age01 * 0.74;
+        const xyScale  = 1.0 + age01 * 0.05;
         _mStretch.makeScale(xyScale, 1.0, zStretch);
 
         for (let i = 0; i < ghost.entries.length; i++) {
           const e = ghost.entries[i];
           e.mesh.matrix.copy(_mGhostRoot).multiply(_mStretch).multiply(e.relMat);
           e.mesh.matrixWorld.copy(e.mesh.matrix);
-          // Render newer ghosts slightly in front of older ghosts cleanly
+          // Only make visible once past initial clearance window (zero head overlap on birth!)
+          e.mesh.visible = age01 > 0.14;
           e.mesh.renderOrder = 6.5 - age01 * 0.8;
         }
       }
