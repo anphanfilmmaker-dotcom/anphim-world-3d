@@ -712,12 +712,12 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
       if (worldApi.onRoad(x, z, 0.45)) fade *= 0.66;
     }
 
-    // 6. East Island trail clearance (Note: open green lawns across ALL client districts now grow grass naturally,
-    //    while concrete/gravel pads, buildings & roads stay excluded automatically via greenFade + obstacles + circulation!)
-    const inSunwindEast = x > 122 && x < 292 && z > -42 && z < 88;
+    // 6. East Island sandy dirt trail clearance (circulation already handles the primary edge & soft shoulder;
+    //    this guard ensures zero blades enter the solid sandy core while letting shorter blades kiss the feathered edge!)
+    const inSunwindEast = x > 115 && x < 312 && z > -60 && z < 105;
     if (inSunwindEast && typeof window !== 'undefined' && window.__eastIslandTrailClear) {
-      if (!window.__eastIslandTrailClear(x, z, 0.35)) return null;
-      if (!window.__eastIslandTrailClear(x, z, 1.45)) fade *= 0.58;
+      if (!window.__eastIslandTrailClear(x, z, -0.32)) return null;
+      if (!window.__eastIslandTrailClear(x, z, 0.08)) fade *= 0.84;
     }
 
     if (fade <= 0.04) return null;
@@ -931,7 +931,6 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
         const inCampus = insideCampusRing(wx, wz);
         const fZone = flowerZoneAt(wx, wz);
         const inSunwindIsland = fZone === 'sunwind-meadow';
-        if (inSunwindIsland && window.__eastIslandTrailClear && !window.__eastIslandTrailClear(wx, wz, 1.9)) continue;
         const nearLakeBank = fZone === 'lakeside' && pondNormR(wx, wz) < 1.48;
 
         // Full continuous Ghibli lawn coverage (NO bald holes!):
@@ -940,7 +939,7 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
         const waveA = patchNoise(wx * 1.15 + 3.7, wz * 1.15 - 2.9);
         const waveB = patchNoise(wx * 2.5 - 9.1, wz * 2.5 + 6.4);
         const waveVal = waveA * 0.65 + waveB * 0.35; // 0..1 gentle rolling grass height variation
-        const edgeKeepProb = T.MathUtils.smoothstep(edgeFade, 0.04, 0.78);
+        const edgeKeepProb = T.MathUtils.smoothstep(edgeFade, 0.04, 0.52);
         const growGrass = edgeKeepProb >= 0.99 || iHash(gx, gz, 19) < edgeKeepProb;
 
         // Balanced architectural lawn height in Campus; lush knee-high Sunwind lakeside & East Island meadow!
@@ -972,6 +971,7 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
 
         // 2. Curated flowers ONLY inside designated decorative flower gardens, lakeside banks & flower hills!
         if (!fZone) continue;
+        if (inSunwindIsland && window.__eastIslandTrailClear && !window.__eastIslandTrailClear(wx, wz, 0.05)) continue;
 
         const pDrift = patchNoise(wx, wz);
         const microClump = patchNoise(wx * 2.2 + 17.0, wz * 2.2 - 11.0);

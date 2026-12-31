@@ -906,8 +906,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
       poly.push([p.x, p.z]);
     }
     // Register every curved dirt trail into the unified global circulation exclusion grid
-    // so NO tree, bush, grass blade, or wildflower anywhere in the engine can ever grow on a footpath!
-    eastTrailZone?.path(poly, ts.w + 0.8);
+    // matched to the ACTUAL visible sandy core width (ts.w * 0.74 accounts for the feathered
+    // transparent ribbon border in sunwind-craft.js so 3D grass kisses right up to the sand!)
+    eastTrailZone?.path(poly, ts.w * 0.74);
   }
   // Also register Sunwind turnarounds, Flower Hill perimeter dirt loop, and landmark footpaths (e.g. beach-dirt-trail)
   if (eastTrailZone) {
@@ -919,9 +920,9 @@ export function createClientDistricts({scene, terrain, L, dataConnector, buildin
           const n = Math.max(12, Math.round(curve.getLength() / 1.6));
           const pts = [];
           for (let i = 0; i <= n; i++) { const p = curve.getPointAt(i / n); pts.push([p.x, p.z]); }
-          eastTrailZone.path(pts, 3.6);
+          eastTrailZone.path(pts, 2.5);
         }
-        if (m.kind === 'flower-hill' && m.at) eastTrailZone.disk(m.at[0], m.at[1], 19.2);
+        if (m.kind === 'flower-hill' && m.at) eastTrailZone.disk(m.at[0], m.at[1], 18.0);
       }
     }
   }
