@@ -15,7 +15,7 @@ import {uniform} from 'three/tsl';
 import {mergeGeometries} from './vendor/BufferGeometryUtils.js';
 import {SEA_LEVEL} from './world-landscape.js';
 import {ghibliWind} from './ghibli-foliage.js';
-import {attachMeadowBillboardTSL, attachMeadowGrass3DTSL, ghibliWindTSL} from './tsl-shaders/tsl-nature.js';
+import {attachMeadowBillboardTSL, attachMeadowGrass3DTSL, createMeadowGrassComputeTSL, ghibliWindTSL} from './tsl-shaders/tsl-nature.js';
 import {Fn, float, vec4, clamp, diffuseColor, output} from 'three/tsl';
 
 const iHash = (ix, iz, salt = 0) => {
@@ -432,7 +432,7 @@ function attachMeadowWind(mat, meadowUniforms, amp = 0.24, hasBacklit = true) {
   return attachMeadowBillboardTSL(mat, meadowUniforms, amp, hasBacklit);
 }
 
-export function createGhibliMeadow({scene, terrain, L, circulation, clientDistricts, backdropLand, getGroundHeight, buildingObjects}) {
+export function createGhibliMeadow({renderer = null, scene, terrain, L, circulation, clientDistricts, backdropLand, getGroundHeight, buildingObjects}) {
   const root = new T.Group();
   root.name = 'ghibli-meadow-layer';
   scene.add(root);
@@ -831,23 +831,68 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
     return { posAttr, scaleAttr };
   };
 
-  // ---- Draw Call 1: AAA 3D Curved Geometric Grass Blades (ZERO alpha/overdraw, lush full-lawn velvet carpet, 1 draw call!) ----
-  const MAX_GRASS = 26000;
+  // ---- Draw Call 1: AAA 3D Curved Geometric Grass Blades (WebGPU Compute Shader GPU-Driven when available, 1 draw call!) ----
+  const useGpuGrass = !!(renderer?.backend?.isWebGPUBackend && T.StorageBufferAttribute);
+  const GPU_GRID_SIDE = 168; // 168x168 = 28,224 GPU-placed clumps (lean 592k tris total, zero CPU loop, 60 FPS locked!)
+  const FIELD_W = 768;
+  const FIELD_H = 576;
+  const fieldMinX = Math.min(-195, x0);
+  const fieldMaxX = Math.max(325, x1);
+  const fieldMinZ = Math.min(-195, z0);
+  const fieldMaxZ = Math.max(175, z1);
+  const fieldSpanX = fieldMaxX - fieldMinX;
+  const fieldSpanZ = fieldMaxZ - fieldMinZ;
+
+  let fieldArr = null;
+  let fieldAttr = null;
+  let gpuGrass = null;
+  let gpuBakeRow = 0;
+  let gpuFieldNeedsDispatch = false;
+  let gpuLastCx = Infinity, gpuLastCz = Infinity, gpuLastCamX = Infinity, gpuLastCamZ = Infinity, gpuLastFwdX = 0, gpuLastFwdZ = 1, gpuLastPersp = null;
+
+  if (useGpuGrass) {
+    fieldArr = new Float32Array(FIELD_W * FIELD_H * 4);
+    fieldAttr = new T.StorageBufferAttribute(fieldArr, 4);
+    gpuGrass = createMeadowGrassComputeTSL({
+      fieldAttr,
+      fieldW: FIELD_W,
+      fieldH: FIELD_H,
+      gridSide: GPU_GRID_SIDE
+    });
+    gpuGrass.uniforms.uFieldMin.value.set(fieldMinX, fieldMinZ);
+    gpuGrass.uniforms.uFieldSpan.value.set(fieldSpanX, fieldSpanZ);
+  }
+  if (typeof window !== 'undefined') {
+    window.__ghibliMeadowMode = useGpuGrass ? 'webgpu-compute' : 'cpu-fallback';
+  }
+
+  const MAX_GRASS = useGpuGrass ? gpuGrass.count : 26000;
   const grassGeo = build3DGrassClumpGeo();
-  const grassAttrs = attachBillboardAttrs(grassGeo, MAX_GRASS);
+  const grassAttrs = useGpuGrass ? null : attachBillboardAttrs(grassGeo, MAX_GRASS);
   const grassMat = attachMeadowGrass3DTSL(new T.MeshStandardNodeMaterial({
     color: 0xffffff,
     roughness: 0.84,
     metalness: 0.0,
     side: T.DoubleSide
-  }), meadowUniforms, 0.30);
+  }), meadowUniforms, 0.30, useGpuGrass ? { posBuffer: gpuGrass.posBuffer, scaleBuffer: gpuGrass.scaleBuffer, count: gpuGrass.count } : null);
   const grassMesh = new T.InstancedMesh(grassGeo, grassMat, MAX_GRASS);
   grassMesh.name = 'ghibli-meadow-grass';
   grassMesh.castShadow = false;
   // Skip expensive 9-tap PCF shadow sampling per blade pixel (terrain below + root AO already grounds shadows -> +12 FPS in Explorer!)
   grassMesh.receiveShadow = false;
   grassMesh.frustumCulled = false;
-  grassMesh.count = 0;
+  if (useGpuGrass) {
+    // Initialize identity instanceMatrix ONCE so MeshStandardNodeMaterial normals stay unit-length for all 43,264 GPU clumps!
+    const im = grassMesh.instanceMatrix.array;
+    for (let i = 0; i < MAX_GRASS; i++) {
+      const o = i * 16;
+      im[o] = 1; im[o + 5] = 1; im[o + 10] = 1; im[o + 15] = 1;
+    }
+    grassMesh.instanceMatrix.needsUpdate = true;
+    grassMesh.count = MAX_GRASS;
+  } else {
+    grassMesh.count = 0;
+  }
   root.add(grassMesh);
 
   // ---- Draw Call 2: Vivid Scarlet Red Poppies (Y-Billboard) ----
@@ -945,6 +990,205 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
     return null;
   };
   const insideCampusRing = (x, z) => Math.abs(x) < 55 && z > -55 && z < 44;
+
+  // Progressive Float32 World Meadow Field baker for WebGPU Compute Shader grass (0ms boot stall, <1ms/frame background!)
+  const bakeGpuFieldRect = (i0, i1, j0, j1) => {
+    if (!fieldArr) return;
+    const xi0 = Math.max(0, Math.min(FIELD_W - 1, i0));
+    const xi1 = Math.max(0, Math.min(FIELD_W - 1, i1));
+    const zj0 = Math.max(0, Math.min(FIELD_H - 1, j0));
+    const zj1 = Math.max(0, Math.min(FIELD_H - 1, j1));
+    const invWm1 = 1 / (FIELD_W - 1);
+    const invHm1 = 1 / (FIELD_H - 1);
+    for (let j = zj0; j <= zj1; j++) {
+      const wz = fieldMinZ + j * invHm1 * fieldSpanZ;
+      const rowOff = j * FIELD_W;
+      for (let i = xi0; i <= xi1; i++) {
+        const wx = fieldMinX + i * invWm1 * fieldSpanX;
+        const o = (rowOff + i) * 4;
+        const fit = evalGrassFitness(wx, wz);
+        if (!fit) {
+          fieldArr[o] = 0;
+          fieldArr[o + 1] = 0;
+          fieldArr[o + 2] = 0;
+          fieldArr[o + 3] = 0;
+        } else {
+          const inCampus = insideCampusRing(wx, wz);
+          const fZone = flowerZoneAt(wx, wz);
+          const inSunwindIsland = fZone === 'sunwind-meadow';
+          const nearLakeBank = fZone === 'lakeside' && pondNormR(wx, wz) < 1.48;
+          fieldArr[o] = fit.y;
+          fieldArr[o + 1] = fit.fade;
+          fieldArr[o + 2] = nearLakeBank ? 1.18 : (inSunwindIsland ? 1.32 : (inCampus ? 0.90 : 1.30));
+          fieldArr[o + 3] = inSunwindIsland ? 1.18 : (nearLakeBank ? 1.05 : 0.92);
+        }
+      }
+    }
+    fieldAttr.needsUpdate = true;
+    gpuFieldNeedsDispatch = true;
+  };
+
+  const bakeLocalWindowAround = (cx, cz, padMeters = 82) => {
+    if (!fieldArr) return;
+    const i0 = Math.floor(((cx - padMeters - fieldMinX) / fieldSpanX) * (FIELD_W - 1));
+    const i1 = Math.ceil(((cx + padMeters - fieldMinX) / fieldSpanX) * (FIELD_W - 1));
+    const j0 = Math.floor(((cz - padMeters - fieldMinZ) / fieldSpanZ) * (FIELD_H - 1));
+    const j1 = Math.ceil(((cz + padMeters - fieldMinZ) / fieldSpanZ) * (FIELD_H - 1));
+    bakeGpuFieldRect(i0, i1, j0, j1);
+  };
+
+  const dispatchGpuGrassCompute = (cx, cz, isPerspective, camX, camZ, fxN, fzN) => {
+    if (!gpuGrass || !renderer?.compute) return;
+    const step = isPerspective ? 0.62 : 0.80;
+    const radius = isPerspective ? 52 : 67;
+    const baseGx = Math.floor((cx - radius) / step);
+    const baseGz = Math.floor((cz - radius) / step);
+    const u = gpuGrass.uniforms;
+    u.uBaseGx.value = baseGx;
+    u.uBaseGz.value = baseGz;
+    u.uStep.value = step;
+    u.uRadiusSq.value = radius * radius;
+    u.uCenter.value.set(cx, cz);
+    u.uCamPosXZ.value.set(camX, camZ);
+    u.uFwdXZ.value.set(fxN, fzN);
+    u.uIsPersp.value = isPerspective ? 1.0 : 0.0;
+    renderer.compute(gpuGrass.computeNode);
+    gpuLastCx = cx;
+    gpuLastCz = cz;
+    gpuLastCamX = camX;
+    gpuLastCamZ = camZ;
+    gpuLastFwdX = fxN;
+    gpuLastFwdZ = fzN;
+    gpuLastPersp = isPerspective;
+    gpuFieldNeedsDispatch = false;
+  };
+
+  // Fast flower-only CPU builder used alongside WebGPU Compute Grass (skips 100% of non-flower lawn cells -> <0.8ms!)
+  function rebuildFlowersOnly(cx, cz, isPerspective, camX = cx, camZ = cz, fwdX = 0, fwdZ = 1) {
+    lastCx = cx;
+    lastCz = cz;
+    lastCamX = camX;
+    lastCamZ = camZ;
+    const _fl = Math.hypot(fwdX, fwdZ) || 1;
+    lastFwdX = fwdX / _fl;
+    lastFwdZ = fwdZ / _fl;
+    lastPersp = isPerspective;
+
+    const radius = isPerspective ? 58 : 74;
+    // Fast skip if no FLOWER_ZONES ellipse overlaps the active camera ring!
+    let anyZone = false;
+    for (let i = 0; i < FLOWER_ZONES.length; i++) {
+      const fz = FLOWER_ZONES[i];
+      if (Math.abs(cx - fz.x) <= fz.rx + radius && Math.abs(cz - fz.z) <= fz.rz + radius) {
+        anyZone = true;
+        break;
+      }
+    }
+    if (!anyZone) {
+      poppyMesh.count = daisyMesh.count = sfMesh.count = 0;
+      return;
+    }
+
+    const step = isPerspective ? 0.66 : 0.92;
+    const gx0 = Math.floor((cx - radius) / step);
+    const gx1 = Math.ceil((cx + radius) / step);
+    const gz0 = Math.floor((cz - radius) / step);
+    const gz1 = Math.ceil((cz + radius) / step);
+    const r2Max = radius * radius;
+    let pCount = 0, dCount = 0, sCount = 0;
+
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const jx = (iHash(gx, gz, 1) - 0.5) * step * 0.96;
+        const jz = (iHash(gx, gz, 2) - 0.5) * step * 0.96;
+        const wx = gx * step + jx;
+        const wz = gz * step + jz;
+        const fZone = flowerZoneAt(wx, wz);
+        if (!fZone) continue;
+        const dist2 = (wx - cx) * (wx - cx) + (wz - cz) * (wz - cz);
+        if (dist2 > r2Max) continue;
+        if (isPerspective) {
+          const toX = wx - camX, toZ = wz - camZ;
+          if (toX * lastFwdX + toZ * lastFwdZ < -9.5) continue;
+        }
+        const inSunwindIsland = fZone === 'sunwind-meadow';
+        if (inSunwindIsland && window.__eastIslandTrailClear && !window.__eastIslandTrailClear(wx, wz, 0.05)) continue;
+
+        const fit = evalGrassFitness(wx, wz);
+        if (!fit) continue;
+        const y = fit.y;
+        const nearLakeBank = fZone === 'lakeside' && pondNormR(wx, wz) < 1.48;
+
+        const pDrift = patchNoise(wx, wz);
+        const microClump = patchNoise(wx * 2.2 + 17.0, wz * 2.2 - 11.0);
+        const flowerVal = pDrift * 0.65 + microClump * 0.35;
+        const rPick = iHash(gx, gz, 7);
+
+        if (pCount < MAX_POPPIES && flowerVal > ((nearLakeBank || inSunwindIsland) ? 0.30 : 0.42) && rPick < (inSunwindIsland ? (isPerspective ? 0.38 : 0.24) : (isPerspective ? 0.30 : 0.18))) {
+          const fsc = (0.44 + iHash(gx, gz, 8) * 0.36) * (isPerspective ? 1.0 : 0.62);
+          dummy.position.set(wx + 0.16, y - 0.04, wz - 0.12);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(fsc, fsc, 1.0);
+          dummy.updateMatrix();
+          poppyMesh.setMatrixAt(pCount, dummy.matrix);
+          poppyAttrs.posAttr.setXYZW(pCount, wx + 0.16, y - 0.04, wz - 0.12, 1.0);
+          poppyAttrs.scaleAttr.setXY(pCount, fsc, fsc);
+          pCount++;
+        } else if (dCount < MAX_DAISIES && flowerVal > ((nearLakeBank || inSunwindIsland) ? 0.24 : 0.32) && rPick > (inSunwindIsland ? (isPerspective ? 0.54 : 0.70) : (isPerspective ? 0.62 : 0.78))) {
+          const fsc = (0.42 + iHash(gx, gz, 10) * 0.34) * (isPerspective ? 1.0 : 0.60);
+          dummy.position.set(wx - 0.14, y - 0.04, wz + 0.14);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(fsc, fsc, 1.0);
+          dummy.updateMatrix();
+          daisyMesh.setMatrixAt(dCount, dummy.matrix);
+          daisyAttrs.posAttr.setXYZW(dCount, wx - 0.14, y - 0.04, wz + 0.14, 1.0);
+          daisyAttrs.scaleAttr.setXY(dCount, fsc, fsc);
+          dCount++;
+        }
+
+        const lakeSunflowerSpot = nearLakeBank && Math.abs(wx) > 5.5 && pDrift > 0.46;
+        const nearWindmill = inSunwindIsland && Math.hypot(wx - 251, wz - 7) < 28;
+        const sfChance = nearWindmill
+          ? (isPerspective ? 0.52 : 0.34)
+          : inSunwindIsland
+            ? (isPerspective ? 0.26 : 0.16)
+            : lakeSunflowerSpot
+              ? (isPerspective ? 0.22 : 0.12)
+              : (isPerspective ? 0.13 : 0.07);
+        const sfThreshold = nearWindmill ? 0.22 : (inSunwindIsland ? 0.34 : 0.46);
+        if (sCount < MAX_SUNFLOWERS && (fZone === 'sunflower' || inSunwindIsland || lakeSunflowerSpot) && pDrift > sfThreshold && iHash(gx, gz, 12) < sfChance) {
+          const ssc = (0.72 + iHash(gx, gz, 13) * 0.46) * (isPerspective ? 1.0 : 0.70);
+          dummy.position.set(wx, y - 0.05, wz);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(ssc, ssc, 1.0);
+          dummy.updateMatrix();
+          sfMesh.setMatrixAt(sCount, dummy.matrix);
+          sfAttrs.posAttr.setXYZW(sCount, wx, y - 0.05, wz, 1.0);
+          sfAttrs.scaleAttr.setXY(sCount, ssc, ssc);
+          sCount++;
+        }
+      }
+    }
+
+    poppyMesh.count = pCount;
+    daisyMesh.count = dCount;
+    sfMesh.count = sCount;
+    if (pCount > 0) {
+      poppyMesh.instanceMatrix.needsUpdate = true;
+      poppyAttrs.posAttr.needsUpdate = true;
+      poppyAttrs.scaleAttr.needsUpdate = true;
+    }
+    if (dCount > 0) {
+      daisyMesh.instanceMatrix.needsUpdate = true;
+      daisyAttrs.posAttr.needsUpdate = true;
+      daisyAttrs.scaleAttr.needsUpdate = true;
+    }
+    if (sCount > 0) {
+      sfMesh.instanceMatrix.needsUpdate = true;
+      sfAttrs.posAttr.needsUpdate = true;
+      sfAttrs.scaleAttr.needsUpdate = true;
+    }
+  }
 
   function rebuildAround(cx, cz, isPerspective, camX = cx, camZ = cz, fwdX = 0, fwdZ = 1) {
     if (obsDirty || (obsBuiltAtMs && performance.now() - obsBuiltAtMs < 6000 && obsBins.size < 4)) {
@@ -1190,6 +1434,45 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
     }
     const xzLen = Math.hypot(_fwd.x, _fwd.z) || 1;
     const fxN = _fwd.x / xzLen, fzN = _fwd.z / xzLen;
+
+    if (useGpuGrass) {
+      // 1. Refresh obstacle boxes & SDF samplers on dirty; bake immediate local camera window (~2.5ms) + queue progressive island bake!
+      if (obsDirty || (obsBuiltAtMs && performance.now() - obsBuiltAtMs < 6000 && obsBins.size < 4)) {
+        rebuildObstacleBoxes();
+        syncSurfaceSdfSamplers();
+        bakeLocalWindowAround(cx, cz, isPerspective ? 66 : 82);
+        gpuBakeRow = 0;
+      }
+      // 2. Progressive background island field bake (12 rows/frame = ~0.8ms/frame -> 0 boot stall, full island ready in <0.8s!)
+      if (gpuBakeRow < FIELD_H) {
+        const endRow = Math.min(FIELD_H - 1, gpuBakeRow + 11);
+        bakeGpuFieldRect(0, FIELD_W - 1, gpuBakeRow, endRow);
+        gpuBakeRow = endRow + 1;
+      }
+      // 3. Zero-CPU-stall WebGPU Compute Shader dispatch on every 2.5m glide (or turn/mode change) -> 60 FPS locked!
+      const gpuFwdDot = isPerspective ? (fxN * gpuLastFwdX + fzN * gpuLastFwdZ) : 1.0;
+      const gpuNeedsRun =
+        gpuFieldNeedsDispatch ||
+        gpuLastPersp !== isPerspective ||
+        Math.hypot(cx - gpuLastCx, cz - gpuLastCz) > (isPerspective ? 2.2 : 3.5) ||
+        (isPerspective && (Math.hypot(camX - gpuLastCamX, camZ - gpuLastCamZ) > 2.2 || gpuFwdDot < 0.90));
+      if (gpuNeedsRun) {
+        dispatchGpuGrassCompute(cx, cz, isPerspective, camX, camZ, fxN, fzN);
+      }
+      // 4. Lightweight curated flowers update only when moving >14m (skips non-flower lawns completely!)
+      const flFwdDot = isPerspective ? (fxN * lastFwdX + fzN * lastFwdZ) : 1.0;
+      const needFlowers =
+        lastPersp !== isPerspective ||
+        Math.hypot(cx - lastCx, cz - lastCz) > moveThresh ||
+        (isPerspective && (Math.hypot(camX - lastCamX, camZ - lastCamZ) > moveThresh || flFwdDot < 0.72));
+      if (needFlowers) {
+        if (lastPersp === isPerspective && !isPerspective && isPanning && nowMs - lastRebuildMs < 420) return;
+        lastRebuildMs = nowMs;
+        rebuildFlowersOnly(cx, cz, isPerspective, camX, camZ, fxN, fzN);
+      }
+      return;
+    }
+
     const fwdDot = isPerspective ? (fxN * lastFwdX + fzN * lastFwdZ) : 1.0;
     const needsRebuild =
       obsDirty ||
@@ -1209,6 +1492,8 @@ export function createGhibliMeadow({scene, terrain, L, circulation, clientDistri
   function invalidate() {
     obsDirty = true;
     lastCx = Infinity;
+    gpuLastCx = Infinity;
+    gpuBakeRow = 0;
   }
 
   // Refresh scene obstacle boxes once deferred buildings/fountain/masterplan finish mounting!

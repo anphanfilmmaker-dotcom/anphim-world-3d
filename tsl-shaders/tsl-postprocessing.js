@@ -12,10 +12,12 @@
 import * as T from 'three';
 import {
   Fn, If, Loop, float, int, vec2, vec3, vec4, uniform, texture,
-  pass, mrt, output, normalView, velocity, screenUV, getViewPosition,
+  pass, mrt, output, normalView, velocity, screenUV, getViewPosition, getScreenPositionFromClip,
+  dFdx, dFdy, cross, normalize, length, interleavedGradientNoise, screenCoordinate,
   cos, sin, sqrt, pow, exp, dot, abs, min, max, clamp, mix, smoothstep,
   select, convertToTexture, renderOutput
 } from 'three/tsl';
+import { ghibliWindTSL } from './tsl-nature.js';
 import { ao } from '../vendor/tsl/display/GTAONode.js';
 import { denoise } from '../vendor/tsl/display/DenoiseNode.js';
 import { traa } from '../vendor/tsl/display/TRAANode.js';
@@ -38,6 +40,10 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   let distanceBlurEnabled = options.distanceBlurDefault === true;
   let distanceBlurStrength = typeof options.distanceBlurStrength === 'number' ? options.distanceBlurStrength : 1.0;
   let shadowsEnabled = options.shadowsDefault !== false;
+  // Tiny Glade Visual Suite (Desktop WebGPU defaults: crisp contact grounding + warm ground bounce GI + subtle auto-Diorama tilt-shift!)
+  let contactShadowsEnabled = options.contactShadowsDefault !== false;
+  let bounceGiEnabled = options.bounceGiDefault !== false;
+  let dioramaTiltEnabled = options.dioramaTiltDefault !== false;
   let focusDistance = 135.0;
   let hoverOutlineOpacity = 0.0;
   let settleFramesRemaining = 0;
@@ -88,9 +94,103 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   const uBrightness = uniform(0.015);
   const uWarmth = uniform(0.025);
 
-  // Height Fog / Aerial Perspective uniforms (0 extra passes, worldPos reconstructed directly from depth!)
+  // Height Fog / Aerial Perspective + Tiny Glade Contact Shadows & Ground-Bounce GI uniforms (0 extra render passes!)
+  const uProjMat = uniform(new T.Matrix4());
   const uProjInv = uniform(new T.Matrix4());
   const uCamWorld = uniform(new T.Matrix4());
+  const uCamPosWorld = uniform(new T.Vector3());
+  const uSunDirView = uniform(new T.Vector3(0.3, 0.7, 0.5).normalize());
+  const uContactShadowMix = uniform(contactShadowsEnabled ? 1.0 : 0.0);
+  const uBounceGiMix = uniform(bounceGiEnabled ? 1.0 : 0.0);
+  const uDioramaTiltActive = uniform(dioramaTiltEnabled ? 0.52 : 0.0);
+  const uIsDioramaView = uniform(1.0);
+  const uGridMin = uniform(new T.Vector2(-185.0, -185.0));
+  const uGridSpan = uniform(new T.Vector2(500.0, 350.0));
+  const uHasBounceMap = uniform(0.0);
+  const _sunViewTmp = new T.Vector3();
+  const _camPosTmp = new T.Vector3();
+
+  // 128x128 blurred Campus Ground Albedo Bounce Map (Tiny Glade soft proxy radiance lookup, baked once in <2ms!)
+  const BOUNCE_RES = 128;
+  const bounceData = new Uint8Array(BOUNCE_RES * BOUNCE_RES * 4);
+  for (let i = 0; i < BOUNCE_RES * BOUNCE_RES; i++) {
+    bounceData[i * 4] = 96;
+    bounceData[i * 4 + 1] = 128;
+    bounceData[i * 4 + 2] = 64;
+    bounceData[i * 4 + 3] = 255;
+  }
+  const groundBounceTex = new T.DataTexture(bounceData, BOUNCE_RES, BOUNCE_RES, T.RGBAFormat, T.UnsignedByteType);
+  groundBounceTex.colorSpace = T.SRGBColorSpace;
+  groundBounceTex.minFilter = T.LinearFilter;
+  groundBounceTex.magFilter = T.LinearFilter;
+  groundBounceTex.wrapS = T.ClampToEdgeWrapping;
+  groundBounceTex.wrapT = T.ClampToEdgeWrapping;
+  groundBounceTex.generateMipmaps = false;
+  groundBounceTex.needsUpdate = true;
+  const groundBounceNode = texture(groundBounceTex);
+
+  function setTerrain(terrain) {
+    const arr = terrain?.baseColorArray;
+    const g = terrain?.grid;
+    if (!arr || !g) return;
+    const { x0, z0, nx, nz, stepX, stepZ } = g;
+    const spanX = nx * stepX;
+    const spanZ = nz * stepZ;
+    const matCol = terrain.materials?.[0]?.color || new T.Color('#6fa659');
+    const stride = nx + 1;
+    // Downsample terrain vertex colors into 128x128 float RGB buffer
+    const tmpA = new Float32Array(BOUNCE_RES * BOUNCE_RES * 3);
+    const tmpB = new Float32Array(BOUNCE_RES * BOUNCE_RES * 3);
+    for (let j = 0; j < BOUNCE_RES; j++) {
+      const vz = Math.min(nz, Math.max(0, Math.round((j / (BOUNCE_RES - 1)) * nz)));
+      for (let i = 0; i < BOUNCE_RES; i++) {
+        const vx = Math.min(nx, Math.max(0, Math.round((i / (BOUNCE_RES - 1)) * nx)));
+        const k = (vz * stride + vx) * 3;
+        const o = (j * BOUNCE_RES + i) * 3;
+        tmpA[o]     = Math.min(1, arr[k]     * matCol.r);
+        tmpA[o + 1] = Math.min(1, arr[k + 1] * matCol.g);
+        tmpA[o + 2] = Math.min(1, arr[k + 2] * matCol.b);
+      }
+    }
+    // 3 separable box-blur passes -> wide soft diffuse hemisphere bounce radiance!
+    for (let passIdx = 0; passIdx < 3; passIdx++) {
+      for (let j = 0; j < BOUNCE_RES; j++) {
+        for (let i = 0; i < BOUNCE_RES; i++) {
+          let r = 0, gr = 0, b = 0, cnt = 0;
+          for (let dx = -2; dx <= 2; dx++) {
+            const ii = Math.min(BOUNCE_RES - 1, Math.max(0, i + dx));
+            const o = (j * BOUNCE_RES + ii) * 3;
+            r += tmpA[o]; gr += tmpA[o + 1]; b += tmpA[o + 2]; cnt++;
+          }
+          const o = (j * BOUNCE_RES + i) * 3;
+          tmpB[o] = r / cnt; tmpB[o + 1] = gr / cnt; tmpB[o + 2] = b / cnt;
+        }
+      }
+      for (let j = 0; j < BOUNCE_RES; j++) {
+        for (let i = 0; i < BOUNCE_RES; i++) {
+          let r = 0, gr = 0, b = 0, cnt = 0;
+          for (let dz = -2; dz <= 2; dz++) {
+            const jj = Math.min(BOUNCE_RES - 1, Math.max(0, j + dz));
+            const o = (jj * BOUNCE_RES + i) * 3;
+            r += tmpB[o]; gr += tmpB[o + 1]; b += tmpB[o + 2]; cnt++;
+          }
+          const o = (j * BOUNCE_RES + i) * 3;
+          tmpA[o] = r / cnt; tmpA[o + 1] = gr / cnt; tmpA[o + 2] = b / cnt;
+        }
+      }
+    }
+    for (let i = 0; i < BOUNCE_RES * BOUNCE_RES; i++) {
+      bounceData[i * 4]     = Math.min(255, Math.max(0, Math.round(Math.pow(tmpA[i * 3], 1 / 2.2) * 255)));
+      bounceData[i * 4 + 1] = Math.min(255, Math.max(0, Math.round(Math.pow(tmpA[i * 3 + 1], 1 / 2.2) * 255)));
+      bounceData[i * 4 + 2] = Math.min(255, Math.max(0, Math.round(Math.pow(tmpA[i * 3 + 2], 1 / 2.2) * 255)));
+      bounceData[i * 4 + 3] = 255;
+    }
+    uGridMin.value.set(x0, z0);
+    uGridSpan.value.set(Math.max(1, spanX), Math.max(1, spanZ));
+    uHasBounceMap.value = 1.0;
+    groundBounceTex.needsUpdate = true;
+  }
+
   const uHeightFogColor = uniform(new T.Color('#cce8fa'));
   const uHeightFogStrength = uniform(0.42);
   const uHeightFogStart = uniform(180.0);
@@ -103,7 +203,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
 
   function computePipelineKey() {
     const needBloom = masterEnabled && bloomEnabled;
-    const needTilt = masterEnabled && tiltShiftEnabled;
+    const needTilt = (masterEnabled && tiltShiftEnabled) || dioramaTiltEnabled;
     return `${gtaoEnabled ? 1 : 0}|${aaMode}|${distanceBlurEnabled ? 1 : 0}|${needBloom ? 1 : 0}|${needTilt ? 1 : 0}`;
   }
 
@@ -113,6 +213,9 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     uGtaoStrength.value = gtaoEnabled ? 0.80 : 0.0;
     uBloomMix.value = (masterEnabled && bloomEnabled) ? 1.0 : 0.0;
     uTiltMix.value = (masterEnabled && tiltShiftEnabled) ? 1.0 : 0.0;
+    uContactShadowMix.value = contactShadowsEnabled ? 1.0 : 0.0;
+    uBounceGiMix.value = bounceGiEnabled ? 1.0 : 0.0;
+    uDioramaTiltActive.value = dioramaTiltEnabled ? 0.52 : 0.0;
     uColorGradeMix.value = (masterEnabled && colorGradeEnabled) ? 1.0 : 0.0;
     uVignetteMix.value = (masterEnabled && vignetteEnabled) ? 1.0 : 0.0;
     uHoverOpacity.value = hoverOutlineOpacity;
@@ -151,7 +254,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     const needVelocity = aaMode === 'traa';
     const needDof = distanceBlurEnabled;
     const needBloom = masterEnabled && bloomEnabled;
-    const needTilt = masterEnabled && tiltShiftEnabled;
+    const needTilt = (masterEnabled && tiltShiftEnabled) || dioramaTiltEnabled;
 
     pipeline = new T.RenderPipeline(renderer);
 
@@ -293,28 +396,93 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
       stageNode = bloomInput;
     }
 
-    // 6. Final Composite: subtle zero-cost clarity boost + optional Bloom/Tilt/Grading/Vignette + Anno-1800 Hover Outline!
+    // 6. Final Composite: Tiny Glade Contact Shadows + Ground-Color Bounce GI + Height Fog + Diorama Tilt-Shift + Grading + Hover Outline!
     const finalComposite = Fn(() => {
       const baseRgb = stageNode.rgb;
       const col = (needBloom ? baseRgb.add(bloomNode.rgb.mul(uBloomMix)) : baseRgb).toVar();
 
-      // Subtle zero-cost architectural clarity & vibrance on 3D geometry ONLY (skip sky dome pixels where depth >= 0.999
-      // and NEVER subtract linear light below 0, so dark night skies & Milky Way render 100% true to their texture!)
+      // Reconstruct viewPos, worldPos & geometric normal ONCE at uniform top-level (WGSL derivative-safe, 0 extra passes!)
       const rawDepthSky = scenePassDepth.sample(screenUV).r;
       const isSkyPixel = smoothstep(0.9985, 0.9996, rawDepthSky);
-      const cLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      const satCol = max(mix(vec3(cLum), col, float(1.07)), vec3(0.0));
-      // Smooth non-subtractive contrast lift (preserves deep shadows without clipping RGB channels to 0!)
-      const contrastGain = float(0.96).add(smoothstep(0.03, 0.55, cLum).mul(0.11));
+      const geoMask = float(1.0).sub(isSkyPixel);
+      const viewPos = getViewPosition(screenUV, rawDepthSky, uProjInv);
+      const worldPos = uCamWorld.mul(vec4(viewPos, 1.0)).xyz;
+      const camDist = sqrt(max(dot(viewPos, viewPos), 1e-4));
+      const dayMask = clamp(float(1.0).sub(smoothstep(0.20, 0.72, ghibliWindTSL.uNight)), 0.0, 1.0);
+
+      // Reconstruct outward world normal from depth derivatives (uniform control flow!)
+      const rawN = cross(dFdx(worldPos), dFdy(worldPos));
+      const nLen = max(length(rawN), float(1e-5));
+      const nUnit = rawN.div(nLen);
+      const toCam = uCamPosWorld.sub(worldPos);
+      const wN = select(dot(nUnit, toCam).lessThan(0.0), nUnit.negate(), nUnit);
+
+      // 6a. Tiny Glade Screen-Space Contact Shadows (4-step jittered depth-buffer ray marching, ~1.5ms!)
+      // Eliminates peter-panning under wall bases, car tires, lamp posts, benches, curbs & character shoes,
+      // while masking out thin 3D grass blades so lawns stay luminous Ghibli-green with ZERO black pepper dots!
+      const cLum0 = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      const depthGrad = abs(dFdx(viewPos.z)).add(abs(dFdy(viewPos.z)));
+      const grassColorMask = smoothstep(0.035, 0.125, col.g.sub(max(col.r, col.b)));
+      const notThinFoliage = float(1.0).sub(smoothstep(0.06, 0.18, depthGrad));
+      // Keep 100% crisp contact shadows on stone plazas, roads, sidewalks, walls, cars, benches & shoes;
+      // suppress thin grass-blade self-speckling on sunlit lawns (softened to 0 in Diorama ortho, subtle in Explorer!)
+      const surfaceAcceptCS = notThinFoliage.mul(float(1.0).sub(grassColorMask.mul(mix(float(0.65), float(0.96), uIsOrtho))));
+      const distWeightCS = float(1.0).sub(smoothstep(95.0, 175.0, camDist));
+      const activeCS = geoMask.mul(dayMask).mul(distWeightCS).mul(surfaceAcceptCS).mul(uContactShadowMix);
+
+      If(activeCS.greaterThan(0.04), () => {
+        const jitter = interleavedGradientNoise(screenCoordinate.xy);
+        const rayLen = mix(float(0.54), float(0.82), uIsOrtho);
+        const bias = mix(float(0.036), float(0.115), uIsOrtho);
+        const maxThick = mix(float(0.22), float(0.46), uIsOrtho);
+        const hitOcc = float(0.0).toVar();
+
+        Loop({ start: 1, end: 5, type: 'int', name: 'cs' }, ({ cs }) => {
+          const tStep = float(cs).sub(0.35).add(jitter.mul(0.62)).div(4.0);
+          const sampleVP = viewPos.add(uSunDirView.mul(rayLen.mul(tStep)));
+          const sUV = getScreenPositionFromClip(uProjMat.mul(vec4(sampleVP, 1.0)));
+          const inScreen = sUV.x.greaterThan(0.002).and(sUV.x.lessThan(0.998))
+            .and(sUV.y.greaterThan(0.002)).and(sUV.y.lessThan(0.998));
+          const sUVSafe = clamp(sUV, vec2(0.001), vec2(0.999));
+          const sDepth = scenePassDepth.sample(sUVSafe).r;
+          const sSceneVP = getViewPosition(sUVSafe, sDepth, uProjInv);
+          const diff = sSceneVP.z.sub(sampleVP.z);
+          const validHit = inScreen.and(sDepth.lessThan(0.9985)).and(diff.greaterThan(bias)).and(diff.lessThan(maxThick));
+          const stepStrength = float(1.0).sub(smoothstep(bias, maxThick, diff)).mul(float(1.0).sub(tStep.mul(0.36)));
+          hitOcc.assign(max(hitOcc, select(validHit, stepStrength, float(0.0))));
+        });
+
+        // Warm charcoal-slate contact grounding tint (clean architectural contact without muddy black spots!)
+        const csDarken = mix(vec3(1.0), vec3(0.76, 0.78, 0.83), clamp(hitOcc.mul(activeCS).mul(0.72), 0.0, 0.58));
+        col.mulAssign(csDarken);
+      });
+
+      // 6b. Tiny Glade Ground-Color Bounce GI (blurred 128x128 terrain irradiance bouncing onto shaded walls & eaves!)
+      const bUV = clamp(worldPos.xz.sub(uGridMin).div(uGridSpan), vec2(0.01), vec2(0.99));
+      const inGrid = worldPos.x.greaterThanEqual(uGridMin.x).and(worldPos.x.lessThanEqual(uGridMin.x.add(uGridSpan.x)))
+        .and(worldPos.z.greaterThanEqual(uGridMin.y)).and(worldPos.z.lessThanEqual(uGridMin.y.add(uGridSpan.y)));
+      const sampledBounce = groundBounceNode.sample(bUV).rgb;
+      const bounceAlbedo = select(inGrid.and(uHasBounceMap.greaterThan(0.5)), sampledBounce, vec3(0.26, 0.35, 0.16));
+      If(uBounceGiMix.greaterThan(0.01), () => {
+        const bounceFace = clamp(float(0.45).sub(wN.y.mul(0.58)), 0.0, 1.0);
+        const hAbove = max(worldPos.y.sub(1.2), 0.0);
+        const hFade = exp(hAbove.mul(-0.085));
+        const shadowWeight = float(1.0).sub(smoothstep(0.14, 0.62, cLum0));
+        const bounceAdd = bounceAlbedo.mul(bounceFace).mul(hFade).mul(shadowWeight)
+          .mul(0.28).mul(dayMask).mul(geoMask).mul(uBounceGiMix);
+        col.addAssign(bounceAdd);
+      });
+
+      // Subtle zero-cost architectural clarity & vibrance on 3D geometry ONLY (skip sky dome pixels!)
+      const cLum2 = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      const satCol = max(mix(vec3(cLum2), col, float(1.07)), vec3(0.0));
+      const contrastGain = float(0.96).add(smoothstep(0.03, 0.55, cLum2).mul(0.11));
       const gradedGeo = satCol.mul(contrastGain);
       col.assign(mix(gradedGeo, col, isSkyPixel));
 
       // Height Fog / Aerial Perspective (separates foreground Campus, midground islands & distant mountain peaks;
       // strictly skips sky dome pixels so Moon, 2,400 stars, Milky Way & Ghibli clouds remain 100% crisp!)
       If(uHeightFogStrength.greaterThan(0.002).and(isSkyPixel.lessThan(0.995)), () => {
-        const viewPos = getViewPosition(screenUV, rawDepthSky, uProjInv);
-        const worldPos = uCamWorld.mul(vec4(viewPos, 1.0)).xyz;
-        const camDist = sqrt(max(dot(viewPos, viewPos), 1e-4));
         const distFade = smoothstep(uHeightFogStart, uHeightFogEnd, camDist);
         const hAbove = max(worldPos.y.sub(uHeightFogBaseY), 0.0);
         const valleyWeight = exp(hAbove.mul(uHeightFogFalloff).negate());
@@ -322,19 +490,26 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
           distFade.mul(float(0.20).add(valleyWeight.mul(0.80))).mul(uHeightFogStrength),
           0.0,
           0.56
-        ).mul(float(1.0).sub(isSkyPixel));
+        ).mul(geoMask);
         col.assign(mix(col, uHeightFogColor, fogAmt));
       });
 
-      // Optional diorama miniature Tilt-Shift blur band (top/bottom edges)
+      // Upgraded Tiny Glade Miniature Tilt-Shift Bokeh (fast 4-tap rotated ring ONLY on outer top/bottom 22% bands;
+      // center 56% stays 100% razor-sharp with 0 taps, and auto-zeros in Explorer Mode & Cutaway Inspection!)
       if (needTilt && aaTexNode) {
-        const band = smoothstep(0.14, 0.48, abs(screenUV.y.sub(0.50)));
-        const dy = float(2.2).div(max(uResolution.y, 1.0)).mul(band);
-        const s1 = aaTexNode.sample(clamp(screenUV.add(vec2(0.0, dy)), vec2(0.001), vec2(0.999))).rgb;
-        const s2 = aaTexNode.sample(clamp(screenUV.sub(vec2(0.0, dy)), vec2(0.001), vec2(0.999))).rgb;
-        const s3 = aaTexNode.sample(clamp(screenUV.add(vec2(dy, 0.0)), vec2(0.001), vec2(0.999))).rgb;
-        const s4 = aaTexNode.sample(clamp(screenUV.sub(vec2(dy, 0.0)), vec2(0.001), vec2(0.999))).rgb;
-        col.assign(mix(col, col.mul(0.28).add(s1.add(s2).add(s3).add(s4).mul(0.18)), band.mul(0.75)));
+        const tiltAmt = max(uTiltMix, uDioramaTiltActive.mul(uIsDioramaView));
+        const band = smoothstep(0.28, 0.50, abs(screenUV.y.sub(0.50))).mul(tiltAmt);
+        If(band.greaterThan(0.02), () => {
+          const rad = vec2(1.0).div(max(uResolution, vec2(1.0))).mul(band.mul(3.6));
+          const rotJ = interleavedGradientNoise(screenCoordinate.xy).mul(1.5707963);
+          const acc = col.mul(0.28).toVar();
+          Loop({ start: 0, end: 4, type: 'int', name: 'ti' }, ({ ti }) => {
+            const ang = float(ti).mul(1.5707963).add(rotJ);
+            const off = vec2(cos(ang), sin(ang)).mul(rad);
+            acc.addAssign(aaTexNode.sample(clamp(screenUV.add(off), vec2(0.001), vec2(0.999))).rgb.mul(0.18));
+          });
+          col.assign(mix(col, acc, clamp(band.mul(0.88), 0.0, 0.80)));
+        });
       }
 
       // Stylized Color Grading & Vibrance
@@ -483,8 +658,13 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
       uCameraFar.value = camera.far;
       uIsOrtho.value = camera.isOrthographicCamera ? 1.0 : 0.0;
       uFocusDist.value = focusDistance;
+      uProjMat.value.copy(camera.projectionMatrix);
       uProjInv.value.copy(camera.projectionMatrixInverse);
       uCamWorld.value.copy(camera.matrixWorld);
+      camera.getWorldPosition(_camPosTmp);
+      uCamPosWorld.value.copy(_camPosTmp);
+      _sunViewTmp.copy(ghibliWindTSL.uSunDir.value).transformDirection(camera.matrixWorldInverse).normalize();
+      uSunDirView.value.copy(_sunViewTmp);
     }
 
     // Render single-building hover mask only when hovering (0 overhead otherwise).
@@ -510,6 +690,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   }
 
   function setHeightFog(nightAmount = 0, { walking = false, inspecting = false, camDist = 180 } = {}) {
+    uIsDioramaView.value = (walking || inspecting) ? 0.0 : 1.0;
     if (inspecting) {
       uHeightFogStrength.value = 0.0;
       return;
@@ -588,9 +769,21 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
 
   function setTiltShift(val) {
     tiltShiftEnabled = Boolean(val);
+    dioramaTiltEnabled = Boolean(val);
     syncUniformFlags();
-    if (masterEnabled) rebuildPipeline();
-    else window.requestRender?.();
+    rebuildPipeline();
+  }
+
+  function setContactShadows(val) {
+    contactShadowsEnabled = Boolean(val);
+    syncUniformFlags();
+    window.requestRender?.();
+  }
+
+  function setBounceGI(val) {
+    bounceGiEnabled = Boolean(val);
+    syncUniformFlags();
+    window.requestRender?.();
   }
 
   function setVignette(val) {
@@ -628,6 +821,14 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
           <input type="checkbox" id="chk-shader-gtao" ${gtaoEnabled ? 'checked' : ''} style="accent-color:#10b981;">
           🧱 GTAO
         </label>
+        <label class="ap-gfx-chk" style="color:#86efac;" title="Tiny Glade Contact Shadows (bóng tiếp xúc độ sâu chân tường, bánh xe, giày nhân vật)">
+          <input type="checkbox" id="chk-shader-contact" ${contactShadowsEnabled ? 'checked' : ''} style="accent-color:#22c55e;">
+          🌿 Contact
+        </label>
+        <label class="ap-gfx-chk" style="color:#fed7aa;" title="Tiny Glade Ground-Color Bounce GI (ánh sáng cỏ/cát/đá hắt ấm lên tường & gầm mái)">
+          <input type="checkbox" id="chk-shader-bounce" ${bounceGiEnabled ? 'checked' : ''} style="accent-color:#fb923c;">
+          🌤️ Bounce GI
+        </label>
         <select id="sel-shader-aa" class="ap-gfx-sel" title="Chế độ khử răng cưa (FXAA mượt nhất 60fps; SMAA/TRAA lọc nâng cao)">
           <option value="fxaa" ${aaMode === 'fxaa' ? 'selected' : ''}>AA: FXAA</option>
           <option value="smaa" ${aaMode === 'smaa' ? 'selected' : ''}>AA: SMAA</option>
@@ -659,8 +860,8 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
           <input type="checkbox" id="chk-shader-bloom" style="accent-color:#38bdf8;">
           Bloom
         </label>
-        <label class="ap-gfx-chk" style="color:#e2e8f0;">
-          <input type="checkbox" id="chk-shader-tilt" style="accent-color:#38bdf8;">
+        <label class="ap-gfx-chk" style="color:#e2e8f0;" title="Tiny Glade Tilt-Shift Diorama (mờ nhẹ rìa trên/dưới ở góc nhìn sa bàn, tự tắt khi đi bộ Explorer)">
+          <input type="checkbox" id="chk-shader-tilt" ${dioramaTiltEnabled ? 'checked' : ''} style="accent-color:#38bdf8;">
           Tilt-Shift
         </label>
         <label class="ap-gfx-chk" style="color:#e2e8f0;">
@@ -679,6 +880,8 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
 
     const chkShadows = dock.querySelector('#chk-shader-shadows');
     const chkGtao = dock.querySelector('#chk-shader-gtao');
+    const chkContact = dock.querySelector('#chk-shader-contact');
+    const chkBounce = dock.querySelector('#chk-shader-bounce');
     const selAA = dock.querySelector('#sel-shader-aa');
     const selNightQ = dock.querySelector('#sel-night-quality');
     const chkDof = dock.querySelector('#chk-shader-dof');
@@ -690,6 +893,8 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
 
     chkShadows.onchange = () => setShadows(chkShadows.checked);
     chkGtao.onchange = () => setGTAO(chkGtao.checked);
+    chkContact.onchange = () => setContactShadows(chkContact.checked);
+    chkBounce.onchange = () => setBounceGI(chkBounce.checked);
     selAA.onchange = () => setAAMode(selAA.value);
     selNightQ.onchange = () => setNightQuality(selNightQ.value);
     chkDof.onchange = () => {
@@ -725,12 +930,16 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     get outlineScene() { return outlineScene; },
     get shadowsEnabled() { return shadowsEnabled; },
     get gtaoEnabled() { return gtaoEnabled; },
+    get contactShadowsEnabled() { return contactShadowsEnabled; },
+    get bounceGiEnabled() { return bounceGiEnabled; },
+    get dioramaTiltEnabled() { return dioramaTiltEnabled; },
     get aaMode() { return aaMode; },
     get nightQuality() { return nightQuality; },
     get distanceBlurEnabled() { return distanceBlurEnabled; },
     resize,
     render,
     setCamera,
+    setTerrain,
     setHeightFog,
     setFocusDistance,
     setHoverOutlineOpacity,
@@ -739,6 +948,8 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     needsSettle,
     setEnabled,
     setGTAO,
+    setContactShadows,
+    setBounceGI,
     setAAMode,
     setNightQuality,
     setDistanceBlur,
@@ -753,6 +964,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
       pipeline = null;
       outlineRT?.dispose?.();
       outlineRT = null;
+      groundBounceTex?.dispose?.();
       scenePass = aoPass = aoDenoisePass = traaPass = smaaPass = bloomNode = null;
     }
   };

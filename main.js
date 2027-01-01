@@ -980,6 +980,7 @@ async function main() {
   const A = createArchitecture(P), adapter = createAdapter(P), registry = createAssetRegistry(adapter, report);
   const initialAccessRoads = restoreAccessRoadNodes(L);
   const terrain = createTerrain(scene, P, L, campusCache);
+  postPipeline?.setTerrain?.(terrain);
   bootLoader.mark('2. Dựng địa hình (Terrain + Splatmap)', 30, 'Đang dựng đường giao thông...');
   const roads = await createRoads(scene, P, L, terrain, adapter, report);
   // Single Source of Truth across ALL browsers & GitHub Pages: resolve freshest layout between disk masterplan.json and browser localStorage!
@@ -2506,7 +2507,7 @@ async function main() {
   });
   window.__cameraModes = cameraModes;
   const ghibliMeadow = isMobileOrTablet ? null : createGhibliMeadow({
-    scene, terrain, L, circulation, clientDistricts, buildingObjects,
+    renderer, scene, terrain, L, circulation, clientDistricts, buildingObjects,
     backdropLand: worldBackdrop.getObjectByName('world-land'),
     getGroundHeight: createPlayerGroundHeight({terrain, clientDistricts, backdropLand: worldBackdrop.getObjectByName('world-land')})
   });
