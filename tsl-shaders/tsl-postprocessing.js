@@ -234,8 +234,10 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   const uHeightFogBaseY = uniform(1.5);
   const uHeightFogFalloff = uniform(0.048);
   const _fogDayCol = new T.Color('#cce8fa');
+  const _fogGoldenCol = new T.Color('#f4a66c');
   const _fogDuskCol = new T.Color('#c98c72');
   const _fogNightCol = new T.Color('#112142');
+  const _fogTmpCol = new T.Color();
 
   function computePipelineKey() {
     const needBloom = bloomEnabled || (masterEnabled && bloomStrength > 0.005);
@@ -726,21 +728,24 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     if (settleFramesRemaining > 0) settleFramesRemaining--;
   }
 
-  function setHeightFog(nightAmount = 0, { walking = false, inspecting = false, camDist = 180 } = {}) {
+  function setHeightFog(nightAmount = 0, { golden = 0, walking = false, inspecting = false, camDist = 180 } = {}) {
     uIsDioramaView.value = (walking || inspecting) ? 0.0 : 1.0;
     if (inspecting) {
       uHeightFogStrength.value = 0.0;
       return;
     }
     const k = Math.max(0, Math.min(1, Number(nightAmount) || 0));
+    const g = Math.max(0, Math.min(1, Number(golden) || 0));
+    _fogTmpCol.lerpColors(_fogDayCol, _fogGoldenCol, g);
     if (k < 0.5) {
-      uHeightFogColor.value.lerpColors(_fogDayCol, _fogDuskCol, k * 2.0);
+      uHeightFogColor.value.lerpColors(_fogTmpCol, _fogDuskCol, k * 2.0);
     } else {
       uHeightFogColor.value.lerpColors(_fogDuskCol, _fogNightCol, (k - 0.5) * 2.0);
     }
-    // Gentle valley mist by day (0.44), warmer at dusk (0.48), crisp subtle indigo at night (0.32)
+    // Gentle sky mist by day (0.44), luminous warm apricot mist at Golden Hour (0.50), subtle indigo at night (0.32)
+    const baseDayStr = 0.44 + g * 0.06;
     const dayNightStr = k < 0.5
-      ? (0.44 + (k * 2.0) * 0.04)
+      ? (baseDayStr + (k * 2.0) * (0.48 - baseDayStr))
       : (0.48 - ((k - 0.5) * 2.0) * 0.16);
     uHeightFogStrength.value = dayNightStr;
     if (walking) {
@@ -896,6 +901,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   }
 
   let syncHudUIFn = null;
+  let syncTimeOfDayUIFn = null;
   function resetDefaults() {
     try { localStorage.removeItem(GFX_STORE_KEY); } catch {}
     shadowsEnabled = options.shadowsDefault !== false;
@@ -921,6 +927,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     vignetteEnabled = false;
     syncUniformFlags();
     rebuildPipeline();
+    window.__dayNight?.setPreset?.('day');
     syncHudUIFn?.();
   }
 
@@ -952,6 +959,25 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
 
     dock.innerHTML = `
       <div class="ap2d-sec-head">
+        <span>☀️ Bầu trời & Thời gian</span>
+      </div>
+
+      <div class="ap2d-srow ap2d-time-row" data-tone="sky" title="Kéo thanh giờ để xoay góc nắng & chuyển đổi bầu trời Ban ngày → Hoàng hôn Golden Hour → Ban đêm">
+        <div class="ap2d-shead">
+          <span class="ap2d-slabel"><i>🕒</i>Giờ trong ngày</span>
+          <span class="ap2d-sval" id="val-tod">14:30</span>
+        </div>
+        <div class="ap2d-strack-wrap">
+          <input type="range" class="ap2d-range ap2d-range-sky" id="rng-tod" min="8" max="23" step="0.05" value="14.5">
+        </div>
+        <div class="ap2d-presets" role="group" aria-label="Chọn nhanh thời điểm">
+          <button type="button" class="ap2d-preset-btn" data-tod-preset="day" title="Ban ngày nắng đẹp (14:30)">☀️ Ban ngày</button>
+          <button type="button" class="ap2d-preset-btn" data-tod-preset="sunset" title="Hoàng hôn Golden Hour (17:40)">🌇 Hoàng hôn</button>
+          <button type="button" class="ap2d-preset-btn" data-tod-preset="night" title="Ban đêm sao & đèn (21:00)">🌙 Ban đêm</button>
+        </div>
+      </div>
+
+      <div class="ap2d-sec-head" style="margin-top:9px;">
         <span>⚡ Đồ họa · TSL v3 ${backendTag}</span>
       </div>
 
@@ -971,9 +997,9 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
           <option value="msaa" ${aaMode === 'msaa' ? 'selected' : ''}>AA: MSAA</option>
           <option value="off" ${aaMode === 'off' ? 'selected' : ''}>AA: Tắt</option>
         </select>
-        <select id="sel-night-quality" class="ap2d-sel" title="Chất lượng đèn ban đêm">
-          <option value="high" ${nightQuality === 'high' ? 'selected' : ''}>🌙 Đêm: High</option>
-          <option value="medium" ${nightQuality === 'medium' ? 'selected' : ''}>🌙 Đêm: Med</option>
+        <select id="sel-night-quality" class="ap2d-sel" title="Chất lượng đèn ban đêm (High = nhiều đèn điểm thật, Med = tối giản cho máy yếu)">
+          <option value="high" ${nightQuality === 'high' ? 'selected' : ''}>🌙 Đèn: High</option>
+          <option value="medium" ${nightQuality === 'medium' ? 'selected' : ''}>🌙 Đèn: Med</option>
         </select>
       </div>
 
@@ -999,6 +1025,61 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     const chkShadows = dock.querySelector('#chk-shader-shadows');
     const selAA = dock.querySelector('#sel-shader-aa');
     const selNightQ = dock.querySelector('#sel-night-quality');
+    const rngTod = dock.querySelector('#rng-tod');
+    const valTod = dock.querySelector('#val-tod');
+    const timeRow = dock.querySelector('.ap2d-time-row');
+    const presetBtns = [...dock.querySelectorAll('[data-tod-preset]')];
+
+    const fmtHour = (h) => {
+      const clamped = Math.max(8, Math.min(23, Number(h) || 14.5));
+      const hh = Math.floor(clamped);
+      const mm = Math.round((clamped - hh) * 60);
+      const finalH = mm >= 60 ? hh + 1 : hh;
+      const finalM = mm >= 60 ? 0 : mm;
+      return `${String(finalH).padStart(2, '0')}:${String(finalM).padStart(2, '0')}`;
+    };
+
+    const updateTimeVisual = (hourVal, presetHint = null) => {
+      if (!rngTod || !valTod) return;
+      const h = Math.max(8, Math.min(23, Number(hourVal) || 14.5));
+      rngTod.value = h.toFixed(2);
+      valTod.textContent = fmtHour(h);
+      const tone = h >= 19.0 ? 'night' : (h >= 16.4 ? 'amber' : 'sky');
+      if (timeRow) timeRow.dataset.tone = tone;
+      const activePreset = presetHint || (Math.abs(h - 14.5) <= 0.14 ? 'day' : Math.abs(h - 17.67) <= 0.2 ? 'sunset' : Math.abs(h - 21.0) <= 0.3 ? 'night' : 'custom');
+      for (const b of presetBtns) {
+        b.classList.toggle('is-active', b.dataset.todPreset === activePreset);
+      }
+    };
+
+    if (rngTod) {
+      rngTod.oninput = () => {
+        const h = Number(rngTod.value) || 14.5;
+        updateTimeVisual(h);
+        window.__dayNight?.setHour?.(h, { instant: true, dragging: true });
+      };
+      rngTod.onchange = () => {
+        const h = Number(rngTod.value) || 14.5;
+        updateTimeVisual(h);
+        window.__dayNight?.setHour?.(h, { instant: true, dragging: false });
+      };
+    }
+    for (const btn of presetBtns) {
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        window.__campusAudio?.playClick?.();
+        const preset = btn.dataset.todPreset;
+        window.__dayNight?.setPreset?.(preset, { instant: false });
+        if (window.__dayNight) updateTimeVisual(window.__dayNight.targetHour, preset);
+      };
+    }
+
+    syncTimeOfDayUIFn = (dn) => {
+      if (!dn) return;
+      updateTimeVisual(dn.hour, dn.preset);
+    };
+    if (window.__dayNight) syncTimeOfDayUIFn(window.__dayNight);
+    else updateTimeVisual(14.5, 'day');
 
     chkShadows.onchange = () => setShadows(chkShadows.checked);
     selAA.onchange = () => setAAMode(selAA.value);
@@ -1088,6 +1169,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     setColorGrade,
     setColorGradeStrength,
     resetDefaults,
+    syncTimeOfDayUI: (dn) => syncTimeOfDayUIFn?.(dn),
     buildHUDControls,
     dispose() {
       pipeline?.dispose?.();

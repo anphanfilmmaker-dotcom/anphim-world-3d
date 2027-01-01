@@ -10,13 +10,37 @@ import {createLampHaloMaterialTSL, createNightClusteredLightsManager} from './ts
 import {ghibliWindTSL} from './tsl-shaders/tsl-nature.js';
 
 const STORE_KEY = 'anphim.world.dayNight';
-const MODES = ['day', 'night', 'auto'];
-const TRANSITION_MS = 2600;
-const RESCAN_MS = 8000;        // rescan only when night starts or scene children change (avoids 1.2s scene-traverse stutters)
+const HOUR_STORE_KEY = 'anphim.world.timeHour';
+const MODES = ['day', 'sunset', 'night', 'custom', 'auto'];
+const PRESET_HOURS = { day: 14.5, sunset: 17.67, night: 21.0 }; // 14:30 Day, 17:40 Golden Hour, 21:00 Night
+const TRANSITION_MS = 1450;
+const RESCAN_MS = 8000;        // rescan only when night/sunset starts or scene children change
 const AUTO_CHECK_MS = 30000;
-const NIGHT_FROM = 18, NIGHT_TO = 6; // auto mode: night from 18:00 to 06:00 local time
 
-// k = 0.5 is dusk; deep midnight sky paired with readable moonlit environment so nothing crushes to black while lamps pop!
+// Exact default afternoon sun vector matching main.js CINEMATIC_SUN_DIR (-135, 88, 102)
+const _CIN_REF = new T.Vector3(-135, 88, 102).normalize();
+const _CIN_AZ = Math.atan2(_CIN_REF.z, _CIN_REF.x);
+const _CIN_EL = Math.asin(_CIN_REF.y);
+// Continuous sun trajectory keyframes [hour, azimuthRad, elevationRad]
+const SUN_ARC_KEYS = [
+  [8.0,   0.55,    0.42],   // 08:00 Morning (East-South-East, ~24 deg)
+  [11.5,  1.55,    0.92],   // 11:30 High Noon (South, ~53 deg, crisp short shadows)
+  [14.5,  _CIN_AZ, _CIN_EL],// 14:30 Afternoon Default (EXACT CINEMATIC_SUN_DIR!)
+  [17.67, 3.44,    0.195],  // 17:40 Golden Hour Sunset (West-North-West, ~11.2 deg, long dramatic shadows!)
+  [18.85, 3.68,    0.085],  // 18:51 Twilight Horizon (~4.9 deg)
+  [19.5,  _CIN_AZ, 0.42]    // 19:30+ Moonlit Night (elevated soft moonlight, zero grazing acne)
+];
+
+// Golden Hour palette (warm sunlit orange-gold directional sun + soft rose-lavender sky fill)
+const GOLDEN = {
+  sky: '#f39860',
+  zenith: '#344078',
+  sun: '#ff9644',
+  hemiSky: '#d49ab8',
+  hemiGround: '#6c5338'
+};
+
+// Deep midnight sky paired with readable moonlit environment so nothing crushes to black while lamps pop!
 const NIGHT = {
   sky: '#081024', skyDusk: '#d88b62',
   sun: '#94b5f5', sunDusk: '#ff9652', sunIntensity: 0.78,
@@ -30,6 +54,47 @@ const LAMP_NAME = /(^|[^a-z])lamp([^a-z]|$)/i;
 
 const smooth = t => t * t * (3 - 2 * t);
 const through = (out, a, mid, b, k) => k < 0.5 ? out.lerpColors(a, mid, k * 2) : out.lerpColors(mid, b, k * 2 - 1);
+
+function computeSunDirForHour(hour, out) {
+  const h = T.MathUtils.clamp(hour, 8.0, 23.0);
+  if (Math.abs(h - 14.5) < 0.002) {
+    return out.copy(_CIN_REF);
+  }
+  let az = SUN_ARC_KEYS[SUN_ARC_KEYS.length - 1][1];
+  let el = SUN_ARC_KEYS[SUN_ARC_KEYS.length - 1][2];
+  for (let i = 0; i < SUN_ARC_KEYS.length - 1; i++) {
+    const a = SUN_ARC_KEYS[i];
+    const b = SUN_ARC_KEYS[i + 1];
+    if (h >= a[0] && h <= b[0]) {
+      const t = smooth((h - a[0]) / Math.max(1e-4, b[0] - a[0]));
+      az = T.MathUtils.lerp(a[1], b[1], t);
+      el = T.MathUtils.lerp(a[2], b[2], t);
+      break;
+    }
+  }
+  const cosEl = Math.cos(el);
+  return out.set(Math.cos(az) * cosEl, Math.sin(el), Math.sin(az) * cosEl).normalize();
+}
+
+function computeGoldenForHour(hour) {
+  if (hour <= 15.70 || hour >= 19.05) return 0;
+  if (hour < 17.35) return smooth((hour - 15.70) / (17.35 - 15.70));
+  if (hour <= 17.85) return 1;
+  return 1 - smooth((hour - 17.85) / (19.05 - 17.85));
+}
+
+function computeNightForHour(hour) {
+  if (hour <= 17.55) return 0;
+  if (hour >= 19.20) return 1;
+  return smooth((hour - 17.55) / (19.20 - 17.55));
+}
+
+function detectPresetForHour(hour) {
+  if (Math.abs(hour - PRESET_HOURS.day) <= 0.12) return 'day';
+  if (Math.abs(hour - PRESET_HOURS.sunset) <= 0.18) return 'sunset';
+  if (Math.abs(hour - PRESET_HOURS.night) <= 0.25) return 'night';
+  return 'custom';
+}
 
 function glowTexture() {
   const c = document.createElement('canvas');
@@ -54,7 +119,7 @@ function glowTexture() {
  * @param {(x: number, z: number) => number} o.groundHeight
  * @param {() => void} [o.onChange]  mode or day/night changed
  */
-export function createDayNight({scene, sun, hemi, palette, groundHeight, windowGlow, skyDomeUniforms, studioLights = null, updateStudioLights = null, onChange, webgpuClusteredLights = false}) {
+export function createDayNight({scene, sun, hemi, palette, groundHeight, windowGlow, skyDomeUniforms, studioLights = null, updateStudioLights = null, onChange, onSunChange = null, webgpuClusteredLights = false}) {
   const C = v => new T.Color(v);
   // The animator takes the background and fog off the scene while it draws a room, so hold the objects themselves.
   const background = scene.background, fog = scene.fog;
@@ -63,6 +128,10 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
     hemiSky: hemi.color.clone(), hemiGround: hemi.groundColor.clone(), hemiIntensity: hemi.intensity,
     zenith: C('#5fa6dc'), envIntensity: scene.environmentIntensity ?? 0.34
   };
+  const goldenPal = {
+    sky: C(GOLDEN.sky), zenith: C(GOLDEN.zenith),
+    sun: C(GOLDEN.sun), hemiSky: C(GOLDEN.hemiSky), hemiGround: C(GOLDEN.hemiGround)
+  };
   const night = {
     sky: C(NIGHT.sky), skyDusk: C(NIGHT.skyDusk),
     zenith: C('#040814'), zenithDusk: C('#4a3966'),
@@ -70,13 +139,40 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
   };
   const glassColors = [palette.colors.referenceGlass, palette.colors.glass].filter(Boolean).map(C);
   const windowColor = C(NIGHT.window), lampColor = C(NIGHT.lamp), poolColor = C(NIGHT.pool), sky = new T.Color();
+  const _tmpColA = new T.Color();
+  const _tmpColB = new T.Color();
+  const sunDir = _CIN_REF.clone();
+
+  const clockHour = () => {
+    const d = new Date();
+    const raw = d.getHours() + d.getMinutes() / 60;
+    if (raw < 6.0) return PRESET_HOURS.night;
+    return T.MathUtils.clamp(raw, 8.0, 23.0);
+  };
 
   const url = new URLSearchParams(location.search).get('time');
-  let mode = MODES.includes(url) ? url : MODES.includes(localStorage.getItem(STORE_KEY)) ? localStorage.getItem(STORE_KEY) : 'day';
-  const clockNight = () => { const h = new Date().getHours(); return h >= NIGHT_FROM || h < NIGHT_TO; };
-  const wantNight = () => mode === 'auto' ? clockNight() : mode === 'night';
+  const urlNum = url != null && url !== '' && Number.isFinite(Number(url)) ? Number(url) : null;
+  const savedMode = localStorage.getItem(STORE_KEY);
+  const savedHourRaw = Number(localStorage.getItem(HOUR_STORE_KEY));
+  let mode = (urlNum != null)
+    ? detectPresetForHour(T.MathUtils.clamp(urlNum, 8.0, 23.0))
+    : MODES.includes(url) ? url
+    : MODES.includes(savedMode) ? savedMode
+    : 'day';
 
-  let k = wantNight() ? 1 : 0, from = k, to = k, startedAt = 0, lastScan = -Infinity, lastAuto = 0, lampKey = '', lastSceneChildren = -1;
+  const initialHour = () => {
+    if (urlNum != null) return T.MathUtils.clamp(urlNum, 8.0, 23.0);
+    if (mode === 'auto') return clockHour();
+    if (mode === 'custom' && Number.isFinite(savedHourRaw)) return T.MathUtils.clamp(savedHourRaw, 8.0, 23.0);
+    return PRESET_HOURS[mode] ?? PRESET_HOURS.day;
+  };
+
+  let hour = initialHour();
+  let fromHour = hour, toHour = hour;
+  let k = computeNightForHour(hour);
+  let golden = computeGoldenForHour(hour);
+  let startedAt = 0, lastScan = -Infinity, lastAuto = 0, lampKey = '', lastSceneChildren = -1;
+  let wasMoving = false;
   const lit = new Map(); // material -> {kind: 'lamp' | 'window', emissive, intensity} as it was by day
 
   const texture = glowTexture();
@@ -227,33 +323,54 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
     addLights(heads);
   }
 
-  function lightColors(e) {
-    through(sun.color, day.sun, night.sunDusk, night.sun, e);
-    hemi.color.lerpColors(day.hemiSky, night.hemiSky, e);
-    hemi.groundColor.lerpColors(day.hemiGround, night.hemiGround, e);
-  }
-
-  function apply() {
+  function apply(sunMeta = null) {
+    k = computeNightForHour(hour);
+    golden = computeGoldenForHour(hour);
+    computeSunDirForHour(hour, sunDir);
     const e = smooth(k);
-    through(sky, day.sky, night.skyDusk, night.sky, e);
+
+    // Sky horizon & zenith: Day -> Golden Hour -> Deep Starry Night
+    _tmpColA.lerpColors(day.sky, goldenPal.sky, golden);
+    sky.lerpColors(_tmpColA, night.sky, e);
     background.copy(sky);
     fog?.color.copy(sky);
+
     if (skyDomeUniforms) {
       skyDomeUniforms.uHorizon.value.copy(sky);
-      through(skyDomeUniforms.uTop.value, day.zenith, night.zenithDusk, night.zenith, e);
-      through(skyDomeUniforms.uSunColor.value, day.sun, night.sunDusk, night.sun, e);
+      _tmpColB.lerpColors(day.zenith, goldenPal.zenith, golden);
+      skyDomeUniforms.uTop.value.lerpColors(_tmpColB, night.zenith, e);
+      _tmpColA.lerpColors(day.sun, goldenPal.sun, golden);
+      skyDomeUniforms.uSunColor.value.lerpColors(_tmpColA, night.sun, e);
+      skyDomeUniforms.uSunDir.value.copy(sunDir);
+      if (skyDomeUniforms.uGoldenHour) skyDomeUniforms.uGoldenHour.value = golden;
       skyDomeUniforms.uSunStrength.value = T.MathUtils.lerp(0.28, 0.08, e);
-      const celestialAlpha = smooth(T.MathUtils.clamp((k - 0.35) / 0.55, 0, 1));
+      const celestialAlpha = smooth(T.MathUtils.clamp((k - 0.18) / 0.68, 0, 1));
       skyDomeUniforms.setNightOpacity?.(celestialAlpha);
     }
-    if (scene.environment) scene.environmentIntensity = T.MathUtils.lerp(day.envIntensity, 0.095, e);
-    if (ghibliWindTSL?.uNight) ghibliWindTSL.uNight.value = e;
-    lightColors(e);
-    sun.intensity = T.MathUtils.lerp(day.sunIntensity, NIGHT.sunIntensity, e);
-    hemi.intensity = T.MathUtils.lerp(day.hemiIntensity, NIGHT.hemiIntensity, e);
 
-    // Lights come on in the second half of dusk.
-    const on = smooth(T.MathUtils.clamp((k - 0.45) / 0.55, 0, 1));
+    if (scene.environment) {
+      const goldenEnv = T.MathUtils.lerp(day.envIntensity, day.envIntensity * 0.82, golden);
+      scene.environmentIntensity = T.MathUtils.lerp(goldenEnv, 0.095, e);
+    }
+    if (ghibliWindTSL?.uNight) ghibliWindTSL.uNight.value = e;
+
+    // Directional sun & hemisphere sky/ground bounce colors
+    _tmpColA.lerpColors(day.sun, goldenPal.sun, golden);
+    sun.color.lerpColors(_tmpColA, night.sun, e);
+    _tmpColA.lerpColors(day.hemiSky, goldenPal.hemiSky, golden);
+    hemi.color.lerpColors(_tmpColA, night.hemiSky, e);
+    _tmpColA.lerpColors(day.hemiGround, goldenPal.hemiGround, golden);
+    hemi.groundColor.lerpColors(_tmpColA, night.hemiGround, e);
+
+    // Keep golden-hour directional sunlight punchy so long dramatic sunset shadows pop!
+    const goldenSunI = day.sunIntensity * (1.0 + 0.14 * golden);
+    const goldenHemiI = day.hemiIntensity * (1.0 - 0.14 * golden);
+    sun.intensity = T.MathUtils.lerp(goldenSunI, NIGHT.sunIntensity, e);
+    hemi.intensity = T.MathUtils.lerp(goldenHemiI, NIGHT.hemiIntensity, e);
+
+    // Streetlamps & warm windows glow softly (~34%) during Golden Hour and ramp to 100% by Night!
+    const nightLamp = smooth(T.MathUtils.clamp((k - 0.08) / 0.64, 0, 1));
+    const on = Math.max(nightLamp, golden * 0.34);
     for (const [m, was] of lit) {
       if (!was) continue;
       if (was.kind === 'lamp') m.emissiveIntensity = was.intensity + on * NIGHT.lampIntensity;
@@ -273,22 +390,62 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
     poolMaterial.opacity = 0.0;
     haloMaterial.uniforms.opacity.value = 0.0;
     group.visible = false;
+
+    if (sunMeta) {
+      onSunChange?.(sunDir, { ...sunMeta, hour, golden, nightAmount: k });
+    }
   }
 
-  function go(now = performance.now()) {
-    const target = wantNight() ? 1 : 0;
-    if (target === to) return;
-    from = k;
-    to = target;
+  function animateToHour(targetH, now = performance.now()) {
+    const clamped = T.MathUtils.clamp(Number(targetH) || PRESET_HOURS.day, 8.0, 23.0);
+    if (Math.abs(clamped - toHour) < 0.005) return;
+    fromHour = hour;
+    toHour = clamped;
     startedAt = now;
   }
 
-  function setMode(next) {
-    if (!MODES.includes(next) || next === mode) return;
-    mode = next;
-    localStorage.setItem(STORE_KEY, mode);
-    go();
+  function setHour(nextH, { instant = true, dragging = false } = {}) {
+    const clamped = T.MathUtils.clamp(Number(nextH) || PRESET_HOURS.day, 8.0, 23.0);
+    mode = detectPresetForHour(clamped);
+    try {
+      localStorage.setItem(STORE_KEY, mode);
+      localStorage.setItem(HOUR_STORE_KEY, clamped.toFixed(2));
+    } catch {}
+    if (instant) {
+      hour = fromHour = toHour = clamped;
+      wasMoving = false;
+      apply({ dragging, animating: false, final: !dragging });
+    } else {
+      animateToHour(clamped);
+    }
     onChange?.();
+  }
+
+  function setPreset(presetName, { instant = false } = {}) {
+    if (!(presetName in PRESET_HOURS)) return;
+    setHour(PRESET_HOURS[presetName], { instant, dragging: false });
+  }
+
+  function setMode(next) {
+    if (!MODES.includes(next)) return;
+    mode = next;
+    try { localStorage.setItem(STORE_KEY, mode); } catch {}
+    if (mode === 'auto') {
+      animateToHour(clockHour());
+    } else if (mode in PRESET_HOURS) {
+      animateToHour(PRESET_HOURS[mode]);
+    }
+    onChange?.();
+  }
+
+  function syncDayBaseline() {
+    if (k < 0.02 && golden < 0.02) {
+      day.sun.copy(sun.color);
+      day.sunIntensity = sun.intensity;
+      day.hemiSky.copy(hemi.color);
+      day.hemiGround.copy(hemi.groundColor);
+      day.hemiIntensity = hemi.intensity;
+    }
   }
 
   apply();
@@ -296,13 +453,21 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
   return {
     get mode() { return mode; },
     get auto() { return mode === 'auto'; },
+    get hour() { return hour; },
+    get targetHour() { return toHour; },
+    get golden() { return golden; },
+    get preset() { return detectPresetForHour(toHour); },
+    get sunDir() { return sunDir; },
     /** Where the world is heading: true once night is switched on, also while it is still getting dark. */
-    get night() { return to === 1; },
+    get night() { return toHour >= 19.0; },
     get amount() { return k; },
     setMode,
-    setNight: on => setMode(on ? 'night' : 'day'),
-    setAuto: on => setMode(on ? 'auto' : (to === 1 ? 'night' : 'day')),
-    setQualityMode: mode => { clusteredLights.setQualityMode(mode); apply(); },
+    setHour,
+    setPreset,
+    syncDayBaseline,
+    setNight: on => setPreset(on ? 'night' : 'day'),
+    setAuto: on => setMode(on ? 'auto' : detectPresetForHour(toHour)),
+    setQualityMode: q => { clusteredLights.setQualityMode(q); apply(); },
     setWebGPUSupported: flag => { clusteredLights.setWebGPUSupported(flag); apply(); },
     get clusteredLightCount() { return clusteredLights.lightCount; },
     /** Force an immediate lamp/window rescan (e.g. right after deleting or moving a lamp in Campus Editor). */
@@ -316,17 +481,29 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
     tick(now) {
       if (mode === 'auto' && now - lastAuto > AUTO_CHECK_MS) {
         lastAuto = now;
-        const before = to;
-        go(now);
-        if (to !== before) onChange?.();
+        const targetAuto = clockHour();
+        if (Math.abs(targetAuto - toHour) > 0.05) {
+          animateToHour(targetAuto, now);
+          onChange?.();
+        }
       }
-      const moving = k !== to;
-      if (moving) k = T.MathUtils.lerp(from, to, T.MathUtils.clamp((now - startedAt) / TRANSITION_MS, 0, 1));
+      const moving = Math.abs(hour - toHour) > 0.002;
+      if (moving) {
+        const t = T.MathUtils.clamp((now - startedAt) / TRANSITION_MS, 0, 1);
+        hour = T.MathUtils.lerp(fromHour, toHour, smooth(t));
+        if (t >= 1) hour = toHour;
+      }
+      const justFinished = wasMoving && Math.abs(hour - toHour) <= 0.002;
+      wasMoving = moving && Math.abs(hour - toHour) > 0.002;
+
+      const needLampScan = (k > 0 || golden > 0.05 || toHour > 15.8);
       const sceneChanged = scene.children.length !== lastSceneChildren;
-      const rescan = (k > 0 || to > 0) && (lastScan === -Infinity || sceneChanged || now - lastScan > RESCAN_MS);
+      const rescan = needLampScan && (lastScan === -Infinity || sceneChanged || now - lastScan > RESCAN_MS);
       if (rescan) { lastScan = now; lastSceneChildren = scene.children.length; scan(); }
-      if (moving || rescan) apply();
-      return moving;
+      if (moving || justFinished || rescan) {
+        apply(moving || justFinished ? { dragging: !justFinished, animating: moving, final: justFinished } : null);
+      }
+      return moving || justFinished;
     }
   };
 }

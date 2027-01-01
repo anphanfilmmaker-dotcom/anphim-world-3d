@@ -640,6 +640,10 @@ async function main() {
   let walkLightMix = 0, walkLightApplied = false;
   const CINEMATIC_SUN_DIR = new T.Vector3(-135, 88, 102).normalize();
   const BASE_SUN_DIR = new T.Vector3(...LR.sunPosition).normalize();
+  const activeSunDir = CINEMATIC_SUN_DIR.clone();
+  const lastBakedSunDir = CINEMATIC_SUN_DIR.clone();
+  let isDraggingSun = false;
+  let sunRebakeTimer = null;
   const _baseSkyCol = lightColor(LR.skyColor);
   const _baseGroundCol = lightColor(LR.groundColor);
   const _cinSkyCol = new T.Color('#b6dcff');
@@ -693,9 +697,9 @@ async function main() {
     sun.target.position.set(snapX, 0, snapZ);
     sun.target.updateMatrixWorld();
     sun.position.set(
-      snapX + CINEMATIC_SUN_DIR.x * dist,
-      CINEMATIC_SUN_DIR.y * dist,
-      snapZ + CINEMATIC_SUN_DIR.z * dist
+      snapX + activeSunDir.x * dist,
+      activeSunDir.y * dist,
+      snapZ + activeSunDir.z * dist
     );
     sun.shadow.camera.left = -targetR;
     sun.shadow.camera.right = targetR;
@@ -715,9 +719,26 @@ async function main() {
   let terrainRef = null;
   let bakedTreeShadowsEnabled = true;
   let bakedTreeShadowReady = false;
+  function scheduleTreeShadowRebake(delayMs = 220) {
+    if (globalThis.__ANPHIM_LITE_SHADERS__ || !bakedTreeShadowReady) return;
+    clearTimeout(sunRebakeTimer);
+    sunRebakeTimer = setTimeout(() => {
+      sunRebakeTimer = null;
+      isDraggingSun = false;
+      if (!dayNightRef || dayNightRef.amount >= 0.65 || !cinematicShadowsOn) {
+        window.requestRender?.();
+        return;
+      }
+      if (activeSunDir.distanceTo(lastBakedSunDir) > 0.025) {
+        report.bakedTreeShadows = bakeStaticTreeShadows(renderer, scene, activeSunDir);
+        lastBakedSunDir.copy(activeSunDir);
+      }
+      window.requestRender?.();
+    }, delayMs);
+  }
   window.__setBakedTreeShadowsEnabled = (on) => {
     bakedTreeShadowsEnabled = !!on;
-    setBakedTreeShadowStrength(bakedTreeShadowsEnabled && cinematicShadowsOn && !cutawayAnimator?.isInspecting ? Math.max(0, 1 - dayNight.amount * 1.4) : 0);
+    setBakedTreeShadowStrength(bakedTreeShadowsEnabled && cinematicShadowsOn && !isDraggingSun && !cutawayAnimator?.isInspecting ? Math.max(0, 1 - dayNight.amount * 1.45) : 0);
     window.requestRender?.();
   };
   window.__setBakedFoliageSelfShadow = (on) => {
@@ -727,7 +748,7 @@ async function main() {
   function setCinematicShadows(enabled) {
     cinematicShadowsOn = Boolean(enabled);
     sun.castShadow = cinematicShadowsOn;
-    const activeDir = cinematicShadowsOn ? CINEMATIC_SUN_DIR : BASE_SUN_DIR;
+    const activeDir = cinematicShadowsOn ? activeSunDir : BASE_SUN_DIR;
     ghibliWind.uSunDir.value.copy(activeDir);
     worldBackdropRef?.userData?.setSunDir?.(activeDir);
     terrainRef?.setSunPosition?.(activeDir.x, activeDir.z);
@@ -743,8 +764,9 @@ async function main() {
     } else {
       updateDynamicShadowCamera(camera, false, false, false, performance.now(), true);
     }
-    if (!dayNightRef || dayNightRef.amount < 0.02) {
+    if (!dayNightRef || (dayNightRef.amount < 0.02 && (dayNightRef.golden || 0) < 0.02)) {
       applyCinematicShadowLighting(walkLightMix || 0);
+      dayNightRef?.syncDayBaseline?.();
     }
     markShadowsDirty();
     window.requestRender?.();
@@ -2240,12 +2262,39 @@ async function main() {
     studioLights: campusStudioLights,
     updateStudioLights: updateStudioLightsInRoot,
     webgpuClusteredLights: hasClusteredLighting,
-    onChange: () => { report.dayNight = dayNight.mode; cockpitFrame?.renderDayNight(); window.requestRender?.(); sync(); }
+    onSunChange: (dir, meta) => {
+      activeSunDir.copy(dir);
+      const effectiveDir = cinematicShadowsOn ? activeSunDir : BASE_SUN_DIR;
+      ghibliWind.uSunDir.value.copy(effectiveDir);
+      worldBackdropRef?.userData?.setSunDir?.(effectiveDir);
+      terrainRef?.setSunPosition?.(effectiveDir.x, effectiveDir.z);
+      if (cinematicShadowsOn && !cutawayAnimator?.isInspecting) {
+        updateDynamicShadowCamera(camera, false, false, false, performance.now(), true);
+      }
+      if (meta?.dragging || meta?.animating) {
+        isDraggingSun = true;
+        scheduleTreeShadowRebake(220);
+      } else if (meta?.final) {
+        scheduleTreeShadowRebake(40);
+      }
+      postPipeline?.syncTimeOfDayUI?.(dayNight);
+      window.requestRender?.();
+    },
+    onChange: () => {
+      report.dayNight = dayNight.mode;
+      cockpitFrame?.renderDayNight();
+      postPipeline?.syncTimeOfDayUI?.(dayNight);
+      window.requestRender?.();
+      sync();
+    }
   });
   getLiveNightAmount = () => dayNight.amount;
   dayNightRef = dayNight;
+  activeSunDir.copy(dayNight.sunDir);
   report.dayNight = dayNight.mode;
   window.__dayNight = dayNight;
+  window.__setTimeOfDay = (h, opts) => dayNight.setHour(h, opts);
+  postPipeline?.syncTimeOfDayUI?.(dayNight);
 
   const campusAudio = createCampusAudio();
   window.__campusAudio = campusAudio;
@@ -3513,13 +3562,13 @@ async function main() {
     worldBackdrop?.userData?.updateCull?.(viewCam.position, backdropCullMax, false, backdropFwd);
     const skyMoving = dayNight.tick(now);
     if (bakedTreeShadowReady) {
-      const bStr = (bakedTreeShadowsEnabled && cinematicShadowsOn && !cutawayAnimator?.isInspecting)
-        ? Math.max(0, 1 - dayNight.amount * 1.4)
+      const bStr = (bakedTreeShadowsEnabled && cinematicShadowsOn && !isDraggingSun && !cutawayAnimator?.isInspecting)
+        ? Math.max(0, 1 - dayNight.amount * 1.45)
         : 0;
       setBakedTreeShadowStrength(bStr);
     }
     // Cinematic golden-afternoon contrast in daytime views (keeps Cinematic Shadows crisp & syncs Walk mode!)
-    if (!skyMoving && dayNight.amount < 0.02) {
+    if (!skyMoving && dayNight.amount < 0.02 && dayNight.golden < 0.02) {
       const targetMix = (walking || chaseCam) && !cutawayAnimator?.isInspecting ? 1 : 0;
       if (Math.abs(walkLightMix - targetMix) > 0.002 || walkLightApplied !== (targetMix > 0)) {
         walkLightMix += (targetMix - walkLightMix) * 0.12;
@@ -3547,7 +3596,7 @@ async function main() {
     const walkMoving = cameraModes?.tick?.(Math.min((now - previous) / 1000, 0.05)) === true;
     const insideShadowDirty = !!cutawayAnimator?.consumeShadowDirty?.();
     // Follow camera smoothly with crisp texel-snapped shadow frustum (zero shadow re-render stalls while dragging!)
-    if (dayNight.amount < 0.02 && !cutawayAnimator?.isInspecting) {
+    if (dayNight.amount < 0.72 && !cutawayAnimator?.isInspecting) {
       updateDynamicShadowCamera(viewCam, walking, chaseCam, cameraMoving, now, false, _pointerDragging);
     }
     // Sync Distance Blur focal distance & Height Fog / Aerial Perspective to live camera & time-of-day!
@@ -3558,6 +3607,7 @@ async function main() {
         : (camera.isOrthographicCamera ? Math.max(120, orbitDist) : orbitDist);
       postPipeline.setFocusDistance(focusDist);
       postPipeline.setHeightFog?.(dayNight.amount, {
+        golden: dayNight.golden,
         walking: !!(walking || chaseCam),
         inspecting: !!cutawayAnimator?.isInspecting,
         camDist: orbitDist
@@ -3783,11 +3833,13 @@ async function main() {
             setTimeout(() => {
               try {
                 report.bakedTreeShadowReceivers = applyBakedTreeShadowsToScene(scene, terrain);
-                report.bakedTreeShadows = bakeStaticTreeShadows(renderer, scene, CINEMATIC_SUN_DIR);
+                report.bakedTreeShadows = bakeStaticTreeShadows(renderer, scene, activeSunDir);
+                lastBakedSunDir.copy(activeSunDir);
                 bakedTreeShadowReady = true;
                 window.rebakeTreeShadows = () => {
                   applyBakedTreeShadowsToScene(scene, terrain);
-                  const res = bakeStaticTreeShadows(renderer, scene, CINEMATIC_SUN_DIR);
+                  const res = bakeStaticTreeShadows(renderer, scene, activeSunDir);
+                  lastBakedSunDir.copy(activeSunDir);
                   window.requestRender?.();
                   return res;
                 };

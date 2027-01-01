@@ -223,6 +223,7 @@ export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
   const uNightLoaded = uniform(0.0).setGroup(renderGroup);
   const uMoonLoaded = uniform(0.0).setGroup(renderGroup);
   const uNightOpacity = uniform(0.0).setGroup(renderGroup);
+  const uGoldenHour = uniform(0.0).setGroup(renderGroup);
 
   const dayTexNode = texture(fallbackDayTex);
   const nightTexNode = texture(fallbackNightTex);
@@ -236,8 +237,19 @@ export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
     const dayFactor = smoothstep(0.08, 0.24, uSunStrength);
     const h = clamp(dir.y, 0.0, 1.0);
     const suv = vec2(uv().x, clamp(uv().y, 0.002, 0.998));
+    const g = clamp(uGoldenHour, 0.0, 1.0);
 
-    // Day sky: Ghibli cerulean + fluffy clouds from 4K panorama
+    // Solar alignment for Golden Hour Mie scattering, rim-lit clouds & crisp glowing sun disc
+    const sunDot = dot(dir, normalize(uSunDir));
+    const sunAlign = clamp(sunDot, 0.0, 1.0);
+    const sunFocus = pow(sunAlign, 2.8);
+    const sunHorGlow = exp(h.negate().mul(5.2)).mul(sunFocus);
+    const sunHalo = pow(sunAlign, 12.0).mul(0.50).add(pow(sunAlign, 72.0).mul(0.85));
+    const sunDisc = smoothstep(0.9989, 0.99958, sunDot);
+    const aboveHorizon = smoothstep(-0.04, 0.035, dir.y);
+    const sunVis = clamp(float(1.0).sub(uNightOpacity.mul(1.35)), 0.0, 1.0).mul(aboveHorizon);
+
+    // Day + Golden Hour sky: Ghibli cerulean day transitions seamlessly into Makoto Shinkai / Tiny Glade sunset!
     const dayCol = mix(uHorizon, uTop, smoothstep(0.0, 0.72, h)).toVar();
     If(uSkyLoaded.greaterThan(0.5).and(dayFactor.greaterThan(0.01)), () => {
       const photo = dayTexNode.sample(suv).rgb;
@@ -249,13 +261,39 @@ export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
         0.0,
         1.0
       );
-      const ghibliSky = mix(vec3(0.46, 0.80, 0.99), vec3(0.11, 0.49, 0.93), smoothstep(0.02, 0.64, h));
-      const cloudCol = mix(vec3(0.74, 0.86, 0.98), vec3(1.00, 0.995, 0.98), smoothstep(0.40, 0.84, lum));
-      const stylized = mix(ghibliSky, cloudCol, cloudMask);
-      const tintedPhoto = mix(stylized, photo.mul(vec3(0.84, 0.98, 1.18)), 0.18);
-      const horMist = float(1.0).sub(smoothstep(-0.02, 0.085, dir.y));
-      dayCol.assign(mix(tintedPhoto, vec3(0.66, 0.87, 0.99), horMist.mul(0.68)));
+      const ghibliDaySky = mix(vec3(0.46, 0.80, 0.99), vec3(0.11, 0.49, 0.93), smoothstep(0.02, 0.64, h));
+      // Golden Hour vertical sky ramp: warm coral-apricot horizon -> rose-lavender mid -> twilight indigo zenith
+      const sunsetLow = mix(vec3(0.98, 0.54, 0.36), vec3(1.06, 0.70, 0.30), sunFocus);
+      const sunsetMid = mix(vec3(0.64, 0.40, 0.56), vec3(0.94, 0.50, 0.44), sunFocus.mul(0.75));
+      const sunsetTop = vec3(0.15, 0.23, 0.48);
+      const sunsetSky0 = mix(sunsetLow, sunsetMid, smoothstep(0.02, 0.26, h));
+      const sunsetSky = mix(sunsetSky0, sunsetTop, smoothstep(0.22, 0.74, h))
+        .add(vec3(0.38, 0.20, 0.06).mul(sunHorGlow));
+
+      const dayCloudCol = mix(vec3(0.74, 0.86, 0.98), vec3(1.00, 0.995, 0.98), smoothstep(0.40, 0.84, lum));
+      // Rim-lit Golden Hour clouds: sunlit gold/peach rims facing the setting sun + soft violet-mauve undersides
+      const sunsetCloudShadow = vec3(0.42, 0.30, 0.46);
+      const sunsetCloudLit = mix(vec3(1.00, 0.76, 0.54), vec3(1.14, 0.78, 0.38), sunFocus);
+      const sunsetCloudCol = mix(sunsetCloudShadow, sunsetCloudLit, smoothstep(0.36, 0.82, lum));
+
+      const skyBase = mix(ghibliDaySky, sunsetSky, g);
+      const cloudCol = mix(dayCloudCol, sunsetCloudCol, g);
+      const stylized = mix(skyBase, cloudCol, cloudMask);
+      const photoBlend = float(0.18).mul(float(1.0).sub(g));
+      const tintedPhoto = mix(stylized, photo.mul(vec3(0.84, 0.98, 1.18)), photoBlend);
+      const horMist = float(1.0).sub(smoothstep(-0.02, 0.095, dir.y));
+      const horDay = vec3(0.66, 0.87, 0.99);
+      const horGolden = mix(vec3(0.95, 0.56, 0.38), vec3(1.04, 0.73, 0.36), sunFocus);
+      dayCol.assign(mix(tintedPhoto, mix(horDay, horGolden, g), horMist.mul(mix(0.68, 0.78, g))));
     });
+
+    // Glowing solar disc + warm Mie scattering aureole (subtle at midday, radiant liquid-gold at Golden Hour!)
+    const haloTint = mix(vec3(1.00, 0.95, 0.82), vec3(1.00, 0.66, 0.28), g);
+    const discTint = mix(vec3(1.05, 1.00, 0.90), vec3(1.30, 1.02, 0.66), g);
+    const haloAmt = mix(float(0.18), float(0.68), g);
+    const discAmt = mix(float(0.85), float(1.35), g);
+    dayCol.addAssign(haloTint.mul(sunHalo).mul(haloAmt).mul(sunVis));
+    dayCol.assign(mix(dayCol, discTint, clamp(sunDisc.mul(discAmt).mul(sunVis), 0.0, 1.0)));
 
     // Layer 1 Night sky: Direct true-color 1024x512 midnight sky + Milky Way panorama (31 KB, ZERO darkening!)
     const nightCol = mix(uHorizon, uTop, smoothstep(0.0, 0.72, h)).toVar();
@@ -265,11 +303,11 @@ export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
       nightCol.assign(nPhoto);
     });
 
-    const duskAmt = sin(dayFactor.mul(3.14159265)).mul(0.45);
+    const duskAmt = sin(dayFactor.mul(3.14159265)).mul(mix(float(0.38), float(0.18), g));
     const col = mix(nightCol, dayCol, dayFactor);
     return mix(
       col,
-      col.mul(vec3(1.12, 0.78, 0.58)).add(vec3(0.18, 0.08, 0.03).mul(float(1.0).sub(h))),
+      col.mul(vec3(1.10, 0.78, 0.60)).add(vec3(0.16, 0.07, 0.04).mul(float(1.0).sub(h))),
       duskAmt
     );
   });
@@ -307,6 +345,7 @@ export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
     uNightLoaded,
     uMoonLoaded,
     uNightOpacity,
+    uGoldenHour,
     uSkyMap: {
       get value() { return dayTexNode.value; },
       set value(tex) { if (tex) dayTexNode.value = tex; }
