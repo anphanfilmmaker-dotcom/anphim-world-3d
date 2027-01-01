@@ -516,7 +516,7 @@ async function main() {
       archGlassUniforms.uGlassSkyLoaded.value = 1;
       window.requestRender?.();
     });
-    skyLoader.load('./assets/sky_sunset_golden.webp?v=1', tex => {
+    skyLoader.load('./assets/sky_sunset_golden.webp?v=2', tex => {
       const t = configureSkyTex(tex);
       t.colorSpace = T.SRGBColorSpace;
       skyDomeUniforms.uSunsetMap.value = t;

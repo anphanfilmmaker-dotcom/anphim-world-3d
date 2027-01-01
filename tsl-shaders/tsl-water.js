@@ -1689,25 +1689,27 @@ export function createHorizonPanoramaTSL(uNight, uGolden = uniform(0.0).setGroup
     const seaDir = smoothstep(-0.15, 0.55, dir.x).mul(smoothstep(-0.65, 0.25, dir.y));
     const landMask = float(1.0).sub(seaDir);
 
-    // Three overlapping layered 2D mountain silhouettes (smooth harmonic ridgelines — zero sharp triangles!)
-    const ridgeFar = float(0.24)
-      .add(sin(ang.mul(3.0).add(0.4)).mul(0.085))
-      .add(sin(ang.mul(7.0).sub(1.2)).mul(0.048))
-      .add(cos(ang.mul(13.0).add(2.1)).mul(0.022))
-      .add(sin(ang.mul(23.0).sub(0.6)).mul(0.010));
-    const hFar = float(0.16).add(max(float(0.0), ridgeFar).mul(landMask).mul(0.88));
+    // Three overlapping layered 2D mountain silhouettes (natural alpine ridgelines — restrained height so they stay grounded behind 3D peaks!)
+    const ridgeFar = float(0.145)
+      .add(sin(ang.mul(3.0).add(0.4)).mul(0.050))
+      .add(sin(ang.mul(7.0).sub(1.2)).mul(0.032))
+      .add(cos(ang.mul(13.0).add(2.1)).mul(0.018))
+      .add(sin(ang.mul(23.0).sub(0.6)).mul(0.011))
+      .add(cos(ang.mul(37.0).add(0.9)).mul(0.006));
+    const hFar = float(0.16).add(max(float(0.0), ridgeFar).mul(landMask).mul(0.76));
 
-    const ridgeMid = float(0.17)
-      .add(cos(ang.mul(4.0).sub(0.8)).mul(0.068))
-      .add(sin(ang.mul(9.0).add(1.7)).mul(0.036))
-      .add(cos(ang.mul(17.0).sub(1.1)).mul(0.016));
-    const hMid = float(0.16).add(max(float(0.0), ridgeMid).mul(landMask).mul(0.78));
+    const ridgeMid = float(0.105)
+      .add(cos(ang.mul(4.0).sub(0.8)).mul(0.042))
+      .add(sin(ang.mul(9.0).add(1.7)).mul(0.026))
+      .add(cos(ang.mul(17.0).sub(1.1)).mul(0.015))
+      .add(sin(ang.mul(29.0).add(0.3)).mul(0.008));
+    const hMid = float(0.16).add(max(float(0.0), ridgeMid).mul(landMask).mul(0.70));
 
-    const ridgeNear = float(0.11)
-      .add(sin(ang.mul(5.0).add(2.2)).mul(0.044))
-      .add(cos(ang.mul(11.0).sub(0.5)).mul(0.024))
+    const ridgeNear = float(0.072)
+      .add(sin(ang.mul(5.0).add(2.2)).mul(0.028))
+      .add(cos(ang.mul(11.0).sub(0.5)).mul(0.018))
       .add(sin(ang.mul(19.0).add(1.4)).mul(0.010));
-    const hNear = float(0.16).add(max(float(0.0), ridgeNear).mul(landMask).mul(0.68));
+    const hNear = float(0.16).add(max(float(0.0), ridgeNear).mul(landMask).mul(0.64));
 
     // Three delicate misty distant islands out on the East / South-East / South sea horizon (pure d*d, zero WGSL pow-neg NaN!)
     const d1a = ang.sub(-0.28).div(0.055);
@@ -1726,17 +1728,17 @@ export function createHorizonPanoramaTSL(uNight, uGolden = uniform(0.0).setGroup
     const mIsl   = float(1.0).sub(smoothstep(hIslands.sub(0.006), hIslands.add(0.005), y))
       .mul(smoothstep(0.155, 0.168, y));
 
-    // Atmospheric aerial perspective palette synced to Sky Dome horizon (Day -> Golden Hour Sunset -> Night!)
+    // Atmospheric aerial perspective palette synced to Sky Dome horizon (Day -> Deep Dramatic Golden Hour Silhouettes -> Night!)
     const horDay   = vec3(0.66, 0.87, 0.99);
-    const horGold  = mix(vec3(0.95, 0.56, 0.40), vec3(1.06, 0.72, 0.36), sunFocus);
+    const horGold  = mix(vec3(0.76, 0.44, 0.34), vec3(1.04, 0.68, 0.30), sunFocus);
     const farDay   = vec3(0.57, 0.78, 0.92);
-    const farGold  = mix(vec3(0.66, 0.43, 0.54), vec3(0.94, 0.56, 0.40), sunFocus.mul(0.75));
+    const farGold  = mix(vec3(0.24, 0.16, 0.22), vec3(0.42, 0.23, 0.18), sunFocus.mul(0.65));
     const midDay   = vec3(0.46, 0.69, 0.84);
-    const midGold  = mix(vec3(0.50, 0.33, 0.45), vec3(0.78, 0.44, 0.38), sunFocus.mul(0.70));
+    const midGold  = mix(vec3(0.16, 0.11, 0.16), vec3(0.30, 0.17, 0.15), sunFocus.mul(0.60));
     const nearDay  = vec3(0.37, 0.60, 0.72);
-    const nearGold = mix(vec3(0.37, 0.25, 0.36), vec3(0.62, 0.35, 0.32), sunFocus.mul(0.65));
+    const nearGold = mix(vec3(0.11, 0.08, 0.12), vec3(0.20, 0.12, 0.11), sunFocus.mul(0.55));
     const islDay   = vec3(0.49, 0.71, 0.85);
-    const islGold  = mix(vec3(0.48, 0.30, 0.40), vec3(0.58, 0.32, 0.28), sunFocus);
+    const islGold  = mix(vec3(0.16, 0.10, 0.13), vec3(0.22, 0.12, 0.10), sunFocus);
 
     const horCol  = mix(mix(horDay, horGold, g), vec3(0.024, 0.040, 0.088), uNight);
     const farCol  = mix(mix(farDay, farGold, g), vec3(0.032, 0.052, 0.105), uNight);
@@ -1767,8 +1769,9 @@ export function createHorizonPanoramaTSL(uNight, uGolden = uniform(0.0).setGroup
     alpha = max(alpha, islAlpha);
 
     // Subtle soft atmospheric horizon veil band blending ocean & sky cleanly all 360 degrees
-    const dv = y.sub(0.165).div(0.065);
-    const veil = exp(dv.mul(dv).negate()).mul(0.48);
+    // (Kept very thin during Golden Hour so dramatic sunset clouds right above the horizon stay crisp!)
+    const dv = y.sub(0.165).div(mix(float(0.065), float(0.030), g));
+    const veil = exp(dv.mul(dv).negate()).mul(mix(float(0.48), float(0.24), g));
     col = mix(col, horCol, veil.mul(float(1.0).sub(alpha.mul(0.5))));
     alpha = clamp(max(alpha, veil), 0.0, 0.92);
 

@@ -294,13 +294,14 @@ export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
       dayCol.assign(mix(tintedPhoto, mix(horDay, horGolden, g), horMist.mul(mix(0.68, 0.78, g))));
     });
 
-    // Dedicated 360° Painterly Golden Hour Sunset Panorama (`sky_sunset_golden.webp`, aligned to setting sun over the sea!)
+    // Dedicated 4K 360° Photorealistic Golden Hour Sunset Panorama (`sky_sunset_golden.webp`, aligned to setting sun over the sea!)
+    // Keep horizon mist ultra-thin (dir.y < 0.015) so real low-horizon golden clouds stay 100% crisp & unwashed!
     If(uSunsetLoaded.greaterThan(0.5).and(g.greaterThan(0.005)).and(dayFactor.greaterThan(0.01)), () => {
       const sunsetUV = vec2(uv().x.add(uSunsetOffset), clamp(uv().y, 0.002, 0.998));
       const sPhoto = sunsetTexNode.sample(sunsetUV).rgb;
-      const horLow = float(1.0).sub(smoothstep(-0.03, 0.045, dir.y));
-      const horWarm = mix(vec3(0.95, 0.56, 0.40), vec3(1.06, 0.72, 0.36), sunFocus);
-      const sBlended = mix(sPhoto, horWarm, horLow.mul(0.52));
+      const horLow = float(1.0).sub(smoothstep(-0.025, 0.016, dir.y));
+      const horWarm = mix(vec3(0.76, 0.44, 0.34), vec3(1.04, 0.68, 0.30), sunFocus);
+      const sBlended = mix(sPhoto, horWarm, horLow.mul(0.24));
       dayCol.assign(mix(dayCol, sBlended, g));
     });
 

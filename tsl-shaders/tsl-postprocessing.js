@@ -236,9 +236,9 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   const uHeightFogBaseY = uniform(1.5);
   const uHeightFogFalloff = uniform(0.048);
   const _fogDayCol = new T.Color('#a8d6f5');
-  const _fogGoldenCol = new T.Color('#b67388');      // Painterly rose-mauve aerial perspective on inland distant mountains!
-  const _fogGoldenSunCol = new T.Color('#fba058');   // Glowing apricot-gold scattering in the direction of the setting sun!
-  const _fogDuskCol = new T.Color('#7c5672');
+  const _fogGoldenCol = new T.Color('#3b2532');      // Deep rich dusk plum-charcoal so distant mountains darken dramatically at sunset!
+  const _fogGoldenSunCol = new T.Color('#7a412a');   // Rich warm backlit bronze-amber haze on mountain ridges facing the setting sun!
+  const _fogDuskCol = new T.Color('#312238');
   const _fogNightCol = new T.Color('#112142');
   const _fogTmpCol = new T.Color();
 
@@ -534,10 +534,10 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
         const viewDirW = normalize(worldPos.sub(uCamPosWorld).add(vec3(1e-5)));
         const sunScat = pow(clamp(dot(viewDirW, normalize(ghibliWindTSL.uSunDir)), 0.0, 1.0), 2.5);
         const fogCol = mix(uHeightFogColor, uHeightFogSunColor, sunScat.mul(uHeightFogGolden).mul(0.88));
-        // Combine valley mist + true elevation-aware aerial perspective so far mountain ridges shift color clearly with the sky!
+        // Combine valley mist + true elevation-aware aerial perspective so far mountain ridges darken richly against the glowing sunset sky!
         const valleyAmt = distFade.mul(float(0.24).add(valleyWeight.mul(0.76))).mul(uHeightFogStrength);
-        const aerialAmt = mtnFade.mul(float(0.32).add(peakLift.mul(0.42))).mul(uHeightFogStrength).mul(float(0.92).add(uHeightFogGolden.mul(0.48)));
-        const fogAmt = clamp(max(valleyAmt, aerialAmt), 0.0, mix(float(0.62), float(0.78), uHeightFogGolden)).mul(geoMask);
+        const aerialAmt = mtnFade.mul(float(0.36).add(peakLift.mul(0.46))).mul(uHeightFogStrength).mul(float(0.92).add(uHeightFogGolden.mul(0.42)));
+        const fogAmt = clamp(max(valleyAmt, aerialAmt), 0.0, mix(float(0.62), float(0.82), uHeightFogGolden)).mul(geoMask);
         col.assign(mix(col, fogCol, fogAmt));
       });
 
