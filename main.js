@@ -757,7 +757,7 @@ async function main() {
     sun.castShadow = cinematicShadowsOn;
     const activeDir = cinematicShadowsOn ? activeSunDir : BASE_SUN_DIR;
     ghibliWind.uSunDir.value.copy(activeDir);
-    worldBackdropRef?.userData?.setSunDir?.(activeDir);
+    worldBackdropRef?.userData?.setSunDir?.(activeSunDir);
     terrainRef?.setSunPosition?.(activeDir.x, activeDir.z);
     if (worldBackdropRef) {
       worldBackdropRef.traverse(o => {
@@ -2273,7 +2273,7 @@ async function main() {
       activeSunDir.copy(dir);
       const effectiveDir = cinematicShadowsOn ? activeSunDir : BASE_SUN_DIR;
       ghibliWind.uSunDir.value.copy(effectiveDir);
-      worldBackdropRef?.userData?.setSunDir?.(effectiveDir);
+      worldBackdropRef?.userData?.setSunDir?.(activeSunDir);
       terrainRef?.setSunPosition?.(effectiveDir.x, effectiveDir.z);
       if (cinematicShadowsOn && !cutawayAnimator?.isInspecting) {
         updateDynamicShadowCamera(camera, false, false, false, performance.now(), true);
@@ -3585,16 +3585,17 @@ async function main() {
       }
     }
     skyDomeUniforms.uTime.value = now * 0.001;
-    // Gentle seam-free cloud drift by rotating the sky sphere itself (ZERO UV fract() seam!)
-    skyDome.rotation.y = now * 0.0000028;
-    // Keep skyDome centered around perspective camera (Walk/Character or Diorama) so user never clips outside the sky sphere!
+    // Keep skyDome rotation locked at 0 so the 3D sun disc & sunset panorama stay 100% aligned
+    // with world-space directional sun shadows & ocean shimmer (daytime clouds drift in UV space inside tsl-sky.js!)
+    skyDome.rotation.y = 0;
+    // Keep skyDome centered around perspective camera (Walk/Character or Diorama) so eye-ray direction matches world sunDir 1:1!
     if (walking || chaseCam) {
-      skyDome.position.set(viewCam.position.x, 0, viewCam.position.z);
+      skyDome.position.copy(viewCam.position);
       skyDome.scale.setScalar(0.355);
     } else if (camera.isPerspectiveCamera) {
-      skyDome.position.set(viewCam.position.x, 0, viewCam.position.z);
+      skyDome.position.copy(viewCam.position);
       skyDome.scale.setScalar(1);
-    } else if (skyDome.scale.x !== 1 || skyDome.position.x !== 0 || skyDome.position.z !== 0) {
+    } else if (skyDome.scale.x !== 1 || skyDome.position.x !== 0 || skyDome.position.y !== 0 || skyDome.position.z !== 0) {
       skyDome.position.set(0, 0, 0);
       skyDome.scale.setScalar(1);
     }
