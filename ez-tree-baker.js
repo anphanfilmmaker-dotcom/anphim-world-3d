@@ -403,8 +403,7 @@ export function bakeStaticTreeShadows(renderer, scene, sunDirVec) {
     renderer.shadowMap.enabled = false;
     renderer.autoClear = true;
 
-    const renderCascade = (rt, cx, cz, halfExtent, matUniform, nearPlane = 10, farPlane = 620) => {
-      const dist = 260;
+    const renderCascade = (rt, cx, cz, halfExtent, matUniform, dist = 420, nearPlane = 40, farPlane = 900) => {
       const cam = new T.OrthographicCamera(-halfExtent, halfExtent, halfExtent, -halfExtent, nearPlane, farPlane);
       cam.coordinateSystem = renderer.coordinateSystem;
       cam._reversedDepth = isReversedDepth;
@@ -420,10 +419,10 @@ export function bakeStaticTreeShadows(renderer, scene, sunDirVec) {
       renderer.render(scene, cam);
     };
 
-    // Cascade 0: Ultra-Crisp 4096x4096 Campus (176m x 176m -> 4.3 cm/texel, tight 320m depth span [100..420] for crisp branch-on-branch shadows!)
-    renderCascade(_campusShadowRT, 0, -5, 88, uCampusMat, 100, 420);
-    // Cascade 1: Full Island Districts 1024x1024 (600m x 600m covering all 11 Client Districts!)
-    renderCascade(_worldShadowRT, 0, -40, 300, uWorldMat, 10, 620);
+    // Cascade 0: Ultra-Crisp 4096x4096 Campus (230m x 230m -> 5.6 cm/texel, dist=420m [100..760] so even 4.7° low sunset shadows never clip!)
+    renderCascade(_campusShadowRT, 0, -5, 115, uCampusMat, 420, 100, 760);
+    // Cascade 1: Full Island Districts 2048x2048 (700m x 700m, dist=480m [20..1020] covering ALL sunward & leeward trees at any sun angle!)
+    renderCascade(_worldShadowRT, 0, -40, 350, uWorldMat, 480, 20, 1020);
 
     uBakedStrength.value = treeMeshes.length > 0 ? 1.0 : 0.0;
   } catch (err) {
@@ -527,9 +526,9 @@ function buildBakedTreeVisibilityNode(builder, isFoliageSelfShadow = false) {
     // Option A — Studio-grade baked branch-on-branch foliage self-shadowing (0ms shadow re-baking!):
     // Tight 320m Campus depth span: campusBias 0.00058 (~18.5cm) + 3.5cm outward normal offset (~22cm total)
     // stays safely above wind sway (~6cm, zero acne!) while letting every upper branch cast crisp dappled shadows onto lower boughs!
-    const normOff = isFoliageSelfShadow ? 0.035 : 0.055;
-    const campusBias = isFoliageSelfShadow ? 0.00058 : 0.00044;
-    const worldBias = isFoliageSelfShadow ? 0.00058 : 0.00055;
+    const normOff = isFoliageSelfShadow ? 0.035 : 0.050;
+    const campusBias = isFoliageSelfShadow ? 0.00038 : 0.00028;
+    const worldBias = isFoliageSelfShadow ? 0.00042 : 0.00038;
     const pBiased = shadowPositionWorld.add(normalWorld.mul(normOff));
     const phi = interleavedGradientNoise(screenCoordinate.xy).mul(6.28318530718);
     const rotDir = vogelDiskSample(1, 3, phi);

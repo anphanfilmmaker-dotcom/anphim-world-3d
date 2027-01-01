@@ -516,7 +516,7 @@ async function main() {
       archGlassUniforms.uGlassSkyLoaded.value = 1;
       window.requestRender?.();
     });
-    skyLoader.load('./assets/sky_sunset_golden.webp?v=2', tex => {
+    skyLoader.load('./assets/sky_sunset_golden.webp?v=3', tex => {
       const t = configureSkyTex(tex);
       t.colorSpace = T.SRGBColorSpace;
       skyDomeUniforms.uSunsetMap.value = t;
@@ -700,7 +700,7 @@ async function main() {
     const texelWorld = (targetR * 2) / Math.max(shadowRes, 512);
     const snapX = Math.round(cx / texelWorld) * texelWorld;
     const snapZ = Math.round(cz / texelWorld) * texelWorld;
-    const dist = 260;
+    const dist = 360;
     sun.target.position.set(snapX, 0, snapZ);
     sun.target.updateMatrixWorld();
     sun.position.set(
@@ -713,7 +713,7 @@ async function main() {
     sun.shadow.camera.bottom = -targetR;
     sun.shadow.camera.top = targetR;
     sun.shadow.camera.near = 10;
-    sun.shadow.camera.far = 620;
+    sun.shadow.camera.far = 840;
     sun.shadow.camera.updateProjectionMatrix();
     lastShadowCx = snapX;
     lastShadowCz = snapZ;
@@ -739,6 +739,9 @@ async function main() {
       if (activeSunDir.distanceTo(lastBakedSunDir) > 0.025) {
         report.bakedTreeShadows = bakeStaticTreeShadows(renderer, scene, activeSunDir);
         lastBakedSunDir.copy(activeSunDir);
+      }
+      if (bakedTreeShadowsEnabled && !cutawayAnimator?.isInspecting) {
+        setBakedTreeShadowStrength(Math.max(0, 1 - dayNightRef.amount * 1.45));
       }
       window.requestRender?.();
     }, delayMs);
@@ -2088,7 +2091,8 @@ async function main() {
       urbanEngine.enforceUrbanSpatialClearance(scene);
       if (bakedTreeShadowReady) {
         applyBakedTreeShadowsToScene(scene, terrain);
-        report.bakedTreeShadows = bakeStaticTreeShadows(renderer, scene, CINEMATIC_SUN_DIR);
+        report.bakedTreeShadows = bakeStaticTreeShadows(renderer, scene, activeSunDir);
+        lastBakedSunDir.copy(activeSunDir);
       }
       markShadowsDirty();
       window.requestRender?.();
