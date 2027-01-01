@@ -29,24 +29,60 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   const onShadowsChange = typeof options.onShadowsChange === 'function' ? options.onShadowsChange : null;
   const onNightQualityChange = typeof options.onNightQualityChange === 'function' ? options.onNightQualityChange : null;
 
+  const GFX_STORE_KEY = 'ap_gfx_settings_v1';
+  let savedGfx = null;
+  try {
+    const raw = localStorage.getItem(GFX_STORE_KEY);
+    if (raw) savedGfx = JSON.parse(raw);
+  } catch {}
+
+  const numOr = (v, fb, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fb);
+
+  let bloomStrength = numOr(savedGfx?.bloomStrength, 0.0, 0.0, 1.5);
+  let colorGradeStrength = numOr(savedGfx?.colorGradeStrength, 0.0, 0.0, 1.5);
+  let gtaoStrength = numOr(savedGfx?.gtaoStrength, options.gtaoDefault !== false ? 0.80 : 0.0, 0.0, 1.5);
+  let contactShadowStrength = numOr(savedGfx?.contactShadowStrength, options.contactShadowsDefault !== false ? 1.0 : 0.0, 0.0, 2.0);
+  let bounceGiStrength = numOr(savedGfx?.bounceGiStrength, options.bounceGiDefault !== false ? 1.0 : 0.0, 0.0, 2.0);
+  let dioramaTiltStrength = numOr(savedGfx?.dioramaTiltStrength, options.dioramaTiltDefault !== false ? 0.52 : 0.0, 0.0, 1.5);
+  let distanceBlurStrength = numOr(savedGfx?.distanceBlurStrength, options.distanceBlurDefault === true ? (typeof options.distanceBlurStrength === 'number' ? options.distanceBlurStrength : 1.0) : 0.0, 0.0, 1.6);
+
   let masterEnabled = false;
-  let bloomEnabled = false;
+  let bloomEnabled = bloomStrength > 0.005;
   let tiltShiftEnabled = false;
-  let vignetteEnabled = false;
-  let colorGradeEnabled = false;
-  let gtaoEnabled = options.gtaoDefault !== false; // Default ON: crisp architectural Contact AO!
-  let aaMode = options.aaDefault || 'fxaa';        // 'fxaa' | 'smaa' | 'traa' | 'msaa' | 'off'
-  let nightQuality = options.nightQualityDefault || 'high';
-  let distanceBlurEnabled = options.distanceBlurDefault === true;
-  let distanceBlurStrength = typeof options.distanceBlurStrength === 'number' ? options.distanceBlurStrength : 1.0;
-  let shadowsEnabled = options.shadowsDefault !== false;
-  // Tiny Glade Visual Suite (Desktop WebGPU defaults: crisp contact grounding + warm ground bounce GI + subtle auto-Diorama tilt-shift!)
-  let contactShadowsEnabled = options.contactShadowsDefault !== false;
-  let bounceGiEnabled = options.bounceGiDefault !== false;
-  let dioramaTiltEnabled = options.dioramaTiltDefault !== false;
+  let vignetteEnabled = colorGradeStrength > 0.005;
+  let colorGradeEnabled = colorGradeStrength > 0.005;
+  let gtaoEnabled = gtaoStrength > 0.005;
+  let aaMode = (savedGfx?.aaMode && ['fxaa', 'smaa', 'traa', 'msaa', 'off'].includes(savedGfx.aaMode))
+    ? savedGfx.aaMode
+    : (options.aaDefault || 'fxaa');
+  let nightQuality = (savedGfx?.nightQuality === 'medium' || savedGfx?.nightQuality === 'high')
+    ? savedGfx.nightQuality
+    : (options.nightQualityDefault || 'high');
+  let distanceBlurEnabled = distanceBlurStrength > 0.005;
+  let shadowsEnabled = typeof savedGfx?.shadowsEnabled === 'boolean' ? savedGfx.shadowsEnabled : (options.shadowsDefault !== false);
+  let contactShadowsEnabled = contactShadowStrength > 0.005;
+  let bounceGiEnabled = bounceGiStrength > 0.005;
+  let dioramaTiltEnabled = dioramaTiltStrength > 0.005;
   let focusDistance = 135.0;
   let hoverOutlineOpacity = 0.0;
   let settleFramesRemaining = 0;
+
+  function persistGfx() {
+    try {
+      localStorage.setItem(GFX_STORE_KEY, JSON.stringify({
+        shadowsEnabled,
+        aaMode,
+        nightQuality,
+        gtaoStrength: Number(gtaoStrength.toFixed(2)),
+        contactShadowStrength: Number(contactShadowStrength.toFixed(2)),
+        bounceGiStrength: Number(bounceGiStrength.toFixed(2)),
+        dioramaTiltStrength: Number(dioramaTiltStrength.toFixed(2)),
+        distanceBlurStrength: Number(distanceBlurStrength.toFixed(2)),
+        bloomStrength: Number(bloomStrength.toFixed(2)),
+        colorGradeStrength: Number(colorGradeStrength.toFixed(2))
+      }));
+    } catch {}
+  }
 
   let w = window.innerWidth;
   let h = window.innerHeight;
@@ -80,11 +116,11 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   const uFocusDist = uniform(focusDistance);
   const uDofEnabled = uniform(distanceBlurEnabled ? 1.0 : 0.0);
   const uBlurStrength = uniform(distanceBlurStrength);
-  const uGtaoStrength = uniform(gtaoEnabled ? 0.80 : 0.0);
-  const uBloomMix = uniform(0.0);
+  const uGtaoStrength = uniform(gtaoStrength);
+  const uBloomMix = uniform(bloomStrength);
   const uTiltMix = uniform(0.0);
-  const uColorGradeMix = uniform(0.0);
-  const uVignetteMix = uniform(0.0);
+  const uColorGradeMix = uniform(colorGradeStrength);
+  const uVignetteMix = uniform(colorGradeStrength);
   const uHoverOpacity = uniform(0.0);
   const uHoverBounds = uniform(new T.Vector4(0.0, 0.0, 1.0, 1.0));
   const uStrokePx = uniform(2.8);
@@ -100,9 +136,9 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   const uCamWorld = uniform(new T.Matrix4());
   const uCamPosWorld = uniform(new T.Vector3());
   const uSunDirView = uniform(new T.Vector3(0.3, 0.7, 0.5).normalize());
-  const uContactShadowMix = uniform(contactShadowsEnabled ? 1.0 : 0.0);
-  const uBounceGiMix = uniform(bounceGiEnabled ? 1.0 : 0.0);
-  const uDioramaTiltActive = uniform(dioramaTiltEnabled ? 0.52 : 0.0);
+  const uContactShadowMix = uniform(contactShadowStrength);
+  const uBounceGiMix = uniform(bounceGiStrength);
+  const uDioramaTiltActive = uniform(dioramaTiltStrength);
   const uIsDioramaView = uniform(1.0);
   const uGridMin = uniform(new T.Vector2(-185.0, -185.0));
   const uGridSpan = uniform(new T.Vector2(500.0, 350.0));
@@ -202,7 +238,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   const _fogNightCol = new T.Color('#112142');
 
   function computePipelineKey() {
-    const needBloom = masterEnabled && bloomEnabled;
+    const needBloom = bloomEnabled || (masterEnabled && bloomStrength > 0.005);
     const needTilt = (masterEnabled && tiltShiftEnabled) || dioramaTiltEnabled;
     return `${gtaoEnabled ? 1 : 0}|${aaMode}|${distanceBlurEnabled ? 1 : 0}|${needBloom ? 1 : 0}|${needTilt ? 1 : 0}`;
   }
@@ -210,14 +246,14 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   function syncUniformFlags() {
     uDofEnabled.value = distanceBlurEnabled ? 1.0 : 0.0;
     uBlurStrength.value = distanceBlurStrength;
-    uGtaoStrength.value = gtaoEnabled ? 0.80 : 0.0;
-    uBloomMix.value = (masterEnabled && bloomEnabled) ? 1.0 : 0.0;
-    uTiltMix.value = (masterEnabled && tiltShiftEnabled) ? 1.0 : 0.0;
-    uContactShadowMix.value = contactShadowsEnabled ? 1.0 : 0.0;
-    uBounceGiMix.value = bounceGiEnabled ? 1.0 : 0.0;
-    uDioramaTiltActive.value = dioramaTiltEnabled ? 0.52 : 0.0;
-    uColorGradeMix.value = (masterEnabled && colorGradeEnabled) ? 1.0 : 0.0;
-    uVignetteMix.value = (masterEnabled && vignetteEnabled) ? 1.0 : 0.0;
+    uGtaoStrength.value = gtaoEnabled ? gtaoStrength : 0.0;
+    uBloomMix.value = bloomEnabled ? bloomStrength : 0.0;
+    uTiltMix.value = (masterEnabled && tiltShiftEnabled) ? Math.max(dioramaTiltStrength, 0.75) : 0.0;
+    uContactShadowMix.value = contactShadowsEnabled ? contactShadowStrength : 0.0;
+    uBounceGiMix.value = bounceGiEnabled ? bounceGiStrength : 0.0;
+    uDioramaTiltActive.value = dioramaTiltEnabled ? dioramaTiltStrength : 0.0;
+    uColorGradeMix.value = colorGradeEnabled ? colorGradeStrength : 0.0;
+    uVignetteMix.value = vignetteEnabled ? colorGradeStrength : 0.0;
     uHoverOpacity.value = hoverOutlineOpacity;
   }
 
@@ -253,7 +289,7 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     const needGtao = gtaoEnabled;
     const needVelocity = aaMode === 'traa';
     const needDof = distanceBlurEnabled;
-    const needBloom = masterEnabled && bloomEnabled;
+    const needBloom = bloomEnabled || (masterEnabled && bloomStrength > 0.005);
     const needTilt = (masterEnabled && tiltShiftEnabled) || dioramaTiltEnabled;
 
     pipeline = new T.RenderPipeline(renderer);
@@ -512,20 +548,21 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
         });
       }
 
-      // Stylized Color Grading & Vibrance
-      If(uColorGradeMix.greaterThan(0.5), () => {
-        const g0 = col.sub(0.5).mul(uContrast).add(0.5).add(uBrightness);
+      // Continuous Stylized Color Grading & Vibrance (0%..150% smooth slider blend!)
+      If(uColorGradeMix.greaterThan(0.01), () => {
+        const gAmt = clamp(uColorGradeMix, 0.0, 1.5);
+        const g0 = col.sub(0.5).mul(mix(float(1.0), uContrast, gAmt)).add(0.5).add(uBrightness.mul(gAmt));
         const lum = dot(g0, vec3(0.2126, 0.7152, 0.0722));
-        const g1 = mix(vec3(lum), g0, uSaturation);
-        const r = g1.r.add(uWarmth.mul(g1.r.mul(0.8).add(0.2)));
-        const b = g1.b.sub(uWarmth.mul(0.5).mul(g1.b.mul(0.8).add(0.2)));
+        const g1 = mix(vec3(lum), g0, mix(float(1.0), uSaturation, gAmt));
+        const r = g1.r.add(uWarmth.mul(gAmt).mul(g1.r.mul(0.8).add(0.2)));
+        const b = g1.b.sub(uWarmth.mul(gAmt).mul(0.5).mul(g1.b.mul(0.8).add(0.2)));
         col.assign(max(vec3(r, g1.g, b), vec3(0.0)));
       });
 
-      // Soft cinematic Vignette
-      If(uVignetteMix.greaterThan(0.5), () => {
+      // Soft cinematic Vignette (scales smoothly with uVignetteMix slider!)
+      If(uVignetteMix.greaterThan(0.01), () => {
         const d = screenUV.sub(0.5).mul(1.15);
-        const vig = clamp(float(1.0).sub(dot(d, d).mul(0.55)), 0.45, 1.0);
+        const vig = clamp(float(1.0).sub(dot(d, d).mul(0.48).mul(clamp(uVignetteMix, 0.0, 1.5))), 0.42, 1.0);
         col.mulAssign(vig);
       });
 
@@ -726,63 +763,115 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   }
 
   function setGTAO(val) {
-    gtaoEnabled = Boolean(val);
+    setGTAOStrength(val ? (gtaoStrength > 0.05 ? gtaoStrength : 0.80) : 0.0);
+  }
+
+  function setGTAOStrength(val) {
+    const next = Math.max(0.0, Math.min(1.5, Number(val) || 0));
+    const nextOn = next > 0.005;
+    const changed = gtaoEnabled !== nextOn;
+    gtaoStrength = next;
+    gtaoEnabled = nextOn;
     syncUniformFlags();
-    rebuildPipeline();
+    persistGfx();
+    if (changed) rebuildPipeline();
+    else window.requestRender?.();
   }
 
   function setAAMode(mode) {
     if (!['fxaa', 'msaa', 'traa', 'smaa', 'off'].includes(mode) || mode === aaMode) return;
     aaMode = mode;
+    persistGfx();
     rebuildPipeline();
   }
 
   function setNightQuality(mode) {
     nightQuality = mode === 'medium' ? 'medium' : 'high';
+    persistGfx();
     onNightQualityChange?.(nightQuality);
     window.requestRender?.();
   }
 
   function setDistanceBlur(val, strength) {
-    const changed = distanceBlurEnabled !== Boolean(val);
-    distanceBlurEnabled = Boolean(val);
-    if (typeof strength === 'number' && Number.isFinite(strength)) {
-      distanceBlurStrength = Math.max(0.2, Math.min(2.2, strength));
-    }
+    const next = val ? (typeof strength === 'number' && Number.isFinite(strength) ? strength : (distanceBlurStrength > 0.05 ? distanceBlurStrength : 1.0)) : 0.0;
+    setDistanceBlurStrength(next);
+  }
+
+  function setDistanceBlurStrength(val) {
+    const next = Math.max(0.0, Math.min(1.6, Number(val) || 0));
+    const nextOn = next > 0.005;
+    const changed = distanceBlurEnabled !== nextOn;
+    distanceBlurStrength = next;
+    distanceBlurEnabled = nextOn;
     syncUniformFlags();
+    persistGfx();
     if (changed) rebuildPipeline();
     else window.requestRender?.();
   }
 
   function setShadows(val) {
     shadowsEnabled = Boolean(val);
+    persistGfx();
     onShadowsChange?.(shadowsEnabled);
     window.requestRender?.();
   }
 
   function setBloom(val) {
-    bloomEnabled = Boolean(val);
+    setBloomStrength(val ? (bloomStrength > 0.05 ? bloomStrength : 0.85) : 0.0);
+  }
+
+  function setBloomStrength(val) {
+    const next = Math.max(0.0, Math.min(1.5, Number(val) || 0));
+    const nextOn = next > 0.005;
+    const changed = bloomEnabled !== nextOn;
+    bloomStrength = next;
+    bloomEnabled = nextOn;
     syncUniformFlags();
-    if (masterEnabled) rebuildPipeline();
+    persistGfx();
+    if (changed) rebuildPipeline();
     else window.requestRender?.();
   }
 
   function setTiltShift(val) {
-    tiltShiftEnabled = Boolean(val);
-    dioramaTiltEnabled = Boolean(val);
+    setTiltShiftStrength(val ? (dioramaTiltStrength > 0.05 ? dioramaTiltStrength : 0.52) : 0.0);
+  }
+
+  function setTiltShiftStrength(val) {
+    const next = Math.max(0.0, Math.min(1.5, Number(val) || 0));
+    const nextOn = next > 0.005;
+    const changed = dioramaTiltEnabled !== nextOn;
+    dioramaTiltStrength = next;
+    dioramaTiltEnabled = nextOn;
+    tiltShiftEnabled = nextOn;
     syncUniformFlags();
-    rebuildPipeline();
+    persistGfx();
+    if (changed) rebuildPipeline();
+    else window.requestRender?.();
   }
 
   function setContactShadows(val) {
-    contactShadowsEnabled = Boolean(val);
+    setContactShadowStrength(val ? (contactShadowStrength > 0.05 ? contactShadowStrength : 1.0) : 0.0);
+  }
+
+  function setContactShadowStrength(val) {
+    const next = Math.max(0.0, Math.min(2.0, Number(val) || 0));
+    contactShadowStrength = next;
+    contactShadowsEnabled = next > 0.005;
     syncUniformFlags();
+    persistGfx();
     window.requestRender?.();
   }
 
   function setBounceGI(val) {
-    bounceGiEnabled = Boolean(val);
+    setBounceGIStrength(val ? (bounceGiStrength > 0.05 ? bounceGiStrength : 1.0) : 0.0);
+  }
+
+  function setBounceGIStrength(val) {
+    const next = Math.max(0.0, Math.min(2.0, Number(val) || 0));
+    bounceGiStrength = next;
+    bounceGiEnabled = next > 0.005;
     syncUniformFlags();
+    persistGfx();
     window.requestRender?.();
   }
 
@@ -793,9 +882,46 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   }
 
   function setColorGrade(val) {
-    colorGradeEnabled = Boolean(val);
+    setColorGradeStrength(val ? (colorGradeStrength > 0.05 ? colorGradeStrength : 1.0) : 0.0);
+  }
+
+  function setColorGradeStrength(val) {
+    const next = Math.max(0.0, Math.min(1.5, Number(val) || 0));
+    colorGradeStrength = next;
+    colorGradeEnabled = next > 0.005;
+    vignetteEnabled = next > 0.005;
     syncUniformFlags();
+    persistGfx();
     window.requestRender?.();
+  }
+
+  let syncHudUIFn = null;
+  function resetDefaults() {
+    try { localStorage.removeItem(GFX_STORE_KEY); } catch {}
+    shadowsEnabled = options.shadowsDefault !== false;
+    onShadowsChange?.(shadowsEnabled);
+    aaMode = options.aaDefault || 'fxaa';
+    nightQuality = options.nightQualityDefault || 'high';
+    onNightQualityChange?.(nightQuality);
+    gtaoStrength = options.gtaoDefault !== false ? 0.80 : 0.0;
+    gtaoEnabled = gtaoStrength > 0.005;
+    contactShadowStrength = options.contactShadowsDefault !== false ? 1.0 : 0.0;
+    contactShadowsEnabled = contactShadowStrength > 0.005;
+    bounceGiStrength = options.bounceGiDefault !== false ? 1.0 : 0.0;
+    bounceGiEnabled = bounceGiStrength > 0.005;
+    dioramaTiltStrength = options.dioramaTiltDefault !== false ? 0.52 : 0.0;
+    dioramaTiltEnabled = dioramaTiltStrength > 0.005;
+    tiltShiftEnabled = false;
+    distanceBlurStrength = 0.0;
+    distanceBlurEnabled = false;
+    bloomStrength = 0.0;
+    bloomEnabled = false;
+    colorGradeStrength = 0.0;
+    colorGradeEnabled = false;
+    vignetteEnabled = false;
+    syncUniformFlags();
+    rebuildPipeline();
+    syncHudUIFn?.();
   }
 
   function buildHUDControls() {
@@ -805,122 +931,118 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     const backendTag = renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL2';
     const dock = document.createElement('div');
     dock.id = 'game-shader-dock';
-    // Docked cleanly inside the Settings (⚙️) popover by cockpit-frame.js (hidden until mounted!)
+    // Docked cleanly inside the Cozy 2D Settings card by cockpit-frame.js (hidden until mounted!)
     dock.style.cssText = 'display:none;';
 
+    const sliderRow = (id, ico, label, val, max, tone, title) => {
+      const pct = Math.round(val * 100);
+      const maxPct = Math.round(max * 100);
+      const fillPct = Math.max(0, Math.min(100, (pct / maxPct) * 100));
+      return `
+        <div class="ap2d-srow" data-tone="${tone}" title="${title}">
+          <div class="ap2d-shead">
+            <span class="ap2d-slabel"><i>${ico}</i>${label}</span>
+            <span class="ap2d-sval" id="val-${id}">${pct > 0 ? pct + '%' : 'Tắt'}</span>
+          </div>
+          <div class="ap2d-strack-wrap">
+            <input type="range" class="ap2d-range" id="rng-${id}" min="0" max="${maxPct}" step="2" value="${pct}" style="--ap-fill:${fillPct.toFixed(1)}%">
+          </div>
+        </div>`;
+    };
+
     dock.innerHTML = `
-      <div class="ap-gfx-head">
-        <span>⚡</span> <span>TSL v3 · ${backendTag}</span>
+      <div class="ap2d-sec-head">
+        <span>⚡ Đồ họa · TSL v3 ${backendTag}</span>
       </div>
-      <div class="ap-gfx-grid">
-        <label class="ap-gfx-chk" style="color:#fde047;" title="Bật/tắt đổ bóng CSM 3 tầng">
-          <input type="checkbox" id="chk-shader-shadows" ${shadowsEnabled ? 'checked' : ''} style="accent-color:#f59e0b;">
-          ☀️ CSM
+
+      <div class="ap2d-trow" title="Bật/tắt đổ bóng mặt trời theo thời gian thực">
+        <span class="ap2d-tlabel"><i>☀️</i>Đổ bóng mặt trời (CSM)</span>
+        <label class="ap2d-pill">
+          <input type="checkbox" id="chk-shader-shadows" ${shadowsEnabled ? 'checked' : ''}>
+          <span class="ap2d-pill-ui"><b class="p-off">off</b><b class="p-on">on</b><i class="p-knob"></i></span>
         </label>
-        <label class="ap-gfx-chk" style="color:#a7f3d0;" title="Ground-Truth Ambient Occlusion (bóng tiếp xúc chân tường & nội thất)">
-          <input type="checkbox" id="chk-shader-gtao" ${gtaoEnabled ? 'checked' : ''} style="accent-color:#10b981;">
-          🧱 GTAO
-        </label>
-        <label class="ap-gfx-chk" style="color:#86efac;" title="Tiny Glade Contact Shadows (bóng tiếp xúc độ sâu chân tường, bánh xe, giày nhân vật)">
-          <input type="checkbox" id="chk-shader-contact" ${contactShadowsEnabled ? 'checked' : ''} style="accent-color:#22c55e;">
-          🌿 Contact
-        </label>
-        <label class="ap-gfx-chk" style="color:#fed7aa;" title="Tiny Glade Ground-Color Bounce GI (ánh sáng cỏ/cát/đá hắt ấm lên tường & gầm mái)">
-          <input type="checkbox" id="chk-shader-bounce" ${bounceGiEnabled ? 'checked' : ''} style="accent-color:#fb923c;">
-          🌤️ Bounce GI
-        </label>
-        <select id="sel-shader-aa" class="ap-gfx-sel" title="Chế độ khử răng cưa (FXAA mượt nhất 60fps; SMAA/TRAA lọc nâng cao)">
+      </div>
+
+      <div class="ap2d-sel-grid">
+        <select id="sel-shader-aa" class="ap2d-sel" title="Chế độ khử răng cưa (FXAA mượt nhất 60fps)">
           <option value="fxaa" ${aaMode === 'fxaa' ? 'selected' : ''}>AA: FXAA</option>
           <option value="smaa" ${aaMode === 'smaa' ? 'selected' : ''}>AA: SMAA</option>
           <option value="traa" ${aaMode === 'traa' ? 'selected' : ''}>AA: TRAA</option>
           <option value="msaa" ${aaMode === 'msaa' ? 'selected' : ''}>AA: MSAA</option>
-          <option value="off" ${aaMode === 'off' ? 'selected' : ''}>AA: Off</option>
+          <option value="off" ${aaMode === 'off' ? 'selected' : ''}>AA: Tắt</option>
         </select>
-        <select id="sel-night-quality" class="ap-gfx-sel" style="color:#fde68a;border-color:rgba(250,204,21,0.35);" title="Chất lượng đèn đêm (High: Clustered PointLights thật trên WebGPU; Medium: nhẹ máy)">
+        <select id="sel-night-quality" class="ap2d-sel" title="Chất lượng đèn ban đêm">
           <option value="high" ${nightQuality === 'high' ? 'selected' : ''}>🌙 Đêm: High</option>
           <option value="medium" ${nightQuality === 'medium' ? 'selected' : ''}>🌙 Đêm: Med</option>
         </select>
-        <label class="ap-gfx-chk" style="color:#7dd3fc;" title="Tự động xóa phông mượt các vùng cảnh ở xa camera">
-          <input type="checkbox" id="chk-shader-dof" ${distanceBlurEnabled ? 'checked' : ''} style="accent-color:#38bdf8;">
-          📷 Blur xa
-        </label>
-        <select id="sel-shader-dof" class="ap-gfx-sel">
-          <option value="0.65">Nhẹ</option>
-          <option value="1.05" selected>Vừa</option>
-          <option value="1.55">Mạnh</option>
-        </select>
       </div>
-      <div class="ap-gfx-sep"></div>
-      <div class="ap-gfx-grid">
-        <label class="ap-gfx-chk" style="color:#facc15;">
-          <input type="checkbox" id="chk-shader-master" style="accent-color:#eab308;">
-          Master FX
-        </label>
-        <label class="ap-gfx-chk" style="color:#e2e8f0;">
-          <input type="checkbox" id="chk-shader-bloom" style="accent-color:#38bdf8;">
-          Bloom
-        </label>
-        <label class="ap-gfx-chk" style="color:#e2e8f0;" title="Tiny Glade Tilt-Shift Diorama (mờ nhẹ rìa trên/dưới ở góc nhìn sa bàn, tự tắt khi đi bộ Explorer)">
-          <input type="checkbox" id="chk-shader-tilt" ${dioramaTiltEnabled ? 'checked' : ''} style="accent-color:#38bdf8;">
-          Tilt-Shift
-        </label>
-        <label class="ap-gfx-chk" style="color:#e2e8f0;">
-          <input type="checkbox" id="chk-shader-grade" style="accent-color:#38bdf8;">
-          Color+Vig
-        </label>
+
+      <div class="ap2d-sliders">
+        ${sliderRow('bounce', '🌤️', 'Bounce GI', bounceGiStrength, 2.0, 'amber', 'Ánh sáng đất/cỏ/cát nảy ngược lên tường râm & gầm mái (0% = Tắt)')}
+        ${sliderRow('contact', '🌿', 'Contact Shadow', contactShadowStrength, 2.0, 'green', 'Bóng tiếp xúc sát chân tường, ghế, bánh xe, giày nhân vật (0% = Tắt)')}
+        ${sliderRow('tilt', '🔭', 'Tilt-Shift Sa bàn', dioramaTiltStrength, 1.5, 'sky', 'Làm mờ nhẹ rìa trên/dưới ở Diorama 3D, tự tắt khi đi bộ Explorer (0% = Tắt)')}
+        ${sliderRow('gtao', '🧱', 'Bóng góc (GTAO)', gtaoStrength, 1.5, 'green', 'Ground-Truth Ambient Occlusion hốc tường & nội thất (0% = Tắt)')}
+        ${sliderRow('dof', '📷', 'Xóa phông xa', distanceBlurStrength, 1.6, 'sky', 'Xóa phông mượt các dãy núi & vùng cảnh ở xa camera (0% = Tắt)')}
+        ${sliderRow('bloom', '✨', 'Phát sáng (Bloom)', bloomStrength, 1.5, 'amber', 'Ánh sáng tỏa mềm quanh đèn, mặt trời & mặt nước (0% = Tắt)')}
+        ${sliderRow('grade', '🎨', 'Sắc độ & Viền tối', colorGradeStrength, 1.5, 'rose', 'Tăng tương phản màu điện ảnh & tối nhẹ 4 góc (0% = Tắt)')}
       </div>
-      <div id="live-coord-badge" style="display:none;align-items:center;gap:6px;margin-top:6px;padding:3px 7px;border:1px solid rgba(56,189,248,0.35);border-radius:8px;font-family:monospace;font-size:10px;cursor:pointer;" title="Click để copy tọa độ này vào clipboard">
-        <span style="color:#38bdf8;">📍</span>
-        <b id="live-coord-text" style="color:#34d399;">X: 0.00 | Z: 0.00</b>
-        <span id="live-coord-tip" style="font-size:9px;color:#94a3b8;background:#1e293b;padding:1px 4px;border-radius:4px;">Copy</span>
+
+      <div id="live-coord-badge" style="display:none;align-items:center;gap:6px;margin-top:8px;padding:4px 8px;border:1.5px dashed #d6be96;background:#fffaf0;border-radius:10px;font-family:monospace;font-size:10px;cursor:pointer;" title="Click để copy tọa độ này vào clipboard">
+        <span>📍</span>
+        <b id="live-coord-text" style="color:#7b5832;">X: 0.00 | Z: 0.00</b>
+        <span id="live-coord-tip" style="margin-left:auto;font-size:9px;color:#fff;background:#b0844c;padding:1px 6px;border-radius:6px;">Copy</span>
       </div>
     `;
 
     document.body.appendChild(dock);
 
     const chkShadows = dock.querySelector('#chk-shader-shadows');
-    const chkGtao = dock.querySelector('#chk-shader-gtao');
-    const chkContact = dock.querySelector('#chk-shader-contact');
-    const chkBounce = dock.querySelector('#chk-shader-bounce');
     const selAA = dock.querySelector('#sel-shader-aa');
     const selNightQ = dock.querySelector('#sel-night-quality');
-    const chkDof = dock.querySelector('#chk-shader-dof');
-    const selDof = dock.querySelector('#sel-shader-dof');
-    const chkMaster = dock.querySelector('#chk-shader-master');
-    const chkBloom = dock.querySelector('#chk-shader-bloom');
-    const chkTilt = dock.querySelector('#chk-shader-tilt');
-    const chkGrade = dock.querySelector('#chk-shader-grade');
 
     chkShadows.onchange = () => setShadows(chkShadows.checked);
-    chkGtao.onchange = () => setGTAO(chkGtao.checked);
-    chkContact.onchange = () => setContactShadows(chkContact.checked);
-    chkBounce.onchange = () => setBounceGI(chkBounce.checked);
     selAA.onchange = () => setAAMode(selAA.value);
     selNightQ.onchange = () => setNightQuality(selNightQ.value);
-    chkDof.onchange = () => {
-      selDof.disabled = !chkDof.checked;
-      selDof.style.opacity = chkDof.checked ? '1' : '0.45';
-      setDistanceBlur(chkDof.checked, parseFloat(selDof.value));
+
+    const bindSlider = (id, setter) => {
+      const inp = dock.querySelector(`#rng-${id}`);
+      const lbl = dock.querySelector(`#val-${id}`);
+      if (!inp || !lbl) return null;
+      const syncVisual = (rawPct) => {
+        const pct = Math.round(Number(rawPct) || 0);
+        const maxPct = Number(inp.max) || 100;
+        inp.value = String(pct);
+        inp.style.setProperty('--ap-fill', `${Math.max(0, Math.min(100, (pct / maxPct) * 100)).toFixed(1)}%`);
+        lbl.textContent = pct > 0 ? `${pct}%` : 'Tắt';
+        lbl.classList.toggle('is-off', pct <= 0);
+      };
+      syncVisual(inp.value);
+      inp.oninput = () => {
+        syncVisual(inp.value);
+        setter((Number(inp.value) || 0) / 100);
+      };
+      return syncVisual;
     };
-    selDof.onchange = () => {
-      if (!chkDof.checked) chkDof.checked = true;
-      setDistanceBlur(true, parseFloat(selDof.value));
-    };
-    chkMaster.onchange = () => {
-      setEnabled(chkMaster.checked);
-      if (chkMaster.checked && !chkBloom.checked && !chkTilt.checked && !chkGrade.checked) {
-        chkBloom.checked = true;
-        chkGrade.checked = true;
-        setBloom(true);
-        setColorGrade(true);
-        setVignette(true);
-      }
-    };
-    chkBloom.onchange = () => setBloom(chkBloom.checked);
-    chkTilt.onchange = () => setTiltShift(chkTilt.checked);
-    chkGrade.onchange = () => {
-      setColorGrade(chkGrade.checked);
-      setVignette(chkGrade.checked);
+
+    const syncBounce = bindSlider('bounce', setBounceGIStrength);
+    const syncContact = bindSlider('contact', setContactShadowStrength);
+    const syncTilt = bindSlider('tilt', setTiltShiftStrength);
+    const syncGtao = bindSlider('gtao', setGTAOStrength);
+    const syncDof = bindSlider('dof', setDistanceBlurStrength);
+    const syncBloom = bindSlider('bloom', setBloomStrength);
+    const syncGrade = bindSlider('grade', setColorGradeStrength);
+
+    syncHudUIFn = () => {
+      chkShadows.checked = shadowsEnabled;
+      selAA.value = aaMode;
+      selNightQ.value = nightQuality;
+      syncBounce?.(bounceGiStrength * 100);
+      syncContact?.(contactShadowStrength * 100);
+      syncTilt?.(dioramaTiltStrength * 100);
+      syncGtao?.(gtaoStrength * 100);
+      syncDof?.(distanceBlurStrength * 100);
+      syncBloom?.(bloomStrength * 100);
+      syncGrade?.(colorGradeStrength * 100);
     };
   }
 
@@ -948,16 +1070,24 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     needsSettle,
     setEnabled,
     setGTAO,
+    setGTAOStrength,
     setContactShadows,
+    setContactShadowStrength,
     setBounceGI,
+    setBounceGIStrength,
     setAAMode,
     setNightQuality,
     setDistanceBlur,
+    setDistanceBlurStrength,
     setShadows,
     setBloom,
+    setBloomStrength,
     setTiltShift,
+    setTiltShiftStrength,
     setVignette,
     setColorGrade,
+    setColorGradeStrength,
+    resetDefaults,
     buildHUDControls,
     dispose() {
       pipeline?.dispose?.();
