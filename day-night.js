@@ -22,12 +22,14 @@ const _CIN_REF = new T.Vector3(-135, 88, 102).normalize();
 const _CIN_AZ = Math.atan2(_CIN_REF.z, _CIN_REF.x);
 const _CIN_EL = Math.asin(_CIN_REF.y);
 // Continuous sun trajectory keyframes [hour, azimuthRad, elevationRad]
+// Sweeps smoothly from inland morning -> exact CINEMATIC_SUN_DIR at 14:30 -> setting over the OPEN SEA (+X, +Z)!
 const SUN_ARC_KEYS = [
-  [8.0,   0.55,    0.42],   // 08:00 Morning (East-South-East, ~24 deg)
-  [11.5,  1.55,    0.92],   // 11:30 High Noon (South, ~53 deg, crisp short shadows)
+  [8.0,   3.55,    0.40],   // 08:00 Morning (North-West inland, ~23 deg)
+  [11.5,  2.95,    0.92],   // 11:30 High Noon (overhead, ~53 deg, crisp short shadows)
   [14.5,  _CIN_AZ, _CIN_EL],// 14:30 Afternoon Default (EXACT CINEMATIC_SUN_DIR!)
-  [17.67, 3.44,    0.195],  // 17:40 Golden Hour Sunset (West-North-West, ~11.2 deg, long dramatic shadows!)
-  [18.85, 3.68,    0.085],  // 18:51 Twilight Horizon (~4.9 deg)
+  [16.25, 1.50,    0.34],   // 16:15 Late Afternoon swinging over coastline toward the sea (~19.5 deg)
+  [17.67, 0.72,    0.165],  // 17:40 Golden Hour Sunset RIGHT OVER THE OPEN SEA (+X, +Z, ~9.5 deg)!
+  [18.75, 0.56,    0.060],  // 18:45 Twilight Sun dipping into the sea horizon (~3.4 deg)
   [19.5,  _CIN_AZ, 0.42]    // 19:30+ Moonlit Night (elevated soft moonlight, zero grazing acne)
 ];
 
@@ -343,6 +345,9 @@ export function createDayNight({scene, sun, hemi, palette, groundHeight, windowG
       skyDomeUniforms.uSunColor.value.lerpColors(_tmpColA, night.sun, e);
       skyDomeUniforms.uSunDir.value.copy(sunDir);
       if (skyDomeUniforms.uGoldenHour) skyDomeUniforms.uGoldenHour.value = golden;
+      if (skyDomeUniforms.uSunsetOffset) {
+        skyDomeUniforms.uSunsetOffset.value = Math.atan2(sunDir.z, sunDir.x) / (Math.PI * 2);
+      }
       skyDomeUniforms.uSunStrength.value = T.MathUtils.lerp(0.28, 0.08, e);
       const celestialAlpha = smooth(T.MathUtils.clamp((k - 0.18) / 0.68, 0, 1));
       skyDomeUniforms.setNightOpacity?.(celestialAlpha);

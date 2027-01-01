@@ -228,14 +228,17 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
   }
 
   const uHeightFogColor = uniform(new T.Color('#cce8fa'));
+  const uHeightFogSunColor = uniform(new T.Color('#ffbe78'));
   const uHeightFogStrength = uniform(0.42);
+  const uHeightFogGolden = uniform(0.0);
   const uHeightFogStart = uniform(180.0);
   const uHeightFogEnd = uniform(760.0);
   const uHeightFogBaseY = uniform(1.5);
   const uHeightFogFalloff = uniform(0.048);
-  const _fogDayCol = new T.Color('#cce8fa');
-  const _fogGoldenCol = new T.Color('#f4a66c');
-  const _fogDuskCol = new T.Color('#c98c72');
+  const _fogDayCol = new T.Color('#a8d6f5');
+  const _fogGoldenCol = new T.Color('#b67388');      // Painterly rose-mauve aerial perspective on inland distant mountains!
+  const _fogGoldenSunCol = new T.Color('#fba058');   // Glowing apricot-gold scattering in the direction of the setting sun!
+  const _fogDuskCol = new T.Color('#7c5672');
   const _fogNightCol = new T.Color('#112142');
   const _fogTmpCol = new T.Color();
 
@@ -518,18 +521,24 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
       const gradedGeo = satCol.mul(contrastGain);
       col.assign(mix(gradedGeo, col, isSkyPixel));
 
-      // Height Fog / Aerial Perspective (separates foreground Campus, midground islands & distant mountain peaks;
-      // strictly skips sky dome pixels so Moon, 2,400 stars, Milky Way & Ghibli clouds remain 100% crisp!)
+      // Height Fog + True Mountain Aerial Perspective (tints BOTH valleys AND distant 3D mountain peaks
+      // cleanly into live sky color — cerulean blue by Day, rose-mauve & apricot-gold at Golden Hour,
+      // deep velvet indigo at Night — while keeping foreground HQ Campus 100% razor-sharp & skipping sky pixels!)
       If(uHeightFogStrength.greaterThan(0.002).and(isSkyPixel.lessThan(0.995)), () => {
         const distFade = smoothstep(uHeightFogStart, uHeightFogEnd, camDist);
+        const mtnFade = smoothstep(uHeightFogStart.mul(0.92), uHeightFogEnd.mul(0.76), camDist);
         const hAbove = max(worldPos.y.sub(uHeightFogBaseY), 0.0);
         const valleyWeight = exp(hAbove.mul(uHeightFogFalloff).negate());
-        const fogAmt = clamp(
-          distFade.mul(float(0.20).add(valleyWeight.mul(0.80))).mul(uHeightFogStrength),
-          0.0,
-          0.56
-        ).mul(geoMask);
-        col.assign(mix(col, uHeightFogColor, fogAmt));
+        const peakLift = smoothstep(6.0, 42.0, hAbove);
+        // Directional sun-side warmth so mountains toward the sunset glow warm gold while inland ridges bathe in rose-mauve!
+        const viewDirW = normalize(worldPos.sub(uCamPosWorld).add(vec3(1e-5)));
+        const sunScat = pow(clamp(dot(viewDirW, normalize(ghibliWindTSL.uSunDir)), 0.0, 1.0), 2.5);
+        const fogCol = mix(uHeightFogColor, uHeightFogSunColor, sunScat.mul(uHeightFogGolden).mul(0.88));
+        // Combine valley mist + true elevation-aware aerial perspective so far mountain ridges shift color clearly with the sky!
+        const valleyAmt = distFade.mul(float(0.24).add(valleyWeight.mul(0.76))).mul(uHeightFogStrength);
+        const aerialAmt = mtnFade.mul(float(0.32).add(peakLift.mul(0.42))).mul(uHeightFogStrength).mul(float(0.92).add(uHeightFogGolden.mul(0.48)));
+        const fogAmt = clamp(max(valleyAmt, aerialAmt), 0.0, mix(float(0.62), float(0.78), uHeightFogGolden)).mul(geoMask);
+        col.assign(mix(col, fogCol, fogAmt));
       });
 
       // Upgraded Tiny Glade Miniature Tilt-Shift Bokeh (fast 4-tap rotated ring ONLY on outer top/bottom 22% bands;
@@ -736,28 +745,30 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     }
     const k = Math.max(0, Math.min(1, Number(nightAmount) || 0));
     const g = Math.max(0, Math.min(1, Number(golden) || 0));
+    uHeightFogGolden.value = g * (1.0 - k * 0.85);
     _fogTmpCol.lerpColors(_fogDayCol, _fogGoldenCol, g);
     if (k < 0.5) {
       uHeightFogColor.value.lerpColors(_fogTmpCol, _fogDuskCol, k * 2.0);
     } else {
       uHeightFogColor.value.lerpColors(_fogDuskCol, _fogNightCol, (k - 0.5) * 2.0);
     }
-    // Gentle sky mist by day (0.44), luminous warm apricot mist at Golden Hour (0.50), subtle indigo at night (0.32)
-    const baseDayStr = 0.44 + g * 0.06;
+    uHeightFogSunColor.value.lerpColors(_fogGoldenSunCol, _fogNightCol, k);
+    // Crisp blue mountain mist by day (0.46), richer painterly mauve-gold aerial haze at Golden Hour (0.62), deep indigo at night (0.36)
+    const baseDayStr = 0.46 + g * 0.16;
     const dayNightStr = k < 0.5
-      ? (baseDayStr + (k * 2.0) * (0.48 - baseDayStr))
-      : (0.48 - ((k - 0.5) * 2.0) * 0.16);
+      ? (baseDayStr + (k * 2.0) * (0.54 - baseDayStr))
+      : (0.54 - ((k - 0.5) * 2.0) * 0.18);
     uHeightFogStrength.value = dayNightStr;
     if (walking) {
-      uHeightFogStart.value = 72.0;
-      uHeightFogEnd.value = 380.0;
+      uHeightFogStart.value = 68.0;
+      uHeightFogEnd.value = 340.0;
       uHeightFogFalloff.value = 0.052;
     } else {
-      // Keep active foreground Campus 100% sharp regardless of orbit zoom; veil only midground & far mountains!
-      const start = Math.max(175.0, camDist * 0.92);
+      // Keep active foreground Campus 100% sharp regardless of orbit zoom; tint midground & distant mountains with sky color!
+      const start = Math.max(155.0, camDist * 0.86);
       uHeightFogStart.value = start;
-      uHeightFogEnd.value = start + 560.0;
-      uHeightFogFalloff.value = 0.046;
+      uHeightFogEnd.value = start + 480.0;
+      uHeightFogFalloff.value = 0.044;
     }
   }
 

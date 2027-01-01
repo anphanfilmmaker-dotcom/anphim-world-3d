@@ -358,6 +358,7 @@ function createInteractiveWaterRippleSim() {
 export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, depthMaxVal = 12.0) {
   const uTime = uniform(initialUniforms.uTime ?? 0).setGroup(frameGroup);
   const uNight = uniform(initialUniforms.uNight ?? 0).setGroup(renderGroup);
+  const uGolden = uniform(initialUniforms.uGolden ?? 0).setGroup(renderGroup);
   const uSunDir = uniform(initialUniforms.uSunDir ?? new T.Vector3(-0.55, 0.72, 0.42).normalize()).setGroup(renderGroup);
   const uSkyTint = uniform(initialUniforms.uSkyTint ?? new T.Color(0x9bd8f5)).setGroup(renderGroup);
   const uDeepTint = uniform(initialUniforms.uDeepTint ?? new T.Color(0x105b9c)).setGroup(renderGroup);
@@ -374,6 +375,7 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
   const waterUniforms = {
     uTime,
     uNight,
+    uGolden,
     uSunDir,
     uSkyTint,
     uDeepTint,
@@ -591,16 +593,21 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const ndv = clamp(dot(waveN, viewDirW), 0.0, 1.0);
     const fres = float(0.020).add(float(0.980).mul(pow(max(0.0001, float(1.0).sub(ndv)), 5.0)));
 
-    // Deep, calm photographic sky reflection (rich blue-slate, NEVER washing ocean out to white!)
+    // Deep, calm photographic sky reflection synced across Day -> Golden Hour Sunset -> Midnight!
+    const gAmt = clamp(uGolden, 0.0, 1.0);
     const skyElev = clamp(reflDir.y, 0.0, 1.0);
-    const horizonSky = mix(vec3(0.34, 0.52, 0.68), vec3(0.035, 0.060, 0.115), uNight);
-    const zenithSky = mix(vec3(0.055, 0.21, 0.42), vec3(0.012, 0.025, 0.058), uNight);
-    const mieSun = pow(max(dot(reflDir, uSunDir), 0.0), 18.0).mul(float(1.0).sub(uNight.mul(0.82)));
-    const baseSkyRefl = mix(horizonSky, zenithSky, pow(skyElev, 0.55)).add(vec3(0.42, 0.40, 0.36).mul(mieSun).mul(0.16));
+    const reflSunAlign = clamp(dot(reflDir, uSunDir), 0.0, 1.0);
+    const dayHorSky = vec3(0.34, 0.52, 0.68);
+    const goldenHorSky = mix(vec3(0.86, 0.48, 0.36), vec3(1.06, 0.68, 0.30), pow(reflSunAlign, 2.5));
+    const horizonSky = mix(mix(dayHorSky, goldenHorSky, gAmt), vec3(0.035, 0.060, 0.115), uNight);
+    const zenithSky = mix(mix(vec3(0.055, 0.21, 0.42), vec3(0.24, 0.22, 0.42), gAmt), vec3(0.012, 0.025, 0.058), uNight);
+    const mieSun = pow(reflSunAlign, mix(float(18.0), float(9.0), gAmt)).mul(float(1.0).sub(uNight.mul(0.82)));
+    const mieCol = mix(vec3(0.42, 0.40, 0.36), vec3(1.18, 0.68, 0.24), gAmt);
+    const baseSkyRefl = mix(horizonSky, zenithSky, pow(skyElev, 0.55)).add(mieCol.mul(mieSun).mul(mix(float(0.16), float(0.62), gAmt)));
     const cloudUV = reflDir.xz.div(max(0.28, abs(reflDir.y)).add(0.32)).mul(0.36).add(vec2(uTime.mul(0.005), curTone.mul(0.04)));
     const cloudSoft = smoothstep(0.56, 0.88, tslFbm4(cloudUV)).mul(float(1.0).sub(uNight.mul(0.78)));
-    const cloudReflCol = mix(vec3(0.72, 0.80, 0.88), vec3(0.16, 0.22, 0.34), uNight);
-    const skyReflCol = mix(baseSkyRefl, cloudReflCol, cloudSoft.mul(mix(0.08, 0.36, riverMask)));
+    const cloudReflCol = mix(mix(vec3(0.72, 0.80, 0.88), vec3(1.02, 0.68, 0.44), gAmt), vec3(0.16, 0.22, 0.34), uNight);
+    const skyReflCol = mix(baseSkyRefl, cloudReflCol, cloudSoft.mul(mix(0.08, 0.36, riverMask).add(gAmt.mul(0.14))));
 
     // Depth-Gated Screen-Space Underwater Refraction on Desktop ONLY!
     // Mobile skips viewportDepthTexture/viewportSharedTexture (prevents iOS Safari WebGL2 framebuffer invalidation!)
@@ -663,15 +670,15 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
 
     const baseWater = mix(oceanCol, riverCol, riverMask);
     const activeRefl = mix(skyReflCol, riverRefl, riverMask);
-    const reflW = clamp(fres.mul(mix(0.28, 0.52, smoothstep(0.10, 2.0, waterDepth))), 0.03, 0.44);
+    const reflW = clamp(fres.mul(mix(0.28, 0.52, smoothstep(0.10, 2.0, waterDepth))).add(gAmt.mul(0.16).mul(fres)), 0.03, mix(0.44, 0.66, gAmt));
     const col = mix(baseWater, activeRefl, reflW).toVar();
 
-    // Smooth, organic wave-hugging sun specular computed from the EXACT SAME `waveN` (ZERO disconnected dots, ZERO 2-layer split!)
+    // Smooth, organic wave-hugging sun specular + molten-gold sunset glitter path over the sea!
     const halfOcean = normalize(uSunDir.add(viewDirW));
     const ndh = max(dot(waveN, halfOcean), 0.0);
-    const specSoft = pow(ndh, 48.0).mul(0.16);
-    const specCrest = pow(ndh, 260.0).mul(1.65);
-    const sunCol = mix(vec3(1.0, 0.98, 0.93), vec3(0.65, 0.78, 0.96), uNight);
+    const specSoft = pow(ndh, mix(float(48.0), float(22.0), gAmt)).mul(mix(float(0.16), float(0.48), gAmt));
+    const specCrest = pow(ndh, mix(float(260.0), float(140.0), gAmt)).mul(mix(float(1.65), float(2.55), gAmt));
+    const sunCol = mix(mix(vec3(1.0, 0.98, 0.93), vec3(1.20, 0.72, 0.28), gAmt), vec3(0.65, 0.78, 0.96), uNight);
     col.addAssign(sunCol.mul(specSoft.add(specCrest)).mul(coastMask).mul(float(1.0).sub(uNight.mul(0.84))).mul(smoothstep(0.08, 0.55, waterDepth)));
 
     // Rich, Frothy Coastal Breaking Surf Waves + Lacy Sea-Foam Webs (matches aerial tropical beach reference!)
@@ -752,12 +759,16 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const swimFoamCol = mix(vec3(0.96, 0.995, 1.0), vec3(0.32, 0.42, 0.52), uNight);
     col.assign(mix(col, swimFoamCol, swimmerFoam.mul(0.90)));
 
-    // Seamless Atmospheric Horizon Fade: melts distant ocean 100% into the sky dome's exact horizon haze (ZERO hard cut edge!)
+    // Seamless Atmospheric Horizon Fade: melts distant ocean 100% into the sky dome's exact horizon haze (Day / Golden Hour / Night!)
     const horDist = length(positionWorld.xz.sub(cameraPosition.xz));
     const horizonFade = smoothstep(520.0, 1480.0, horDist);
+    const horDirXZ = normalize(positionWorld.xz.sub(cameraPosition.xz).add(vec2(1e-5, 0.0)));
+    const sunDirXZ = normalize(uSunDir.xz.add(vec2(1e-5, 0.0)));
+    const horSunFocus = pow(clamp(dot(horDirXZ, sunDirXZ), 0.0, 1.0), 2.4);
     const dayHorizonCol = vec3(0.66, 0.87, 0.99);
+    const goldenHorizonCol = mix(vec3(0.95, 0.56, 0.39), vec3(1.06, 0.73, 0.36), horSunFocus);
     const nightHorizonCol = vec3(0.024, 0.040, 0.088);
-    const horizonCol = mix(dayHorizonCol, nightHorizonCol, uNight);
+    const horizonCol = mix(mix(dayHorizonCol, goldenHorizonCol, gAmt), nightHorizonCol, uNight);
     col.assign(mix(col, horizonCol, horizonFade.mul(0.98)));
 
     const shoreFeather = smoothstep(0.0, 0.22, waterDepth);
@@ -1658,7 +1669,7 @@ export function createWaterfallTSL(uTime, uNight, uWaveTex = null, uSunDir = nul
  * - West / North-West / North (behind Iguazu & inland mountains): 3 layered misty 2D mountain silhouettes fading seamlessly into sky haze.
  * - East / South-East / South (open sea horizon): Clean boundless ocean mist dotted with 3 faint distant horizon islands!
  */
-export function createHorizonPanoramaTSL(uNight) {
+export function createHorizonPanoramaTSL(uNight, uGolden = uniform(0.0).setGroup(renderGroup), uSunDir = uniform(new T.Vector3(0.74, 0.165, 0.65).normalize()).setGroup(renderGroup)) {
   const mat = new T.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
@@ -1670,6 +1681,9 @@ export function createHorizonPanoramaTSL(uNight) {
     const dir = normalize(positionLocal.xz.add(vec2(1e-5, 0.0)));
     const ang = atan(dir.y, dir.x); // -PI..PI (0 = +X East Sea, PI/-PI = -X West Mountains, -PI/2 = -Z North, +PI/2 = +Z South)
     const y = uv().y; // 0 = below waterline -> ~0.18 = sea level -> 1.0 = high sky
+    const g = clamp(uGolden, 0.0, 1.0);
+    const sunDirXZ = normalize(uSunDir.xz.add(vec2(1e-5, 0.0)));
+    const sunFocus = pow(clamp(dot(dir, sunDirXZ), 0.0, 1.0), 2.4);
 
     // Inland sector mask: strong in West, North-West, North, South-West; smoothly drops to 0 over East/South-East open sea
     const seaDir = smoothstep(-0.15, 0.55, dir.x).mul(smoothstep(-0.65, 0.25, dir.y));
@@ -1712,12 +1726,23 @@ export function createHorizonPanoramaTSL(uNight) {
     const mIsl   = float(1.0).sub(smoothstep(hIslands.sub(0.006), hIslands.add(0.005), y))
       .mul(smoothstep(0.155, 0.168, y));
 
-    // Atmospheric aerial perspective palette synced to Sky Dome horizon (Day & Night)
-    const horCol  = mix(vec3(0.66, 0.87, 0.99), vec3(0.024, 0.040, 0.088), uNight);
-    const farCol  = mix(vec3(0.57, 0.78, 0.92), vec3(0.032, 0.052, 0.105), uNight);
-    const midCol  = mix(vec3(0.46, 0.69, 0.84), vec3(0.028, 0.048, 0.095), uNight);
-    const nearCol = mix(vec3(0.37, 0.60, 0.72), vec3(0.022, 0.040, 0.078), uNight);
-    const islCol  = mix(vec3(0.49, 0.71, 0.85), vec3(0.028, 0.046, 0.092), uNight);
+    // Atmospheric aerial perspective palette synced to Sky Dome horizon (Day -> Golden Hour Sunset -> Night!)
+    const horDay   = vec3(0.66, 0.87, 0.99);
+    const horGold  = mix(vec3(0.95, 0.56, 0.40), vec3(1.06, 0.72, 0.36), sunFocus);
+    const farDay   = vec3(0.57, 0.78, 0.92);
+    const farGold  = mix(vec3(0.66, 0.43, 0.54), vec3(0.94, 0.56, 0.40), sunFocus.mul(0.75));
+    const midDay   = vec3(0.46, 0.69, 0.84);
+    const midGold  = mix(vec3(0.50, 0.33, 0.45), vec3(0.78, 0.44, 0.38), sunFocus.mul(0.70));
+    const nearDay  = vec3(0.37, 0.60, 0.72);
+    const nearGold = mix(vec3(0.37, 0.25, 0.36), vec3(0.62, 0.35, 0.32), sunFocus.mul(0.65));
+    const islDay   = vec3(0.49, 0.71, 0.85);
+    const islGold  = mix(vec3(0.48, 0.30, 0.40), vec3(0.58, 0.32, 0.28), sunFocus);
+
+    const horCol  = mix(mix(horDay, horGold, g), vec3(0.024, 0.040, 0.088), uNight);
+    const farCol  = mix(mix(farDay, farGold, g), vec3(0.032, 0.052, 0.105), uNight);
+    const midCol  = mix(mix(midDay, midGold, g), vec3(0.028, 0.048, 0.095), uNight);
+    const nearCol = mix(mix(nearDay, nearGold, g), vec3(0.022, 0.040, 0.078), uNight);
+    const islCol  = mix(mix(islDay, islGold, g), vec3(0.028, 0.046, 0.092), uNight);
 
     // Vertical valley mist softening the bottom of every mountain range right into the horizon band
     const baseMist = smoothstep(0.15, 0.34, y);

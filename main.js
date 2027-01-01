@@ -516,6 +516,13 @@ async function main() {
       archGlassUniforms.uGlassSkyLoaded.value = 1;
       window.requestRender?.();
     });
+    skyLoader.load('./assets/sky_sunset_golden.webp?v=1', tex => {
+      const t = configureSkyTex(tex);
+      t.colorSpace = T.SRGBColorSpace;
+      skyDomeUniforms.uSunsetMap.value = t;
+      skyDomeUniforms.uSunsetLoaded.value = 1;
+      window.requestRender?.();
+    });
     skyLoader.load('./assets/sky_night_milkyway.webp?v=aaa3', tex => {
       const t = configureSkyTex(tex);
       t.colorSpace = T.SRGBColorSpace;
@@ -3550,7 +3557,7 @@ async function main() {
       scene.fog.far += (targetFar - scene.fog.far) * fogAlpha;
     }
     terrain?.tick?.(now * 0.001);
-    worldBackdrop?.userData?.tick?.(now * 0.001, dayNight.amount);
+    worldBackdrop?.userData?.tick?.(now * 0.001, dayNight.amount, dayNight.golden);
     const backdropCullMax = (walking || chaseCam)
       ? Math.min(395, (scene.fog ? scene.fog.far : 390) + 15)
       : (scene.fog ? Math.max(1180, scene.fog.far + 80) : 1180);

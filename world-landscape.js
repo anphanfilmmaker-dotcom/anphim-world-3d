@@ -1445,7 +1445,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   if (stream) stream.visible = false;
 
   // 360° Lightweight 2D Atmospheric Horizon Panorama Ring (layered misty mountains behind inland + 3 faint distant sea islands!)
-  const horizonRing = createHorizonPanoramaTSL(waterUniforms.uNight);
+  const horizonRing = createHorizonPanoramaTSL(waterUniforms.uNight, waterUniforms.uGolden, waterUniforms.uSunDir);
   group.add(horizonRing);
 
   // Geomorphologically Accurate Highland Lake (y = 18.0m) -> Horseshoe Waterfall -> Lower Plunge Basin (y = 0.18m)!
@@ -2496,9 +2496,10 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   group.userData.setSunDir = (dir) => {
     if (dir) waterUniforms.uSunDir.value.copy(dir).normalize();
   };
-  group.userData.tick = (t, nightAmt = 0) => {
+  group.userData.tick = (t, nightAmt = 0, goldenAmt = 0) => {
     waterUniforms.uTime.value = t;
     waterUniforms.uNight.value = nightAmt;
+    if (waterUniforms.uGolden) waterUniforms.uGolden.value = goldenAmt;
   };
   group.userData.updateCull = runUpdateCull;
   group.userData.syncTerrain = syncBackdropToTerrain;

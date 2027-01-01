@@ -210,6 +210,7 @@ function buildMoonBillboard(moonDirVec, moonTexNode, uMoonLoaded, uNightOpacity)
 
 export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
   const fallbackDayTex = makeFallbackTex(140, 200, 245, 255, T.NoColorSpace);
+  const fallbackSunsetTex = makeFallbackTex(244, 156, 98, 255, T.SRGBColorSpace);
   const fallbackNightTex = makeFallbackTex(14, 24, 44, 255, T.SRGBColorSpace);
   const fallbackMoonTex = makeFallbackTex(220, 226, 240, 0, T.SRGBColorSpace);
 
@@ -220,12 +221,15 @@ export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
   const uSunStrength = uniform(0.28).setGroup(renderGroup);
   const uTime = uniform(0.0).setGroup(frameGroup);
   const uSkyLoaded = uniform(0.0).setGroup(renderGroup);
+  const uSunsetLoaded = uniform(0.0).setGroup(renderGroup);
+  const uSunsetOffset = uniform(0.1146).setGroup(renderGroup);
   const uNightLoaded = uniform(0.0).setGroup(renderGroup);
   const uMoonLoaded = uniform(0.0).setGroup(renderGroup);
   const uNightOpacity = uniform(0.0).setGroup(renderGroup);
   const uGoldenHour = uniform(0.0).setGroup(renderGroup);
 
   const dayTexNode = texture(fallbackDayTex);
+  const sunsetTexNode = texture(fallbackSunsetTex);
   const nightTexNode = texture(fallbackNightTex);
   const moonTexNode = texture(fallbackMoonTex);
 
@@ -287,11 +291,21 @@ export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
       dayCol.assign(mix(tintedPhoto, mix(horDay, horGolden, g), horMist.mul(mix(0.68, 0.78, g))));
     });
 
-    // Glowing solar disc + warm Mie scattering aureole (subtle at midday, radiant liquid-gold at Golden Hour!)
-    const haloTint = mix(vec3(1.00, 0.95, 0.82), vec3(1.00, 0.66, 0.28), g);
-    const discTint = mix(vec3(1.05, 1.00, 0.90), vec3(1.30, 1.02, 0.66), g);
-    const haloAmt = mix(float(0.18), float(0.68), g);
-    const discAmt = mix(float(0.85), float(1.35), g);
+    // Dedicated 360° Painterly Golden Hour Sunset Panorama (`sky_sunset_golden.webp`, aligned to setting sun over the sea!)
+    If(uSunsetLoaded.greaterThan(0.5).and(g.greaterThan(0.005)).and(dayFactor.greaterThan(0.01)), () => {
+      const sunsetUV = vec2(uv().x.add(uSunsetOffset), clamp(uv().y, 0.002, 0.998));
+      const sPhoto = sunsetTexNode.sample(sunsetUV).rgb;
+      const horLow = float(1.0).sub(smoothstep(-0.03, 0.045, dir.y));
+      const horWarm = mix(vec3(0.95, 0.56, 0.40), vec3(1.06, 0.72, 0.36), sunFocus);
+      const sBlended = mix(sPhoto, horWarm, horLow.mul(0.52));
+      dayCol.assign(mix(dayCol, sBlended, g));
+    });
+
+    // Glowing solar disc + warm Mie scattering aureole (subtle at midday, radiant liquid-gold setting over the sea at Golden Hour!)
+    const haloTint = mix(vec3(1.00, 0.95, 0.82), vec3(1.05, 0.68, 0.28), g);
+    const discTint = mix(vec3(1.05, 1.00, 0.90), vec3(1.42, 1.08, 0.68), g);
+    const haloAmt = mix(float(0.18), float(0.46), g);
+    const discAmt = mix(float(0.85), float(1.45), g);
     dayCol.addAssign(haloTint.mul(sunHalo).mul(haloAmt).mul(sunVis));
     dayCol.assign(mix(dayCol, discTint, clamp(sunDisc.mul(discAmt).mul(sunVis), 0.0, 1.0)));
 
@@ -342,6 +356,8 @@ export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
     uSunStrength,
     uTime,
     uSkyLoaded,
+    uSunsetLoaded,
+    uSunsetOffset,
     uNightLoaded,
     uMoonLoaded,
     uNightOpacity,
@@ -349,6 +365,10 @@ export function createSkyDomeTSL(sunPosition = [-135, 88, 102]) {
     uSkyMap: {
       get value() { return dayTexNode.value; },
       set value(tex) { if (tex) dayTexNode.value = tex; }
+    },
+    uSunsetMap: {
+      get value() { return sunsetTexNode.value; },
+      set value(tex) { if (tex) sunsetTexNode.value = tex; }
     },
     uNightMap: {
       get value() { return nightTexNode.value; },
