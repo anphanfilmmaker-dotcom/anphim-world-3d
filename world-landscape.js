@@ -274,12 +274,12 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
     return { signed: bestSigned, dist, landW: bestLandW, seaW: bestSeaW, t: bestT, endFade };
   }
   function southBeachBeltInfo(x, z) {
-    if (x < -14 || x > 136 || z < 38 || z > 272) return null;
-    const north = z <= 174
-      ? evalBeachBelt(SOUTH_BEACH_BELT, x, z, false, (t, wx) => (1 - smooth((t - 0.80) / 0.20)) * smooth((wx + 2) / 14))
+    if (x < -18 || x > 136 || z < 38 || z > 272) return null;
+    const north = z <= 185
+      ? evalBeachBelt(SOUTH_BEACH_BELT, x, z, false, (t, wx) => (1 - smooth((t - 0.80) / 0.20)) * smooth((wx + 8) / 22))
       : null;
-    const south = z >= 146
-      ? evalBeachBelt(SOUTH_WEST_BEACH_BELT, x, z, true, (t, wx) => (1 - smooth((t - 0.82) / 0.18)) * smooth((wx - 14) / 16))
+    const south = z >= 134
+      ? evalBeachBelt(SOUTH_WEST_BEACH_BELT, x, z, true, (t, wx) => (1 - smooth((t - 0.82) / 0.18)) * smooth((wx + 4) / 26))
       : null;
     const pick = (north && south) ? (north.dist <= south.dist ? north : south) : (north || south);
     if (!pick) return null;
@@ -527,15 +527,18 @@ export function createWorldLandform(L, {riverZ = () => 1e9, fine = null} = {}) {
         y = T.MathUtils.lerp(y, targetY, w);
       }
       // Continuous broad South-East Campus sandy beach belt (smoothly joins river mouth -> south beach -> eastern shore up toward bridge!)
+      // Smoothly yields inside the river-mouth corridor (`riverClear`) so north & south beach belts NEVER pinch or seam across the estuary!
       {
         const sb = southBeachBeltInfo(x, z);
         if (sb) {
+          const rDist = Math.abs(z - riverZ(x));
+          const riverClear = smooth((rDist - 7.5) / 16.0);
           const s = sb.signed; // < 0 landward, 0 = upper waterline crest, > 0 seaward
           const landEdge = -sb.landW;
           const rampOuter = landEdge - 10.0;
           const shoreEdge = 4.2;
           const across = smooth((s - rampOuter) / 9.5) * (1 - smooth((s - (shoreEdge + sb.seaW)) / 10.0));
-          const w = sb.endFade * across;
+          const w = sb.endFade * across * riverClear;
           if (w > 0) {
             let targetY;
             if (s < landEdge) {

@@ -434,8 +434,8 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     // Coastal shoaling: waves steepen slightly in 0.8m..3.8m water before breaking on shore
     const shoalBoost = smoothstep(0.35, 1.35, wd).mul(float(1.0).sub(smoothstep(2.2, 5.5, wd))).mul(0.28);
     // 0% ocean swells anywhere inland (South River & Inverse Lagoon stay 100% glassy calm lake water),
-    // smoothly ramping into real 3D Gerstner ocean waves across the natural sandy estuary (x = 12 -> 56)!
-    const isOcean = smoothstep(12.0, 56.0, wp.x);
+    // smoothly ramping into real 3D Gerstner ocean waves well out in the sandy bay (x = 26 -> 78)!
+    const isOcean = smoothstep(26.0, 78.0, wp.x);
     // Low-frequency wave-group envelope so swells arrive in organic sets (no monotonous sine repetition!)
     const groupEnv = float(0.72).add(sin(wp.x.mul(0.021).sub(wp.y.mul(0.017)).add(uTime.mul(0.32))).mul(0.34));
     const amp = deepGate.add(shoalBoost).mul(isOcean).mul(groupEnv);
@@ -476,14 +476,15 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const detailW = float(1.0).sub(smoothstep(240.0, 620.0, camDistW));
     const rz = tslRiverZ(wp.x);
     const rr = tslRiverR(wp.x);
-    // Unified Inland Freshwater Lake Mask: ALL inland water (South River + Inverse Lagoon, x <= 12) uses
-    // 100% calm glassy Koi-lake shading (ZERO ocean waves, ZERO breaking surf!) and pours naturally into
-    // open turquoise ocean across the sandy estuary mouth (x = 12 -> 56)!
+    // Unified Inland Freshwater Lake Mask: ALL inland water (South River + Inverse Lagoon) uses
+    // 100% calm glassy Koi-lake shading (ZERO ocean waves, ZERO breaking surf!) and pours naturally
+    // with an organically curved transition into open turquoise ocean out in the sandy bay!
     const farStreamW = float(1.0).sub(smoothstep(-305.0, -215.0, wp.x)).mul(5.2);
     const basinFanW = float(1.0).sub(smoothstep(-498.0, -445.0, wp.x)).mul(28.0);
     const effRR = rr.add(farStreamW).add(basinFanW);
     const bankFrac = clamp(abs(wp.y.sub(rz)).div(effRR.add(0.9)), 0.0, 1.0);
-    const riverMask = float(1.0).sub(smoothstep(12.0, 56.0, wp.x));
+    const mouthWarp = tslNoise2(wp.mul(0.045)).sub(0.5).mul(18.0);
+    const riverMask = float(1.0).sub(smoothstep(22.0, 74.0, wp.x.add(mouthWarp)));
 
     const waterDepth = max(0.0, sampleWaterDepth(wp));
     const coastMask = float(1.0).sub(riverMask);

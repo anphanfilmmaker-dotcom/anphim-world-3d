@@ -68,9 +68,12 @@ export function createTerrain(scene,P,L,cacheBundle=null){
  const farStream=smooth((-215-x)/90);
  // Smoothly fan the western river mouth open into the horseshoe plunge basin (crisp 3m mesh via landformDetail -> zero jagged corners!)
  const basinFan=smooth((-442-x)/54)*smooth((x+554)/22);
- const dist=Math.abs(z-riverZ(x)),rr=riverR(x)+farStream*4.6+basinFan*22.0;
- const bankW=5+farStream*7.5+basinFan*12.0;
- if(headFade>0&&dist<rr+bankW){const bedY=T.MathUtils.lerp(-.25,-2.35,Math.max(farStream,basinFan));const cutY=T.MathUtils.lerp(bedY,y,smooth((dist-rr)/bankW));y=Math.min(y,T.MathUtils.lerp(y,cutY,headFade));}
+ // Natural coastal estuary flare where South River pours through the golden beach into the open sea (x = -12 -> 72):
+ // Ultra-smooth organic trumpet flare widening & deepening gradually into the ocean with zero bank notch or sand dam!
+ const estuaryFan=smooth((x+12)/74)*(1-smooth((x-82)/24));
+ const dist=Math.abs(z-riverZ(x)),rr=riverR(x)+farStream*4.6+basinFan*22.0+estuaryFan*5.2;
+ const bankW=5+farStream*7.5+basinFan*12.0+estuaryFan*8.5;
+ if(headFade>0&&dist<rr+bankW){const bedY=T.MathUtils.lerp(-.25,-2.35,Math.max(farStream,basinFan))-estuaryFan*1.25;const cutY=T.MathUtils.lerp(bedY,y,smooth((dist-rr)/bankW));y=Math.min(y,T.MathUtils.lerp(y,cutY,headFade));}
  // Smooth circular plunge basin seated right inside the horseshoe cliff base (-518, riverZ(-540))
  {const pd=Math.hypot((x+518)/1.12,(z-riverZ(-540))/1.18);if(pd<46)y=Math.min(y,T.MathUtils.lerp(-2.8,y,smooth((pd-26)/20)));}
  return y;}
