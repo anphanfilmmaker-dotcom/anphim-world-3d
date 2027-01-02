@@ -113,7 +113,7 @@ export function createCozyNature(scene, terrain, L, circulation, options = null)
     const m4 = new T.Matrix4(), v3 = new T.Vector3(), zeroM = new T.Matrix4().makeScale(0, 0, 0);
     scene.updateMatrixWorld(true);
     scene.traverse(obj => {
-      if (!obj.isInstancedMesh) return;
+      if (!obj.isInstancedMesh || obj.userData?.isGpuParticles) return;
       let changed = false;
       for (let i = 0; i < obj.count; i++) {
         obj.getMatrixAt(i, m4);
@@ -362,7 +362,8 @@ export function createCozyNature(scene, terrain, L, circulation, options = null)
   const waterGeo = new T.ShapeGeometry(makePondShape(POND.rx * 1.07, POND.rz * 1.07), 64);
   waterGeo.rotateX(-Math.PI / 2);
   const pondNightUniform = uniform(0.0);
-  const pondWaterMat = createKoiPondWaterTSL(windUniforms.uTime, pondNightUniform);
+  const pondGoldenUniform = uniform(0.0);
+  const pondWaterMat = createKoiPondWaterTSL(windUniforms.uTime, pondNightUniform, pondGoldenUniform);
   const pondWater = new T.Mesh(waterGeo, pondWaterMat);
   pondWater.position.y = 0.0;
   pondWater.renderOrder = 2;
@@ -1468,9 +1469,10 @@ export function createCozyNature(scene, terrain, L, circulation, options = null)
     treeGroundMesh = inst;
   }
 
-  function tick(t, nightAmt = 0) {
+  function tick(t, nightAmt = 0, goldenAmt = 0) {
     windUniforms.uTime.value = t;
     pondNightUniform.value = nightAmt;
+    pondGoldenUniform.value = goldenAmt;
 
     for (let i = 0; i < pondKoiCount; i++) {
       const k = pondKoiData[i];

@@ -3520,7 +3520,7 @@ async function main() {
     const buildMoving = buildAnimator.tick(now * 0.001);
     const statesMoving = stateVisuals.tick(now * 0.001, activeCamPos);
     campusGreenery?.tick?.(now * 0.001);
-    cozyNature?.tick(now * 0.001, dayNight.amount);
+    cozyNature?.tick(now * 0.001, dayNight.amount, dayNight.golden);
     hqFountain?.tick(now * 0.001, dayNight.amount);
     overlookExplorer?.tick?.(now * 0.001);
     const viewCam = chaseCam || (walking ? cameraModes.walkCamera : camera);

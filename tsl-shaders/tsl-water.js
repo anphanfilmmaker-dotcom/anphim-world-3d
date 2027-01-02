@@ -24,7 +24,7 @@ import { tslNoise2, tslFbm4, tslRiverZ, tslRiverR, tslWaterCaustic } from './tsl
  * Uses depth-gated subtle screen-space refraction so submerged Koi fish stay crisp (zero distortion!),
  * never pulls overhead bridge/rocks into the water, and adapts smoothly to Day/Night.
  */
-export function createKoiPondWaterTSL(uTime, uNight = uniform(0.0).setGroup(renderGroup)) {
+export function createKoiPondWaterTSL(uTime, uNight = uniform(0.0).setGroup(renderGroup), uGolden = uniform(0.0).setGroup(renderGroup)) {
   const mat = new T.MeshStandardNodeMaterial({
     color: 0x12473d,
     emissive: 0x02120e,
@@ -35,6 +35,7 @@ export function createKoiPondWaterTSL(uTime, uNight = uniform(0.0).setGroup(rend
     depthWrite: false
   });
   mat.userData.uNight = uNight;
+  mat.userData.uGolden = uGolden;
 
   // Mobile-safe translucent Koi Pond water (ZERO viewportDepthTexture / viewportSharedTexture FBO blit!
   // Prevents iOS Safari WebKit blank-blue framebuffer invalidation while keeping Koi fish clearly visible!)
@@ -121,12 +122,13 @@ export function createKoiPondWaterTSL(uTime, uNight = uniform(0.0).setGroup(rend
     const cUV = rDir.xz.div(max(0.22, abs(rDir.y)).add(0.38)).mul(0.58).add(vec2(uTime.mul(0.004), wave.mul(0.008)));
     const cloudMask = smoothstep(0.52, 0.72, tslFbm4(cUV));
     const daySkyRefl = mix(vec3(0.32, 0.62, 0.86), vec3(0.90, 0.95, 0.99), cloudMask.mul(0.55));
+    const goldenSkyRefl = mix(vec3(0.86, 0.50, 0.36), vec3(1.06, 0.74, 0.40), cloudMask.mul(0.62));
     const nightSkyRefl = vec3(0.04, 0.08, 0.15);
-    const reflSky0 = mix(daySkyRefl, nightSkyRefl, uNight);
+    const reflSky0 = mix(mix(daySkyRefl, goldenSkyRefl, clamp(uGolden, 0.0, 1.0)), nightSkyRefl, uNight);
     const treeRefl = smoothstep(0.52, 0.94, edgeDist).mul(smoothstep(0.35, 0.72, tslFbm4(lp.xz.mul(0.28).add(vec2(wave.mul(0.05), 2.1)))));
     const reflSky = mix(reflSky0, vec3(0.08, 0.24, 0.14).mul(dayScale), treeRefl.mul(0.55)).mul(float(1.0).sub(bridgeShadow.mul(0.50)));
 
-    // Natural organic sun-sparkle pinpoints (product of two noise/wave layers — ZERO parallel stripes!)
+    // Natural organic sun-sparkle pinpoints (warm gold at Golden Hour, crisp white-aqua by day!)
     const spA = tslNoise2(lp.xz.mul(1.85).add(vec2(uTime.mul(0.22), uTime.mul(-0.16))));
     const spB = tslNoise2(lp.xz.mul(2.45).add(vec2(uTime.mul(-0.18), uTime.mul(0.24))));
     const glint = pow(clamp(spA.mul(spB).mul(1.45), 0.0, 1.0), 8.0)
@@ -144,8 +146,9 @@ export function createKoiPondWaterTSL(uTime, uNight = uniform(0.0).setGroup(rend
     const waterBody = absorbedUnder.mul(bankAO).mul(underBridgeAO)
       .add(vec3(0.24, 0.66, 0.58).mul(cWeb).mul(0.10).mul(float(1.0).sub(bridgeShadow)).mul(float(1.0).sub(uNight)));
 
+    const glintCol = mix(vec3(0.92, 0.99, 0.98), vec3(1.12, 0.78, 0.42), clamp(uGolden, 0.0, 1.0));
     const finalRgb = mix(waterBody, reflSky, reflAmt)
-      .add(vec3(0.92, 0.99, 0.98).mul(glint).mul(0.35))
+      .add(glintCol.mul(glint).mul(0.35))
       .add(vec3(0.82, 0.94, 0.92).mul(shoreRipple));
     return vec4(finalRgb, float(0.94));
   });
@@ -430,13 +433,9 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const deepGate = smoothstep(0.40, 4.5, wd);
     // Coastal shoaling: waves steepen slightly in 0.8m..3.8m water before breaking on shore
     const shoalBoost = smoothstep(0.35, 1.35, wd).mul(float(1.0).sub(smoothstep(2.2, 5.5, wd))).mul(0.28);
-    // Keep 3D Gerstner ocean swells strictly in the open sea (0 ocean swell anywhere along the western mountain river & waterfall basin!)
-    const farStreamWPos = float(1.0).sub(smoothstep(-305.0, -215.0, wp.x)).mul(5.2)
-      .add(float(1.0).sub(smoothstep(-498.0, -445.0, wp.x)).mul(28.0));
-    const isOcean = smoothstep(14.0, 54.0, wp.x).max(
-      smoothstep(tslRiverR(wp.x).add(farStreamWPos).add(14.0), tslRiverR(wp.x).add(farStreamWPos).add(34.0), abs(wp.y.sub(tslRiverZ(wp.x))))
-        .mul(smoothstep(-160.0, 10.0, wp.x))
-    );
+    // 0% ocean swells anywhere inland (South River & Inverse Lagoon stay 100% glassy calm lake water),
+    // smoothly ramping into real 3D Gerstner ocean waves across the natural sandy estuary (x = 12 -> 56)!
+    const isOcean = smoothstep(12.0, 56.0, wp.x);
     // Low-frequency wave-group envelope so swells arrive in organic sets (no monotonous sine repetition!)
     const groupEnv = float(0.72).add(sin(wp.x.mul(0.021).sub(wp.y.mul(0.017)).add(uTime.mul(0.32))).mul(0.34));
     const amp = deepGate.add(shoalBoost).mul(isOcean).mul(groupEnv);
@@ -477,15 +476,14 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const detailW = float(1.0).sub(smoothstep(240.0, 620.0, camDistW));
     const rz = tslRiverZ(wp.x);
     const rr = tslRiverR(wp.x);
-    // Full-length mountain stream & river mask from waterfall plunge basin (x = -590) all the way to river mouth (x = +22)
-    // Ensures ZERO ocean waves or sea-surf foam ever appear along the freshwater river!
+    // Unified Inland Freshwater Lake Mask: ALL inland water (South River + Inverse Lagoon, x <= 12) uses
+    // 100% calm glassy Koi-lake shading (ZERO ocean waves, ZERO breaking surf!) and pours naturally into
+    // open turquoise ocean across the sandy estuary mouth (x = 12 -> 56)!
     const farStreamW = float(1.0).sub(smoothstep(-305.0, -215.0, wp.x)).mul(5.2);
     const basinFanW = float(1.0).sub(smoothstep(-498.0, -445.0, wp.x)).mul(28.0);
     const effRR = rr.add(farStreamW).add(basinFanW);
     const bankFrac = clamp(abs(wp.y.sub(rz)).div(effRR.add(0.9)), 0.0, 1.0);
-    const riverMask = float(1.0).sub(smoothstep(4.0, 34.0, wp.x))
-      .mul(smoothstep(-600.0, -565.0, wp.x))
-      .mul(float(1.0).sub(smoothstep(effRR.add(3.5), effRR.add(11.5), abs(wp.y.sub(rz)))));
+    const riverMask = float(1.0).sub(smoothstep(12.0, 56.0, wp.x));
 
     const waterDepth = max(0.0, sampleWaterDepth(wp));
     const coastMask = float(1.0).sub(riverMask);
@@ -541,8 +539,9 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
       .add(vec2(gSlopeX, gSlopeZ).mul(3.4));
     const waveHeight = wMacro.b.mul(0.32).add(wMid.b.mul(0.28)).add(wRipA.b.mul(0.20)).add(gCrest.mul(0.20));
 
-    const flowA = tslNoise2(wp.mul(vec2(0.48, 0.92)).sub(vec2(uTime.mul(0.65), 0.0)));
-    const flowB = tslNoise2(wp.mul(vec2(1.18, 1.75)).sub(vec2(uTime.mul(1.05), uTime.mul(-0.14))));
+    // Calm lake micro-ripples for inland South River & Inverse Lagoon (mirrors Koi Pond tranquil glassy surface — ZERO choppy waves!)
+    const flowA = tslNoise2(wp.mul(vec2(0.32, 0.42)).sub(vec2(uTime.mul(0.14), uTime.mul(0.03))));
+    const flowB = tslNoise2(wp.mul(vec2(0.72, 0.85)).sub(vec2(uTime.mul(0.22), uTime.mul(-0.05))));
     const flowWave = flowA.mul(0.62).add(flowB.mul(0.38));
 
     // Dual-layer Voronoi underwater caustics — extended shallow clarity window (0..6.2m) for sunlit sandy coves!
@@ -583,9 +582,9 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     // ONE unified physical water normal used for reflections, wave shading, AND sun specular so highlights hug every wave ridge seamlessly!
     const distSoft = mix(float(1.0), float(0.68), smoothstep(140.0, 520.0, camDistW));
     const waveN = normalize(vec3(
-      mix(oceanSlope.x.mul(0.54).mul(distSoft), flowA.sub(0.5).mul(0.16).add(flowB.sub(0.5).mul(0.12)), riverMask).add(swimSlope.x),
+      mix(oceanSlope.x.mul(0.54).mul(distSoft), flowA.sub(0.5).mul(0.055).add(flowB.sub(0.5).mul(0.040)), riverMask).add(swimSlope.x),
       1.0,
-      mix(oceanSlope.y.mul(0.54).mul(distSoft), flowB.sub(0.5).mul(0.18).sub(flowA.sub(0.5).mul(0.08)), riverMask).add(swimSlope.y)
+      mix(oceanSlope.y.mul(0.54).mul(distSoft), flowB.sub(0.5).mul(0.055).sub(flowA.sub(0.5).mul(0.035)), riverMask).add(swimSlope.y)
     ));
     const reflDir = reflect(viewDirW.negate(), waveN);
 
@@ -660,13 +659,17 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const sssCol = sssTint.mul(sssStrength).mul(float(0.30).add(nearDetail.mul(0.40)));
     const oceanCol = oceanVolume.mul(mix(0.78, 1.16, ndl)).add(sssCol);
 
-    // Inland Freshwater Mountain Stream & River shading (clear emerald-jade near Iguazu headwater -> calm natural river teal downstream!)
-    const headwaterMix = float(1.0).sub(smoothstep(-520.0, -260.0, wp.x));
-    const riverDeep = mix(vec3(0.035, 0.25, 0.24), vec3(0.045, 0.38, 0.35), headwaterMix).mul(dayScale);
-    const riverMid  = mix(vec3(0.075, 0.37, 0.32), vec3(0.11, 0.56, 0.49), headwaterMix).mul(dayScale);
-    const streamSparkle = smoothstep(0.60, 0.88, flowWave).mul(0.08).mul(float(1.0).sub(uNight.mul(0.85)));
-    const riverCol = mix(mix(riverDeep, riverMid, smoothstep(0.18, 0.78, bankFrac)), litSeabed, 0.42).add(vec3(0.55, 0.82, 0.78).mul(streamSparkle));
-    const riverRefl = mix(skyReflCol, vec3(0.07, 0.21, 0.14).mul(dayScale), smoothstep(0.45, 0.94, bankFrac).mul(0.54));
+    // Unified Calm Inland Lake & River shading (matches Koi Pond emerald-jade clarity & tranquil mirror surface!)
+    const lakeDeep = vec3(0.032, 0.175, 0.165).mul(dayScale);
+    const lakeMid  = vec3(0.075, 0.310, 0.265).mul(dayScale);
+    const lakeEdge = vec3(0.130, 0.385, 0.320).mul(dayScale);
+    const lakeDepthT = float(1.0).sub(exp(waterDepth.mul(-0.65)));
+    const lakeBase0 = mix(lakeEdge, lakeMid, smoothstep(0.05, 0.55, lakeDepthT));
+    const lakeBase = mix(lakeBase0, lakeDeep, smoothstep(0.45, 0.95, lakeDepthT));
+    const lakeGlint = smoothstep(0.68, 0.94, flowWave).mul(0.06).mul(float(1.0).sub(uNight.mul(0.85)));
+    const lakeGlintCol = mix(vec3(0.75, 0.96, 0.92), vec3(1.08, 0.78, 0.42), gAmt);
+    const riverCol = mix(lakeBase, litSeabed, clamp(exp(waterDepth.mul(-0.34)).mul(0.72), 0.18, 0.72)).add(lakeGlintCol.mul(lakeGlint));
+    const riverRefl = mix(skyReflCol, vec3(0.07, 0.21, 0.14).mul(dayScale), smoothstep(0.50, 0.96, bankFrac).mul(0.42));
 
     const baseWater = mix(oceanCol, riverCol, riverMask);
     const activeRefl = mix(skyReflCol, riverRefl, riverMask);
@@ -752,10 +755,7 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
       col.assign(mix(col, capCol, whitecap));
     });
 
-    // Inland river bank meniscus + Real-time GPU Swimmer Splash Foam
-    const bankFoam = smoothstep(0.87, 0.98, bankFrac).mul(smoothstep(0.55, 0.86, flowWave))
-      .mul(riverMask).mul(float(1.0).sub(smoothstep(26.0, 50.0, wp.x))).mul(float(1.0).sub(uNight.mul(0.65)));
-    col.assign(mix(col, vec3(0.88, 0.95, 0.92), bankFoam.mul(0.28)));
+    // Inland calm-lake shoreline edge softness (ZERO white surf foam on rivers/lagoons!) + GPU Swimmer Splash Foam
     const swimFoamCol = mix(vec3(0.96, 0.995, 1.0), vec3(0.32, 0.42, 0.52), uNight);
     col.assign(mix(col, swimFoamCol, swimmerFoam.mul(0.90)));
 
@@ -774,7 +774,7 @@ export function createOceanRiverWaterTSL(initialUniforms, depthMinVal = -12.0, d
     const shoreFeather = smoothstep(0.0, 0.22, waterDepth);
     const oceanAlpha0 = mix(0.0, mix(0.72, 0.98, smoothstep(0.10, 2.8, waterDepth)), shoreFeather);
     const oceanAlpha = max(oceanAlpha0, max(shoreFoamAlpha, swimmerFoam).mul(0.92).mul(smoothstep(0.0, 0.05, waterDepth)));
-    const riverAlpha = mix(0.92, 0.52, smoothstep(0.58, 0.98, bankFrac));
+    const riverAlpha = mix(0.0, mix(0.76, 0.94, smoothstep(0.08, 1.6, waterDepth)), smoothstep(0.0, 0.14, waterDepth));
     const finalAlpha = mix(oceanAlpha, riverAlpha, riverMask);
 
     // Pinprick animated diamond sun sparkles across wave facets
@@ -1368,7 +1368,7 @@ export function createBoatWakeSystemTSL(parent) {
  * Uses `colorNode` + `opacityNode` (NEVER overrides `outputNode`) so WebGPU applies `scene.fog`
  * naturally into the distant mountain haze. 0 texture files, ultra-lightweight (~5 draw calls total).
  */
-export function createWaterfallTSL(uTime, uNight, uWaveTex = null, uSunDir = null, seaLevel = 0.18) {
+export function createWaterfallTSL(uTime, uNight, uWaveTex = null, uSunDir = null, seaLevel = 0.18, uGolden = uniform(0.0).setGroup(renderGroup)) {
   const sunDirNode = uSunDir || uniform(new T.Vector3(-80, 130, 70).normalize()).setGroup(renderGroup);
   const cascadeMat = new T.MeshBasicNodeMaterial({
     transparent: true,
@@ -1626,14 +1626,15 @@ export function createWaterfallTSL(uTime, uNight, uWaveTex = null, uSunDir = nul
     const ndv = clamp(dot(waveN, viewDirW), 0.0, 1.0);
     const fres = float(0.025).add(float(0.975).mul(pow(max(0.0001, float(1.0).sub(ndv)), 4.6)));
 
-    // Same calm sky & cloud reflection as the lower freshwater river (`createOceanRiverWaterTSL`)
+    // Same calm lake sky & cloud reflection (Day / Golden Hour Sunset / Night!)
+    const gAmtUL = clamp(uGolden, 0.0, 1.0);
     const skyElev = clamp(reflDir.y, 0.0, 1.0);
-    const horizonSky = mix(vec3(0.34, 0.52, 0.68), vec3(0.035, 0.060, 0.115), uNight);
-    const zenithSky = mix(vec3(0.055, 0.21, 0.42), vec3(0.012, 0.025, 0.058), uNight);
+    const horizonSky = mix(mix(vec3(0.34, 0.52, 0.68), vec3(0.88, 0.50, 0.36), gAmtUL), vec3(0.035, 0.060, 0.115), uNight);
+    const zenithSky = mix(mix(vec3(0.055, 0.21, 0.42), vec3(0.24, 0.22, 0.42), gAmtUL), vec3(0.012, 0.025, 0.058), uNight);
     const baseSkyRefl = mix(horizonSky, zenithSky, pow(skyElev, 0.55));
     const cloudSoft = smoothstep(0.54, 0.86, tslFbm4(reflDir.xz.div(max(0.28, abs(reflDir.y)).add(0.32)).mul(0.36).add(vec2(uTime.mul(0.005), 0.0))))
       .mul(float(1.0).sub(uNight.mul(0.78)));
-    const cloudReflCol = mix(vec3(0.74, 0.82, 0.90), vec3(0.16, 0.22, 0.34), uNight);
+    const cloudReflCol = mix(mix(vec3(0.74, 0.82, 0.90), vec3(1.02, 0.68, 0.44), gAmtUL), vec3(0.16, 0.22, 0.34), uNight);
     const skyReflCol = mix(baseSkyRefl, cloudReflCol, cloudSoft.mul(0.34));
 
     // Exact same deep freshwater river-emerald palette as `riverDeep` / `riverMid` below!

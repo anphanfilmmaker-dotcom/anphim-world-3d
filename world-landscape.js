@@ -1449,36 +1449,57 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   group.add(horizonRing);
 
   // Geomorphologically Accurate Highland Lake (y = 18.0m) -> Horseshoe Waterfall -> Lower Plunge Basin (y = 0.18m)!
-  // Built directly onto the refined ~3m real world-land terrain (ZERO patched meshes, ZERO artificial tree walls!)
+  // TRUE LAZY-LOAD + 3-TIER DISTANCE LOD (saves 5 WGSL shader pipelines & 1,052 GPU particles at boot!):
+  //   - Far (> 460m, ALL HQ Campus / Overview / Beach views): NOT built / hidden (0 pipelines, 0 draw calls!)
+  //   - Mid (230m..460m): Lazy-builds once, shows LOD1 (Upper Lake + 3 Cascades + Rapid Foam, particles hidden)
+  //   - Near (<= 230m): Full LOD0 (+ 1,000 ballistic splash arcs + 52 rising vapor mist clouds)
   const wfTreeAnchors = [];
-  {
-    const wfGroup = new T.Group();
+  const wfZ = terrain.riverZ(-540);
+  const UPPER_LAKE_Y = 18.0;
+  const brinkXAt = (rz) => {
+    const crz = Math.min(Math.abs(rz), 34.0);
+    return -552.0 + 0.0185 * crz * crz + 2.6 * Math.sin(rz * 0.12 + 0.5);
+  };
+  // Compute brink shrub anchors immediately (0 GPU cost) so forest scatter stays deterministic
+  for (const [rx, rz, sc] of [
+    [brinkXAt(-11.5) - 3.2, -11.5, 0.42],
+    [brinkXAt(13.5) - 3.6, 13.5, 0.46],
+    [-615.0, -22.0, 0.55],
+    [-611.0, -25.0, 0.40],
+    [-648.0, 18.0, 0.52]
+  ]) {
+    const wy = ground(rx, wfZ + rz);
+    if (wy > UPPER_LAKE_Y + 0.30) wfTreeAnchors.push({ x: rx, y: wy, z: wfZ + rz, s: sc, r: hash(rx, rz) });
+  }
+
+  let wfGroup = null;
+  let wfSplashInst = null;
+  let wfMistInst = null;
+  let wfLodState = -1; // -1 = unbuilt, 0 = hidden (>460m), 1 = mid LOD1 (230..460m), 2 = near LOD0 (<=230m)
+
+  function ensureWaterfallBuilt() {
+    if (wfGroup) return wfGroup;
+    wfGroup = new T.Group();
     wfGroup.name = 'world-headwater-waterfall';
-    const wfZ = terrain.riverZ(-540);
-    const UPPER_LAKE_Y = 18.0;
-    const brinkXAt = (rz) => {
-      const crz = Math.min(Math.abs(rz), 34.0);
-      return -552.0 + 0.0185 * crz * crz + 2.6 * Math.sin(rz * 0.12 + 0.5);
-    };
     const { cascadeMat, rapidFoamMat, mistParticleMat, splashParticleMat, upperLakeMat } = createWaterfallTSL(
       waterUniforms.uTime,
       waterUniforms.uNight,
       waterUniforms.uWaveTex,
       waterUniforms.uSunDir,
-      SEA_LEVEL
+      SEA_LEVEL,
+      waterUniforms.uGolden
     );
 
-    // 1. Upper Highland Lake Water Sheet (y = 18.0m) tucked cleanly INSIDE the flanking cliffs (ZERO floating side water ears!)
+    // 1. Upper Highland Lake Water Sheet (y = 18.0m) tucked cleanly INSIDE the flanking cliffs
     {
       const ulGeo = new T.PlaneGeometry(1.0, 144.0, 34, 42);
       ulGeo.rotateX(-Math.PI / 2);
       const up = ulGeo.attributes.position, uuv = ulGeo.attributes.uv;
       const westEdge = -708.0;
       for (let i = 0; i < up.count; i++) {
-        const u = uuv.getX(i); // 0 = far west lake shore -> 1 = curved waterfall brink crest!
+        const u = uuv.getX(i);
         const rz = up.getZ(i);
         const ar = Math.abs(rz);
-        // Strictly match the open waterfall spillway width (|rz| <= 26.5); past 26.5m bend the east edge sharply WEST (-596) inside the hillside!
         const eastBrink = ar <= 26.5
           ? (brinkXAt(rz) + 0.3)
           : T.MathUtils.lerp(brinkXAt(rz) + 0.3, -596.0, smooth((ar - 26.5) / 7.5));
@@ -1493,7 +1514,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       wfGroup.add(upperLakeMesh);
     }
 
-    // 2. Three Grand Horseshoe Waterfall Curtains pouring directly from Upper Highland Lake (18.0m) into Lower River Basin (0.18m)!
+    // 2. Three Grand Horseshoe Waterfall Curtains pouring directly from Upper Highland Lake (18.0m) into Lower River Basin (0.18m)
     const cascadeGeos = [];
     const pushLakeCascade = (zCenter, width, dropReach = 12.0, bulge = 1.6) => {
       const g = new T.PlaneGeometry(width, 1.0, 14, 22);
@@ -1521,9 +1542,9 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     };
 
     const mainCurtains = [
-      [-21.0, 16.5, 11.5, 1.4], // Right horseshoe torrent
-      [0.8,   21.5, 12.8, 1.9], // Grand central Horseshoe / Devil's Throat torrent!
-      [22.5,  15.5, 11.5, 1.4]  // Left horseshoe torrent
+      [-21.0, 16.5, 11.5, 1.4],
+      [0.8,   21.5, 12.8, 1.9],
+      [22.5,  15.5, 11.5, 1.4]
     ];
     for (const [zc, w, reachD, bulge] of mainCurtains) pushLakeCascade(wfZ + zc, w, reachD, bulge);
 
@@ -1535,8 +1556,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
     cascadeMesh.raycast = () => {};
     wfGroup.add(cascadeMesh);
 
-    // 3. Spreading River Rapids & Plunge Foam Ribbon following the real river channel 155m downstream (x = -542 -> -385)!
-    // Sits seamlessly over the real `world-sea` freshwater river (0 color mismatch, natural spreading Iguazu whitewater!)
+    // 3. Spreading River Rapids & Plunge Foam Ribbon following the real river channel 155m downstream
     {
       const segX = 48, segZ = 16;
       const rfGeo = new T.PlaneGeometry(1.0, 1.0, segX, segZ);
@@ -1544,14 +1564,12 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       const rp = rfGeo.attributes.position, ruv = rfGeo.attributes.uv;
       const xStart = -544.0, xEnd = -384.0;
       for (let i = 0; i < rp.count; i++) {
-        const u = ruv.getX(i); // 0 = waterfall base -> 1 = 160m downstream
-        const v = ruv.getY(i); // 0..1 across river width
+        const u = ruv.getX(i);
+        const v = ruv.getY(i);
         const wx = xStart + u * (xEnd - xStart);
-        // Wide plunge basin (64m) right at the waterfall foot tapering smoothly into the 18m river channel downstream!
         const basinW = 64.0 * (1.0 - smooth((wx + 518.0) / 56.0)) + 19.0 * smooth((wx + 518.0) / 56.0);
         const cz = terrain.riverZ(wx);
         const wz = cz + (v - 0.5) * basinW;
-        // At u=0 hug the curved horseshoe splash line tightly!
         const rz0 = wz - wfZ;
         const splashX = brinkXAt(rz0) + 10.5;
         const fx = T.MathUtils.lerp(splashX, wx, smooth(u / 0.18));
@@ -1565,7 +1583,7 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       wfGroup.add(rapidMesh);
     }
 
-    // 4. Ballistic Velocity-Stretched Splash Arcs & 2-Tone Boiling Impact Crowns (1,000 GPU particles, 1 draw call, 0ms CPU!)
+    // 4. LOD0-only Ballistic Splash Arcs (1,000 GPU particles) & Volumetric Rising Mist (52 particles)
     {
       const curtainCounts = [300, 400, 300];
       const SPLASH_COUNT = curtainCounts.reduce((a, b) => a + b, 0);
@@ -1592,7 +1610,6 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
           let ox, oy, oz, vx, vy, vz, signedRadius;
 
           if (role >= 14) {
-            // 30%: Airy 2-tone boiling plunge-impact foam crowns hugging the waterfall foot (1-3.5m high)
             ox = impactX - 0.6 + r2 * 3.8;
             oy = SEA_LEVEL + 0.25 + r3 * 0.85;
             oz = wfZ + rz + (r4 - 0.5) * 1.6;
@@ -1601,7 +1618,6 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
             vz = (r5 - 0.5) * 2.6;
             signedRadius = -(0.65 + r2 * 0.70);
           } else if (role >= 11) {
-            // 15%: Fine spray droplets shedding gently off the front face of the 18m torrent curtains
             const fallFrac = 0.25 + r2 * 0.60;
             ox = brinkXAt(rz) + 1.4 + reachD * Math.pow(fallFrac, 0.72) + archFront * Math.sin(fallFrac * Math.PI) + r3 * 0.8;
             oy = (UPPER_LAKE_Y - 0.8) + ((SEA_LEVEL + 1.5) - (UPPER_LAKE_Y - 0.8)) * Math.pow(fallFrac, 1.35);
@@ -1611,7 +1627,6 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
             vz = (r5 - 0.5) * 2.2;
             signedRadius = 0.08 + r2 * 0.09;
           } else {
-            // 55%: Crisp ballistic splash arcs & sparkling water droplets leaping 1.5-5.2m off the plunge foot
             ox = impactX - 0.3 + r2 * 3.2;
             oy = SEA_LEVEL + 0.20 + r3 * 0.75;
             oz = wfZ + rz + (r4 - 0.5) * 1.5;
@@ -1635,21 +1650,20 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       }
       sGeo.setAttribute('aEmitter', new T.InstancedBufferAttribute(emArr, 4));
       sGeo.setAttribute('aMotion', new T.InstancedBufferAttribute(moArr, 4));
-      const splashInst = new T.InstancedMesh(sGeo, splashParticleMat, SPLASH_COUNT);
+      wfSplashInst = new T.InstancedMesh(sGeo, splashParticleMat, SPLASH_COUNT);
       const idS = new T.Matrix4();
-      for (let i = 0; i < SPLASH_COUNT; i++) splashInst.setMatrixAt(i, idS);
-      splashInst.instanceMatrix.needsUpdate = true;
-      splashInst.frustumCulled = false;
-      splashInst.castShadow = false;
-      splashInst.receiveShadow = false;
-      splashInst.name = 'waterfall-gpu-splash-arcs';
-      splashInst.userData.isGpuParticles = true;
-      splashInst.renderOrder = 5;
-      splashInst.raycast = () => {};
-      wfGroup.add(splashInst);
+      for (let i = 0; i < SPLASH_COUNT; i++) wfSplashInst.setMatrixAt(i, idS);
+      wfSplashInst.instanceMatrix.needsUpdate = true;
+      wfSplashInst.frustumCulled = false;
+      wfSplashInst.castShadow = false;
+      wfSplashInst.receiveShadow = false;
+      wfSplashInst.name = 'waterfall-gpu-splash-arcs';
+      wfSplashInst.userData.isGpuParticles = true;
+      wfSplashInst.renderOrder = 5;
+      wfSplashInst.raycast = () => {};
+      wfGroup.add(wfSplashInst);
     }
 
-    // 4B. Soft Gaussian Volumetric Rising Vapor Mist drifting gently across the plunge basin (NO fake polka-dot spray blobs!)
     {
       const MIST_COUNT = 52;
       const mGeo = new T.PlaneGeometry(1.0, 1.0);
@@ -1670,32 +1684,38 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
       }
       mGeo.setAttribute('aEmitter', new T.InstancedBufferAttribute(emArr, 4));
       mGeo.setAttribute('aMotion', new T.InstancedBufferAttribute(moArr, 4));
-      const mistInst = new T.InstancedMesh(mGeo, mistParticleMat, MIST_COUNT);
+      wfMistInst = new T.InstancedMesh(mGeo, mistParticleMat, MIST_COUNT);
       const idM = new T.Matrix4();
-      for (let i = 0; i < MIST_COUNT; i++) mistInst.setMatrixAt(i, idM);
-      mistInst.instanceMatrix.needsUpdate = true;
-      mistInst.frustumCulled = false;
-      mistInst.name = 'waterfall-gpu-mist-cloud';
-      mistInst.userData.isGpuParticles = true;
-      mistInst.renderOrder = 6;
-      mistInst.raycast = () => {};
-      wfGroup.add(mistInst);
-    }
-
-    // 5. Small natural shrubs perched on the two dry brink rock islets + the two upper lake scenic islets!
-    const isletShrubs = [
-      [brinkXAt(-11.5) - 3.2, -11.5, 0.42],
-      [brinkXAt(13.5) - 3.6, 13.5, 0.46],
-      [-615.0, -22.0, 0.55],
-      [-611.0, -25.0, 0.40],
-      [-648.0, 18.0, 0.52]
-    ];
-    for (const [rx, rz, sc] of isletShrubs) {
-      const wy = ground(rx, wfZ + rz);
-      if (wy > UPPER_LAKE_Y + 0.30) wfTreeAnchors.push({ x: rx, y: wy, z: wfZ + rz, s: sc, r: hash(rx, rz) });
+      for (let i = 0; i < MIST_COUNT; i++) wfMistInst.setMatrixAt(i, idM);
+      wfMistInst.instanceMatrix.needsUpdate = true;
+      wfMistInst.frustumCulled = false;
+      wfMistInst.name = 'waterfall-gpu-mist-cloud';
+      wfMistInst.userData.isGpuParticles = true;
+      wfMistInst.renderOrder = 6;
+      wfMistInst.raycast = () => {};
+      wfGroup.add(wfMistInst);
     }
 
     group.add(wfGroup);
+    return wfGroup;
+  }
+
+  function updateWaterfallLOD(camPos) {
+    if (!camPos) return;
+    const d = Math.hypot(camPos.x - (-545), camPos.z - wfZ);
+    const nextLod = d > 460 ? 0 : (d > 230 ? 1 : 2);
+    if (nextLod === wfLodState) return;
+    if (nextLod === 0) {
+      if (wfGroup) wfGroup.visible = false;
+      wfLodState = 0;
+      return;
+    }
+    const wg = ensureWaterfallBuilt();
+    wg.visible = true;
+    const showParticles = nextLod === 2;
+    if (wfSplashInst) wfSplashInst.visible = showParticles;
+    if (wfMistInst) wfMistInst.visible = showParticles;
+    wfLodState = nextLod;
   }
 
   // Forests & Coastal Boulders: supports IndexedDB binary cache + non-blocking progressive post-frame streaming!
@@ -1717,7 +1737,9 @@ export function createWorldBackdrop({scene, terrain, camera, controls, circulati
   let lastCullX = 1e9, lastCullZ = 1e9, lastCullDist = -1, lastCullFx = 0, lastCullFz = 0;
   const { lod0OutStart, lod0OutEnd, lod1OutStart, lod1OutEnd } = WORLD_TREE_LOD_BANDS;
   const runUpdateCull = (camPos, maxDist = 1180, force = false, camFwd = null) => {
-    if (!farCullChunks.length || !camPos) return;
+    if (!camPos) return;
+    updateWaterfallLOD(camPos);
+    if (!farCullChunks.length) return;
     let fx = 0, fz = 0, useFwd = false;
     if (camFwd) {
       const fl = Math.hypot(camFwd.x, camFwd.z);
