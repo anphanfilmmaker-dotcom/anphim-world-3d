@@ -238,15 +238,19 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{
 .cf-search input::placeholder{color:var(--cf-mute)}
 .cf-pop-search .cf-results{position:static;min-width:0;max-height:320px;padding:4px 0 0;border:0;border-top:1px solid var(--cf-line);border-radius:0;background:none;background-image:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 .cf-pop-search .cf-results:empty{display:none}
-.cf-set{width:326px;max-width:min(334px,calc(100vw - 88px))!important;padding:15px 15px 13px!important;border-radius:24px!important;background:#fffaf0!important;background-image:linear-gradient(180deg,#fffdf7 0%,#faf1de 100%)!important;border:3px solid #fffdf8!important;box-shadow:inset 0 0 0 2px #e8d7b7,0 20px 48px rgba(42,27,10,.36),0 4px 12px rgba(42,27,10,.18)!important;color:#78552e!important;text-shadow:none!important;scrollbar-width:thin;scrollbar-color:#d8c19a transparent}
-.cf-set-head{position:relative;display:flex;align-items:center;justify-content:center;min-height:34px;padding:0 36px 10px;margin-bottom:11px;border-bottom:2px dashed #dbc59e}
+.cf-set{width:636px;max-width:min(646px,calc(100vw - 90px))!important;padding:13px 15px 12px!important;border-radius:24px!important;background:#fffaf0!important;background-image:linear-gradient(180deg,#fffdf7 0%,#faf1de 100%)!important;border:3px solid #fffdf8!important;box-shadow:inset 0 0 0 2px #e8d7b7,0 20px 48px rgba(42,27,10,.36),0 4px 12px rgba(42,27,10,.18)!important;color:#78552e!important;text-shadow:none!important;scrollbar-width:thin;scrollbar-color:#d8c19a transparent}
+.cf-set.cf-set-single{width:326px;max-width:min(334px,calc(100vw - 88px))!important}
+.cf-set-cols{display:grid;grid-template-columns:1fr 1.07fr;gap:11px;align-items:start}
+.cf-set.cf-set-single .cf-set-cols{grid-template-columns:1fr}
+.cf-set-col{display:flex;flex-direction:column;gap:9px;min-width:0}
+.cf-set-head{position:relative;display:flex;align-items:center;justify-content:center;min-height:32px;padding:0 36px 9px;margin-bottom:10px;border-bottom:2px dashed #dbc59e}
 .cf-set .cf-set-title{font-size:21px!important;font-weight:900!important;letter-spacing:.01em;color:#866037!important;text-shadow:0 1.5px 0 #fff;line-height:1.15}
 .cf-menu-list button.cf-set-close{position:absolute;top:-2px;right:0;width:30px!important;min-width:30px!important;height:30px!important;border-radius:50%!important;display:flex!important;align-items:center!important;justify-content:center!important;padding:0!important;gap:0!important;background:linear-gradient(180deg,#ff6161 0%,#e6292f 65%,#bd161b 100%)!important;border:2px solid #9d1216!important;box-shadow:inset 0 2px 0 rgba(255,255,255,.45),0 3px 6px rgba(130,18,22,.32);color:#fff!important;transition:transform .14s cubic-bezier(.22,1,.36,1),filter .14s ease}
 .cf-menu-list button.cf-set-close::before{content:"";position:absolute;top:3px;left:5px;width:9px;height:5px;border-radius:99px;background:rgba(255,255,255,.48);transform:rotate(-26deg);pointer-events:none}
 .cf-menu-list button.cf-set-close:hover{transform:scale(1.07);filter:brightness(1.06);background:linear-gradient(180deg,#ff6161 0%,#e6292f 65%,#bd161b 100%)!important}
 .cf-menu-list button.cf-set-close:active{transform:scale(.95)}
-.cf-set-box{background:#f4ead6;border:1.5px solid #e6d5b5;border-radius:16px;padding:7px 10px;box-shadow:inset 0 2px 5px rgba(128,94,48,.07);margin-bottom:10px}
-.cf-set .cf-row-btn{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:6px 4px;border-radius:10px;font-size:12.5px;font-weight:800;color:#78552e!important;text-decoration:none;transition:background .14s ease}
+.cf-set-box{background:#f4ead6;border:1.5px solid #e6d5b5;border-radius:16px;padding:6px 10px;box-shadow:inset 0 2px 5px rgba(128,94,48,.07);margin-bottom:0}
+.cf-set .cf-row-btn{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:5px 4px;border-radius:10px;font-size:12.5px;font-weight:800;color:#78552e!important;text-decoration:none;transition:background .14s ease}
 .cf-set button.cf-row-btn:hover{background:rgba(138,99,56,.08)}
 .cf-set .cf-set-lbl{display:flex;align-items:center;gap:8px;min-width:0;color:#78552e!important;font-size:12.5px!important;font-weight:800!important}
 .cf-set .cf-set-lbl span{color:#78552e!important;font-size:12.5px!important;font-weight:800!important}
@@ -260,9 +264,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{
 .cf-set .cf-row-btn[aria-pressed=true] .cf-pill i{transform:translateX(23px)}
 .cf-set .cf-row-btn[aria-pressed=true] .cf-pill .p-off{color:#f0ffe0}
 .cf-set .cf-row-btn[aria-pressed=true] .cf-pill .p-on{color:#356912}
-.cf-candy-stack{display:flex;flex-direction:column;gap:8px;margin-top:4px}
-.cf-menu-list button.cf-candy{position:relative;display:flex!important;align-items:center;justify-content:center!important;gap:7px;width:100%!important;height:38px;padding:0 14px!important;border-radius:13px!important;font-size:13px!important;font-weight:900!important;color:#fff!important;letter-spacing:.01em;text-shadow:0 1.5px 0 rgba(0,0,0,.28)!important;transition:transform .14s cubic-bezier(.22,1,.36,1),filter .14s ease!important}
-.cf-menu-list button.cf-candy span{color:#fff!important;font-size:13px!important;font-weight:900!important}
+.cf-candy-stack{display:flex;flex-direction:column;gap:7px;margin-top:0}
+.cf-menu-list button.cf-candy{position:relative;display:flex!important;align-items:center;justify-content:center!important;gap:7px;width:100%!important;height:36px;padding:0 12px!important;border-radius:12px!important;font-size:12.5px!important;font-weight:900!important;color:#fff!important;letter-spacing:.01em;text-shadow:0 1.5px 0 rgba(0,0,0,.28)!important;transition:transform .14s cubic-bezier(.22,1,.36,1),filter .14s ease!important}
+.cf-menu-list button.cf-candy span{color:#fff!important;font-size:12.5px!important;font-weight:900!important}
 .cf-menu-list button.cf-candy .cf-candy-sub{font-size:10px!important;font-weight:800!important;padding:1px 7px;border-radius:99px;background:rgba(0,0,0,.2);color:#fff!important}
 .cf-menu-list button.cf-candy::before{content:"";position:absolute;top:3px;left:8px;width:22px;height:7px;border-radius:99px;background:rgba(255,255,255,.38);pointer-events:none}
 .cf-menu-list button.cf-candy:hover{transform:translateY(-1px);filter:brightness(1.05)}
@@ -270,7 +274,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{
 .cf-candy-orange{background:linear-gradient(180deg,#ffb82e 0%,#f08c0e 58%,#d56d02 100%)!important;border:2px solid #b55900!important;box-shadow:inset 0 2px 0 rgba(255,255,255,.38),inset 0 -3px 0 rgba(128,58,0,.28),0 4px 10px rgba(213,109,2,.28)}
 .cf-candy-blue{background:linear-gradient(180deg,#3ab8ff 0%,#1085e8 60%,#0a68c4 100%)!important;border:2px solid #0753a0!important;box-shadow:inset 0 2px 0 rgba(255,255,255,.36),inset 0 -3px 0 rgba(4,48,104,.28),0 4px 10px rgba(16,133,232,.26)}
 .cf-candy-green{background:linear-gradient(180deg,#8be02c 0%,#5ac418 60%,#429e0b 100%)!important;border:2px solid #337e07!important;box-shadow:inset 0 2px 0 rgba(255,255,255,.38),inset 0 -3px 0 rgba(30,84,4,.28),0 4px 10px rgba(90,196,24,.26)}
-.cf-set-foot{display:flex;align-items:center;gap:7px;margin-top:9px;padding:4px 6px 0;font-size:10.5px;font-weight:700;color:#8e6d44!important}
+.cf-set-foot{display:flex;align-items:center;gap:7px;margin-top:2px;padding:2px 6px 0;font-size:10.5px;font-weight:700;color:#8e6d44!important}
 .cf-set-foot span{color:#8e6d44!important;font-size:10.5px!important;font-weight:800!important}
 .cf-set-foot em{margin-left:auto;font-style:normal;font-variant-numeric:tabular-nums;color:#a8875d}
 .cf-results{z-index:3;position:absolute;top:calc(100% + 8px);left:0;right:0;min-width:300px;max-height:320px;overflow:auto;padding:6px}
@@ -490,6 +494,7 @@ body.cf-clean-showcase #ap-walk-hint{display:none!important}
     bottom:calc(env(safe-area-inset-bottom,0px) + 124px);
     min-width:0;max-width:none;width:auto;max-height:54dvh;z-index:94;
   }
+  .cf-set-cols{grid-template-columns:1fr!important}
   .cf-pop-search{width:auto;max-width:none}
   .cf-place .cf-menu-list{
     position:fixed;left:10px;right:10px;
@@ -525,50 +530,51 @@ body.cf-clean-showcase #ap-walk-hint{display:none!important}
 /* Builder tools (old top nav) only show in "Công cụ" mode; Graphics TSL v3 dock now lives inside Settings (⚙️). */
 body.cf-frame:not(.cf-tools) #clean-top-nav{display:none!important}
 body.cf-frame.cf-tools #clean-top-nav{top:80px!important}
-/* Cozy 2D Game Graphics Sliders & Toggles embedded inside Settings (⚙️) */
-#cockpit-frame-root .cf-gfx-slot{margin-bottom:10px}
-#cockpit-frame-root .cf-gfx-slot #game-shader-dock{display:block!important;position:static!important;transform:none!important;width:100%!important;max-width:none!important;padding:9px 11px 10px!important;border-radius:16px!important;background:#f4ead6!important;border:1.5px solid #e6d5b5!important;box-shadow:inset 0 2px 5px rgba(128,94,48,.07)!important;color:#78552e!important;font-size:11.5px;user-select:none}
-#cockpit-frame-root .cf-gfx-slot .ap2d-sec-head{display:flex;align-items:center;justify-content:space-between;font-weight:900;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:#9d6f3b!important;margin-bottom:7px;padding-bottom:5px;border-bottom:1.5px dashed #dec8a2}
-#cockpit-frame-root .cf-gfx-slot .ap2d-sec-head span{color:#9d6f3b!important;font-size:11px!important;font-weight:900!important}
-#cockpit-frame-root .cf-gfx-slot .ap2d-trow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 2px 7px}
-#cockpit-frame-root .cf-gfx-slot .ap2d-tlabel{display:flex;align-items:center;gap:6px;font-weight:800!important;font-size:12px!important;color:#78552e!important}
-#cockpit-frame-root .cf-gfx-slot .ap2d-tlabel i,#cockpit-frame-root .cf-gfx-slot .ap2d-slabel i{font-style:normal;font-size:13px}
-#cockpit-frame-root .cf-gfx-slot .ap2d-pill{position:relative;display:inline-block;cursor:pointer;flex:none}
-#cockpit-frame-root .cf-gfx-slot .ap2d-pill input{position:absolute;opacity:0;width:0;height:0}
-#cockpit-frame-root .cf-gfx-slot .ap2d-pill-ui{position:relative;width:58px;height:26px;border-radius:99px;background:#977348;border:1.5px solid #7d5d38;box-shadow:inset 0 2px 4px rgba(56,37,16,.28);display:flex;align-items:center;justify-content:space-between;padding:0 7px;transition:background .18s ease,border-color .18s ease}
-#cockpit-frame-root .cf-gfx-slot .ap2d-pill-ui b{font-size:9.5px;font-weight:900;z-index:1;line-height:1}
-#cockpit-frame-root .cf-gfx-slot .ap2d-pill-ui .p-off{color:#7b5832}
-#cockpit-frame-root .cf-gfx-slot .ap2d-pill-ui .p-on{color:#fff4de}
-#cockpit-frame-root .cf-gfx-slot .ap2d-pill-ui .p-knob{position:absolute;top:2px;left:2px;width:28px;height:19px;border-radius:99px;background:linear-gradient(180deg,#fffdf8 0%,#f0e2c6 100%);box-shadow:0 1.5px 3px rgba(62,40,15,.32),inset 0 1px 0 #fff;transition:transform .18s cubic-bezier(.22,1.2,.36,1)}
-#cockpit-frame-root .cf-gfx-slot .ap2d-pill input:checked + .ap2d-pill-ui{background:linear-gradient(180deg,#7ed33c 0%,#53ad22 100%);border-color:#3f8a16}
-#cockpit-frame-root .cf-gfx-slot .ap2d-pill input:checked + .ap2d-pill-ui .p-knob{transform:translateX(23px)}
-#cockpit-frame-root .cf-gfx-slot .ap2d-pill input:checked + .ap2d-pill-ui .p-off{color:#e9ffd6}
-#cockpit-frame-root .cf-gfx-slot .ap2d-pill input:checked + .ap2d-pill-ui .p-on{color:#356912}
-#cockpit-frame-root .cf-gfx-slot .ap2d-sel-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:9px}
-#cockpit-frame-root .cf-gfx-slot .ap2d-sel{width:100%;background:#fffaf0;color:#78552e;border:1.5px solid #dcc7a1;border-radius:10px;padding:5px 7px;font-size:11px;font-weight:800;cursor:pointer;box-shadow:0 1.5px 0 #e4d3b3}
-#cockpit-frame-root .cf-gfx-slot .ap2d-sliders{display:flex;flex-direction:column;gap:7px}
-#cockpit-frame-root .cf-gfx-slot .ap2d-srow{background:#fbf4e4;border:1.5px solid #eadbc0;border-radius:12px;padding:6px 9px 7px;--ap-c1:#ffb830;--ap-c2:#eb820c;--ap-b:#b55b00}
-#cockpit-frame-root .cf-gfx-slot .ap2d-srow[data-tone=green]{--ap-c1:#8be02c;--ap-c2:#52b817;--ap-b:#37830b}
-#cockpit-frame-root .cf-gfx-slot .ap2d-srow[data-tone=sky]{--ap-c1:#4cc2ff;--ap-c2:#148be8;--ap-b:#0962b0}
-#cockpit-frame-root .cf-gfx-slot .ap2d-srow[data-tone=rose]{--ap-c1:#ff7b9c;--ap-c2:#e2436c;--ap-b:#a82447}
-#cockpit-frame-root .cf-gfx-slot .ap2d-srow[data-tone=night]{--ap-c1:#5b73d8;--ap-c2:#293a8c;--ap-b:#1a2663}
-#cockpit-frame-root .cf-gfx-slot .ap2d-range-sky{background:linear-gradient(90deg,#7bd3ff 0%,#3fa8f8 40%,#ffae42 62%,#f06848 72%,#2f3c86 84%,#131c44 100%)!important;border-color:#c9b186!important}
-#cockpit-frame-root .cf-gfx-slot .ap2d-presets{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:6px}
-#cockpit-frame-root .cf-gfx-slot .ap2d-preset-btn{display:flex!important;align-items:center;justify-content:center!important;gap:3px;width:100%!important;padding:5px 4px!important;border-radius:9px!important;font-size:10.5px!important;font-weight:900!important;color:#78552e!important;background:#fffaf0!important;border:1.5px solid #dec8a2!important;box-shadow:0 1.5px 0 #e3d0ae;cursor:pointer;white-space:nowrap;transition:transform .12s ease,background .14s ease,border-color .14s ease,color .14s ease}
-#cockpit-frame-root .cf-gfx-slot .ap2d-preset-btn:hover{background:#fff3da!important;transform:translateY(-1px)}
-#cockpit-frame-root .cf-gfx-slot .ap2d-preset-btn.is-active[data-tod-preset=day]{background:linear-gradient(180deg,#52c4ff 0%,#148be8 100%)!important;border-color:#0b66b8!important;color:#fff!important;text-shadow:0 1px 0 rgba(0,0,0,.24);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 6px rgba(20,139,232,.28)}
-#cockpit-frame-root .cf-gfx-slot .ap2d-preset-btn.is-active[data-tod-preset=sunset]{background:linear-gradient(180deg,#ffb83c 0%,#ec6b24 100%)!important;border-color:#b4470c!important;color:#fff!important;text-shadow:0 1px 0 rgba(0,0,0,.26);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 6px rgba(236,107,36,.30)}
-#cockpit-frame-root .cf-gfx-slot .ap2d-preset-btn.is-active[data-tod-preset=night]{background:linear-gradient(180deg,#5970d6 0%,#263786 100%)!important;border-color:#192561!important;color:#fff!important;text-shadow:0 1px 0 rgba(0,0,0,.28);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 2px 6px rgba(38,55,134,.32)}
-#cockpit-frame-root .cf-gfx-slot .ap2d-shead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}
-#cockpit-frame-root .cf-gfx-slot .ap2d-slabel{display:flex;align-items:center;gap:5px;font-size:11.5px!important;font-weight:800!important;color:#76532c!important}
-#cockpit-frame-root .cf-gfx-slot .ap2d-sval{font-size:10.5px!important;font-weight:900!important;font-variant-numeric:tabular-nums;padding:1.5px 7px;border-radius:99px;background:linear-gradient(180deg,var(--ap-c1),var(--ap-c2));color:#fff!important;text-shadow:0 1px 0 rgba(0,0,0,.22);min-width:40px;text-align:center}
-#cockpit-frame-root .cf-gfx-slot .ap2d-sval.is-off{background:#d9c6a4;color:#7d5e37!important;text-shadow:none}
-#cockpit-frame-root .cf-gfx-slot .ap2d-strack-wrap{display:flex;align-items:center;height:20px}
-#cockpit-frame-root .cf-gfx-slot .ap2d-range{-webkit-appearance:none;appearance:none;width:100%;height:11px;border-radius:99px;outline:none;cursor:pointer;border:1.5px solid #d5be97;box-shadow:inset 0 2px 3px rgba(92,62,25,.18);background:linear-gradient(90deg,var(--ap-c2) 0%,var(--ap-c1) var(--ap-fill,0%),#e5d5b7 var(--ap-fill,0%),#e5d5b7 100%)}
-#cockpit-frame-root .cf-gfx-slot .ap2d-range::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:21px;height:21px;border-radius:50%;background:linear-gradient(180deg,#fffef9 0%,#f0e1c4 100%);border:2.5px solid var(--ap-b);box-shadow:0 2px 5px rgba(56,37,16,.34),inset 0 1.5px 0 #fff;cursor:grab;transition:transform .12s ease}
-#cockpit-frame-root .cf-gfx-slot .ap2d-range::-webkit-slider-thumb:hover{transform:scale(1.12)}
-#cockpit-frame-root .cf-gfx-slot .ap2d-range::-webkit-slider-thumb:active{cursor:grabbing;transform:scale(1.04)}
-#cockpit-frame-root .cf-gfx-slot .ap2d-range::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:linear-gradient(180deg,#fffef9 0%,#f0e1c4 100%);border:2.5px solid var(--ap-b);box-shadow:0 2px 5px rgba(56,37,16,.34);cursor:grab}
+/* Cozy 2D Game Graphics Sliders & Toggles embedded inside Settings (⚙️) 2-panel card */
+#cockpit-frame-root .cf-set .cf-time-slot,
+#cockpit-frame-root .cf-set .cf-gfx-slot{margin-bottom:0}
+#cockpit-frame-root .cf-set .ap2d-panel{display:block!important;width:100%!important;padding:8px 10px 9px!important;border-radius:16px!important;background:#f4ead6!important;border:1.5px solid #e6d5b5!important;box-shadow:inset 0 2px 5px rgba(128,94,48,.07)!important;color:#78552e!important;font-size:11.5px;user-select:none}
+#cockpit-frame-root .cf-set .ap2d-sec-head{display:flex;align-items:center;justify-content:space-between;font-weight:900;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:#9d6f3b!important;margin-bottom:6px;padding-bottom:4px;border-bottom:1.5px dashed #dec8a2}
+#cockpit-frame-root .cf-set .ap2d-sec-head span{color:#9d6f3b!important;font-size:11px!important;font-weight:900!important}
+#cockpit-frame-root .cf-set .ap2d-trow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 2px 6px}
+#cockpit-frame-root .cf-set .ap2d-tlabel{display:flex;align-items:center;gap:6px;font-weight:800!important;font-size:12px!important;color:#78552e!important}
+#cockpit-frame-root .cf-set .ap2d-tlabel i,#cockpit-frame-root .cf-set .ap2d-slabel i{font-style:normal;font-size:13px}
+#cockpit-frame-root .cf-set .ap2d-pill{position:relative;display:inline-block;cursor:pointer;flex:none}
+#cockpit-frame-root .cf-set .ap2d-pill input{position:absolute;opacity:0;width:0;height:0}
+#cockpit-frame-root .cf-set .ap2d-pill-ui{position:relative;width:58px;height:25px;border-radius:99px;background:#977348;border:1.5px solid #7d5d38;box-shadow:inset 0 2px 4px rgba(56,37,16,.28);display:flex;align-items:center;justify-content:space-between;padding:0 7px;transition:background .18s ease,border-color .18s ease}
+#cockpit-frame-root .cf-set .ap2d-pill-ui b{font-size:9.5px;font-weight:900;z-index:1;line-height:1}
+#cockpit-frame-root .cf-set .ap2d-pill-ui .p-off{color:#7b5832}
+#cockpit-frame-root .cf-set .ap2d-pill-ui .p-on{color:#fff4de}
+#cockpit-frame-root .cf-set .ap2d-pill-ui .p-knob{position:absolute;top:2px;left:2px;width:28px;height:18px;border-radius:99px;background:linear-gradient(180deg,#fffdf8 0%,#f0e2c6 100%);box-shadow:0 1.5px 3px rgba(62,40,15,.32),inset 0 1px 0 #fff;transition:transform .18s cubic-bezier(.22,1.2,.36,1)}
+#cockpit-frame-root .cf-set .ap2d-pill input:checked + .ap2d-pill-ui{background:linear-gradient(180deg,#7ed33c 0%,#53ad22 100%);border-color:#3f8a16}
+#cockpit-frame-root .cf-set .ap2d-pill input:checked + .ap2d-pill-ui .p-knob{transform:translateX(23px)}
+#cockpit-frame-root .cf-set .ap2d-pill input:checked + .ap2d-pill-ui .p-off{color:#e9ffd6}
+#cockpit-frame-root .cf-set .ap2d-pill input:checked + .ap2d-pill-ui .p-on{color:#356912}
+#cockpit-frame-root .cf-set .ap2d-sel-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:7px}
+#cockpit-frame-root .cf-set .ap2d-sel{width:100%;background:#fffaf0;color:#78552e;border:1.5px solid #dcc7a1;border-radius:10px;padding:4px 7px;font-size:11px;font-weight:800;cursor:pointer;box-shadow:0 1.5px 0 #e4d3b3}
+#cockpit-frame-root .cf-set .ap2d-sliders{display:flex;flex-direction:column;gap:5px}
+#cockpit-frame-root .cf-set .ap2d-srow{background:#fbf4e4;border:1.5px solid #eadbc0;border-radius:11px;padding:4.5px 8px 5.5px;--ap-c1:#ffb830;--ap-c2:#eb820c;--ap-b:#b55b00}
+#cockpit-frame-root .cf-set .ap2d-srow[data-tone=green]{--ap-c1:#8be02c;--ap-c2:#52b817;--ap-b:#37830b}
+#cockpit-frame-root .cf-set .ap2d-srow[data-tone=sky]{--ap-c1:#4cc2ff;--ap-c2:#148be8;--ap-b:#0962b0}
+#cockpit-frame-root .cf-set .ap2d-srow[data-tone=rose]{--ap-c1:#ff7b9c;--ap-c2:#e2436c;--ap-b:#a82447}
+#cockpit-frame-root .cf-set .ap2d-srow[data-tone=night]{--ap-c1:#5b73d8;--ap-c2:#293a8c;--ap-b:#1a2663}
+#cockpit-frame-root .cf-set .ap2d-range-sky{background:linear-gradient(90deg,#7bd3ff 0%,#3fa8f8 40%,#ffae42 62%,#f06848 72%,#2f3c86 84%,#131c44 100%)!important;border-color:#c9b186!important}
+#cockpit-frame-root .cf-set .ap2d-presets{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:6px}
+#cockpit-frame-root .cf-set .ap2d-preset-btn{display:flex!important;align-items:center;justify-content:center!important;gap:3px;width:100%!important;padding:5px 4px!important;border-radius:9px!important;font-size:10.5px!important;font-weight:900!important;color:#78552e!important;background:#fffaf0!important;border:1.5px solid #dec8a2!important;box-shadow:0 1.5px 0 #e3d0ae;cursor:pointer;white-space:nowrap;transition:transform .12s ease,background .14s ease,border-color .14s ease,color .14s ease}
+#cockpit-frame-root .cf-set .ap2d-preset-btn:hover{background:#fff3da!important;transform:translateY(-1px)}
+#cockpit-frame-root .cf-set .ap2d-preset-btn.is-active[data-tod-preset=day]{background:linear-gradient(180deg,#52c4ff 0%,#148be8 100%)!important;border-color:#0b66b8!important;color:#fff!important;text-shadow:0 1px 0 rgba(0,0,0,.24);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 6px rgba(20,139,232,.28)}
+#cockpit-frame-root .cf-set .ap2d-preset-btn.is-active[data-tod-preset=sunset]{background:linear-gradient(180deg,#ffb83c 0%,#ec6b24 100%)!important;border-color:#b4470c!important;color:#fff!important;text-shadow:0 1px 0 rgba(0,0,0,.26);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 6px rgba(236,107,36,.30)}
+#cockpit-frame-root .cf-set .ap2d-preset-btn.is-active[data-tod-preset=night]{background:linear-gradient(180deg,#5970d6 0%,#263786 100%)!important;border-color:#192561!important;color:#fff!important;text-shadow:0 1px 0 rgba(0,0,0,.28);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 2px 6px rgba(38,55,134,.32)}
+#cockpit-frame-root .cf-set .ap2d-shead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:3px}
+#cockpit-frame-root .cf-set .ap2d-slabel{display:flex;align-items:center;gap:5px;font-size:11.5px!important;font-weight:800!important;color:#76532c!important}
+#cockpit-frame-root .cf-set .ap2d-sval{font-size:10.5px!important;font-weight:900!important;font-variant-numeric:tabular-nums;padding:1px 7px;border-radius:99px;background:linear-gradient(180deg,var(--ap-c1),var(--ap-c2));color:#fff!important;text-shadow:0 1px 0 rgba(0,0,0,.22);min-width:40px;text-align:center}
+#cockpit-frame-root .cf-set .ap2d-sval.is-off{background:#d9c6a4;color:#7d5e37!important;text-shadow:none}
+#cockpit-frame-root .cf-set .ap2d-strack-wrap{display:flex;align-items:center;height:18px}
+#cockpit-frame-root .cf-set .ap2d-range{-webkit-appearance:none;appearance:none;width:100%;height:10px;border-radius:99px;outline:none;cursor:pointer;border:1.5px solid #d5be97;box-shadow:inset 0 2px 3px rgba(92,62,25,.18);background:linear-gradient(90deg,var(--ap-c2) 0%,var(--ap-c1) var(--ap-fill,0%),#e5d5b7 var(--ap-fill,0%),#e5d5b7 100%)}
+#cockpit-frame-root .cf-set .ap2d-range::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:19px;height:19px;border-radius:50%;background:linear-gradient(180deg,#fffef9 0%,#f0e1c4 100%);border:2.5px solid var(--ap-b);box-shadow:0 2px 5px rgba(56,37,16,.34),inset 0 1.5px 0 #fff;cursor:grab;transition:transform .12s ease}
+#cockpit-frame-root .cf-set .ap2d-range::-webkit-slider-thumb:hover{transform:scale(1.12)}
+#cockpit-frame-root .cf-set .ap2d-range::-webkit-slider-thumb:active{cursor:grabbing;transform:scale(1.04)}
+#cockpit-frame-root .cf-set .ap2d-range::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:linear-gradient(180deg,#fffef9 0%,#f0e1c4 100%);border:2.5px solid var(--ap-b);box-shadow:0 2px 5px rgba(56,37,16,.34);cursor:grab}
 #cockpit-frame-root .cf-place .cf-explorer-btn[aria-pressed=true]{background:linear-gradient(155deg,#ffae42 0%,#f08214 100%);color:#172125;border-color:rgba(255,255,255,.4);text-shadow:none}
 /* The old Details panel (opened from the builder toolbar) sits below the bars, beside the right column. */
 body.cf-frame #main-aside-panel{top:var(--cf-tools-top,126px);right:14px;z-index:46;max-height:calc(100vh - var(--cf-tools-top,126px) - var(--cf-bh,49px) - 35px)}
@@ -1211,8 +1217,11 @@ export class CockpitFrame {
 
   renderControls() {
     const s = dataState(this.data.getDataStatus());
-    // Preserve live #game-shader-dock DOM node (keeps all WebGPU slider/select handlers & state!)
-    const existingDock = document.getElementById('game-shader-dock');
+    // Preserve live 2D Time & WebGPU Graphics panels (keeps all live slider/preset/select handlers!)
+    const existingTimePanel = document.getElementById('ap2d-time-panel');
+    const existingGfxPanel = document.getElementById('ap2d-gfx-panel');
+    const hasGfx = !!existingGfxPanel;
+    this.slot.controls.classList.toggle('cf-set-single', !hasGfx);
     const tools = document.body.classList.contains('cf-tools');
     const bClick = window.buildingClickEnabled !== false;
     const auth = this.data?.getAuthState?.();
@@ -1226,28 +1235,37 @@ export class CockpitFrame {
         <span class="cf-set-title">Cài đặt</span>
         <button class="cf-set-close" data-act="close-settings" aria-label="Đóng Cài đặt" title="Đóng">${icon('close', 14)}</button>
       </div>
-      <div class="cf-set-box">
-        ${toggleRow('building-click', bClick, bClick ? 'unlock' : 'lock', 'Click vào tòa nhà', 'Bật/tắt click vào tòa nhà để bay vào xem bên trong')}
-        ${toggleRow('money', this.hideMoney, this.hideMoney ? 'eyeOff' : 'eye', 'Ẩn số tiền', 'Che mờ số tiền trên màn hình khi trình chiếu')}
-        ${toggleRow('showcase', this.cleanShowcase, this.cleanShowcase ? 'eyeOff' : 'eye', 'Trình chiếu sạch', 'Ẩn thanh Load, FPS và gợi ý phím WASD khi quay màn hình')}
-        ${this.dayNight ? toggleRow('night-auto', this.dayNight.auto, 'clock', 'Ngày đêm giờ thật', 'Ban đêm từ 18:00 đến 06:00 theo giờ máy') : ''}
-      </div>
-      <div class="cf-gfx-slot" data-gfx-slot></div>
-      <div class="cf-candy-stack">
-        <button class="cf-candy cf-candy-orange" data-act="tools" aria-pressed="${tools}" title="Mở thanh công cụ dựng & sửa cảnh Campus">
-          ${icon('tools', 15)}<span>Công cụ dựng Campus</span>${tools ? '<span class="cf-candy-sub">ON</span>' : ''}
-        </button>
-        ${auth?.configured ? `<button class="cf-candy cf-candy-blue" data-act="supabase-auth" title="${auth.signedIn ? 'Đang đăng nhập Supabase · Bấm để đăng xuất' : 'Đăng nhập tài khoản Supabase AN PHIM để kết nối dữ liệu bảo mật RLS'}">
-          ${icon(auth.signedIn ? 'unlock' : 'lock', 15)}<span>${auth.signedIn ? `Đăng xuất (${esc(auth.email || 'RLS')})` : 'Đăng nhập Supabase'}</span>${!auth.signedIn ? '<span class="cf-candy-sub">RLS</span>' : ''}
-        </button>` : ''}
-        ${existingDock ? `<button class="cf-candy cf-candy-green" data-act="gfx-reset" title="Đặt lại toàn bộ thanh kéo đồ họa về mức mặc định chuẩn Tiny Glade">
-          <span>↺ Khôi phục đồ họa mặc định</span>
-        </button>` : ''}
-      </div>
-      <div class="cf-set-foot" data-tone="${s.tone}" title="${esc(s.title || s.chip.title)}"><i class="cf-dot"></i><span>${esc(s.label)}</span><em>${esc(s.when)}</em></div>`;
-    if (existingDock) {
+      <div class="cf-set-cols">
+        <div class="cf-set-col cf-set-col-left">
+          <div class="cf-set-box">
+            ${toggleRow('building-click', bClick, bClick ? 'unlock' : 'lock', 'Click vào tòa nhà', 'Bật/tắt click vào tòa nhà để bay vào xem bên trong')}
+            ${toggleRow('money', this.hideMoney, this.hideMoney ? 'eyeOff' : 'eye', 'Ẩn số tiền', 'Che mờ số tiền trên màn hình khi trình chiếu')}
+            ${toggleRow('showcase', this.cleanShowcase, this.cleanShowcase ? 'eyeOff' : 'eye', 'Trình chiếu sạch', 'Ẩn thanh Load, FPS và gợi ý phím WASD khi quay màn hình')}
+            ${this.dayNight ? toggleRow('night-auto', this.dayNight.auto, 'clock', 'Ngày đêm giờ thật', 'Ban đêm từ 18:00 đến 06:00 theo giờ máy') : ''}
+          </div>
+          ${existingTimePanel ? '<div class="cf-time-slot" data-time-slot></div>' : ''}
+          <div class="cf-candy-stack">
+            <button class="cf-candy cf-candy-orange" data-act="tools" aria-pressed="${tools}" title="Mở thanh công cụ dựng & sửa cảnh Campus">
+              ${icon('tools', 15)}<span>Công cụ dựng Campus</span>${tools ? '<span class="cf-candy-sub">ON</span>' : ''}
+            </button>
+            ${auth?.configured ? `<button class="cf-candy cf-candy-blue" data-act="supabase-auth" title="${auth.signedIn ? 'Đang đăng nhập Supabase · Bấm để đăng xuất' : 'Đăng nhập tài khoản Supabase AN PHIM để kết nối dữ liệu bảo mật RLS'}">
+              ${icon(auth.signedIn ? 'unlock' : 'lock', 15)}<span>${auth.signedIn ? `Đăng xuất (${esc(auth.email || 'RLS')})` : 'Đăng nhập Supabase'}</span>${!auth.signedIn ? '<span class="cf-candy-sub">RLS</span>' : ''}
+            </button>` : ''}
+            ${hasGfx ? `<button class="cf-candy cf-candy-green" data-act="gfx-reset" title="Đặt lại toàn bộ thanh kéo đồ họa & giờ bầu trời về mặc định">
+              <span>↺ Khôi phục đồ họa mặc định</span>
+            </button>` : ''}
+          </div>
+          <div class="cf-set-foot" data-tone="${s.tone}" title="${esc(s.title || s.chip.title)}"><i class="cf-dot"></i><span>${esc(s.label)}</span><em>${esc(s.when)}</em></div>
+        </div>
+        ${hasGfx ? '<div class="cf-set-col cf-set-col-right"><div class="cf-gfx-slot" data-gfx-slot></div></div>' : ''}
+      </div>`;
+    if (existingTimePanel) {
+      const timeSlot = this.slot.controls.querySelector('[data-time-slot]');
+      if (timeSlot) timeSlot.appendChild(existingTimePanel);
+    }
+    if (existingGfxPanel) {
       const gfxSlot = this.slot.controls.querySelector('[data-gfx-slot]');
-      if (gfxSlot) gfxSlot.appendChild(existingDock);
+      if (gfxSlot) gfxSlot.appendChild(existingGfxPanel);
     }
   }
 

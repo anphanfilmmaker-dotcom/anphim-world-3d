@@ -969,65 +969,69 @@ export function createGamePostProcessing(renderer, scene, camera, options = {}) 
     };
 
     dock.innerHTML = `
-      <div class="ap2d-sec-head">
-        <span>☀️ Bầu trời & Thời gian</span>
-      </div>
-
-      <div class="ap2d-srow ap2d-time-row" data-tone="sky" title="Kéo thanh giờ để xoay góc nắng & chuyển đổi bầu trời Ban ngày → Hoàng hôn Golden Hour → Ban đêm">
-        <div class="ap2d-shead">
-          <span class="ap2d-slabel"><i>🕒</i>Giờ trong ngày</span>
-          <span class="ap2d-sval" id="val-tod">14:30</span>
+      <div class="ap2d-panel" id="ap2d-time-panel">
+        <div class="ap2d-sec-head">
+          <span>☀️ Bầu trời & Thời gian</span>
         </div>
-        <div class="ap2d-strack-wrap">
-          <input type="range" class="ap2d-range ap2d-range-sky" id="rng-tod" min="8" max="23" step="0.05" value="14.5">
+
+        <div class="ap2d-srow ap2d-time-row" data-tone="sky" title="Kéo thanh giờ để xoay góc nắng & chuyển đổi bầu trời Ban ngày → Hoàng hôn Golden Hour → Ban đêm">
+          <div class="ap2d-shead">
+            <span class="ap2d-slabel"><i>🕒</i>Giờ trong ngày</span>
+            <span class="ap2d-sval" id="val-tod">14:30</span>
+          </div>
+          <div class="ap2d-strack-wrap">
+            <input type="range" class="ap2d-range ap2d-range-sky" id="rng-tod" min="8" max="23" step="0.05" value="14.5">
+          </div>
+          <div class="ap2d-presets" role="group" aria-label="Chọn nhanh thời điểm">
+            <button type="button" class="ap2d-preset-btn" data-tod-preset="day" title="Ban ngày nắng đẹp (14:30)">☀️ Ban ngày</button>
+            <button type="button" class="ap2d-preset-btn" data-tod-preset="sunset" title="Hoàng hôn Golden Hour (17:40)">🌇 Hoàng hôn</button>
+            <button type="button" class="ap2d-preset-btn" data-tod-preset="night" title="Ban đêm sao & đèn (21:00)">🌙 Ban đêm</button>
+          </div>
         </div>
-        <div class="ap2d-presets" role="group" aria-label="Chọn nhanh thời điểm">
-          <button type="button" class="ap2d-preset-btn" data-tod-preset="day" title="Ban ngày nắng đẹp (14:30)">☀️ Ban ngày</button>
-          <button type="button" class="ap2d-preset-btn" data-tod-preset="sunset" title="Hoàng hôn Golden Hour (17:40)">🌇 Hoàng hôn</button>
-          <button type="button" class="ap2d-preset-btn" data-tod-preset="night" title="Ban đêm sao & đèn (21:00)">🌙 Ban đêm</button>
+      </div>
+
+      <div class="ap2d-panel" id="ap2d-gfx-panel">
+        <div class="ap2d-sec-head">
+          <span>⚡ Đồ họa · TSL v3 ${backendTag}</span>
         </div>
-      </div>
 
-      <div class="ap2d-sec-head" style="margin-top:9px;">
-        <span>⚡ Đồ họa · TSL v3 ${backendTag}</span>
-      </div>
+        <div class="ap2d-trow" title="Bật/tắt đổ bóng mặt trời theo thời gian thực">
+          <span class="ap2d-tlabel"><i>☀️</i>Đổ bóng mặt trời (CSM)</span>
+          <label class="ap2d-pill">
+            <input type="checkbox" id="chk-shader-shadows" ${shadowsEnabled ? 'checked' : ''}>
+            <span class="ap2d-pill-ui"><b class="p-off">off</b><b class="p-on">on</b><i class="p-knob"></i></span>
+          </label>
+        </div>
 
-      <div class="ap2d-trow" title="Bật/tắt đổ bóng mặt trời theo thời gian thực">
-        <span class="ap2d-tlabel"><i>☀️</i>Đổ bóng mặt trời (CSM)</span>
-        <label class="ap2d-pill">
-          <input type="checkbox" id="chk-shader-shadows" ${shadowsEnabled ? 'checked' : ''}>
-          <span class="ap2d-pill-ui"><b class="p-off">off</b><b class="p-on">on</b><i class="p-knob"></i></span>
-        </label>
-      </div>
+        <div class="ap2d-sel-grid">
+          <select id="sel-shader-aa" class="ap2d-sel" title="Chế độ khử răng cưa (FXAA mượt nhất 60fps)">
+            <option value="fxaa" ${aaMode === 'fxaa' ? 'selected' : ''}>AA: FXAA</option>
+            <option value="smaa" ${aaMode === 'smaa' ? 'selected' : ''}>AA: SMAA</option>
+            <option value="traa" ${aaMode === 'traa' ? 'selected' : ''}>AA: TRAA</option>
+            <option value="msaa" ${aaMode === 'msaa' ? 'selected' : ''}>AA: MSAA</option>
+            <option value="off" ${aaMode === 'off' ? 'selected' : ''}>AA: Tắt</option>
+          </select>
+          <select id="sel-night-quality" class="ap2d-sel" title="Chất lượng đèn ban đêm (High = nhiều đèn điểm thật, Med = tối giản cho máy yếu)">
+            <option value="high" ${nightQuality === 'high' ? 'selected' : ''}>🌙 Đèn: High</option>
+            <option value="medium" ${nightQuality === 'medium' ? 'selected' : ''}>🌙 Đèn: Med</option>
+          </select>
+        </div>
 
-      <div class="ap2d-sel-grid">
-        <select id="sel-shader-aa" class="ap2d-sel" title="Chế độ khử răng cưa (FXAA mượt nhất 60fps)">
-          <option value="fxaa" ${aaMode === 'fxaa' ? 'selected' : ''}>AA: FXAA</option>
-          <option value="smaa" ${aaMode === 'smaa' ? 'selected' : ''}>AA: SMAA</option>
-          <option value="traa" ${aaMode === 'traa' ? 'selected' : ''}>AA: TRAA</option>
-          <option value="msaa" ${aaMode === 'msaa' ? 'selected' : ''}>AA: MSAA</option>
-          <option value="off" ${aaMode === 'off' ? 'selected' : ''}>AA: Tắt</option>
-        </select>
-        <select id="sel-night-quality" class="ap2d-sel" title="Chất lượng đèn ban đêm (High = nhiều đèn điểm thật, Med = tối giản cho máy yếu)">
-          <option value="high" ${nightQuality === 'high' ? 'selected' : ''}>🌙 Đèn: High</option>
-          <option value="medium" ${nightQuality === 'medium' ? 'selected' : ''}>🌙 Đèn: Med</option>
-        </select>
-      </div>
+        <div class="ap2d-sliders">
+          ${sliderRow('bounce', '🌤️', 'Bounce GI', bounceGiStrength, 2.0, 'amber', 'Ánh sáng đất/cỏ/cát nảy ngược lên tường râm & gầm mái (0% = Tắt)')}
+          ${sliderRow('contact', '🌿', 'Contact Shadow', contactShadowStrength, 2.0, 'green', 'Bóng tiếp xúc sát chân tường, ghế, bánh xe, giày nhân vật (0% = Tắt)')}
+          ${sliderRow('tilt', '🔭', 'Tilt-Shift Sa bàn', dioramaTiltStrength, 1.5, 'sky', 'Làm mờ nhẹ rìa trên/dưới ở Diorama 3D, tự tắt khi đi bộ Explorer (0% = Tắt)')}
+          ${sliderRow('gtao', '🧱', 'Bóng góc (GTAO)', gtaoStrength, 1.5, 'green', 'Ground-Truth Ambient Occlusion hốc tường & nội thất (0% = Tắt)')}
+          ${sliderRow('dof', '📷', 'Xóa phông xa', distanceBlurStrength, 1.6, 'sky', 'Xóa phông mượt các dãy núi & vùng cảnh ở xa camera (0% = Tắt)')}
+          ${sliderRow('bloom', '✨', 'Phát sáng (Bloom)', bloomStrength, 1.5, 'amber', 'Ánh sáng tỏa mềm quanh đèn, mặt trời & mặt nước (0% = Tắt)')}
+          ${sliderRow('grade', '🎨', 'Sắc độ & Viền tối', colorGradeStrength, 1.5, 'rose', 'Tăng tương phản màu điện ảnh & tối nhẹ 4 góc (0% = Tắt)')}
+        </div>
 
-      <div class="ap2d-sliders">
-        ${sliderRow('bounce', '🌤️', 'Bounce GI', bounceGiStrength, 2.0, 'amber', 'Ánh sáng đất/cỏ/cát nảy ngược lên tường râm & gầm mái (0% = Tắt)')}
-        ${sliderRow('contact', '🌿', 'Contact Shadow', contactShadowStrength, 2.0, 'green', 'Bóng tiếp xúc sát chân tường, ghế, bánh xe, giày nhân vật (0% = Tắt)')}
-        ${sliderRow('tilt', '🔭', 'Tilt-Shift Sa bàn', dioramaTiltStrength, 1.5, 'sky', 'Làm mờ nhẹ rìa trên/dưới ở Diorama 3D, tự tắt khi đi bộ Explorer (0% = Tắt)')}
-        ${sliderRow('gtao', '🧱', 'Bóng góc (GTAO)', gtaoStrength, 1.5, 'green', 'Ground-Truth Ambient Occlusion hốc tường & nội thất (0% = Tắt)')}
-        ${sliderRow('dof', '📷', 'Xóa phông xa', distanceBlurStrength, 1.6, 'sky', 'Xóa phông mượt các dãy núi & vùng cảnh ở xa camera (0% = Tắt)')}
-        ${sliderRow('bloom', '✨', 'Phát sáng (Bloom)', bloomStrength, 1.5, 'amber', 'Ánh sáng tỏa mềm quanh đèn, mặt trời & mặt nước (0% = Tắt)')}
-        ${sliderRow('grade', '🎨', 'Sắc độ & Viền tối', colorGradeStrength, 1.5, 'rose', 'Tăng tương phản màu điện ảnh & tối nhẹ 4 góc (0% = Tắt)')}
-      </div>
-
-      <div id="live-coord-badge" style="display:none;align-items:center;gap:6px;margin-top:8px;padding:4px 8px;border:1.5px dashed #d6be96;background:#fffaf0;border-radius:10px;font-family:monospace;font-size:10px;cursor:pointer;" title="Click để copy tọa độ này vào clipboard">
-        <span>📍</span>
-        <b id="live-coord-text" style="color:#7b5832;">X: 0.00 | Z: 0.00</b>
-        <span id="live-coord-tip" style="margin-left:auto;font-size:9px;color:#fff;background:#b0844c;padding:1px 6px;border-radius:6px;">Copy</span>
+        <div id="live-coord-badge" style="display:none;align-items:center;gap:6px;margin-top:6px;padding:4px 8px;border:1.5px dashed #d6be96;background:#fffaf0;border-radius:10px;font-family:monospace;font-size:10px;cursor:pointer;" title="Click để copy tọa độ này vào clipboard">
+          <span>📍</span>
+          <b id="live-coord-text" style="color:#7b5832;">X: 0.00 | Z: 0.00</b>
+          <span id="live-coord-tip" style="margin-left:auto;font-size:9px;color:#fff;background:#b0844c;padding:1px 6px;border-radius:6px;">Copy</span>
+        </div>
       </div>
     `;
 
